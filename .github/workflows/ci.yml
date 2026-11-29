@@ -217,6 +217,24 @@ jobs:
           TEST_FILES: ${{ matrix.files }}
         run: yarn test:e2e:h5 "$TEST_FILES"
 
+      - name: Collect H5 performance baseline
+        if: matrix.suite == 'journeys'
+        continue-on-error: true
+        working-directory: frontend
+        run: |
+          mkdir -p test-results/h5-performance/build
+          docker compose cp frontend:/usr/share/nginx/html/. test-results/h5-performance/build
+          PERF_H5_DIST=test-results/h5-performance/build node scripts/measure-h5-performance.mjs
+
+      - name: Upload H5 performance baseline
+        if: matrix.suite == 'journeys' && !cancelled()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: h5-performance-${{ github.run_attempt }}
+          path: frontend/test-results/h5-performance/baseline.json
+          if-no-files-found: warn
+
       - name: Show stack and application logs on failure
         if: failure()
         run: |
