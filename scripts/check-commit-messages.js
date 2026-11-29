@@ -16,9 +16,11 @@ const allowedTypes = [
 ];
 
 const pattern = new RegExp(
-  `^(${allowedTypes.join('|')})(?:\\([A-Za-z0-9][A-Za-z0-9-]*\\))?!?: .+(?: \\(#\\d+\\))?$`
+  `^(?:${allowedTypes.join('|')})(?:\\(([a-z0-9][a-z0-9-]*)\\))?!?: .+$`
 );
 const noisyPrefixes = [/^fixup!/i, /^squash!/i, /^wip[: ]/i, /^merge /i];
+const disallowedScopes = /^(?:frontend|backend|core|v\d+|phase-?\d+|m\d+)$/;
+const issueReference = /(?:^|[^\w])#\d+\b/;
 
 function isBaseSyncMerge(sha) {
   const parents = execFileSync(
@@ -78,7 +80,8 @@ const invalid = output
     if (!subject) return true;
     if (isBaseSyncMerge(sha)) return false;
     if (noisyPrefixes.some((prefix) => prefix.test(subject))) return true;
-    return !pattern.test(subject);
+    const match = pattern.exec(subject);
+    return !match || disallowedScopes.test(match[1] || '') || issueReference.test(subject);
   });
 
 if (invalid.length === 0) {
@@ -88,7 +91,8 @@ if (invalid.length === 0) {
 
 console.error('Commit messages must use Conventional Commits style: type: summary or type(scope): summary');
 console.error(`Allowed types: ${allowedTypes.join(', ')}`);
-console.error('Examples: ci: cache workflow dependencies; feat(frontend): add can detail page');
+console.error('Use an owned lowercase scope when present. Put issue references in the PR description.');
+console.error('Examples: ci: cache workflow dependencies; feat(entries): show pronunciation evidence');
 console.error('');
 console.error('Invalid commits:');
 invalid.forEach(({ sha, subject }) => {
