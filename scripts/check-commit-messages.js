@@ -20,7 +20,7 @@ const pattern = new RegExp(
 );
 const noisyPrefixes = [/^fixup!/i, /^squash!/i, /^wip[: ]/i, /^merge /i];
 const disallowedScopes = /^(?:frontend|backend|core|v\d+|phase-?\d+|m\d+)$/;
-const issueReference = /(?:^|[^\w])#\d+\b/;
+const issueReference = /(?:^|[^\w]|[\w.-]+\/[\w.-]+)#\d+\b/;
 
 function isBaseSyncMerge(sha) {
   const parents = execFileSync(

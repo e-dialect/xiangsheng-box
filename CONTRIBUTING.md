@@ -26,7 +26,7 @@
 - 不要用阶段、版本或计划代号作 scope（`v2`、`v3`、`phase1`、`M1` 等），也不要用整层名字（`frontend`、`backend`、`core`）：它们不携带责任域信息，changelog 无法据此归类。`feat(v2): …` 是重构期间的历史写法，属于错误示范，不要沿用——`v2_views.py` 之类的旧文件名同理，不构成 scope 依据。「Entry / Recording V2」只在指称领域模型本身时才出现在标题正文里。
 - `analytics` 对应 `productanalytics`，`articles` 对应文章内容领域，`discussion` 对应评论与回复领域（例如 `DiscussionThread.vue`）。依赖更新使用 `build(deps)`，依赖机器人生成的 `build(deps-dev)` 与 GitHub Actions 更新的 `ci(deps)` 也是约定格式。
 - 一支 PR 确实跨两个领域时，scope 写主要的那个，另一个写在 PR 描述里；不要用「A 与 B」把两件东西拼进标题来回避 scope 选择。
-- PR 标题与作者提交信息的首行都不带 issue 编号（`(#405)`、`(#405) (#406)`、`fix #406` 等）。在 PR 描述的「Related Issue」中，完整交付用 `Closes #123` 或 `Fixes #123`，部分交付用 `Relates to #123` 并说明剩余范围。GitHub 根据 PR 描述里的关闭关键字处理 issue。GitHub 在 squash 合并时自动添加的 `(#NNN)` 属于合并产物，提交检查适用于 PR 分支上的作者提交。
+- PR 标题与作者提交信息的首行都不带 issue 引用（如 `#405`、`(#405)` 和 `owner/repo#405`）。在 PR 描述的「Related Issue」中，完整交付用 `Closes #123` 或 `Fixes #123`，部分交付用 `Relates to #123` 并说明剩余范围。GitHub 根据 PR 描述里的关闭关键字处理 issue。GitHub 在 squash 合并时自动添加的 `(#NNN)` 属于合并产物，提交检查适用于 PR 分支上的作者提交。
 - PR 分支应保持干净：不要包含 `WIP`、`fixup!`、`squash!`、无关 merge commit 或与本次工作无关的历史提交。仅当治理/发布指令明确要求保留可审计历史且禁止 rebase/force-push 时，可以正常合入当前默认分支；CI 只接受额外 parent 已属于当前 base 历史的同步 merge。
 - 仓库初始化提交 `init` 是历史重写时的特例；后续普通提交不使用裸 `init` 或自由格式信息。
 
