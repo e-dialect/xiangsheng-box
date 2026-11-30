@@ -34,11 +34,33 @@ async function measureBuild(directory) {
   }
 }
 
+function firstPageResponse(page, endpoint) {
+  return page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return response.request().method() === 'GET'
+      && url.pathname === endpoint && url.searchParams.get('page') === '1';
+  });
+}
+
 const journeys = {
   listen: async (page, mark) => {
-    await page.goto('/');
-    await page.getByText('听见真实使用').first().waitFor();
-    await mark('homeVisible');
+    const [response] = await Promise.all([
+      firstPageResponse(page, '/recordings/'),
+      (async () => {
+        await page.goto('/');
+        await page.getByText('听见真实使用').first().waitFor();
+        await mark('homeVisible');
+      })(),
+    ]);
+    await response.finished();
+    await mark('feedResponseComplete');
+    const feed = page.locator('[data-feed-state="normal"], [data-feed-state="empty"], [data-feed-state="error"]');
+    await feed.waitFor();
+    const state = await feed.getAttribute('data-feed-state');
+    if (!response.ok() || state === 'error') {
+      throw new Error(`Home feed failed (HTTP ${response.status()}, state ${state})`);
+    }
+    await mark(state === 'empty' ? 'feedEmptyVisible' : 'feedListVisible');
     const play = page.getByRole('button', { name: '听录音', exact: true }).first();
     if (expectAudio) await play.waitFor();
     if (await play.isVisible()) await mark('playControlVisible');
@@ -67,13 +89,14 @@ const journeys = {
     await mark('inputVisible');
     await input.fill(keyword);
     await mark('submitStart');
-    const [response] = await Promise.all([page.waitForResponse((response) => {
-      const url = new URL(response.url());
-      return /\/entries\/$/.test(url.pathname) && url.searchParams.get('search') === keyword;
-    }), page.getByRole('button', { name: '查词条' }).click()]);
+    const [response] = await Promise.all([
+      firstPageResponse(page, '/entries/'),
+      page.getByRole('button', { name: '查词条' }).click(),
+    ]);
     if (!response.ok()) throw new Error(`Search API returned ${response.status()}`);
     await page.getByText(/找到 \d+ 个独立词条|没有找到匹配词条/).first().waitFor();
     await mark('resultsVisible');
+    return { searchQuery: new URL(response.url()).searchParams.get('search') };
   },
   entry: async (page, mark) => {
     await page.goto(`/pages/entries/details?id=${encodeURIComponent(entryId)}`);
@@ -162,9 +185,9 @@ async function sample(browser, name, journey) {
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     const marksMs = {};
-    const extraMarks = await journey(page, async (label) => {
+    const { searchQuery, ...extraMarks } = await journey(page, async (label) => {
       marksMs[label] = await page.evaluate(() => performance.now());
-    });
+    }) || {};
     Object.assign(marksMs, extraMarks);
     if (name === 'search') marksMs.searchLatency = marksMs.resultsVisible - marksMs.submitStart;
     if (marksMs.playbackStartMs !== undefined) {
@@ -189,7 +212,7 @@ async function sample(browser, name, journey) {
         };
       }),
     }));
-    return { name, marksMs, ...observed };
+    return { name, marksMs, searchQuery, ...observed };
   } finally {
     await context.close();
   }
