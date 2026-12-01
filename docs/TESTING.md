@@ -80,3 +80,22 @@ make check
 - 异常：字段错误直接映射 `data.<field>.code/message`，500 不返回原异常字符串。
 - 治理：授权过期即失效，整理动作保留理由、前后快照和依据。
 - 账户：收藏私有，贡献履历不显示积分等级或权威称号。
+
+## H5 性能基线（#278）
+
+启动普通 Docker Compose，安装前端依赖和 Chromium。在 frontend 目录运行：
+
+```sh
+yarn wait:e2e:h5
+node scripts/measure-h5-performance.mjs
+```
+
+默认在同一个提交上串行采样三次。每次使用 390×844 的新 Chromium context、不限速，保留真实页面和接口。CI 的 H5 journeys 分片上传 h5-performance artifact，采样结果不参与通过判定。报告包含原始样本、页面时间点、FCP/LCP、CLS、长任务超出 50 ms 的累计时间、资源瀑布以及各指标的样本量、中位数和范围。绘制和布局指标截至该次旅程最后一个观察点。
+
+默认采集首页、真实查词（允许零结果）和游客录音登录提示。用 `PERF_SEARCH_TERM` 选择固定搜索词，用 `PERF_ENTRY_ID` 指定固定的公开词条。测试站有可播放的录音时，设置 `PERF_EXPECT_AUDIO=1`，记录从按下播放按钮到浏览器触发 `playing` 的耗时。
+
+首页分别记录页面标题可见、首批录音响应完成和列表或空态可见。接口或页面加载出错的轮次记入 `failures`。查词报告记录正式搜索请求中的实际查询词，支持页面规范化后的问句。
+
+用 `PERF_STORAGE_STATE` 指定隔离测试账户的 Playwright storage state，可以采集录音表单。可再用 `PERF_UPLOAD_FILE` 指定一段合成音频，记录文件预览和提交后的跳转。上传场景会在表单中选择 `PERF_UPLOAD_DIALECT` 指定的地区，默认是莆田。这个选项会在目标数据库创建三条真实测试投稿，只用于隔离环境。storage state 含登录凭据，保存在忽略目录内。
+
+报告也记录可用的 H5 和微信构建目录的总字节数和最大的十个文件。CI 从正在运行的容器读取 H5 产物。默认目录是 `dist/build/h5` 和 `dist/build/mp-weixin`，可用 `PERF_H5_DIST` 和 `PERF_MP_WEIXIN_DIST` 指定。跨域资源未提供 Timing-Allow-Origin 时，`transferBytes` 的 0 无法用于判断缓存命中。比较报告时固定构建、浏览器、网络和测试数据。
