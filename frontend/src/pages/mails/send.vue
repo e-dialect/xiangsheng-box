@@ -69,7 +69,7 @@
             aria-label="查找收件人"
           >
             <TSearch
-              v-model="recipientQuery"
+              v-model:value="recipientQuery"
               class="recipient-search"
               action="搜索"
               shape="round"
@@ -329,25 +329,30 @@ export default {
     this.feedbackTarget = feedbackDraft
       && contentFeedbackParams(options.object_type, options.object_id);
     const action = feedbackDraft ? 'content_feedback' : 'dm';
-    const context = this.feedbackTarget || { page: 'mail_send', ...(userId ? { userId } : {}) };
-    if (!requireAuth(action, context)) return;
     this.editorOwner = String(uni.getStorageSync('id') || '');
     const match = this.feedbackTarget
       ? { object_type: options.object_type, object_id: options.object_id }
       : { page: 'mail_send', userId: userId || '' };
-    const resolving = this.applyRecipient(userId);
     if (feedbackDraft) {
       Object.assign(this.Notification, feedbackDraft);
     } else {
       if (options.title) this.Notification.title = decodeURIComponent(options.title);
       if (options.content) this.Notification.content = decodeURIComponent(options.content);
     }
-    await resolving;
+    if (/^[1-9]\d*$/.test(String(userId))) {
+      const { context } = this.mailEditor();
+      if (!requireAuth(action, { ...context, userId })) return;
+    }
+    await this.applyRecipient(userId);
     if (this.editorOwner !== String(uni.getStorageSync('id') || '')) return;
     const restored = takeResumedEditor(action, { ...match, editor: 'mail' });
     if (restored && typeof restored.content === 'string') {
       this.Notification.title = restored.title || '';
       this.Notification.content = restored.content;
+      if (!this.recipientLocked && restored.recipientQuery) {
+        this.recipientQuery = restored.recipientQuery;
+        if (restored.searchRequested) await this.searchRecipients();
+      }
     }
   },
   onShow() {
@@ -375,6 +380,10 @@ export default {
           editor: 'mail',
           ...(target || {}),
           ...(this.recipientId ? { userId: this.recipientId } : {}),
+          ...(!this.recipientLocked && this.recipientQuery ? {
+            recipientQuery: this.recipientQuery,
+            searchRequested: this.recipientSearchedQuery === this.recipientQuery.trim(),
+          } : {}),
           title: this.Notification.title,
           content: this.Notification.content,
         },
@@ -482,9 +491,11 @@ export default {
         return;
       }
 
+      this.recipientSearchedQuery = query;
+      const { action, context } = this.mailEditor();
+      if (!requireAuth(action, context)) return;
       this.recipientSearchRun += 1;
       const run = this.recipientSearchRun;
-      this.recipientSearchedQuery = query;
       this.recipientError = '';
       this.recipientSearchStatus = 'loading';
       try {
@@ -518,14 +529,14 @@ export default {
         notifyError(null, '账号已切换，请重新填写');
         return;
       }
-      const { action, context } = this.mailEditor();
-      if (!requireAuth(action, context)) return;
       const hasRecipient = Boolean(this.selectedRecipient);
       this.recipientError = hasRecipient ? '' : '请先搜索并选择收件人。';
       const valid = await this.$refs.form.validate();
       if (!hasRecipient || valid !== true || this.submitting
         || owner !== String(uni.getStorageSync('id') || '')) return;
 
+      const { action, context } = this.mailEditor();
+      if (!requireAuth(action, context)) return;
       this.submitting = true;
       try {
         await postMail(this.payload(), true);

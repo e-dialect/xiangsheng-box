@@ -98,7 +98,7 @@ export async function searchUsers(query, limit = 8) {
     '/users',
     { search, limit },
     true,
-    PAGE_LOAD_OPTIONS,
+    { ...PAGE_LOAD_OPTIONS, redirectOnUnauthorized: true },
   );
   return Array.isArray(response?.users) ? response.users : [];
 }

@@ -11,6 +11,70 @@ async function signIn(page, id = 7) {
   await page.getByText('账号密码登录', { exact: true }).click();
 }
 
+for (const recipient of ['member', 'administrator']) {
+  test(`a direct guest message survives sign-in and requires a manual send (${recipient})`, async ({ page }) => {
+    await installVisualFixture(page);
+    const sent = [];
+    const searches = [];
+    const title = '询问词条的读法';
+    const content = '我在乡音采集中听到两种读法，想请教您。';
+    await page.route('**/users?*', (route) => {
+      const request = route.request();
+      if (request.headers().authorization !== 'Bearer restored-account-7') {
+        return route.fulfill({ status: 401, json: { message: '请登录' } });
+      }
+      const query = new URL(request.url()).searchParams.get('search');
+      searches.push(query);
+      return route.fulfill({ json: { users: query === '阿林'
+        ? [{ id: 12, username: 'lin-local', nickname: '阿林' }] : [] } });
+    });
+    await page.route('**/notifications', (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      expect(route.request().headers().authorization).toBe('Bearer restored-account-7');
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ status: 201, json: { id: 45 } });
+    });
+    await page.goto('/pages/mails/send');
+    const subject = page.locator('.t-input input');
+    const body = page.locator('textarea');
+    const search = page.locator('.t-search input');
+    const submit = page.getByRole('button', { name: '提交', exact: true });
+    const selected = page.locator('.recipient-card');
+    await subject.fill(title);
+    await body.fill(content);
+    if (recipient === 'member') {
+      await search.fill('阿林');
+      await search.press('Enter');
+    } else {
+      await page.getByRole('button', { name: '选择平台管理员作为收件人' }).click();
+      await expect(selected).toContainText('平台管理员');
+      await submit.click();
+    }
+    await expect(page).toHaveURL(/\/pages\/login\/login$/);
+    expect(sent).toHaveLength(0);
+    await signIn(page);
+    await expect(page).toHaveURL(/\/pages\/mails\/send(?:\?|$)/);
+    await expect(subject).toHaveValue(title);
+    await expect(body).toHaveValue(content);
+    if (recipient === 'member') {
+      await expect(search).toHaveValue('阿林');
+      const result = page.getByRole('button', { name: /选择收件人 阿林/ });
+      await expect(result).toBeVisible();
+      expect(searches).toEqual(['阿林']);
+      await result.click();
+      await expect(selected).toContainText('@lin-local · 用户 #12');
+    } else {
+      await expect(selected).toContainText('平台管理员');
+    }
+    expect(sent).toHaveLength(0);
+    await submit.click();
+    await expect.poll(() => sent).toEqual([{
+      recipients: [recipient === 'member' ? '12' : '-1'], title, content,
+    }]);
+    await expect(page).toHaveURL(/\/pages\/mails\/index$/);
+  });
+}
+
 test('guest reply returns to its author and text, and sends only on a second tap', async ({ page }) => {
   await installVisualFixture(page);
   const root = { id: 43, author_name: '甲', body: '录音的读法', reply_count: 1 };
