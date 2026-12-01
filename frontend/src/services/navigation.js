@@ -25,6 +25,7 @@ export const ROUTES = Object.freeze({
   loginRegister: '/pages/login/register',
   loginWechatRegister: '/pages/login/register/wechat',
   loginForget: '/pages/login/forget',
+  wechatConfirm: '/pages/login/wechat-confirm',
   notFound: '/pages/error/not-found',
   mails: '/pages/mails/index',
   mailDetail: '/pages/mails/details',

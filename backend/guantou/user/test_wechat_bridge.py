@@ -7,8 +7,9 @@ from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
+from guantou.models import Dialect, Entry, EntryBookmark, Recording
 from user.models import UserInfo, WechatLoginRequest
-from user.tokens import token_user
+from user.tokens import generate_token, token_user
 from user.view.wechat_bridge import OpenId
 from user.wechat_launch import WechatLaunchUnavailable, launch_url, mini_program_code
 
@@ -46,10 +47,16 @@ class WechatBridgeTests(TestCase):
             BASE_URL + action, kwargs, content_type="application/json"
         )
 
-    def confirm(self, attempt, openid):
+    def confirm(self, attempt, openid, action="confirm", owner=None, **data):
+        headers = (
+            {"HTTP_AUTHORIZATION": f"Bearer {generate_token(owner)}"} if owner else {}
+        )
         with patch.object(OpenId, "get_openid", return_value=openid):
-            return self.post(
-                "confirm", request_id=attempt["request_id"], jscode="wx-code"
+            return self.client.post(
+                BASE_URL + action,
+                {"request_id": attempt["request_id"], "jscode": "wx-code", **data},
+                content_type="application/json",
+                **headers,
             )
 
     def redeem(self, attempt):
@@ -126,6 +133,96 @@ class WechatBridgeTests(TestCase):
         self.assertEqual(self.confirm(another, "new-openid").status_code, 410)
         self.assertEqual(self.redeem(another).status_code, 410)
         self.assertFalse(User.objects.exists())
+
+    def test_unbound_user_can_verify_and_bind_the_original_account(self):
+        owner = User.objects.create_user(username="collector")
+        UserInfo.objects.create(user=owner)
+        dialect = Dialect.objects.create(name="测试方言", code="测试方言")
+        entry = Entry.objects.create(created_by=owner)
+        bookmark = EntryBookmark.objects.create(user=owner, entry=entry)
+        recording = Recording.objects.create(recorder=owner, usage_dialect=dialect)
+        attempt = self.start("web_qr")
+        self.assertEqual(
+            self.confirm(attempt, "wx-a", "confirm-bound").json(),
+            {"status": "needs_binding"},
+        )
+        self.assertEqual(self.redeem(attempt).status_code, 202)
+        self.assertEqual(self.confirm(attempt, "wx-a", "bind-confirm").status_code, 401)
+        self.assertEqual(
+            self.confirm(
+                attempt, "wx-a", "bind-confirm", owner, account_id=0
+            ).status_code,
+            409,
+        )
+        self.assertEqual(
+            self.confirm(
+                attempt, "wx-a", "bind-confirm", owner, account_id=owner.pk
+            ).status_code,
+            200,
+        )
+        result = self.redeem(attempt).json()
+        self.assertEqual(result["id"], owner.pk)
+        self.assertFalse(result["isNew"])
+        self.assertEqual(User.objects.count(), 1)
+        self.assertTrue(
+            Recording.objects.filter(pk=recording.pk, recorder_id=result["id"]).exists()
+        )
+        self.assertTrue(
+            EntryBookmark.objects.filter(pk=bookmark.pk, user_id=result["id"]).exists()
+        )
+
+    def test_register_requires_explicit_choice_and_binding_conflicts_preserve_owners(
+        self,
+    ):
+        attempt = self.start()
+        self.assertEqual(
+            self.confirm(attempt, "wx-a", "confirm-bound").json()["status"],
+            "needs_binding",
+        )
+        self.assertFalse(User.objects.exists())
+        self.assertEqual(
+            self.confirm(attempt, "wx-a", "confirm-register").status_code, 200
+        )
+        new_account = self.redeem(attempt).json()
+        self.assertTrue(new_account["isNew"])
+        owner = User.objects.create_user(username="existing")
+        info = UserInfo.objects.create(user=owner, wechat="wx-b")
+        attempt = self.start()
+        for openid in ("wx-a", "wx-c"):
+            with self.subTest(openid=openid):
+                self.assertEqual(
+                    self.confirm(
+                        attempt, openid, "bind-confirm", owner, account_id=owner.pk
+                    ).status_code,
+                    409,
+                )
+        self.assertEqual(
+            self.confirm(attempt, "wx-a", "confirm-register").status_code, 409
+        )
+        self.assertEqual(self.redeem(attempt).status_code, 202)
+        info.refresh_from_db()
+        self.assertEqual(info.wechat, "wx-b")
+        self.assertEqual(UserInfo.objects.get(wechat="wx-a").user_id, new_account["id"])
+        self.assertEqual(
+            self.confirm(attempt, "wx-a", "confirm-bound").status_code, 200
+        )
+        self.assertEqual(self.redeem(attempt).json()["id"], new_account["id"])
+
+    def test_expired_binding_never_changes_the_verified_account(self):
+        owner = User.objects.create_user(username="existing")
+        info = UserInfo.objects.create(user=owner)
+        attempt = self.start()
+        WechatLoginRequest.objects.filter(pk=attempt["request_id"]).update(
+            expires_at=timezone.now()
+        )
+        self.assertEqual(
+            self.confirm(
+                attempt, "wx-a", "bind-confirm", owner, account_id=owner.pk
+            ).status_code,
+            410,
+        )
+        info.refresh_from_db()
+        self.assertEqual(info.wechat, "")
 
     def test_rejects_approval_if_binding_was_removed_before_exchange(self):
         user = User.objects.create_user(username="existing")

@@ -337,6 +337,7 @@ import EmptyState from '@/components/EmptyState.vue';
 import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
 import PageShell from '@/components/PageShell.vue';
 import { currentProductName } from '@/services/productProfile';
+import { returnFromUnavailable } from '@/services/authJourney';
 import { requireAuth } from '@/services/authGuard';
 import {
   entryTitle, listPublicCreatorEntries, listRecordings, pageResults,
@@ -534,6 +535,7 @@ export default {
       try {
         this.userInfo = await getUserInfo(this.id, true);
       } catch (error) {
+        if (returnFromUnavailable(error.statusCode)) return;
         this.loadError = error?.message || '用户档案加载失败，请检查网络后重试';
       } finally {
         this.loading = false;

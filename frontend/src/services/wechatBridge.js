@@ -28,10 +28,11 @@ export function readBridgeAttempt() {
 
 export function storeBridgeAttempt(attempt) {
   if (!isH5Runtime()) return;
-  if (attempt) {
-    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(attempt));
-  } else {
-    window.sessionStorage.removeItem(STORAGE_KEY);
+  try {
+    if (attempt) window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(attempt));
+    else window.sessionStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Storage may be unavailable; the initiator can still redeem in the open page.
   }
 }
 
@@ -78,8 +79,16 @@ export function getBridgeRequestId(query = {}) {
   return typeof id === 'string' && /^[0-9a-f]{32}$/.test(id) ? id : '';
 }
 
-export async function confirmBridge(requestId) {
+export async function getWechatCode() {
   const result = await uni.login();
   if (!result?.code) throw new Error('无法取得微信登录凭证，请重试');
-  return rawRequest.post(`${BRIDGE}/confirm`, { request_id: requestId, jscode: result.code }, options);
+  return result.code;
+}
+
+export async function confirmBridge(requestId, action, accountId, isCurrent = () => true) {
+  const paths = { bound: 'confirm-bound', register: 'confirm-register', bind: 'bind-confirm' };
+  const payload = { request_id: requestId, jscode: await getWechatCode() };
+  if (!isCurrent()) return null;
+  if (action === 'bind') payload.account_id = accountId;
+  return rawRequest.post(`${BRIDGE}/${paths[action]}`, payload, { ...options, auth: action === 'bind' });
 }

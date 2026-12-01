@@ -12,6 +12,11 @@ const LEGACY_PREFIX = 'can_drafts:';
 const LEGACY_UNSCOPED_KEY = 'can_drafts';
 
 const key = (owner) => `${STORAGE_PREFIX}${owner}`;
+const interruptedSaves = new Map();
+
+export function createRecordingDraftId() {
+  return `draft_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+}
 
 function createGuestSessionId() {
   return `session_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
@@ -82,7 +87,7 @@ export async function saveRecordingDraft({
   entryId,
   recordingType,
 }, owner = draftOwner()) {
-  const draftId = id || `draft_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+  const draftId = id || createRecordingDraftId();
   const current = listRecordingDrafts(owner);
   const old = current.find((item) => item.id === draftId);
   if (!old && current.length >= MAX_RECORDING_DRAFTS) throw draftLimitError();
@@ -139,7 +144,29 @@ export async function saveRecordingDraft({
   return item;
 }
 
+// The old account can finish a save while its login page is already open.
+// A quick sign-in must wait for that exact draft before trying to reopen it.
+export function saveInterruptedRecordingDraft(snapshot, owner, previousSave) {
+  const storageKey = `${owner}:${snapshot.id}`;
+  const save = Promise.resolve(previousSave).catch(() => null).then((previous) => {
+    let { audio } = snapshot;
+    if (snapshot.audio.path && previous?.sourceAudioPath === snapshot.audio.path) {
+      const saved = listRecordingDrafts(owner).find((draft) => draft.id === snapshot.id);
+      if (saved?.audio) {
+        audio = { ...saved.audio, path: saved.audio.path || snapshot.audio.path };
+      }
+    }
+    return saveRecordingDraft({ ...snapshot, audio }, owner);
+  });
+  interruptedSaves.set(storageKey, save);
+  save.finally(() => {
+    if (interruptedSaves.get(storageKey) === save) interruptedSaves.delete(storageKey);
+  }).catch(() => {});
+  return save;
+}
+
 export async function restoreRecordingDraft(id, owner = draftOwner()) {
+  await interruptedSaves.get(`${owner}:${id}`);
   const item = listRecordingDrafts(owner).find((draft) => draft.id === id);
   if (!item) throw new Error('草稿不存在或属于其他账号');
   const audio = await restoreDraftAudio(item.audio);

@@ -88,7 +88,9 @@ describe('Entry / Recording V2 service', () => {
     await service.unbookmarkEntry(7);
 
     expect(request.get).toHaveBeenCalledWith('/entries/bookmarks/', { page: 2 }, true, { loading: false });
-    expect(request.put).toHaveBeenCalledWith('/entries/7/bookmark/', {});
+    expect(request.put).toHaveBeenCalledWith('/entries/7/bookmark/', {}, false, {
+      authIntent: { action: 'bookmark_entry', context: { entryId: 7 } },
+    });
     expect(request.del).toHaveBeenCalledWith('/entries/7/bookmark/');
   });
 

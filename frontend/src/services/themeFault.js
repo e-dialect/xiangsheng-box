@@ -353,7 +353,13 @@ export async function refreshThemeMemberStatus() {
   }
 }
 
-export async function flushThemeCloudQueue() {
+export function currentThemeSession() {
+  const owner = readThemeStorage('id');
+  const token = readThemeStorage('token');
+  return () => owner === readThemeStorage('id') && token === readThemeStorage('token');
+}
+
+export async function flushThemeCloudQueue(isCurrent = currentThemeSession()) {
   if (!isLoggedIn()) return { ok: true, skipped: 'guest' };
   const payload = readThemeStorage('ui_theme_pack_cloud');
   if (!payload) return { ok: true, skipped: 'empty' };
@@ -362,7 +368,8 @@ export async function flushThemeCloudQueue() {
   }
   try {
     const serialized = JSON.stringify(payload);
-    const result = await cloudFlusher(payload);
+    const result = await cloudFlusher(payload, isCurrent);
+    if (!isCurrent()) return { ok: false, reason: 'session-changed' };
     if (result?.ok === false || result?.syncFailed) {
       return {
         ok: false,

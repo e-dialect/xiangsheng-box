@@ -1,7 +1,7 @@
 <template>
   <PageShell
     title="创建账户"
-    :show-back="true"
+    :back-fallback="loginRoute"
     content-class="auth-page"
   >
     <AuthJourney
@@ -139,7 +139,10 @@ import { registerUser } from '@/services/user';
 import { sendEmailCode } from '@/services/verification';
 import { notify, notifySuccess } from '@/services/feedback';
 import { applyFieldErrors, readableErrorMessage } from '@/utils/apiError';
+import { goBack, openPage, ROUTES } from '@/services/navigation';
+import { openSecondStep, previousForm } from './formNavigation';
 import getCodeMixin from './mixin/getCodeMixin';
+import profileRecovery from './mixin/profileRecovery';
 
 const EMAIL_PATTERN = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 
@@ -148,9 +151,10 @@ export default {
   components: {
     AuthJourney, PageShell, BaseButton, BaseField, TButton,
   },
-  mixins: [getCodeMixin],
+  mixins: [getCodeMixin, profileRecovery],
   data() {
     return {
+      loginRoute: ROUTES.login,
       username: '',
       password: '',
       passwordConfirmed: '',
@@ -158,6 +162,7 @@ export default {
       code: '',
       formStep: 1,
       submitting: false,
+      submitGeneration: 0,
       errors: {
         username: '',
         password: '',
@@ -166,6 +171,37 @@ export default {
         code: '',
       },
     };
+  },
+  onLoad(query = {}) {
+    if (this.claimProfileRetry(query)) {
+      this.onProfileRetry(this.profileKey);
+      openPage(ROUTES.login, { profile_retry: this.profileKey }, { replace: true });
+      return;
+    }
+    if (String(query.step) !== '2') return;
+    const first = previousForm(ROUTES.loginRegister);
+    if (!first?.username || !first.password) {
+      openPage(ROUTES.loginRegister, {}, { replace: true });
+      return;
+    }
+    this.formStep = 2;
+    this.shareCodeRequests(first);
+    this.username = first.username;
+    this.password = first.password;
+    this.passwordConfirmed = first.passwordConfirmed;
+    this.email = first.email;
+    this.code = first.code;
+    this.$watch(() => [this.email, this.code], ([email, code]) => {
+      first.email = email;
+      first.code = code;
+    }, { flush: 'sync' });
+  },
+  onHide() {
+    this.submitGeneration += 1;
+  },
+  onUnload() {
+    this.submitGeneration += 1;
+    this.cancelOwnedProfile();
   },
   computed: {
     journeyTitle() {
@@ -184,7 +220,7 @@ export default {
   },
   methods: {
     returnToAccountStep() {
-      this.formStep = 1;
+      goBack(ROUTES.loginRegister);
     },
     clearFieldError(field) {
       this.errors[field] = '';
@@ -205,7 +241,7 @@ export default {
         return;
       }
       this.username = username;
-      this.formStep = 2;
+      openSecondStep(ROUTES.loginRegister);
     },
     async getCode() {
       const email = String(this.email || '').trim();
@@ -229,6 +265,7 @@ export default {
       );
     },
     async register() {
+      if (this.submitting) return;
       const username = String(this.username || '').trim();
       const { password, passwordConfirmed } = this;
       const email = String(this.email || '').trim();
@@ -255,11 +292,24 @@ export default {
         return;
       }
 
+      const generation = this.submitGeneration;
+      const isCurrent = () => generation === this.submitGeneration;
       this.submitting = true;
       try {
         await registerUser(username, password, email, code);
-        await normalLogin(username, password, { isNew: true });
+        if (!isCurrent()) return;
+        const session = await normalLogin(username, password, {
+          isNew: true,
+          isCurrent,
+          onProfilePending: this.onProfilePending,
+          onProfileRetry: this.onProfileRetry,
+        });
+        if (!session && isCurrent()) {
+          notify({ title: '账号已创建，请用刚设置的用户名和密码登录' });
+          openPage(ROUTES.login, {}, { replace: true });
+        }
       } catch (error) {
+        if (!isCurrent()) return;
         const mapped = applyFieldErrors(
           this.errors,
           error,

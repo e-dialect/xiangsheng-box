@@ -7,7 +7,10 @@ import { playManaged, stopAudio, onExternalStop } from '@/utils/audio';
 import { listAllDialects } from '@/services/guantou';
 import { loadDialectSample, saveDialectProfile } from '@/services/dialectOnboarding';
 import { resumeInterruptedPageAfterLogin } from '@/services/login';
-import { toFollowRecommendations } from '@/routers/user';
+import { goHome } from '@/services/navigation';
+import { cancelLogin } from '@/services/authJourney';
+import { peekInterceptIntent } from '@/services/authGuard';
+import { clearUserInfo } from '@/services/user';
 
 vi.mock('@/services/guantou', () => ({
   listAllDialects: vi.fn(),
@@ -31,9 +34,9 @@ vi.mock('@/services/user', () => ({
   clearUserInfo: vi.fn(),
 }));
 
-vi.mock('@/routers/user', () => ({
-  toFollowRecommendations: vi.fn(),
-}));
+vi.mock('@/services/navigation', async (original) => ({ ...await original(), goHome: vi.fn() }));
+vi.mock('@/services/authGuard', () => ({ peekInterceptIntent: vi.fn() }));
+vi.mock('@/services/authJourney', () => ({ cancelLogin: vi.fn() }));
 
 vi.mock('@/utils/audio', () => ({
   playManaged: vi.fn(),
@@ -123,11 +126,14 @@ describe('dialect onboarding page', () => {
 
   it('loads a real sample and preserves interrupted navigation for new users', async () => {
     resumeInterruptedPageAfterLogin.mockReturnValueOnce(true);
+    peekInterceptIntent.mockReturnValueOnce({ action: 'bookmark_entry' });
     const wrapper = mountPage();
     await wrapper.vm.$options.onLoad.call(wrapper.vm, { reason: 'new_user' });
     await flushPromises();
     wrapper.vm.next();
     await wrapper.vm.selectDialect(wrapper.vm.dialects[0]);
+    expect(wrapper.text()).toContain('保存并收藏词条');
+    expect(resumeInterruptedPageAfterLogin).not.toHaveBeenCalled();
     await wrapper.vm.finish();
 
     expect(loadDialectSample).toHaveBeenCalledWith(3);
@@ -136,7 +142,7 @@ describe('dialect onboarding page', () => {
       primaryDialectId: 3,
     });
     expect(resumeInterruptedPageAfterLogin).toHaveBeenCalledWith(7);
-    expect(toFollowRecommendations).not.toHaveBeenCalled();
+    expect(goHome).not.toHaveBeenCalled();
   });
 
   it('keeps the resume flow for existing users picking a missing dialect', async () => {
@@ -152,7 +158,7 @@ describe('dialect onboarding page', () => {
       primaryDialectId: 3,
     });
     expect(resumeInterruptedPageAfterLogin).toHaveBeenCalledWith(7);
-    expect(toFollowRecommendations).toHaveBeenCalledWith(true);
+    expect(goHome).toHaveBeenCalledWith(true);
   });
 
   it.each(['abandon', 'onHide', 'onUnload', 'beforeUnmount'])(
@@ -170,12 +176,22 @@ describe('dialect onboarding page', () => {
       resolveSave({ id: 7 });
       await saving;
       expect(resumeInterruptedPageAfterLogin).not.toHaveBeenCalled();
-      expect(toFollowRecommendations).not.toHaveBeenCalled();
+      expect(goHome).not.toHaveBeenCalled();
       expect(uni.showToast).not.toHaveBeenCalledWith(expect.objectContaining({ icon: 'success' }));
       expect(wrapper.vm.saving).toBe(false);
       wrapper.unmount();
     },
   );
+
+  it('abandons setup and restores the guest origin without resuming a write', () => {
+    const intent = { action: 'bookmark_entry', context: { entryId: 21 } };
+    peekInterceptIntent.mockReturnValueOnce(intent);
+    const page = mountPage();
+    page.vm.abandon();
+    expect(clearUserInfo).toHaveBeenCalledOnce();
+    expect(cancelLogin).toHaveBeenCalledWith(intent);
+    expect(resumeInterruptedPageAfterLogin).not.toHaveBeenCalled();
+  });
 
   it('ignores a service-cancelled save and prevents duplicate pending saves', async () => {
     let resolveSave;
@@ -188,7 +204,7 @@ describe('dialect onboarding page', () => {
     resolveSave(null);
     await saving;
     expect(resumeInterruptedPageAfterLogin).not.toHaveBeenCalled();
-    expect(toFollowRecommendations).not.toHaveBeenCalled();
+    expect(goHome).not.toHaveBeenCalled();
     wrapper.unmount();
   });
 
@@ -200,10 +216,10 @@ describe('dialect onboarding page', () => {
     await wrapper.vm.finish();
     expect(wrapper.vm.error).toBe('网络暂时中断');
     expect(wrapper.vm.saving).toBe(false);
-    expect(toFollowRecommendations).not.toHaveBeenCalled();
+    expect(goHome).not.toHaveBeenCalled();
     await wrapper.vm.finish();
     expect(wrapper.vm.error).toBe('');
-    expect(toFollowRecommendations).toHaveBeenCalledOnce();
+    expect(goHome).toHaveBeenCalledOnce();
     wrapper.unmount();
   });
 
@@ -219,7 +235,7 @@ describe('dialect onboarding page', () => {
     rejectSave(new Error('旧请求失败'));
     await saving;
     expect(wrapper.vm.error).toBe('');
-    expect(toFollowRecommendations).not.toHaveBeenCalled();
+    expect(goHome).not.toHaveBeenCalled();
     wrapper.unmount();
   });
 

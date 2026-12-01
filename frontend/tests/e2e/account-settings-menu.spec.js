@@ -28,6 +28,7 @@ async function openAccountSettings(page, theme = 'light') {
           nickname: '采集者',
           email: LONG_EMAIL,
           wechat: false,
+          has_password: true,
           primary_dialect: { id: 3, name: '莆仙方言', qualified_code: '闽.莆仙' },
         },
         contribution: {},

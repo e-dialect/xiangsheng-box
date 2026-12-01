@@ -433,7 +433,8 @@ import BaseForm from '@/components/BaseForm.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import DialectSelector from '@/components/DialectSelector.vue';
 import EmptyState from '@/components/EmptyState.vue';
-import { requireAuth } from '@/services/authGuard';
+import { registerAuthEditor, requireAuth, takeResumedEditor } from '@/services/authGuard';
+import { returnFromUnavailable } from '@/services/authJourney';
 import {
   createRecording,
   dialectLabel,
@@ -449,6 +450,7 @@ import { contributionSuccessMessage } from '@/services/contributionStatus';
 import { listAllDialects } from '@/services/guantou';
 import { goRecordingDetail, goRecordingDrafts } from '@/services/navigation';
 import {
+  createRecordingDraftId, saveInterruptedRecordingDraft,
   draftOwner, listRecordingDrafts, saveRecordingDraft, restoreRecordingDraft, deleteRecordingDraft,
 } from '@/services/recordingDrafts';
 import { releaseDraftAudioUrl } from '@/services/recordingDraftAudio';
@@ -506,11 +508,13 @@ export default {
       entrySearching: false,
       selectedEntry: null,
       linkedEntryId: null,
+      circleId: null,
       entryLoading: false,
       entryLoadVersion: 0,
       submitting: false,
       validatingSubmission: false,
       draftId: '',
+      reservedDraftId: '',
       ownerScope: '',
       savingDraft: false,
       draftMessage: '',
@@ -575,28 +579,37 @@ export default {
     linkedEntryId() { this.scheduleDraft(); },
   },
   async onLoad(options = {}) {
-    if (!requireAuth('record_recording', { page: 'record' })) return;
+    const context = { page: 'record' };
+    if (options.entry_id) context.entryId = options.entry_id;
+    if (options.dialect_id) context.dialectId = options.dialect_id;
+    if (options.circle_id) context.circleId = options.circle_id;
+    if (options.draft_id) context.draftId = options.draft_id;
+    if (!requireAuth('record_recording', context)) return;
     this.capabilityAvailable = ensureCapability(CAPABILITIES.RECORDING, 'record');
     if (!this.capabilityAvailable) return;
     this.ownerScope = draftOwner();
+    const resume = takeResumedEditor('record_recording', {
+      ...(options.entry_id ? { entryId: options.entry_id } : {}),
+      ...(options.dialect_id ? { dialectId: options.dialect_id } : {}),
+      ...(options.draft_id ? { draftId: options.draft_id } : {}),
+    });
+    const draftId = resume?.draftId || options.draft_id;
+    const entryId = resume?.entryId || options.entry_id;
+    const dialectId = resume?.dialectId || options.dialect_id;
+    this.circleId = resume?.circleId || options.circle_id || null;
+    if (dialectId) this.form.usage_dialect_id = dialectId;
     await this.loadDialects({ applyDefault: true });
-    if (options.draft_id) {
-      try {
-        const draft = await restoreRecordingDraft(options.draft_id, this.ownerScope);
-        this.draftId = draft.id;
-        this.form = { ...this.form, ...draft.form };
-        this.audio = draft.audio || emptyAudio();
-        if (!this.audio.path) this.draftMessage = '文字已恢复，音频不可用，请重新选择或录制';
-        this.clearEntry();
-        if (draft.entryId) this.loadEntry(draft.entryId);
-      } catch (error) { notify({ title: error.message }); }
-    } else if (options.entry_id) {
+    if (draftOwner() !== this.ownerScope) return;
+    if (draftId) {
+      await this.restoreDraft(draftId);
+    } else if (entryId) {
       const matchingDraft = listRecordingDrafts(this.ownerScope)
-        .filter((draft) => String(draft.entryId) === String(options.entry_id))
+        .filter((draft) => String(draft.entryId) === String(entryId)
+          && (!dialectId || String(draft.form?.usage_dialect_id) === String(dialectId)))
         .sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0))[0];
       if (matchingDraft) await this.restoreDraft(matchingDraft.id);
-      else this.loadEntry(options.entry_id);
-    } else {
+      else this.loadEntry(entryId);
+    } else if (!dialectId) {
       const [latestDraft] = listRecordingDrafts(this.ownerScope)
         .sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0));
       if (latestDraft) {
@@ -606,6 +619,7 @@ export default {
           confirmText: '恢复草稿',
           cancelText: '稍后处理',
         });
+        if (draftOwner() !== this.ownerScope) return;
         if (restore) await this.restoreDraft(latestDraft.id);
         else if (await confirm({
           title: '放弃这份草稿？',
@@ -614,14 +628,18 @@ export default {
           cancelText: '保留草稿',
           danger: true,
         })) {
+          if (draftOwner() !== this.ownerScope) return;
           await deleteRecordingDraft(latestDraft.id, this.ownerScope);
         }
       }
     }
+    if (draftOwner() !== this.ownerScope) return;
     this.savedDraftSignature = this.draftSignature();
     this.draftReady = true;
   },
   onShow() {
+    this.disposeAuthEditor?.();
+    this.disposeAuthEditor = registerAuthEditor(() => this.captureRecordingEditor());
     if (!this.draftReady || draftOwner() === this.ownerScope) return;
     clearTimeout(this.draftTimer);
     this.draftReady = false;
@@ -634,10 +652,12 @@ export default {
     goRecordingDrafts();
   },
   onHide() {
+    this.disposeAuthEditor?.();
     this.submissionViewVersion += 1;
     this.persistDirtyDraft({ canPresent: () => false });
   },
   onUnload() {
+    this.disposeAuthEditor?.();
     this.submissionViewVersion += 1;
     this.entryLoadVersion += 1;
     clearTimeout(this.draftTimer);
@@ -645,6 +665,36 @@ export default {
       .finally(() => { releaseDraftAudioUrl(this.audio); });
   },
   methods: {
+    captureRecordingEditor() {
+      if (!this.draftReady || this.submitted || this.ownerScope !== draftOwner()) return null;
+      const context = {
+        page: 'record', entryId: this.linkedEntryId, dialectId: this.form.usage_dialect_id,
+      };
+      if (this.circleId) context.circleId = this.circleId;
+      if (this.savedDraftSignature !== this.draftSignature() && !this.submitting) {
+        // Capture while the old owner is still known, even if login clears the session
+        // before the audio file finishes saving.
+        clearTimeout(this.draftTimer);
+        const snapshot = {
+          id: this.ensureDraftId(),
+          form: { ...this.form },
+          audio: { ...this.audio },
+          entryId: this.linkedEntryId,
+        };
+        const previous = this.draftSavePromise;
+        const saving = saveInterruptedRecordingDraft(snapshot, this.ownerScope, previous);
+        this.draftSavePromise = saving.catch((error) => {
+          this.draftMessage = error.message;
+        });
+      }
+      const draftId = this.draftId || this.reservedDraftId;
+      if (draftId) context.draftId = draftId;
+      return { action: 'record_recording', context };
+    },
+    ensureDraftId() {
+      if (!this.reservedDraftId) this.reservedDraftId = this.draftId || createRecordingDraftId();
+      return this.draftId || this.reservedDraftId;
+    },
     isSubmissionLocked() {
       return this.validatingSubmission || this.submitting;
     },
@@ -660,6 +710,10 @@ export default {
     async restoreDraft(id) {
       try {
         const draft = await restoreRecordingDraft(id, this.ownerScope);
+        if (draftOwner() !== this.ownerScope) {
+          releaseDraftAudioUrl(draft.audio);
+          return;
+        }
         this.draftId = draft.id;
         this.form = { ...this.form, ...draft.form };
         this.audio = draft.audio || emptyAudio();
@@ -711,13 +765,15 @@ export default {
       const audioPath = this.audio.path;
       try {
         const draft = await saveRecordingDraft({
-          id: this.draftId,
+          id: this.ensureDraftId(),
           form: { ...this.form },
           audio: { ...this.audio },
           entryId: this.linkedEntryId,
         }, this.ownerScope);
         if (draftOwner() !== this.ownerScope) {
-          return { restorable: false, message: '账号已切换，请重新打开录音页' };
+          return {
+            restorable: false, message: '账号已切换，请重新打开录音页', sourceAudioPath: audioPath,
+          };
         }
         const unchanged = signature === this.draftSignature();
         this.draftId = draft.id;
@@ -786,6 +842,7 @@ export default {
         if (version === this.entryLoadVersion) this.selectedEntry = entry;
       } catch (error) {
         if (version === this.entryLoadVersion) {
+          if (returnFromUnavailable(error.statusCode)) return;
           notify({ title: '原词条暂时无法读取，关联已保留', icon: 'none' });
         }
       } finally {
@@ -909,7 +966,7 @@ export default {
       if (!canPresent()) return;
       this.submitting = true;
       clearTimeout(this.draftTimer);
-      const requestOptions = { canPresent, loading: false };
+      const requestOptions = { canPresent, loading: false, redirectOnUnauthorized: true };
       try {
         const savedDraft = await this.saveDraft({ silent: true, canPresent });
         if (!hasCurrentOwner()) return;

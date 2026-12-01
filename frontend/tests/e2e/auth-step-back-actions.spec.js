@@ -134,3 +134,140 @@ test('registration shows a disabled send button while the code request is pendin
   await expect(page.getByText('验证码已发送')).toBeVisible();
   await expect(page.getByRole('button', { name: /重新获取/ })).toBeDisabled();
 });
+
+test('browser and page back follow both form steps and preserve the login task', async ({ page }) => {
+  await installVisualFixture(page, { preserveStorage: true });
+  await mockForgetJourney(page);
+  await openVisualRoute(page, '/pages/entries/details?id=21');
+  await page.getByRole('button', { name: /^(已收藏|收藏词条)$/ }).click();
+  const login = /\/pages\/login\/login$/;
+  await expect(page).toHaveURL(login);
+  await page.getByRole('button', { name: '用户注册' }).click();
+  await fieldInput(page, '用户名').fill('collector');
+  await fieldInput(page, '密码').fill('password123');
+  await fieldInput(page, '确认密码').fill('password123');
+  await page.getByRole('button', { name: '继续验证邮箱' }).click();
+  await expect(page.getByText('确认你的联络方式')).toBeVisible();
+  await page.goBack();
+  await expect(fieldInput(page, '用户名')).toHaveValue('collector');
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(page).toHaveURL(login);
+  await expect(page.getByText('登录后将这个词条加入收藏。')).toBeVisible();
+
+  await fieldInput(page, '用户名').fill('collector');
+  await page.getByRole('button', { name: '忘记密码' }).click();
+  await expect(fieldInput(page, '用户名')).toHaveValue('collector');
+  await page.getByRole('button', { name: '下一步' }).click();
+  await expect(page.getByText('换一把新的钥匙')).toBeVisible();
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(fieldInput(page, '用户名')).toHaveValue('collector');
+  await page.goBack();
+  await expect(page).toHaveURL(login);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/pages\/entries\/details\?id=21$/);
+  await expect(page.getByRole('button', { name: /^(已收藏|收藏词条)$/ })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('auth_intercept_intent'))).toBeNull();
+});
+
+test('a completed reset returns to password login with only the username filled', async ({ page }) => {
+  await installVisualFixture(page, { persona: 'guest' });
+  await mockForgetJourney(page);
+  await openVisualRoute(page, '/pages/login/login');
+  await page.getByRole('button', { name: '忘记密码' }).click();
+  await fieldInput(page, '用户名').fill('collector');
+  await page.getByRole('button', { name: '下一步' }).click();
+  await fieldInput(page, '新密码').fill('password123');
+  await fieldInput(page, '重复密码').fill('password123');
+  await fieldInput(page, '验证码').fill('654321');
+  await page.locator('.base-button').filter({ hasText: '重置密码' }).click();
+  await expect(page).toHaveURL(/\/pages\/login\/login$/);
+  await expect(fieldInput(page, '用户名')).toHaveValue('collector');
+  await expect(fieldInput(page, '密码')).toHaveValue('');
+});
+
+test('browser Back from a cold login restores the public entry', async ({ page }) => {
+  await installVisualFixture(page, { preserveStorage: true });
+  await page.goto('/');
+  await page.evaluate(() => {
+    localStorage.setItem('auth_intercept_intent', JSON.stringify({
+      version: 1, action: 'record_recording', context: { entryId: 21 }, createdAt: Date.now(),
+    }));
+  });
+  await page.goto('/pages/login/login');
+  await expect(page.getByText(/你刚才想录制乡音/)).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/pages\/entries\/details\?id=21$/);
+  await expect(page.getByRole('button', { name: /^(已收藏|收藏词条)$/ })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('auth_intercept_intent'))).toBeNull();
+});
+
+for (const outcome of ['retry', 'cancel']) {
+  test(`profile load failure can ${outcome} without asking for credentials twice`, async ({ page }) => {
+    await installVisualFixture(page, { preserveStorage: true });
+    let logins = 0;
+    let profileAvailable = false;
+    await page.route('**/login', (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      logins += 1;
+      return route.fulfill({ json: { id: 7, token: 'profile-retry-token' } });
+    });
+    await page.route('**/users/7', (route) => route.fulfill(profileAvailable
+      ? { json: { user: { id: 7, username: 'collector', has_password: true, primary_dialect: { id: 3 } }, contribution: {} } }
+      : { status: 503, json: { message: '请重试' } }));
+    await openVisualRoute(page, '/pages/entries/details?id=21');
+    await page.getByRole('button', { name: /^(已收藏|收藏词条)$/ }).click();
+    await fieldInput(page, '用户名').fill('collector');
+    await fieldInput(page, '密码').fill('password123');
+    await page.getByRole('button', { name: '账号密码登录' }).click();
+    await expect(page.getByText('暂时无法读取账号资料', { exact: true })).toBeVisible();
+    await expect(page.locator('.password-form')).toHaveCount(0);
+    if (outcome === 'retry') {
+      profileAvailable = true;
+      await page.getByRole('button', { name: '重新加载' }).click();
+    } else {
+      await page.getByRole('button', { name: '退出账号，返回浏览' }).click();
+    }
+    await expect(page).toHaveURL(/\/pages\/entries\/details\?id=21$/);
+    await expect.poll(() => page.evaluate(() => Boolean(uni.getStorageSync('token')))).toBe(outcome === 'retry');
+    expect(logins).toBe(1);
+  });
+}
+
+test('cancelling while the verified profile is loading stays in guest mode', async ({ page }) => {
+  await installVisualFixture(page, { preserveStorage: true });
+  await page.route('**/login', (route) => route.request().method() === 'POST'
+    ? route.fulfill({ json: { id: 7, token: 'slow-profile-token' } })
+    : route.fallback());
+  let releaseProfile;
+  const gate = new Promise((resolve) => { releaseProfile = resolve; });
+  await page.route('**/users/7', async (route) => {
+    await gate;
+    await route.fulfill({ json: {
+      user: { id: 7, username: 'collector', has_password: true, primary_dialect: null },
+      contribution: {},
+    } });
+  });
+  await openVisualRoute(page, '/pages/entries/details?id=21');
+  await page.getByRole('button', { name: /^(已收藏|收藏词条)$/ }).click();
+  await fieldInput(page, '用户名').fill('collector');
+  await fieldInput(page, '密码').fill('password123');
+  const requestStarted = page.waitForRequest((request) => (
+    new URL(request.url()).pathname === '/users/7'
+    && request.headers().authorization === 'Bearer slow-profile-token'
+  ));
+  await page.getByRole('button', { name: '账号密码登录' }).click();
+  try {
+    await requestStarted;
+    await page.getByRole('button', { name: '暂不登录，返回浏览' }).click();
+    await expect(page).toHaveURL(/\/pages\/entries\/details\?id=21$/);
+    expect(await page.evaluate(() => uni.getStorageSync('token'))).toBe('');
+    const received = page.waitForResponse((response) => new URL(response.url()).pathname === '/users/7');
+    releaseProfile();
+    await received;
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(page).toHaveURL(/\/pages\/entries\/details\?id=21$/);
+    expect(await page.evaluate(() => Boolean(uni.getStorageSync('auth_pending_profile')))).toBe(false);
+  } finally {
+    releaseProfile();
+  }
+});

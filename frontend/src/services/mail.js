@@ -3,7 +3,7 @@ import request from '@/utils/request';
 const PAGE_LOAD_OPTIONS = Object.freeze({ loading: false });
 
 export function postMail(notification, silent = false) {
-  return request.post('/notifications', notification, silent);
+  return request.post('/notifications', notification, silent, { redirectOnUnauthorized: true });
 }
 
 /* 获取用户所有的通知

@@ -81,6 +81,7 @@ describe('email settings form', () => {
     vi.clearAllMocks();
     app.globalData.id = 7;
     globalThis.uni = {
+      getStorageSync: vi.fn((key) => ({ token: 'token', id: 7 }[key] || '')),
       showToast: vi.fn(),
     };
     request.get.mockResolvedValue({ user: { email: 'old@example.com' } });
@@ -242,7 +243,7 @@ describe('email settings form', () => {
   });
 
   it('sends guests to login when the page shows', async () => {
-    app.globalData.id = '';
+    uni.getStorageSync.mockReturnValue('');
     const wrapper = mountPage();
     await wrapper.vm.$options.onShow.call(wrapper.vm);
     expect(goLogin).toHaveBeenCalled();

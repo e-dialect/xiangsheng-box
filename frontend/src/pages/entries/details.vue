@@ -83,7 +83,7 @@
           v-else-if="!recordings.length"
           title="还没有可听的录音"
           action-text="补第一段录音"
-          @action="continueChain"
+          @action="continueChain()"
         />
         <view
           v-else
@@ -96,7 +96,7 @@
             :recording="recording"
             :attested="attestedDialects.has(recording.usage_dialect?.id)"
             @attest="attest"
-            @continue="continueChain"
+            @continue="continueChain(recording.usage_dialect?.id)"
           />
         </view>
         <view
@@ -287,6 +287,7 @@
 
       <DiscussionThread
         :key="entry.id"
+        :page-active="discussionActive"
         target-type="entry"
         :target-id="entry.id"
         :anchor-comment-id="anchorCommentId"
@@ -312,12 +313,13 @@
           <BaseButton
             block
             text="录下我这边的说法"
-            @click="continueChain"
+            @click="continueChain()"
           />
           <BaseButton
             block
             :variant="entry.is_bookmarked ? 'primary' : 'ghost'"
-            :text="entry.is_bookmarked ? '已收藏' : '收藏词条'"
+            :text="bookmarkRetry ? '重试收藏' : (entry.is_bookmarked ? '已收藏' : '收藏词条')"
+            :loading="bookmarkBusy"
             @click="toggleBookmark"
           />
         </view>
@@ -341,7 +343,8 @@ import UnavailableContent from '@/components/UnavailableContent.vue';
 import DialectLabel from '@/components/DialectLabel.vue';
 import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
 import PageShell from '@/components/PageShell.vue';
-import { requireAuth } from '@/services/authGuard';
+import { clearResumedTask, peekResumedTask, requireAuth } from '@/services/authGuard';
+import { returnFromUnavailable } from '@/services/authJourney';
 import {
   createUsageAttestation,
   bookmarkEntry,
@@ -388,11 +391,14 @@ export default {
       recordingPage: 0,
       hasMoreRecordings: false,
       recordingsLoading: false,
+      discussionActive: false,
       recordingsError: '',
       loadVersion: 0,
       loading: true,
       errorMessage: '',
       attestedDialects: new Set(),
+      bookmarkBusy: false,
+      bookmarkRetry: false,
     };
   },
   computed: {
@@ -420,6 +426,7 @@ export default {
     this.load();
   },
   onShow() {
+    this.discussionActive = true;
     syncContentShareMenu(this, false);
     // 先完成页面激活，再刷新详情，避免提前卸载 Uni H5 的尺寸监听节点。
     if (this.id && this.entry) this.$nextTick(this.load);
@@ -442,6 +449,7 @@ export default {
   },
   // #endif
   onHide() {
+    this.discussionActive = false;
     this.stopRecordingPlayback();
   },
   methods: {
@@ -498,8 +506,11 @@ export default {
         if (version !== this.loadVersion) return;
         this.entry = entry;
         observeSharedOpen(entryShareMessage(entry)?.path);
+        await this.resumeBookmark();
       } catch (error) {
-        if (version === this.loadVersion) this.errorMessage = '词条暂时无法读取';
+        if (version === this.loadVersion && !returnFromUnavailable(error.statusCode)) {
+          this.errorMessage = '词条暂时无法读取';
+        }
       } finally {
         if (version === this.loadVersion) this.loading = false;
       }
@@ -538,16 +549,55 @@ export default {
         if (version === this.loadVersion && entryId === this.id) this.recordingsLoading = false;
       }
     },
-    continueChain() {
-      if (!requireAuth('record_recording', { page: 'entry_detail', entryId: this.id })) return;
-      goRecord({ entry_id: this.id });
+    continueChain(dialectId) {
+      if (!requireAuth('record_recording', {
+        page: 'entry_detail', entryId: this.id, ...(dialectId ? { dialectId } : {}),
+      })) return;
+      goRecord({ entry_id: this.id, ...(dialectId ? { dialect_id: dialectId } : {}) });
+    },
+    async resumeBookmark() {
+      const task = peekResumedTask();
+      if (task?.action !== 'bookmark_entry' || String(task.context.entryId) !== String(this.id)) return;
+      if (this.bookmarkBusy || this.bookmarkRetry) return;
+      if (this.entry.is_bookmarked) {
+        clearResumedTask();
+        return;
+      }
+      const { id } = this;
+      const userId = uni.getStorageSync('id');
+      const stillCurrent = () => this.id === id && uni.getStorageSync('id') === userId
+        && task.createdAt === peekResumedTask()?.createdAt;
+      this.bookmarkBusy = true;
+      try {
+        const result = await bookmarkEntry(id);
+        if (!stillCurrent()) return;
+        this.entry.is_bookmarked = result.bookmarked;
+        clearResumedTask();
+        notifySuccess({ title: '已收藏词条' });
+      } catch (error) {
+        if (!stillCurrent() || returnFromUnavailable(error.statusCode)) return;
+        this.bookmarkRetry = true;
+      } finally {
+        this.bookmarkBusy = false;
+      }
     },
     async toggleBookmark() {
+      if (this.bookmarkBusy) return;
       if (!requireAuth('bookmark_entry', { page: 'entry_detail', entryId: this.id })) return;
+      if (this.bookmarkRetry) {
+        this.bookmarkRetry = false;
+        await this.resumeBookmark();
+        return;
+      }
       const action = this.entry.is_bookmarked ? unbookmarkEntry : bookmarkEntry;
-      const result = await action(this.id);
-      this.entry.is_bookmarked = result.bookmarked;
-      notifySuccess({ title: result.bookmarked ? '已收藏词条' : '已取消收藏' });
+      this.bookmarkBusy = true;
+      try {
+        const result = await action(this.id);
+        this.entry.is_bookmarked = result.bookmarked;
+        notifySuccess({ title: result.bookmarked ? '已收藏词条' : '已取消收藏' });
+      } finally {
+        this.bookmarkBusy = false;
+      }
     },
     openPinyinGuide(dialect) {
       openPage(ROUTES.localTools, { dialect, tool: 'pinyin' });

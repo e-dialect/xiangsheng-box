@@ -82,6 +82,7 @@ test('profile setting cells preserve routes, pickers, and long values', async ({
           email: 'long-address-for-layout-regression@example.com',
           telephone: '13900000001',
           birthday: '1991-02-03',
+          has_password: true,
           primary_dialect: {
             id: 3,
             name: '莆仙方言',

@@ -160,6 +160,7 @@
       <DiscussionThread
         v-if="!recording.media_id || recording.visibility"
         :key="id"
+        :page-active="discussionActive"
         :target-id="id"
         :anchor-comment-id="anchorCommentId"
         :anchor-root-id="anchorRootId"
@@ -191,6 +192,7 @@ import {
 import {
   goEntryDetail, goRecord,
 } from '@/services/navigation';
+import { returnFromUnavailable } from '@/services/authJourney';
 import { requireAuth } from '@/services/authGuard';
 import { chooseAudioFile, uploadFile } from '@/services/file';
 import { confirm, notify } from '@/services/feedback';
@@ -222,6 +224,7 @@ export default {
     id: null,
     anchorCommentId: null,
     anchorRootId: null,
+    discussionActive: false,
     recording: null,
     loading: true,
     error: '',
@@ -289,10 +292,12 @@ export default {
     this.anchorRootId = Number(options.root) || this.anchorCommentId;
   },
   onShow() {
+    this.discussionActive = true;
     syncContentShareMenu(this, false);
     this.load();
   },
   onHide() {
+    this.discussionActive = false;
     this.$refs.player?.stopPlayback?.();
     stopAudio();
   },
@@ -358,7 +363,7 @@ export default {
       } catch (error) {
         if (version !== this.loadVersion) return;
         this.recording = null;
-        this.error = '录音不存在、未公开或暂时无法读取';
+        if (!returnFromUnavailable(error.statusCode)) this.error = '录音不存在、未公开或暂时无法读取';
       } finally {
         if (version === this.loadVersion) this.loading = false;
       }

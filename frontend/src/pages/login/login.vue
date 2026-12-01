@@ -2,11 +2,32 @@
   <PageShell
     title="登录"
     content-class="auth-page"
+    intercept-back
+    @back="cancelLogin"
   >
     <AuthJourney
+      v-if="profilePending"
+      title="暂时无法读取账号资料"
+      lead="已验证身份。重新加载后可以继续刚才的操作。"
+    >
+      <BaseButton
+        block
+        text="重新加载"
+        :loading="submitting"
+        @click="retryProfile"
+      />
+      <BaseButton
+        block
+        variant="ghost"
+        text="退出账号，返回浏览"
+        @click="cancelLogin"
+      />
+    </AuthJourney>
+    <AuthJourney
+      v-else
       eyebrow="乡声通行证"
       title="回来听一听乡音"
-      lead="登录不是门槛，而是为了把你的录音、收藏和贡献履历好好保存下来。"
+      lead="使用用户名和密码登录。注册或找回密码时，验证码会发到绑定的邮箱。"
     >
       <template
         v-if="intentText"
@@ -24,13 +45,14 @@
 
       <!-- #ifdef MP-WEIXIN -->
       <view
-        v-if="wechatLoginAvailable"
+        v-if="wechatLoginAvailable && !bindingWechat"
         class="login-choice"
       >
         <BaseButton
           v-if="!accountLoginSelected"
           block
           text="微信一键登录"
+          :loading="submitting"
           @click="startWechatLogin"
         />
         <BaseButton
@@ -44,14 +66,17 @@
 
       <!-- #ifdef H5 || APP-PLUS -->
       <WechatBridgeLogin
+        v-if="!bindingWechat"
         ref="wechatBridge"
         :disabled="submitting"
         @cancel="cancelBridgeLogin"
+        @profile-pending="onProfilePending"
+        @profile-retry="onProfileRetry"
       />
       <!-- #endif -->
 
       <t-tabs
-        v-if="phoneCodeLoginEnabled"
+        v-if="phoneCodeLoginEnabled && !bindingWechat"
         :value="loginMode"
         class="login-tabs"
         :class="{ 'login-alternative--hidden': !showLoginAlternatives }"
@@ -68,7 +93,7 @@
       </t-tabs>
 
       <view
-        v-if="phoneCodeLoginEnabled && loginMode === 'phone'"
+        v-if="phoneCodeLoginEnabled && !bindingWechat && loginMode === 'phone'"
         class="login-form phone-form"
         :class="{ 'login-alternative--hidden': !showLoginAlternatives }"
       >
@@ -133,7 +158,7 @@
         <BaseField
           v-model="username"
           name="username"
-          label="账号"
+          label="用户名"
           placeholder="请输入用户名"
           required
           :error="errors.username"
@@ -191,6 +216,7 @@
               忘记密码
             </t-button>
             <t-button
+              v-if="!bindingWechat"
               class="login-link"
               theme="default"
               variant="text"
@@ -205,7 +231,7 @@
             </t-button>
             <!-- #ifdef MP-WEIXIN -->
             <t-button
-              v-show="wechatLoginAvailable"
+              v-if="wechatLoginAvailable && !bindingWechat"
               class="login-link"
               theme="default"
               variant="text"
@@ -237,13 +263,20 @@ import WechatBridgeLogin from '@/pages/login/components/WechatBridgeLogin.vue';
 import PageShell from '@/components/PageShell.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';
-import { actionLabel, peekInterceptIntent } from '@/services/authGuard';
+import {
+  actionLabel, clearInterceptIntent, keepCancelledEditor, peekInterceptIntent,
+} from '@/services/authGuard';
 import { cancelLogin, canReturnToGuestPage, guestReturnDestination } from '@/services/authJourney';
 import { CAPABILITIES, isCapabilityEnabled } from '@/services/capabilities';
-import { mpLogin, normalLogin } from '@/services/login';
-import { loginWithPhone, requestPhoneCode } from '@/services/phoneAuth';
+import {
+  mpLogin, normalLogin, pendingLoginProfileKey, retryLoginProfile,
+} from '@/services/login';
 import { toForgetPage, toRegisterPage, toWechatRegisterPage } from '@/routers/login';
 import { applyFieldErrors, readableErrorMessage } from '@/utils/apiError';
+import { loginWithPhone, requestPhoneCode } from '@/services/phoneAuth';
+import { ROUTES } from '@/services/navigation';
+import { prepareGuestBack, takeRecoveredUsername } from './formNavigation';
+import profileRecovery from './mixin/profileRecovery';
 
 const PHONE_CODE_LOGIN_ENABLED = import.meta.env.VITE_PHONE_CODE_LOGIN_ENABLED === 'true';
 
@@ -261,6 +294,7 @@ export default {
     TTabs,
     TButton,
   },
+  mixins: [profileRecovery],
   data() {
     return {
       wechatLoginAvailable: isCapabilityEnabled(CAPABILITIES.WECHAT_AUTH),
@@ -280,6 +314,9 @@ export default {
       countdownTimer: null,
       sendingCode: false,
       submitting: false,
+      cancelling: false,
+      loginGeneration: 0,
+      profilePending: false,
       errors: {
         phone: '',
         code: '',
@@ -289,8 +326,11 @@ export default {
     };
   },
   computed: {
+    bindingWechat() {
+      return this.intent?.action === 'wechat_bind';
+    },
     showLoginAlternatives() {
-      return !this.wechatLoginAvailable || this.accountLoginSelected;
+      return this.bindingWechat || !this.wechatLoginAvailable || this.accountLoginSelected;
     },
     registrationLabel() {
       return this.wechatLoginAvailable ? '邮箱注册' : '用户注册';
@@ -300,6 +340,8 @@ export default {
     },
     intentText() {
       if (!this.intent) return '';
+      if (this.bindingWechat) return '请先验证已有账号，再将当前微信绑定到这份档案。';
+      if (this.intent.action === 'bookmark_entry') return '登录后将这个词条加入收藏。';
       if (this.intentVoluntary) return '验证身份后返回「我的」。';
       return `你刚才想${actionLabel(this.intent.action)}，验证身份后会回到原来的位置。`;
     },
@@ -308,32 +350,96 @@ export default {
         ? '暂不登录，返回浏览' : '暂不登录，先去查词';
     },
   },
-  onLoad() {
+  onLoad(query = {}) {
     this.intent = peekInterceptIntent();
+    this.profilePending = this.claimProfileRetry(query);
+    if (this.bindingWechat) this.openAccountLogin();
+  },
+  onReady() {
+    if (canReturnToGuestPage()) return;
+    const destination = guestReturnDestination(this.intent);
+    this.removeGuestBack = prepareGuestBack(destination?.url || ROUTES.search, this.cancelLogin);
   },
   onShow() {
+    if (this.profilePending && this.profileKey !== pendingLoginProfileKey()) {
+      this.profilePending = false;
+    }
     this.wechatLoginAvailable = isCapabilityEnabled(CAPABILITIES.WECHAT_AUTH);
+    const recovered = takeRecoveredUsername();
+    if (recovered) {
+      this.username = recovered;
+      this.password = '';
+      this.openAccountLogin();
+    }
+  },
+  onBackPress(event) {
+    if (event?.from === 'navigateBack') return false;
+    this.cancelLogin();
+    return true;
+  },
+  onHide() {
+    this.loginGeneration += 1;
   },
   onUnload() {
+    this.loginGeneration += 1;
+    this.removeGuestBack?.();
     this.clearCountdown();
+    // Browser/native back can pop this page without calling onBackPress.
+    if (!this.cancelling) this.cancelOwnedProfile();
+    if (!this.intent || this.cancelling || uni.getStorageSync('token')) return;
+    const current = peekInterceptIntent();
+    if (current?.action === this.intent.action && current.createdAt === this.intent.createdAt) {
+      if (current.ownerId) keepCancelledEditor(current);
+      clearInterceptIntent();
+    }
   },
   methods: {
+    async retryProfile() {
+      if (this.submitting) return;
+      if (!this.profileKey || this.profileKey !== pendingLoginProfileKey()) {
+        this.profilePending = false;
+        return;
+      }
+      this.submitting = true;
+      try {
+        await retryLoginProfile(this.profileKey);
+      } finally {
+        this.submitting = false;
+        this.profilePending = this.profileKey === pendingLoginProfileKey();
+      }
+    },
     cancelLogin() {
+      if (this.cancelling) return;
+      this.loginGeneration += 1;
+      this.cancelling = true;
       const bridge = this.$refs.wechatBridge;
       const intent = bridge?.attempt?.intent;
       bridge?.cancel();
-      cancelLogin(intent);
+      this.cancelOwnedProfile();
+      cancelLogin(intent === undefined ? this.intent : intent);
     },
     cancelBridgeLogin(intent) {
+      this.cancelling = true;
       cancelLogin(intent);
     },
-    startWechatLogin() {
+    async startWechatLogin() {
+      if (this.submitting) return;
       this.wechatLoginAvailable = isCapabilityEnabled(CAPABILITIES.WECHAT_AUTH);
       if (!this.wechatLoginAvailable) {
         this.openAccountLogin();
         return;
       }
-      mpLogin(this.openAccountLogin);
+      this.submitting = true;
+      try {
+        const generation = this.loginGeneration;
+        await mpLogin(this.openAccountLogin, {
+          isCurrent: () => generation === this.loginGeneration,
+          onProfilePending: this.onProfilePending,
+          onProfileRetry: this.onProfileRetry,
+        });
+      } finally {
+        this.submitting = false;
+      }
     },
     openAccountLogin() {
       this.changeMode('password');
@@ -378,7 +484,7 @@ export default {
       }, 1000);
     },
     async sendPhoneCode() {
-      if (!this.phoneCodeLoginEnabled) return;
+      if (!this.phoneCodeLoginEnabled || this.bindingWechat) return;
       if (this.countdown > 0 || this.sendingCode) return;
       const phone = String(this.phone || '').trim();
       this.errors.phone = phone ? '' : '请输入手机号';
@@ -396,7 +502,7 @@ export default {
       }
     },
     async phoneLogin() {
-      if (!this.phoneCodeLoginEnabled) return;
+      if (!this.phoneCodeLoginEnabled || this.bindingWechat) return;
       const phone = String(this.phone || '').trim();
       const code = String(this.code || '').trim();
       this.errors.phone = phone ? '' : '请输入手机号';
@@ -415,6 +521,7 @@ export default {
       }
     },
     async passwordLogin() {
+      if (this.submitting) return;
       const username = String(this.username || '').trim();
       const { password } = this;
       this.errors.username = username ? '' : '请输入用户名';
@@ -423,7 +530,12 @@ export default {
       this.$refs.wechatBridge?.cancel();
       this.submitting = true;
       try {
-        await normalLogin(username, password);
+        const generation = this.loginGeneration;
+        await normalLogin(username, password, {
+          isCurrent: () => generation === this.loginGeneration,
+          onProfilePending: this.onProfilePending,
+          onProfileRetry: this.onProfileRetry,
+        });
       } finally {
         this.submitting = false;
       }

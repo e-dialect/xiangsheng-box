@@ -135,6 +135,7 @@ import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
 import PageShell from '@/components/PageShell.vue';
+import { returnFromUnavailable } from '@/services/authJourney';
 import { requireAuth } from '@/services/authGuard';
 import { goEntryDetail, goRecord } from '@/services/navigation';
 import {
@@ -212,7 +213,7 @@ export default {
         await this.loadRecordings();
       } catch (error) {
         if (this.disposed || account !== membershipSession()) return;
-        this.error = error.message || '方言圈加载失败';
+        if (!returnFromUnavailable(error.statusCode)) this.error = error.message || '方言圈加载失败';
       } finally {
         if (!this.disposed && account === membershipSession()) this.loadingCircle = false;
       }
@@ -272,14 +273,16 @@ export default {
         circleId: this.circle.id,
         dialectId: this.circle.dialect.id,
       })) return;
-      goRecord({ dialect_id: this.circle.dialect.id });
+      goRecord({ dialect_id: this.circle.dialect.id, circle_id: this.circle.id });
     },
     goEntryDetail,
     continueChain(entryId) {
       if (!requireAuth('record_recording', {
-        page: 'circle_detail', entryId, dialectId: this.circle.dialect.id,
+        page: 'circle_detail', circleId: this.circle.id, entryId, dialectId: this.circle.dialect.id,
       })) return;
-      goRecord({ entry_id: entryId, dialect_id: this.circle.dialect.id });
+      goRecord({
+        entry_id: entryId, dialect_id: this.circle.dialect.id, circle_id: this.circle.id,
+      });
     },
   },
 };

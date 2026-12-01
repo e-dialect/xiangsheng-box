@@ -63,6 +63,7 @@ describe('simple TDesign page migrations', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     global.uni = {
+      getStorageSync: vi.fn((key) => ({ token: 'test-session', id: 7 })[key]),
       navigateBack: vi.fn(),
       showToast: vi.fn(),
     };

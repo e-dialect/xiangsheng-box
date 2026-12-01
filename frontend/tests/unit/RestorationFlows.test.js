@@ -12,6 +12,7 @@ import { suggestEntries } from '@/services/entrySearchAssist';
 import { createComment, listComments } from '@/services/recordingSocial';
 
 vi.mock('@/services/recordingDrafts', () => ({
+  createRecordingDraftId: vi.fn(() => 'reserved-draft'),
   draftOwner: vi.fn(() => 'user:1'), saveRecordingDraft: vi.fn(), restoreRecordingDraft: vi.fn(), deleteRecordingDraft: vi.fn(),
 }));
 vi.mock('@/services/collections', () => ({
@@ -35,7 +36,11 @@ vi.mock('@/services/entrySearchAssist', () => ({
 vi.mock('@/services/recordingSocial', () => ({
   likeRecording: vi.fn(), listComments: vi.fn(), createComment: vi.fn(), deleteComment: vi.fn(), likeComment: vi.fn(), commentRequestId: vi.fn(() => 'same-request'),
 }));
-vi.mock('@/services/authGuard', () => ({ requireAuth: vi.fn(() => true) }));
+vi.mock('@/services/authGuard', () => ({
+  requireAuth: vi.fn(() => true),
+  registerAuthEditor: vi.fn(() => () => {}),
+  takeResumedEditor: vi.fn(() => null),
+}));
 vi.mock('@/services/feedback', () => ({ notify: vi.fn(), confirm: vi.fn(async () => true) }));
 vi.mock('@/services/navigation', async (importOriginal) => ({
   ...await importOriginal(), goRecordingDrafts: vi.fn(),
@@ -45,6 +50,21 @@ const context = (component, extra = {}) => ({
 });
 beforeEach(() => { vi.clearAllMocks(); });
 describe('restored journeys', () => {
+  it('preserves an orphaned reply and requires an explicit choice to edit it as a new comment', async () => {
+    const detail = context(Detail, { targetId: 21, targetType: 'entry' });
+    const saved = {
+      entryId: 21, editor: 'discussion', parentId: 3, replyToId: 4, body: '我的原话',
+    };
+    listComments.mockResolvedValue({ results: [], next: null });
+    await detail.restoreDiscussion(saved);
+    expect(detail.unavailableReply).toEqual(saved);
+    expect(detail.form.body).toBe('');
+    expect(detail.sheet.visible).toBe(false);
+    detail.editAsNewComment();
+    expect(detail.form.body).toBe('我的原话');
+    expect(detail.unavailableReply).toBeNull();
+    expect(createComment).not.toHaveBeenCalled();
+  });
   it('retries with the saved native path after draft index persistence fails', async () => {
     const error = Object.assign(new Error('草稿空间不足'), { persistedAudio: { path: 'wxfile://saved', persisted: true, mediaId: 'a' } });
     saveRecordingDraft.mockRejectedValueOnce(error);

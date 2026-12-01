@@ -53,6 +53,15 @@ describe('dialect onboarding service', () => {
     });
   });
 
+  it.each(['launch', 'mounted'])('preserves a WeChat confirmation request during %s', (stage) => {
+    const path = 'pages/login/wechat-confirm';
+    globalThis.getCurrentPages.mockReturnValue(stage === 'launch' ? [] : [{ route: path }]);
+    expect(ensureDialectOnboarding(
+      { primary_dialect: null }, 'missing_dialect', stage === 'launch' ? path : '',
+    )).toBe(false);
+    expect(uni.reLaunch).not.toHaveBeenCalled();
+  });
+
   it('loads one real public recording from the selected dialect subtree', async () => {
     listRecordings.mockResolvedValue({ results: [{ id: 8, audio_url: 'voice.mp3' }] });
 

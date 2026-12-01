@@ -237,7 +237,9 @@ import BaseLoading from '@/components/BaseLoading.vue';
 import PageShell from '@/components/PageShell.vue';
 import SectionBlock from '@/components/SectionBlock.vue';
 import { notifyError, notifySuccess } from '@/services/feedback';
-import { contentFeedbackDraft } from '@/services/contentFeedback';
+import { registerAuthEditor, requireAuth, takeResumedEditor } from '@/services/authGuard';
+import { returnFromUnavailable } from '@/services/authJourney';
+import { contentFeedbackDraft, contentFeedbackParams } from '@/services/contentFeedback';
 import { postMail } from '@/services/mail';
 import { openPage, ROUTES } from '@/services/navigation';
 import { searchUsers } from '@/services/user';
@@ -289,6 +291,8 @@ export default {
       recipientSearchStatus: 'idle',
       recipientSearchRun: 0,
       recipientResolving: false,
+      feedbackTarget: null,
+      editorOwner: null,
       rules: {
         title: [
           { required: true, message: '请输入消息标题' },
@@ -319,19 +323,63 @@ export default {
       return this.recipientInitialFor(this.selectedRecipient);
     },
   },
-  onLoad(options = {}) {
-    this.applyRecipient(options.id ?? options.recipient);
+  async onLoad(options = {}) {
+    const userId = options.id ?? options.recipient;
     const feedbackDraft = contentFeedbackDraft(options);
+    this.feedbackTarget = feedbackDraft
+      && contentFeedbackParams(options.object_type, options.object_id);
+    const action = feedbackDraft ? 'content_feedback' : 'dm';
+    const context = this.feedbackTarget || { page: 'mail_send', ...(userId ? { userId } : {}) };
+    if (!requireAuth(action, context)) return;
+    this.editorOwner = String(uni.getStorageSync('id') || '');
+    const match = this.feedbackTarget
+      ? { object_type: options.object_type, object_id: options.object_id }
+      : { page: 'mail_send', userId: userId || '' };
+    const resolving = this.applyRecipient(userId);
     if (feedbackDraft) {
       Object.assign(this.Notification, feedbackDraft);
-      return;
+    } else {
+      if (options.title) this.Notification.title = decodeURIComponent(options.title);
+      if (options.content) this.Notification.content = decodeURIComponent(options.content);
     }
-    if (options.title) this.Notification.title = decodeURIComponent(options.title);
-    if (options.content) {
-      this.Notification.content = decodeURIComponent(options.content);
+    await resolving;
+    if (this.editorOwner !== String(uni.getStorageSync('id') || '')) return;
+    const restored = takeResumedEditor(action, { ...match, editor: 'mail' });
+    if (restored && typeof restored.content === 'string') {
+      this.Notification.title = restored.title || '';
+      this.Notification.content = restored.content;
     }
   },
+  onShow() {
+    const owner = String(uni.getStorageSync('id') || '');
+    if (owner !== this.editorOwner) {
+      this.Notification = blankNotification();
+      this.clearRecipientSelection();
+      this.feedbackTarget = null;
+      this.editorOwner = owner;
+    }
+    this.disposeAuthEditor?.();
+    this.disposeAuthEditor = registerAuthEditor(() => (
+      String(uni.getStorageSync('id') || '') === this.editorOwner ? this.mailEditor() : null
+    ));
+  },
+  onHide() { this.disposeAuthEditor?.(); },
+  onUnload() { this.disposeAuthEditor?.(); },
   methods: {
+    mailEditor() {
+      const target = this.recipientId === '-1' && this.feedbackTarget;
+      return {
+        action: target ? 'content_feedback' : 'dm',
+        context: {
+          page: 'mail_send',
+          editor: 'mail',
+          ...(target || {}),
+          ...(this.recipientId ? { userId: this.recipientId } : {}),
+          title: this.Notification.title,
+          content: this.Notification.content,
+        },
+      };
+    },
     applyRecipient(id) {
       if (id === undefined || id === null || id === '') return Promise.resolve();
       const recipient = String(id).trim();
@@ -351,10 +399,14 @@ export default {
         const users = await searchUsers(id, 8);
         if (run !== this.recipientSearchRun) return;
         const recipient = users.find((user) => String(user.id) === String(id));
-        if (!recipient) throw new Error('missing recipient');
+        if (!recipient) {
+          if (returnFromUnavailable(404)) return;
+          throw new Error('missing recipient');
+        }
         this.selectRecipient(recipient);
-      } catch (_error) {
+      } catch (error) {
         if (run !== this.recipientSearchRun) return;
+        if (returnFromUnavailable(error?.statusCode)) return;
         this.recipientQuery = String(id);
         this.recipientError = '无法确认链接中的收件人，请重新搜索。';
       } finally {
@@ -458,14 +510,26 @@ export default {
     },
     async sendEmail() {
       if (this.submitting) return;
+      const owner = String(uni.getStorageSync('id') || '');
+      if (this.editorOwner !== null && owner !== this.editorOwner) {
+        this.Notification = blankNotification();
+        this.clearRecipientSelection();
+        this.editorOwner = owner;
+        notifyError(null, '账号已切换，请重新填写');
+        return;
+      }
+      const { action, context } = this.mailEditor();
+      if (!requireAuth(action, context)) return;
       const hasRecipient = Boolean(this.selectedRecipient);
       this.recipientError = hasRecipient ? '' : '请先搜索并选择收件人。';
       const valid = await this.$refs.form.validate();
-      if (!hasRecipient || valid !== true) return;
+      if (!hasRecipient || valid !== true || this.submitting
+        || owner !== String(uni.getStorageSync('id') || '')) return;
 
       this.submitting = true;
       try {
         await postMail(this.payload(), true);
+        if (owner !== String(uni.getStorageSync('id') || '')) return;
         notifySuccess('消息发送成功');
         const recipient = this.selectedRecipient;
         this.Notification = blankNotification();
@@ -473,6 +537,7 @@ export default {
         this.fieldErrors = {};
         setTimeout(() => openPage(ROUTES.mails, {}, { replace: true }), 500);
       } catch (error) {
+        if (returnFromUnavailable(error?.statusCode)) return;
         const errors = mailApiErrors(error);
         this.recipientError = errors.recipients || '';
         delete errors.recipients;

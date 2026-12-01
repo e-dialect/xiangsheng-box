@@ -101,7 +101,6 @@ const USER = {
   telephone: '13900000001',
   birthday: '1991-02-03',
   wechat: false,
-  has_usable_password: true,
   primary_dialect: DIALECTS[1],
   followed_dialects: [DIALECTS[1]],
   follower_count: 18,
@@ -110,7 +109,7 @@ const USER = {
 };
 
 const USER_RESPONSE = {
-  user: USER,
+  user: { ...USER, has_password: true },
   contribution: {
     recordings: 12,
     recordings_total: 12,

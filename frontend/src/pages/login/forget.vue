@@ -1,7 +1,7 @@
 <template>
   <PageShell
     title="忘记密码"
-    :show-back="true"
+    :back-fallback="loginRoute"
     content-class="auth-page"
   >
     <AuthJourney
@@ -133,6 +133,8 @@ import {
 } from '@/services/user';
 import { notify, notifySuccess } from '@/services/feedback';
 import { applyFieldErrors, readableErrorMessage } from '@/utils/apiError';
+import { goBack, openPage, ROUTES } from '@/services/navigation';
+import { openSecondStep, previousForm, returnAfterPasswordReset } from './formNavigation';
 import getCodeMixin from './mixin/getCodeMixin';
 
 export default {
@@ -143,6 +145,7 @@ export default {
   mixins: [getCodeMixin],
   data() {
     return {
+      loginRoute: ROUTES.login,
       username: '',
       emailMasked: '',
       steps: 0,
@@ -150,6 +153,7 @@ export default {
       repeatedPassword: '',
       code: '',
       checking: false,
+      formGeneration: 0,
       submitting: false,
       errors: {
         username: '',
@@ -159,8 +163,26 @@ export default {
       },
     };
   },
-  onLoad(query) {
-    this.username = String(query?.username || '').trim();
+  onLoad(query = {}) {
+    if (String(query.step) === '2') {
+      const first = previousForm(ROUTES.loginForget);
+      if (!first?.username || !first.emailMasked) {
+        openPage(ROUTES.loginForget, {}, { replace: true });
+        return;
+      }
+      this.username = first.username;
+      this.emailMasked = first.emailMasked;
+      this.steps = 1;
+      this.shareCodeRequests(first);
+    } else {
+      this.username = String(query.username || previousForm(ROUTES.login)?.username || '').trim();
+    }
+  },
+  onHide() {
+    this.formGeneration += 1;
+  },
+  onUnload() {
+    this.formGeneration += 1;
   },
   computed: {
     codeDestination() {
@@ -176,14 +198,7 @@ export default {
   },
   methods: {
     returnToAccountStep() {
-      this.steps = 0;
-      this.emailMasked = '';
-      this.password = '';
-      this.repeatedPassword = '';
-      this.code = '';
-      this.errors.password = '';
-      this.errors.repeatedPassword = '';
-      this.errors.code = '';
+      goBack(ROUTES.loginForget);
     },
     clearFieldError(field) {
       this.errors[field] = '';
@@ -195,14 +210,15 @@ export default {
       if (this.errors.username) return;
 
       this.checking = true;
+      const generation = this.formGeneration;
       try {
         const res = await getEmailByUsername(username);
-        if (this.username.trim() !== username) return;
+        if (generation !== this.formGeneration || this.username.trim() !== username) return;
         this.username = username;
         this.emailMasked = res.email_masked;
-        this.steps = 1;
+        openSecondStep(ROUTES.loginForget);
       } catch (error) {
-        if (this.username.trim() !== username) return;
+        if (generation !== this.formGeneration || this.username.trim() !== username) return;
         if (!applyFieldErrors(this.errors, error, ['username'])) {
           const title = readableErrorMessage(error, {
             404: '没有找到该账号',
@@ -229,6 +245,7 @@ export default {
       );
     },
     async reset() {
+      if (this.submitting) return;
       const password = String(this.password || '');
       const repeatedPassword = String(this.repeatedPassword || '');
       const code = String(this.code || '').trim();
@@ -248,11 +265,14 @@ export default {
       }
 
       this.submitting = true;
+      const generation = this.formGeneration;
       try {
         await resetPassword(this.username, password, code);
+        if (generation !== this.formGeneration) return;
         uni.showToast({ title: '重置成功', icon: 'success', duration: 2000 });
-        uni.navigateBack({ delta: 1 });
+        returnAfterPasswordReset(this.username);
       } catch (error) {
+        if (generation !== this.formGeneration) return;
         if (!applyFieldErrors(this.errors, error, ['password', 'code'])) {
           uni.showToast({ title: readableErrorMessage(error) || '重置失败', icon: 'none' });
         }

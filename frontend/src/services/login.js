@@ -3,6 +3,10 @@ import { toLoginPage } from '@/routers/login';
 import {
   clearInterceptIntent,
   peekInterceptIntent,
+  saveInterceptIntent,
+  stageResumedTask,
+  keepCancelledEditor,
+  currentEditorIntent,
 } from '@/services/authGuard';
 import {
   AUTH_DESTINATION_KINDS,
@@ -13,47 +17,58 @@ import {
   ONBOARDING_REASONS,
   toDialectOnboarding,
 } from '@/services/dialectOnboarding';
-import { openPage } from '@/services/navigation';
+import { readTrail, returnToTask } from '@/services/authOrigin';
+import { goSearch, openPage, ROUTES } from '@/services/navigation';
+import { isWechatMiniProgram } from '@/services/platform';
+import { hydrateAppSessionFromStorage } from '@/services/session';
+import { getWechatCode } from '@/services/wechatBridge';
 import { endGuestDraftSession } from '@/services/recordingDrafts';
 import { afterThemeLogin, afterThemeLogout } from '@/services/themeApi';
 import rawRequest from '../utils/rawRequest';
 
-export function resumeInterruptedPageAfterLogin() {
-  const pages = getCurrentPages();
-  const previousPage = pages.length > 1 ? pages[pages.length - 2] : null;
-  const previousRoute = previousPage ? previousPage.route : '';
-  const interruptedIntent = peekInterceptIntent();
-  const destination = resolveAuthDestination(interruptedIntent);
-
-  if (destination.kind === AUTH_DESTINATION_KINDS.DEFAULT) return false;
-
+export function resumeInterruptedPageAfterLogin(userId = uni.getStorageSync('id')) {
+  const intent = peekInterceptIntent();
+  if (!intent) return false;
+  const destination = resolveAuthDestination(intent);
   clearInterceptIntent();
-  if (destination.kind === AUTH_DESTINATION_KINDS.URL) {
-    const normalizedPreviousRoute = String(previousRoute || '').replace(/^\//, '');
-    const destinationHasState = destination.url !== `/${destination.route}`;
-    // 同页受保护动作仍要携带恢复参数重新进入，否则 navigateBack 会悄悄丢掉动作。
-    if (normalizedPreviousRoute === destination.route && !destinationHasState) {
-      uni.navigateBack({ delta: 1 });
-    } else {
-      openPage(destination.url, {}, { replace: true });
-    }
+  if (intent.ownerId && String(intent.ownerId) !== String(userId)) {
+    keepCancelledEditor(intent);
+    goSearch({ reset: true });
     return true;
   }
-
-  toIndexPage(true);
+  if (destination.kind === AUTH_DESTINATION_KINDS.URL) {
+    if (intent.action === 'wechat_bind' && !intent.context.requestId && intent.context.returnIntent) {
+      saveInterceptIntent(intent.context.returnIntent);
+    } else {
+      stageResumedTask(intent, userId);
+    }
+    const editor = intent.context.editor || ['dm', 'content_feedback', 'record_recording'].includes(intent.action);
+    returnToTask(destination, readTrail(intent), { reuse: !editor });
+  } else {
+    toIndexPage(true);
+  }
   return true;
 }
 
 /**
  * 加载用户信息到 app.globalData
  */
-export async function loadUserInfo() {
-  const id = uni.getStorageSync('id');
+export async function loadUserInfo(isCurrent = () => true) {
+  if (!isCurrent()) return null;
+  const id = hydrateAppSessionFromStorage();
   if (!id) {
     return null;
   }
   const app = getApp();
+  const token = uni.getStorageSync('token');
   return rawRequest.get(`/users/${id}`).then((res) => {
+    if (!isCurrent() || token !== uni.getStorageSync('token') || String(id) !== String(uni.getStorageSync('id'))) {
+      return null;
+    }
+    if (String(res?.user?.id) !== String(id) || typeof res?.user?.has_password !== 'boolean') {
+      // An expired bearer token can still read the public form of this profile.
+      throw Object.assign(new Error('登录已过期，请重新验证账号'), { statusCode: 401 });
+    }
     app.globalData.userInfo = res.user;
     app.globalData.contribution = res.contribution;
     app.globalData.id = res.user.id;
@@ -61,7 +76,54 @@ export async function loadUserInfo() {
   });
 }
 
+function expireSession(token, message, returnToLogin = false) {
+  if (uni.getStorageSync('token') !== token) return;
+  const editor = currentEditorIntent();
+  if (editor) saveInterceptIntent({ ...editor, ownerId: uni.getStorageSync('id') });
+  uni.removeStorageSync('token');
+  uni.removeStorageSync('id');
+  uni.removeStorageSync('auth_pending_profile');
+  hydrateAppSessionFromStorage();
+  afterThemeLogout();
+  if (editor || returnToLogin) toLoginPage();
+  uni.showToast({ title: message || '登录已过期，请重新登录', icon: 'error' });
+}
+
+export function pendingLoginProfileKey() {
+  const pending = uni.getStorageSync('auth_pending_profile');
+  if (!pending || !uni.getStorageSync('token') || pending.id !== String(uni.getStorageSync('id'))) return '';
+  return pending.key || `legacy:${pending.id}`;
+}
+
+export function pendingLoginProfile() {
+  return Boolean(pendingLoginProfileKey());
+}
+
+export async function retryLoginProfile(key = pendingLoginProfileKey()) {
+  const isCurrent = () => key && pendingLoginProfileKey() === key;
+  if (!isCurrent()) return false;
+  const pending = uni.getStorageSync('auth_pending_profile');
+  const token = uni.getStorageSync('token');
+  let user;
+  try {
+    user = await loadUserInfo(isCurrent);
+  } catch (error) {
+    if (isCurrent() && error.statusCode === 401) expireSession(token, error.message, true);
+    return false;
+  }
+  if (!user || !isCurrent() || pending.id !== String(user.id)) return false;
+  uni.removeStorageSync('auth_pending_profile');
+  if (needsDialectOnboarding(user)) {
+    const reason = pending.isNew ? ONBOARDING_REASONS.NEW_USER : ONBOARDING_REASONS.MISSING_DIALECT;
+    toDialectOnboarding(reason, true);
+  } else if (!resumeInterruptedPageAfterLogin(user.id)) {
+    toIndexPage(true);
+  }
+  return true;
+}
+
 export async function afterLogin(res, options = {}) {
+  if (options.isCurrent && !options.isCurrent()) return;
   uni.showToast({
     title: '登录成功',
     icon: 'success',
@@ -69,21 +131,20 @@ export async function afterLogin(res, options = {}) {
   endGuestDraftSession();
   uni.setStorageSync('token', res.token);
   uni.setStorageSync('id', res.id);
+  const key = globalThis.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  uni.setStorageSync('auth_pending_profile', { id: String(res.id), key, isNew: Boolean(options.isNew) });
+  hydrateAppSessionFromStorage();
+  options.onProfilePending?.(key);
+  const isCurrent = () => pendingLoginProfileKey() === key;
   try {
-    await afterThemeLogin(res.id);
+    await afterThemeLogin(res.id, isCurrent);
   } catch {
     // Theme merge is handled on theme-center; login must not fail.
   }
-  const user = await loadUserInfo();
-  if (needsDialectOnboarding(user)) {
-    const reason = options.isNew
-      ? ONBOARDING_REASONS.NEW_USER
-      : ONBOARDING_REASONS.MISSING_DIALECT;
-    toDialectOnboarding(reason, true);
-    return;
+  if (isCurrent() && !await retryLoginProfile(key) && isCurrent()) {
+    options.onProfileRetry?.(key);
+    openPage(ROUTES.login, { profile_retry: key }, { replace: true });
   }
-  if (resumeInterruptedPageAfterLogin(res.id)) return;
-  toIndexPage(true);
 }
 
 /**
@@ -101,98 +162,41 @@ function generateUsernameSuffix(length = 10) {
 /**
  * 使用微信 code 进行一键注册
  */
-async function registerWithWechatCode(code) {
-  // 用户无需设置密码；后端会创建不可用密码，仅保留微信登录能力。
-  const username = `wx_${generateUsernameSuffix()}`;
-
-  // 不再调用 uni.getUserProfile（小程序基础库限制），只提交必需字段
-  // 发送注册请求（仅必填项）
-  return rawRequest.post('/users/wechat/register', {
+export async function registerWithWechatCode(code, options = {}) {
+  const { isCurrent = () => true } = options;
+  if (!isCurrent()) return;
+  const res = await rawRequest.post('/users/wechat/register', {
     jscode: code,
-    username,
-  }, { auth: false })
-    .then(async (res) => {
-      await afterLogin(res, { isNew: true });
-      return res;
-    })
-    .catch((err) => {
-      // 不在此处直接弹窗，保留原行为：提示给用户
-      uni.showToast({
-        title: err.message || '注册失败',
-        icon: 'none',
-      });
-      throw err;
-    });
+    username: `wx_${generateUsernameSuffix()}`,
+  }, { auth: false });
+  if (isCurrent()) await afterLogin(res, { ...options, isNew: true });
 }
 
-export async function mpLogin(onFallback = toLoginPage) {
-  // #ifdef H5
-  onFallback();
-  // #endif
-
-  // #ifndef H5
-  uni.login({
-    // 尝试调用登录接口成功
-    success: (res) => {
-      // 如果没有获取到微信的 code 直接使用普通登录
-      if (!res.code) {
-        onFallback();
-        return;
-      }
-      // 尝试进行微信登录
-      rawRequest.post(
-        '/login/wechat',
-        {
-          jscode: res.code,
-        },
-        { auth: false },
-      )
-        .then(async (res2) => {
-          await afterLogin(res2);
-        })
-        .catch((err) => {
-          switch (err.statusCode) {
-            case 404:
-              uni.showModal({
-                content: '当前微信未绑定账号，是否一键注册？',
-                success(modalRes) {
-                  if (modalRes.confirm) {
-                    // jscode 是一次性凭证，之前用于登录尝试已可能被后端消费，
-                    // 因此再次调用 uni.login() 获取新的 code 用于注册。
-                    uni.login({
-                      success: (res2) => {
-                        if (!res2.code) {
-                          uni.showToast({ title: '获取微信授权失败', icon: 'none' });
-                          return;
-                        }
-                        // 使用新的 code 进行注册
-                        registerWithWechatCode(res2.code);
-                      },
-                      fail() {
-                        uni.showToast({ title: '获取微信授权失败', icon: 'none' });
-                      },
-                    });
-                  } else {
-                    // 跳转到普通登录页面
-                    onFallback();
-                  }
-                },
-              });
-              break;
-            default:
-              uni.showToast({
-                title: err.message || '登录失败',
-              });
-          }
-        });
-    },
-    // 尝试调用登录接口失败
-    fail() {
-      // 跳转到账号密码登录页面
-      onFallback();
-    },
-  });
-  // #endif
+export async function mpLogin(onFallback = toLoginPage, options = {}) {
+  const { isCurrent = () => true } = options;
+  if (!isWechatMiniProgram()) {
+    if (isCurrent()) onFallback();
+    return;
+  }
+  let code;
+  try {
+    code = await getWechatCode();
+  } catch {
+    if (isCurrent()) onFallback();
+    return;
+  }
+  if (!isCurrent()) return;
+  try {
+    const result = await rawRequest.post('/login/wechat', { jscode: code }, { auth: false });
+    if (isCurrent()) await afterLogin(result, options);
+  } catch (error) {
+    if (!isCurrent()) return;
+    if (error.statusCode === 404 && (error.data?.reason === 'wechat_unbound' || error.message === '当前微信未绑定账号')) {
+      openPage(ROUTES.wechatConfirm, { native: 1 });
+      return;
+    }
+    uni.showToast({ title: error.message || '微信登录失败，请重试', icon: 'none' });
+  }
 }
 
 /**
@@ -220,9 +224,11 @@ export async function normalLogin(username, password, options = {}) {
       username,
       password,
     }, { auth: false });
+    if (options.isCurrent && !options.isCurrent()) return null;
     await afterLogin(res, options);
     return res;
   } catch (err) {
+    if (options.isCurrent && !options.isCurrent()) return null;
     switch (err.statusCode) {
       case 401:
         uni.showToast({
@@ -244,33 +250,23 @@ export async function normalLogin(username, password, options = {}) {
  * @returns {Promise<boolean>} 是否登录成功
  */
 export async function getLoginStatus() {
-  if (!uni.getStorageSync('token')) {
+  hydrateAppSessionFromStorage();
+  let token = uni.getStorageSync('token');
+  if (!token || pendingLoginProfile()) {
     return false;
   }
 
-  let flag = false;
-  await rawRequest.put('/login', {}).then(async (res) => {
+  try {
+    const res = await rawRequest.put('/login', {});
+    if (token !== uni.getStorageSync('token')) return false;
+    token = res.token;
     uni.setStorageSync('token', res.token);
     uni.setStorageSync('id', res.id);
-    await loadUserInfo();
-    flag = true;
-  }).catch((err) => {
-    switch (err.statusCode) {
-      case 401:
-        if (!uni.getStorageSync('token')) break;
-        uni.removeStorageSync('token');
-        uni.removeStorageSync('id');
-        afterThemeLogout();
-        uni.showToast({
-          title: err.message || '登录已过期，请重新登录',
-          icon: 'error',
-        });
-        break;
-      default:
-        break;
-    }
-  });
-  return flag;
+    return Boolean(await loadUserInfo());
+  } catch (error) {
+    if (error.statusCode === 401) expireSession(token, error.message);
+    return false;
+  }
 }
 
 export function getLoginStatusSync() {

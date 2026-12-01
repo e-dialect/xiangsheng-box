@@ -17,6 +17,7 @@ vi.mock('@/services/user', () => ({
 }));
 
 const { default: MailSendPage } = await import('@/pages/mails/send.vue');
+const { keepCancelledEditor } = await import('@/services/authGuard');
 
 const recipient = {
   id: 9,
@@ -54,8 +55,29 @@ function mountPage() {
 describe('mail send recipient', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    const storage = new Map([['token', 'test-session'], ['id', 7]]);
+    global.uni = {
+      getStorageSync: (key) => storage.get(key),
+      setStorageSync: (key, value) => storage.set(key, value),
+      removeStorageSync: (key) => storage.delete(key),
+    };
     mocks.getUserInfo.mockResolvedValue({ user: recipient });
     mocks.searchUsers.mockResolvedValue([recipient]);
+  });
+
+  it('opens a blank message without consuming a private draft addressed to another user', async () => {
+    keepCancelledEditor({
+      ownerId: '7', action: 'dm', createdAt: Date.now(),
+      context: {
+        page: 'mail_send', editor: 'mail', userId: '9', title: '私信', content: '写给阿林',
+      },
+    });
+    const empty = mountPage();
+    await MailSendPage.onLoad.call(empty.vm, {});
+    expect(empty.vm.Notification).toEqual({ recipients: [''], title: '', content: '' });
+    const addressed = mountPage();
+    await MailSendPage.onLoad.call(addressed.vm, { id: '9' });
+    expect(addressed.vm.Notification).toEqual({ recipients: ['9'], title: '私信', content: '写给阿林' });
   });
 
   it('opens an editable administrator draft for a public object without sending it', () => {

@@ -1,8 +1,10 @@
 <template>
   <PageShell
     :title="pageTitle"
-    :show-back="false"
+    :show-back="step === 2"
+    intercept-back
     content-class="auth-page"
+    @back="previous"
   >
     <AuthJourney
       eyebrow="完善乡声身份"
@@ -148,7 +150,7 @@
             :disabled="saving"
             @click="finish"
           >
-            {{ saving ? '正在保存…' : '完成设置' }}
+            {{ saving ? '正在保存…' : completionLabel }}
           </BaseButton>
         </view>
       </template>
@@ -173,8 +175,9 @@ import BaseField from '@/components/BaseField.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import DialectSelector from '@/components/DialectSelector.vue';
-import { goLogin, goSearch } from '@/services/navigation';
-import { toFollowRecommendations } from '@/routers/user';
+import { goHome, goLogin, goSearch } from '@/services/navigation';
+import { peekInterceptIntent } from '@/services/authGuard';
+import { cancelLogin } from '@/services/authJourney';
 import {
   loadDialectSample,
   normalizeOnboardingReason,
@@ -201,6 +204,7 @@ export default {
       dialectPickerOpen: false,
       error: '',
       loadingDialects: true,
+      loginAction: null,
       loadingSample: false,
       nickname: user.nickname || user.username || '',
       reason: ONBOARDING_REASONS.MISSING_DIALECT,
@@ -216,6 +220,9 @@ export default {
     };
   },
   computed: {
+    completionLabel() {
+      return this.loginAction === 'bookmark_entry' ? '保存并收藏词条' : '完成设置';
+    },
     isNewUser() {
       return this.reason === ONBOARDING_REASONS.NEW_USER;
     },
@@ -292,14 +299,18 @@ export default {
   },
   async onLoad(options = {}) {
     this.reason = normalizeOnboardingReason(options.reason);
+    this.loginAction = peekInterceptIntent()?.action;
     if (!this.userId) {
       goLogin({}, { reset: true });
       return;
     }
     await this.loadDialects();
   },
-  onBackPress() {
-    uni.showToast({ title: '请先完成主方言设置，或退出账号', icon: 'none' });
+  onBackPress(event) {
+    if (event?.from === 'navigateBack') return false;
+    if (this.saving) return true;
+    if (this.step === 2) this.previous();
+    else uni.showToast({ title: '请先完成主方言设置，或退出账号', icon: 'none' });
     return true;
   },
   methods: {
@@ -326,6 +337,7 @@ export default {
       this.step = 2;
     },
     previous() {
+      if (this.saving) return;
       this.stopSample();
       this.step = 1;
     },
@@ -421,7 +433,7 @@ export default {
         });
         if (!user || generation !== this.saveGeneration || !this.pageActive) return;
         uni.showToast({ title: '方言身份已设置', icon: 'success' });
-        if (!resumeInterruptedPageAfterLogin(this.userId)) toFollowRecommendations(true);
+        if (!resumeInterruptedPageAfterLogin(this.userId)) goHome(true);
       } catch (error) {
         if (generation === this.saveGeneration && this.pageActive) {
           this.error = error.message || '暂时无法保存，请重试';
@@ -432,8 +444,10 @@ export default {
     },
     abandon() {
       this.leaveSample();
+      const intent = peekInterceptIntent();
       clearUserInfo();
-      goSearch({ reset: true });
+      if (intent) cancelLogin(intent);
+      else goSearch({ reset: true });
     },
   },
 };

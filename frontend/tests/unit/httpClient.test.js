@@ -22,6 +22,7 @@ function installUniMock() {
     setStorageSync: vi.fn((key, value) => {
       storage[key] = value;
     }),
+    removeStorageSync: vi.fn((key) => { delete storage[key]; }),
     request: vi.fn(),
     uploadFile: vi.fn(),
     showLoading: vi.fn(),
@@ -217,6 +218,21 @@ describe('httpClient compatibility wrappers', () => {
     expect(toLoginPage).not.toHaveBeenCalled();
     vi.runAllTimers();
     expect(toLoginPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens one recovery for concurrent unauthorized requests and ignores a replaced token', async () => {
+    vi.useFakeTimers();
+    uni.request.mockResolvedValue({ statusCode: 401 });
+    const both = () => Promise.allSettled([request.get('/private-a'), request.get('/private-b')]);
+    await both();
+    uni.setStorageSync('token', 'another-session');
+    vi.runAllTimers();
+    expect(toLoginPage).not.toHaveBeenCalled();
+    expect(uni.getStorageSync('token')).toBe('another-session');
+    await both();
+    vi.runAllTimers();
+    expect(toLoginPage).toHaveBeenCalledOnce();
+    expect(uni.getStorageSync('token')).toBe('');
   });
 
   it.each(['request', 'uploadFile'])('ignores feedback from a late %s error', async (adapter) => {

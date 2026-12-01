@@ -43,4 +43,16 @@ describe('session hydration', () => {
     hydrateAppSessionFromStorage();
     expect(launchApp.globalData.id).toBe(7);
   });
+
+  it('drops old private fields when another tab changes or clears its session', () => {
+    app.globalData = { id: 7, userInfo: { id: 7, wechat: true }, contribution: { recordings_total: 3 } };
+    const storage = { token: 'other', id: 12 };
+    uni.getStorageSync.mockImplementation((key) => storage[key]);
+    expect(resolveSessionUserId()).toBe(12);
+    expect(app.globalData).toEqual({ id: 12 });
+    app.globalData.userInfo = { id: 12 };
+    delete storage.token;
+    hydrateAppSessionFromStorage();
+    expect(app.globalData).toEqual({ id: null });
+  });
 });
