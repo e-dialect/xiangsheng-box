@@ -21,32 +21,46 @@ export function openSecondStep(route) {
   openPage(route, { step: 2 });
 }
 
-// The caller has no public page directly below the login. Give browser Back
-// the same public destination as Cancel without routing through a protected form.
-export function prepareGuestBack(destination, cancel) {
+// A reset auth flow has no public page beneath it. Direct browser Back to
+// the same destination as the visible return control, including after reload.
+export function prepareGuestBack(destination, back, { route = ROUTES.login, stayOnPage } = {}) {
   if (!isH5Runtime()) return null;
   const { history, location } = window;
-  if (!location.pathname.endsWith(ROUTES.login)) return null;
+  if (!location.pathname.endsWith(route)) return null;
   const { state } = history;
   if (!state || !Number.isInteger(state.position)) return null;
-  const id = state.authLoginBack || String(Date.now());
-  if (!state.authLoginBack) {
-    const base = location.pathname.slice(0, -ROUTES.login.length);
-    const current = state.current || ROUTES.login;
-    const loginUrl = location.href;
+  const guestBack = destination && state.authLoginBack;
+  const id = guestBack || String(Date.now());
+  const current = state.current || route;
+  const formUrl = location.href;
+  // A multi-step form may handle Back in place. Keep the router on that same
+  // URL until the active form explicitly navigates to its public origin.
+  const previous = destination || current;
+  const formState = {
+    ...state,
+    back: previous,
+    current,
+    position: state.position + 1,
+    ...(destination ? { authLoginBack: id } : {}),
+  };
+  if (!guestBack) {
+    // A multi-step form needs an entry in this document after reload so its
+    // popstate handler can finish the active step before returning to guests.
+    const base = location.pathname.slice(0, -route.length);
     history.replaceState({
-      ...state, current: destination, forward: current, authGuestBack: id,
-    }, '', base + destination);
-    history.pushState({
-      ...state, back: destination, current, position: state.position + 1, authLoginBack: id,
-    }, '', loginUrl);
+      ...state, current: previous, forward: current, authGuestBack: id,
+    }, '', destination ? base + destination : formUrl);
+    history.pushState(formState, '', formUrl);
   }
   const handleBack = (event) => {
     const pages = pageStack();
-    if (pages[pages.length - 1]?.route !== ROUTES.login.slice(1)
+    if (pages[pages.length - 1]?.route !== route.slice(1)
       || event.state?.authGuestBack !== id) return;
     event.stopImmediatePropagation();
-    cancel();
+    // The form owns both steps. Restore its history entry while stepping back
+    // inside it so the next browser Back can still cancel the whole flow.
+    if (stayOnPage?.()) history.pushState(formState, '', formUrl);
+    back();
   };
   window.addEventListener('popstate', handleBack, true);
   return () => window.removeEventListener('popstate', handleBack, true);

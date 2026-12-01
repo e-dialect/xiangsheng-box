@@ -193,6 +193,29 @@ describe('dialect onboarding page', () => {
     expect(resumeInterruptedPageAfterLogin).not.toHaveBeenCalled();
   });
 
+  it('handles system Back one step at a time and cancels only from the nickname step', () => {
+    const page = mountPage();
+    const back = () => page.vm.$options.onBackPress.call(page.vm, { from: 'backbutton' });
+    page.vm.next();
+    expect(back()).toBe(true);
+    expect(page.vm.step).toBe(1);
+    expect(clearUserInfo).not.toHaveBeenCalled();
+    const intent = { action: 'bookmark_entry', context: { entryId: 21 } };
+    peekInterceptIntent.mockReturnValueOnce(intent);
+    expect(back()).toBe(true);
+    expect(clearUserInfo).toHaveBeenCalledOnce();
+    expect(cancelLogin).toHaveBeenCalledWith(intent);
+  });
+
+  it('preserves a replacement account and its intent when an old setup page is dismissed', () => {
+    const page = mountPage();
+    uni.getStorageSync.mockImplementation((key) => (key === 'id' ? 8 : ''));
+    page.vm.handleBack();
+    expect(clearUserInfo).not.toHaveBeenCalled();
+    expect(cancelLogin).not.toHaveBeenCalled();
+    expect(uni.reLaunch).toHaveBeenCalledWith({ url: '/pages/search' });
+  });
+
   it('ignores a service-cancelled save and prevents duplicate pending saves', async () => {
     let resolveSave;
     saveDialectProfile.mockReturnValueOnce(new Promise((resolve) => { resolveSave = resolve; }));

@@ -1,10 +1,9 @@
 <template>
   <PageShell
     :title="pageTitle"
-    :show-back="step === 2"
     intercept-back
     content-class="auth-page"
-    @back="previous"
+    @back="handleBack"
   >
     <AuthJourney
       eyebrow="完善乡声身份"
@@ -169,13 +168,16 @@
 
 <script>
 import AuthJourney from '@/pages/login/components/AuthJourney.vue';
+import { prepareGuestBack } from '@/pages/login/formNavigation';
 import PageShell from '@/components/PageShell.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import DialectSelector from '@/components/DialectSelector.vue';
-import { goHome, goLogin, goSearch } from '@/services/navigation';
+import {
+  goHome, goLogin, goSearch, ROUTES,
+} from '@/services/navigation';
 import { peekInterceptIntent } from '@/services/authGuard';
 import { cancelLogin } from '@/services/authJourney';
 import {
@@ -291,6 +293,7 @@ export default {
     this.leaveSample();
   },
   onUnload() {
+    this.removeGuestBack?.();
     this.leaveSample();
   },
   beforeUnmount() {
@@ -306,14 +309,23 @@ export default {
     }
     await this.loadDialects();
   },
+  onReady() {
+    if (!this.userId) return;
+    this.removeGuestBack = prepareGuestBack(null, this.handleBack, {
+      route: ROUTES.onboarding, stayOnPage: () => this.saving || this.step === 2,
+    });
+  },
   onBackPress(event) {
     if (event?.from === 'navigateBack') return false;
-    if (this.saving) return true;
-    if (this.step === 2) this.previous();
-    else uni.showToast({ title: '请先完成主方言设置，或退出账号', icon: 'none' });
+    this.handleBack();
     return true;
   },
   methods: {
+    handleBack() {
+      if (this.saving) return;
+      if (this.step === 2) this.previous();
+      else this.abandon();
+    },
     async loadDialects() {
       this.loadingDialects = true;
       this.dialectsError = false;
@@ -443,7 +455,12 @@ export default {
       }
     },
     abandon() {
+      if (!this.pageActive) return;
       this.leaveSample();
+      if (!this.userId || String(uni.getStorageSync('id')) !== String(this.userId)) {
+        goSearch({ reset: true });
+        return;
+      }
       const intent = peekInterceptIntent();
       clearUserInfo();
       if (intent) cancelLogin(intent);

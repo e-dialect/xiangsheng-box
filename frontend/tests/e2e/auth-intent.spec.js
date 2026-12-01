@@ -114,6 +114,57 @@ test('cancelling a guest bookmark returns to the same entry without bookmarking'
   expect(bookmarkRequests).toEqual([]);
   expect(runtimeIssues).toEqual([]);
 });
+for (const control of ['toolbar', 'browser', 'browser after reload']) {
+  test(`onboarding cancellation returns a guest to the bookmarked entry using ${control}`, async ({ page }) => {
+    await installVisualFixture(page, { preserveStorage: true });
+    const writes = [];
+    await page.route('**/entries/21/', (route) => route.fulfill({ json: {
+      id: 21, display_writing: '落大雨', is_bookmarked: false, writings: [], senses: [],
+    } }));
+    await page.route('**/entries/21/bookmark/', (route) => {
+      writes.push(route.request().method());
+      return route.fulfill({ json: { bookmarked: true } });
+    });
+    await page.route('**/login', (route) => route.fulfill({ json: { id: 7, token: 'fixture-token' } }));
+    await page.route('**/users/7', (route) => {
+      if (route.request().method() === 'PUT') writes.push('profile');
+      return route.fulfill({ json: {
+        user: { id: 7, username: 'collector', nickname: '采集者', has_password: true, primary_dialect: null },
+        contribution: {},
+      } });
+    });
+    await page.goto('/pages/entries/details?id=21');
+    const bookmark = page.getByRole('button', { name: '收藏词条', exact: true });
+    await bookmark.click();
+    const fields = page.locator('.password-form input');
+    await fields.first().fill('collector');
+    await fields.last().fill('samplepass123');
+    await page.getByRole('button', { name: '账号密码登录', exact: true }).click();
+    await expect(page).toHaveURL(/onboarding/);
+    if (control === 'browser after reload') await page.reload();
+    const nickname = page.locator('.nickname-input input');
+    await nickname.fill('我的昵称');
+    await page.getByRole('button', { name: '继续选择主方言', exact: true }).click();
+    await expect(page.getByRole('button', { name: '保存并收藏词条', exact: true })).toBeVisible();
+    const back = () => (control === 'toolbar'
+      ? page.getByRole('button', { name: '返回', exact: true }).click()
+      : page.goBack({ waitUntil: 'commit' }));
+    await back();
+    await expect(nickname).toBeVisible();
+    await expect(nickname).toHaveValue('我的昵称');
+    expect(await page.evaluate(() => Boolean(uni.getStorageSync('token')))).toBe(true);
+    await back();
+    await expect(page).toHaveURL(/\/pages\/entries\/details\?id=21$/);
+    await expect(bookmark).toBeVisible();
+    expect(await page.evaluate(() => ({
+      token: uni.getStorageSync('token'), id: uni.getStorageSync('id'),
+      intent: sessionStorage.getItem('auth_intercept_intent'),
+      resumed: sessionStorage.getItem('auth_resumed_task'),
+    }))).toEqual({ token: '', id: '', intent: null, resumed: null });
+    expect(writes).toEqual([]);
+  });
+}
+
 test.describe('WeChat sign-in cold return', () => {
   for (const outcome of ['cancel', 'confirm']) {
     test(`same-origin ${outcome} restores the initiating entry after a full reload`, async ({ page }) => {
