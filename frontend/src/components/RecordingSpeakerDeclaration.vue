@@ -44,6 +44,17 @@ export default {
 <style scoped>
 .speaker-declaration {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
+}
+.speaker-declaration :deep(.base-button) {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--td-button-medium-height, 40px);
+}
+.speaker-declaration :deep(.t-button__content) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 </style>

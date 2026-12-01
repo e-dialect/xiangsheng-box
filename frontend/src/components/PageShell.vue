@@ -290,6 +290,10 @@ export default {
 }
 
 /* #ifdef H5 */
+.shell-topbar {
+  height: auto;
+  min-height: calc(104rpx + env(safe-area-inset-top));
+}
 .page-shell {
   min-height: 100dvh;
 }
@@ -318,7 +322,7 @@ export default {
 
 @media screen and (min-width: 600px) and (max-height: 500px) and (orientation: landscape) {
   .shell-topbar {
-    height: calc(56px + env(safe-area-inset-top));
+    min-height: calc(56px + env(safe-area-inset-top));
     padding: env(safe-area-inset-top) 20px 0;
     grid-template-columns: minmax(40px, 1fr) auto minmax(40px, 1fr);
     gap: 12px;
