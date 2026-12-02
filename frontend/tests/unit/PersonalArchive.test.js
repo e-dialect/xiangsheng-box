@@ -143,6 +143,21 @@ describe('personal contribution and bookmark archives', () => {
     expect(wrapper.vm.total).toBe(0);
   });
 
+  it('retains the second loaded page when returning from detail', async () => {
+    const second = { ...entry, id: 22 };
+    const wrapper = mountPage(BookmarksPage);
+    for (let round = 0; round < 2; round += 1) {
+      archive.listEntryBookmarks.mockResolvedValueOnce({ count: 2, results: [entry], next: 'page2' })
+        .mockResolvedValueOnce({ count: 2, results: [second], next: null });
+    }
+    await wrapper.vm.load();
+    await wrapper.vm.load(true);
+    BookmarksPage.onShow.call(wrapper.vm);
+    await flushPromises();
+    expect(wrapper.vm.entries).toEqual([entry, second]);
+    expect(wrapper.vm.page).toBe(2);
+  });
+
   it('removes a bookmark only after the request succeeds', async () => {
     const wrapper = mountPage(BookmarksPage);
     await wrapper.vm.load();

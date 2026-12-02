@@ -227,7 +227,8 @@ export default {
     },
     async load(more = false, preserveEntries = false) {
       if (this.loading || (more && (!this.next || this.refreshRequired))) return;
-      const page = more ? this.page + 1 : 1;
+      let page = more ? this.page + 1 : 1;
+      const lastPage = preserveEntries ? this.page : page;
       this.loading = true;
       this.error = '';
       this.paginationError = false;
@@ -237,11 +238,17 @@ export default {
         this.next = false;
       }
       try {
-        const response = await listEntryBookmarks({
-          page,
-          ...(this.appliedSearch ? { search: this.appliedSearch } : {}),
-        });
-        const results = pageResults(response);
+        const results = [];
+        let response;
+        for (;;) {
+          response = await listEntryBookmarks({
+            page,
+            ...(this.appliedSearch ? { search: this.appliedSearch } : {}),
+          });
+          results.push(...pageResults(response));
+          if (!response.next || page >= lastPage) break;
+          page += 1;
+        }
         const existing = more ? this.entries : [];
         const loadedIds = new Set(existing.map((entry) => entry.id));
         this.entries = [...existing, ...results.filter((entry) => {
