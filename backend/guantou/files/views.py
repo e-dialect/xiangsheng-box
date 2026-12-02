@@ -91,7 +91,10 @@ def files(request):
             validate_audio_format(uploaded_file)
             # A temporary file is required by the encoder. Never write new audio
             # under MEDIA_ROOT or send it to the publicly served COS namespace.
-            with tempfile.NamedTemporaryFile(suffix=".mp3") as normalized:
+            # The encoder reopens the path on Windows. Unlink it on context exit.
+            with tempfile.NamedTemporaryFile(
+                suffix=".mp3", delete_on_close=False
+            ) as normalized:
                 try:
                     duration_ms = normalize_audio_to_mp3(uploaded_file, normalized.name)
                 except AudioDecodeError as exc:
