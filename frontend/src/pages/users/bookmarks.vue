@@ -161,6 +161,7 @@
 </template>
 
 <script>
+import { publishEntryBookmarkChange, subscribeEntryBookmarks } from '@/services/entryBookmarkChanges';
 import entryStatusLabel from '@/utils/entryStatusLabel';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';
@@ -198,9 +199,12 @@ export default {
     };
   },
   onShow() {
-    this.refreshOnCompletion = true;
-    this.refreshWhenIdle();
+    this.unsubscribeBookmarks = subscribeEntryBookmarks(this.bookmarksChanged);
+    this.queueRefresh();
   },
+  onHide() { this.unsubscribeBookmarks?.(); },
+  onUnload() { this.unsubscribeBookmarks?.(); },
+  beforeUnmount() { this.unsubscribeBookmarks?.(); },
   methods: {
     dialectLabel,
     entryTitle,
@@ -224,6 +228,13 @@ export default {
     resetSearch() {
       this.keyword = '';
       this.submitSearch();
+    },
+    bookmarksChanged(id, source) {
+      if (source !== this) this.queueRefresh();
+    },
+    queueRefresh() {
+      this.refreshOnCompletion = true;
+      this.refreshWhenIdle();
     },
     refreshWhenIdle() {
       if (!this.refreshOnCompletion || this.loading || this.removingId !== null) return;
@@ -283,6 +294,7 @@ export default {
         await unbookmarkEntry(id);
         this.entries = this.entries.filter((entry) => entry.id !== id);
         this.total = Math.max(0, this.total - 1);
+        publishEntryBookmarkChange(id, this);
         notifySuccess('已移出收藏');
         // Removing a row shifts the offset for pages that have not been loaded.
         if (this.next || this.refreshRequired) {

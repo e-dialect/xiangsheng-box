@@ -329,6 +329,7 @@
 </template>
 
 <script>
+import { publishEntryBookmarkChange, subscribeEntryBookmarks } from '@/services/entryBookmarkChanges';
 import entryStatusLabel from '@/utils/entryStatusLabel';
 import { productProfile } from '@/services/productProfile';
 import { observeSharedOpen } from '@/services/shareObservation';
@@ -424,11 +425,14 @@ export default {
     this.load();
   },
   onShow() {
+    this.unsubscribeBookmarks = subscribeEntryBookmarks(this.bookmarksChanged);
     syncContentShareMenu(this, false);
     // 先完成页面激活，再刷新详情，避免提前卸载 Uni H5 的尺寸监听节点。
     if (this.id && this.entry) this.$nextTick(this.load);
   },
+  beforeUnmount() { this.unsubscribeBookmarks?.(); },
   onUnload() {
+    this.unsubscribeBookmarks?.();
     this.stopRecordingPlayback();
     this.loadVersion += 1;
   },
@@ -446,6 +450,7 @@ export default {
   },
   // #endif
   onHide() {
+    this.unsubscribeBookmarks?.();
     this.stopRecordingPlayback();
   },
   methods: {
@@ -539,14 +544,20 @@ export default {
       if (!requireAuth('record_recording', { page: 'entry_detail', entryId: this.id })) return;
       goRecord({ entry_id: this.id });
     },
+    bookmarksChanged(id, source) {
+      if (this.id === id && (source !== this || this.loading)) this.load();
+    },
     async toggleBookmark() {
       if (this.bookmarkBusy || !this.entry) return;
       if (!requireAuth('bookmark_entry', { page: 'entry_detail', entryId: this.id })) return;
-      const action = this.entry.is_bookmarked ? unbookmarkEntry : bookmarkEntry;
+      const { id, entry } = this;
+      const action = entry.is_bookmarked ? unbookmarkEntry : bookmarkEntry;
       this.bookmarkBusy = true;
       try {
-        const result = await action(this.id);
-        if (this.entry) this.entry.is_bookmarked = result.bookmarked;
+        const result = await action(id);
+        const current = this.id === id && this.entry === entry;
+        if (current) this.entry.is_bookmarked = result.bookmarked;
+        publishEntryBookmarkChange(id, current ? this : null);
         notifySuccess({ title: result.bookmarked ? '已收藏词条' : '已取消收藏' });
       } catch (error) {
         notify({ title: error?.message || '收藏状态更新失败，请重试' });

@@ -1,5 +1,6 @@
-import { flushPromises, mount } from '@vue/test-utils';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import {
+  afterEach,
   beforeEach,
   describe,
   expect,
@@ -23,6 +24,8 @@ vi.mock('@/services/navigation', async (importOriginal) => ({
   goRecord: vi.fn(),
   goSearch: vi.fn(),
 }));
+
+enableAutoUnmount(afterEach);
 
 const archive = await import('@/services/entryRecording');
 const { notify, notifySuccess } = await import('@/services/feedback');
