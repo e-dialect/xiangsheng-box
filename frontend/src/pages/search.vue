@@ -850,8 +850,13 @@ export default {
         goHome(true);
         return;
       }
-      if (this.pendingSiteScope) await this.loadDialects();
-      await this.search();
+      if (this.pendingSiteScope) {
+        if (this.dialectsLoading) return;
+        const requestId = this.searchRequestId;
+        await this.loadDialects();
+        if (this.searchRequestId !== requestId) return;
+      }
+      await this.search({ filters: this.requestedFilters });
     },
     async search(options) {
       const requestId = this.searchRequestId + 1;
@@ -861,7 +866,7 @@ export default {
         ...prior,
         dialectId: this.filters.dialectId,
         dialectMatch: this.filters.dialectId ? prior.dialectMatch : 'subtree',
-      } : { ...this.filters };
+      } : { ...(options?.filters || this.filters) };
       this.requestedFilters = request;
       if (this.siteScopeReady) await this.siteScopeReady;
       if (requestId !== this.searchRequestId) return;
