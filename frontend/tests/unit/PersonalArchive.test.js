@@ -158,6 +158,28 @@ describe('personal contribution and bookmark archives', () => {
     expect(wrapper.vm.page).toBe(2);
   });
 
+  it.each([false, true])('defers a resume refresh until deletion settles (failure: %s)', async (fails) => {
+    const wrapper = mountPage(BookmarksPage);
+    await wrapper.vm.load();
+    let finishRemoval;
+    archive.unbookmarkEntry.mockImplementationOnce(() => new Promise((done, fail) => {
+      finishRemoval = () => (fails ? fail(new Error('offline')) : done());
+    }));
+    archive.listEntryBookmarks.mockResolvedValueOnce({
+      count: fails ? 1 : 0, results: fails ? [entry] : [],
+    });
+    const pending = wrapper.vm.remove(entry.id);
+    BookmarksPage.onShow.call(wrapper.vm);
+    BookmarksPage.onShow.call(wrapper.vm);
+    expect(archive.listEntryBookmarks).toHaveBeenCalledTimes(1);
+    finishRemoval();
+    await pending;
+    await flushPromises();
+    expect(archive.listEntryBookmarks).toHaveBeenCalledTimes(2);
+    expect(wrapper.vm.entries).toEqual(fails ? [entry] : []);
+    expect(wrapper.vm.total).toBe(fails ? 1 : 0);
+  });
+
   it('removes a bookmark only after the request succeeds', async () => {
     const wrapper = mountPage(BookmarksPage);
     await wrapper.vm.load();

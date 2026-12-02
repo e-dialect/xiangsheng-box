@@ -198,8 +198,8 @@ export default {
     };
   },
   onShow() {
-    if (this.loading) this.refreshOnCompletion = true;
-    else this.load(false, true);
+    this.refreshOnCompletion = true;
+    this.refreshWhenIdle();
   },
   methods: {
     dialectLabel,
@@ -224,6 +224,11 @@ export default {
     resetSearch() {
       this.keyword = '';
       this.submitSearch();
+    },
+    refreshWhenIdle() {
+      if (!this.refreshOnCompletion || this.loading || this.removingId !== null) return;
+      this.refreshOnCompletion = false;
+      this.load(false, true);
     },
     async load(more = false, preserveEntries = false) {
       if (this.loading || (more && (!this.next || this.refreshRequired))) return;
@@ -268,10 +273,7 @@ export default {
         else this.error = error?.message || '请检查网络或登录状态后重试';
       } finally {
         this.loading = false;
-        if (this.refreshOnCompletion) {
-          this.refreshOnCompletion = false;
-          this.load(false, true);
-        }
+        this.refreshWhenIdle();
       }
     },
     async remove(id) {
@@ -284,6 +286,7 @@ export default {
         notifySuccess('已移出收藏');
         // Removing a row shifts the offset for pages that have not been loaded.
         if (this.next || this.refreshRequired) {
+          this.refreshOnCompletion = false;
           this.refreshRequired = true;
           this.next = false;
           await this.load(false, true);
@@ -292,6 +295,7 @@ export default {
         notify({ title: error?.message || '暂时无法移出收藏' });
       } finally {
         this.removingId = null;
+        this.refreshWhenIdle();
       }
     },
   },
