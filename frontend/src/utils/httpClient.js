@@ -124,7 +124,8 @@ function notifyError(error, options) {
     if (pendingLogin !== pending) return;
     pendingLogin = null;
     if (!stillCurrent()) return;
-    saveInterceptIntent({ ...(currentEditorIntent() || task), ownerId });
+    const latest = options.authIntent ? task : currentEditorIntent() || task;
+    saveInterceptIntent({ ...latest, ownerId });
     uni.removeStorageSync('token');
     uni.removeStorageSync('id');
     const state = typeof getApp === 'function' ? getApp()?.globalData : null;

@@ -236,16 +236,19 @@ describe('httpClient compatibility wrappers', () => {
     expect(uni.getStorageSync('token')).toBe('');
   });
 
-  it('saves the latest editor contents when the delayed redirect starts', async () => {
+  it.each([false, true])('preserves the right intent on delayed redirect (explicit: %s)', async (explicit) => {
     vi.useFakeTimers();
     let body = '第一段';
     const unregister = registerAuthEditor(() => ({ action: 'dm', context: { body } }));
     try {
       uni.request.mockResolvedValue({ statusCode: 401 });
-      await expect(request.get('/private')).rejects.toMatchObject({ statusCode: 401 });
+      const action = { action: 'bookmark_entry', context: { entryId: 21 } };
+      await expect(httpClient.request('POST', '/private', {}, {
+        authIntent: explicit ? action : undefined,
+      })).rejects.toMatchObject({ statusCode: 401 });
       body += '，等候时补写';
       vi.runAllTimers();
-      expect(peekInterceptIntent()?.context.body).toBe(body);
+      expect(peekInterceptIntent()).toMatchObject(explicit ? action : { action: 'dm', context: { body } });
     } finally {
       unregister();
     }
