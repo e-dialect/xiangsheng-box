@@ -5,7 +5,9 @@ import {
 import { notify } from '@/services/feedback';
 import AudioCapture from '@/components/AudioCapture.vue';
 import { chooseAudioFile } from '@/services/file';
-import { playAudio, playManaged, stopAudio } from '@/utils/audio';
+import {
+  onExternalStop, playAudio, playManaged, stopManagedAudio,
+} from '@/utils/audio';
 
 vi.mock('@/services/feedback', () => ({ notify: vi.fn() }));
 
@@ -16,7 +18,8 @@ vi.mock('@/services/file', () => ({
 vi.mock('@/utils/audio', () => ({
   playAudio: vi.fn(),
   playManaged: vi.fn(),
-  stopAudio: vi.fn(),
+  stopManagedAudio: vi.fn(),
+  onExternalStop: vi.fn(() => vi.fn()),
 }));
 
 const wrappers = [];
@@ -635,6 +638,33 @@ describe('AudioCapture', () => {
     });
   });
 
+  it('resets only the externally stopped preview and leaves the next handle alone', () => {
+    const wrapper = mountCapture({ path: 'blob:preview' });
+    wrapper.vm.togglePlayback();
+    const [stopped] = onExternalStop.mock.calls.at(-1);
+    stopped({});
+    expect(wrapper.vm.playing).toBe(true);
+    stopped(wrapper.vm.playbackHandle);
+    wrapper.vm.stopActiveSession();
+    expect(wrapper.vm.playing).toBe(false);
+    expect(wrapper.vm.playbackHandle).toBeNull();
+    expect(stopManagedAudio).not.toHaveBeenCalled();
+  });
+
+  it('releases a late microphone grant after the page hides', async () => {
+    const grant = deferred();
+    const stream = microphoneStream();
+    mockMicrophone(() => grant.promise);
+    const wrapper = mountCapture();
+    const pending = wrapper.vm.startRecord();
+    wrapper.vm.stopActiveSession();
+    grant.resolve(stream);
+    await pending;
+    expect(stream.stop).toHaveBeenCalledOnce();
+    expect(wrapper.vm.recording).toBe(false);
+    expect(wrapper.emitted('change')).toBeUndefined();
+  });
+
   it('plays and pauses a completed recording', () => {
     const wrapper = mountCapture({
       path: '/tmp/voice.mp3',
@@ -655,7 +685,7 @@ describe('AudioCapture', () => {
 
     wrapper.vm.togglePlayback();
 
-    expect(stopAudio).toHaveBeenCalledTimes(1);
+    expect(stopManagedAudio).toHaveBeenCalledWith(playManaged.mock.results.at(-1).value);
     expect(wrapper.vm.playing).toBe(false);
   });
 
