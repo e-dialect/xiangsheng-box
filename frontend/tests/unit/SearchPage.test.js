@@ -72,6 +72,31 @@ describe('entry-first search page orchestration', () => {
     expect(page.search).toHaveBeenCalledTimes(2);
   });
 
+  it.each(['3', ''])('ignores late results after switching back to region "%s"', async (original) => {
+    const page = pageContext();
+    page.filters.keyword = '行怎么读';
+    page.filters.dialectId = original;
+    request.get.mockResolvedValue({ count: 1, results: [{ id: 1 }] });
+    await page.search();
+    page.siteScopeReady = Promise.resolve();
+    const stale = deferred();
+    const search = vi.spyOn(page, 'search');
+    request.get.mockReturnValueOnce(stale.promise);
+    page.onDialectChange({ value: '4' });
+    const first = search.mock.results[0].value;
+    await Promise.resolve();
+    if (original) page.onDialectChange({ value: original });
+    else page.clearDialect();
+    expect(search).toHaveBeenCalledTimes(2);
+    await search.mock.results[1].value;
+    stale.resolve({ count: 1, results: [{ id: 4 }] });
+    await first;
+    expect(request.get).toHaveBeenCalledTimes(3);
+    expect(page.entries).toEqual([{ id: 1 }]);
+    expect(page.appliedFilters.dialectId).toBe(original);
+    expect(page.submittedKeyword).toBe('行怎么读');
+  });
+
   it('changes region without submitting pending search edits', async () => {
     const page = pageContext();
     request.get.mockResolvedValue({ count: 0, results: [] });
