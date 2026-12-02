@@ -1,7 +1,7 @@
 <template>
   <view
     class="page-shell"
-    :class="[`theme-${resolvedTheme}`, `accent-${accent}`]"
+    :class="[`theme-${resolvedTheme}`, `accent-${accent}`, { 'page-shell--scroll': scroll }]"
     :style="outfitVars"
   >
     <view
@@ -302,8 +302,19 @@ export default {
   min-height: calc(100dvh - 104rpx - env(safe-area-inset-top));
 }
 
-.shell-scroll {
-  height: calc(100dvh - 104rpx - env(safe-area-inset-top));
+.page-shell--scroll {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+}
+.page-shell--scroll > .shell-topbar {
+  flex: none;
+}
+.page-shell--scroll > .shell-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
 }
 
 @media screen and (min-width: 960px) {
@@ -343,10 +354,6 @@ export default {
     padding: 16px 24px;
   }
 
-  .shell-scroll {
-    height: calc(100vh - 56px - env(safe-area-inset-top));
-    height: calc(100dvh - 56px - env(safe-area-inset-top));
-  }
 }
 /* #endif */
 </style>

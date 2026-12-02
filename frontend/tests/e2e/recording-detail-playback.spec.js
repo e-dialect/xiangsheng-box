@@ -1,6 +1,29 @@
 import { expect, test } from '@playwright/test';
 import { installVisualFixture, openVisualRoute } from './helpers/visualReviewFixture';
 
+for (const viewport of [{ width: 320, height: 740 }, { width: 844, height: 390 }]) {
+  test(`wrapped recording title leaves the final action reachable at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await installVisualFixture(page, { persona: 'member' });
+    await openVisualRoute(page, '/pages/recordings/details?id=11', { persona: 'member' });
+    const bar = page.locator('.shell-topbar').last();
+    const original = (await bar.boundingBox()).height;
+    await bar.locator('.shell-title').evaluate((title) => {
+      title.style.fontSize = '3rem';
+      title.style.maxWidth = '2em';
+    });
+    expect((await bar.boundingBox()).height).toBeGreaterThan(original);
+    const scroll = page.locator('.platform-scroll--page-shell').last();
+    const last = scroll.getByRole('button').last();
+    await last.waitFor();
+    await scroll.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await last.focus();
+    await expect(last).toBeFocused();
+    expect(await scroll.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(viewport.height + 1);
+  });
+}
+
 ['light', 'dark'].forEach((theme) => {
   [390, 1440].forEach((width) => {
     test(`detail playback stops before contributor navigation at ${width}px in ${theme}`, async ({ page }) => {
