@@ -241,6 +241,8 @@ export default {
         const results = [];
         let response;
         for (;;) {
+          // Fetch the next page only once the server confirms it exists.
+          // eslint-disable-next-line no-await-in-loop
           response = await listEntryBookmarks({
             page,
             ...(this.appliedSearch ? { search: this.appliedSearch } : {}),
