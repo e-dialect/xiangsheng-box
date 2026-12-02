@@ -625,6 +625,10 @@ export default {
     grid-row: 1 / 4;
   }
 
+  .recording-feed__state[data-feed-state="scope"] :deep(.base-button) {
+    grid-row: auto;
+  }
+
   .recording-feed__state--loading {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;

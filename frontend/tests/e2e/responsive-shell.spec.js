@@ -148,6 +148,21 @@ viewports.forEach((viewport) => {
   });
 });
 
+test('landscape scope actions occupy separate rows', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await routeStableShellData(page);
+  await page.goto('/');
+  await page.getByRole('tab', { name: '关注' }).click();
+  const prompt = page.locator('[data-feed-state="scope"]:visible');
+  const login = prompt.getByRole('button', { name: '去登录' });
+  const listenAll = prompt.getByRole('button', { name: '先听全部' });
+  await expect(listenAll).toBeVisible();
+  const first = await login.boundingBox();
+  expect((await listenAll.boundingBox()).y).toBeGreaterThanOrEqual(first.y + first.height - 1);
+  await listenAll.click();
+  await expect(prompt).toHaveCount(0);
+});
+
 test('landscape keeps home sections reachable above a stable feed and tab bar', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await routeStableShellData(page);

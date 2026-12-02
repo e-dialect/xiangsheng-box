@@ -63,6 +63,18 @@ describe('entry-first search page orchestration', () => {
     expect(page.search).toHaveBeenCalledTimes(2);
   });
 
+  it('changes region without submitting pending search edits', async () => {
+    const page = pageContext();
+    request.get.mockResolvedValue({ count: 0, results: [] });
+    page.filters.keyword = '行';
+    await page.search();
+    Object.assign(page.filters, { keyword: '草稿', status: 'draft', dialectMatch: 'exact', dialectId: 4 });
+    await page.search({ regionOnly: true });
+    expect(page.appliedFilters).toMatchObject({ keyword: '行', dialectId: 4, dialectMatch: 'subtree' });
+    expect(page.appliedFilters.status).not.toBe('draft');
+    expect(page.filters).toMatchObject({ keyword: '草稿', status: 'draft', dialectMatch: 'exact' });
+  });
+
   it('starts a shared keyword search before the optional region catalog settles', async () => {
     const catalog = deferred();
     listAllDialects.mockReturnValueOnce(catalog.promise);

@@ -852,7 +852,7 @@ export default {
       if (this.pendingSiteScope) await this.loadDialects();
       await this.search();
     },
-    async search() {
+    async search(options) {
       const requestId = this.searchRequestId + 1;
       this.searchRequestId = requestId;
       if (this.siteScopeReady) await this.siteScopeReady;
@@ -869,11 +869,14 @@ export default {
         this.errorMessage = '指定的地区暂时无法读取，请重试或手动选择地区';
         return;
       }
-      const filters = { ...this.filters };
+      const filters = options?.regionOnly && this.appliedFilters
+        ? { ...this.appliedFilters, keyword: this.submittedKeyword, dialectId: this.filters.dialectId,
+          dialectMatch: this.filters.dialectId ? this.appliedFilters.dialectMatch : 'subtree' }
+        : { ...this.filters };
       this.loadingMore = false;
       this.submittedKeyword = String(filters.keyword || '').trim();
       filters.keyword = entryQuestionTerm(this.submittedKeyword, this.dialects);
-      rememberSearch(this.filters.keyword);
+      rememberSearch(this.submittedKeyword);
       this.history = searchHistory();
       this.suggestions = [];
       clearTimeout(this.suggestTimer);
@@ -957,14 +960,14 @@ export default {
       const value = context.value || '';
       if (String(this.filters.dialectId) === String(value)) return;
       this.filters.dialectId = value;
-      if (this.searched && this.quickDialectPicker) this.search();
+      if (this.searched && this.quickDialectPicker) this.search({ regionOnly: true });
     },
     clearDialect(quick = true) {
       this.dialectTouched = true;
       const hadDialect = Boolean(this.filters.dialectId);
       this.filters.dialectId = '';
       this.filters.dialectMatch = 'subtree';
-      if (this.searched && quick && hadDialect) this.search();
+      if (this.searched && quick && hadDialect) this.search({ regionOnly: true });
     },
     onWritingTypeChange(context = {}) {
       this.filters.writingType = context.value?.[0] || '';
