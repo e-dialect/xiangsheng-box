@@ -9,6 +9,7 @@ vi.mock('@/routers/login', () => ({
 const { toLoginPage } = await import('@/routers/login');
 const feedback = await import('@/services/feedback');
 const httpClient = await import('@/utils/httpClient');
+const { registerAuthEditor, peekInterceptIntent } = await import('@/services/authGuard');
 const request = (await import('@/utils/request')).default;
 const rawRequest = (await import('@/utils/rawRequest')).default;
 
@@ -233,6 +234,21 @@ describe('httpClient compatibility wrappers', () => {
     vi.runAllTimers();
     expect(toLoginPage).toHaveBeenCalledOnce();
     expect(uni.getStorageSync('token')).toBe('');
+  });
+
+  it('saves the latest editor contents when the delayed redirect starts', async () => {
+    vi.useFakeTimers();
+    let body = '第一段';
+    const unregister = registerAuthEditor(() => ({ action: 'dm', context: { body } }));
+    try {
+      uni.request.mockResolvedValue({ statusCode: 401 });
+      await expect(request.get('/private')).rejects.toMatchObject({ statusCode: 401 });
+      body += '，等候时补写';
+      vi.runAllTimers();
+      expect(peekInterceptIntent()?.context.body).toBe(body);
+    } finally {
+      unregister();
+    }
   });
 
   it.each(['request', 'uploadFile'])('ignores feedback from a late %s error', async (adapter) => {
