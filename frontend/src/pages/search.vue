@@ -47,7 +47,7 @@
           @click="openDialectPicker(true)"
         />
         <BaseButton
-          v-if="filters.dialectId"
+          v-if="filters.dialectId || appliedFilters?.dialectId"
           variant="ghost"
           size="small"
           text="不限地区"
@@ -962,13 +962,13 @@ export default {
     onDialectChange(context = {}) {
       this.dialectTouched = true;
       const value = context.value || '';
-      if (String(this.filters.dialectId) === String(value)) return;
       this.filters.dialectId = value;
-      if (this.searched && this.quickDialectPicker) this.search({ regionOnly: true });
+      if (this.searched && this.quickDialectPicker
+        && String(this.appliedFilters?.dialectId ?? '') !== String(value)) this.search({ regionOnly: true });
     },
     clearDialect(quick = true) {
       this.dialectTouched = true;
-      const hadDialect = Boolean(this.filters.dialectId);
+      const hadDialect = Boolean(this.appliedFilters?.dialectId);
       this.filters.dialectId = '';
       this.filters.dialectMatch = 'subtree';
       if (this.searched && quick && hadDialect) this.search({ regionOnly: true });

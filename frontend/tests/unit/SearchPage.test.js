@@ -52,8 +52,17 @@ describe('entry-first search page orchestration', () => {
     page.onDialectChange({ value: 3 });
     expect(page.search).not.toHaveBeenCalled();
     page.searched = true;
+    page.appliedFilters = { dialectId: 3 };
     page.onDialectChange({ value: '3' });
+    page.openDialectPicker(false);
     page.onDialectChange({ value: 4 });
+    page.openDialectPicker(true);
+    page.onDialectChange({ value: 4 });
+    expect(page.search).toHaveBeenCalledOnce();
+    page.appliedFilters.dialectId = 4;
+    page.openDialectPicker(false);
+    page.clearDialect(false);
+    page.openDialectPicker(true);
     page.clearDialect(true);
     expect(page.search).toHaveBeenCalledTimes(2);
     expect(page.filters.dialectId).toBe('');
