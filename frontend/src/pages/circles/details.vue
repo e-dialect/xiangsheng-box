@@ -100,6 +100,8 @@
             ref="recordingCards"
             :key="recording.id"
             :recording="recording"
+            :attested="isAttested(recording)"
+            @attest="attest"
             @open-entry="goEntryDetail"
             @continue="continueChain"
           />
@@ -140,7 +142,9 @@ import { goEntryDetail, goRecord } from '@/services/navigation';
 import {
   getCircle, joinCircle, leaveCircle, listCircleRecordings,
 } from '@/services/guantou';
-import { pageResults } from '@/services/entryRecording';
+import { createUsageAttestation, pageResults, primaryEntryLink } from '@/services/entryRecording';
+import { CAPABILITIES, ensureCapability } from '@/services/capabilities';
+import { notify, notifySuccess } from '@/services/feedback';
 
 export default {
   components: {
@@ -150,6 +154,8 @@ export default {
     return {
       circle: null,
       membershipAccount: null,
+      attested: new Set(),
+      attesting: new Set(),
       disposed: false,
       circleId: null,
       error: '',
@@ -175,6 +181,8 @@ export default {
     const account = membershipSession();
     if (this.membershipAccount !== account) {
       this.membershipAccount = account;
+      this.attested.clear();
+      this.attesting.clear();
       this.stopRecordingPlayback();
       this.circle = null;
       this.recordings = [];
@@ -244,6 +252,33 @@ export default {
         else this.recordingsError = error.message || '圈内录音暂时无法读取';
       } finally {
         if (isCurrent()) this.loadingRecordings = false;
+      }
+    },
+    isAttested(recording) {
+      const entryId = primaryEntryLink(recording)?.entry?.id;
+      return this.attested.has(`${entryId}:${recording.usage_dialect?.id}`);
+    },
+    async attest({ entryId, dialectId }) {
+      if (!entryId || !dialectId) return;
+      if (!requireAuth('attest_usage', {
+        page: 'circle_detail', circleId: this.circleId, entryId, dialectId,
+      })) return;
+      if (!ensureCapability(CAPABILITIES.USAGE_ATTESTATION, 'circle_detail')) return;
+      const key = `${entryId}:${dialectId}`;
+      if (this.attesting.has(key) || this.attested.has(key)) return;
+      const account = membershipSession();
+      const isCurrent = () => !this.disposed && account === membershipSession();
+      this.attesting.add(key);
+      try {
+        await createUsageAttestation(entryId, dialectId);
+        if (isCurrent()) {
+          this.attested.add(key);
+          notifySuccess('已记下你这里也这么说');
+        }
+      } catch (error) {
+        if (isCurrent()) notify({ title: error?.message || '确认失败，请稍后再试' });
+      } finally {
+        if (isCurrent()) this.attesting.delete(key);
       }
     },
     async toggleMembership() {

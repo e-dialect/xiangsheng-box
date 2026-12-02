@@ -95,7 +95,9 @@ import { reactive } from 'vue';
 import BaseButton from '@/components/BaseButton.vue';
 import { notify } from '@/services/feedback';
 import { chooseAudioFile, supportsAudioFileSelection } from '@/services/file';
-import { playAudio, playManaged, stopAudio } from '@/utils/audio';
+import {
+  onExternalStop, playAudio, playManaged, stopManagedAudio,
+} from '@/utils/audio';
 
 const MAX_RECORD_MS = 15 * 1000;
 const MIN_RECORD_MS = 1000;
@@ -213,14 +215,15 @@ export default {
     },
   },
   mounted() {
+    this.unsubscribeAudio = onExternalStop((handle) => {
+      if (handle === this.playbackHandle) this.resetPlayback();
+    });
     this.initRecorder();
   },
   beforeUnmount() {
     this.disposed = true;
-    this.cancelNativeRecording();
-    this.cancelH5Recording();
-    this.clearTimer();
-    this.stopPlayback();
+    this.unsubscribeAudio?.();
+    this.stopActiveSession();
   },
   methods: {
     emitAudio(payload) {
@@ -237,11 +240,20 @@ export default {
       this.stopTimer = null;
       this.progressTimer = null;
     },
+    stopActiveSession() {
+      if (this.recorderManager) this.recordingRequest += 1;
+      if (this.nativeSession) this.cancelNativeRecording();
+      this.cancelH5Recording();
+      this.clearTimer();
+      this.stopPlayback();
+    },
     stopPlayback() {
-      if (this.playbackHandle) {
-        stopAudio();
-        this.playbackHandle = null;
-      }
+      const handle = this.playbackHandle;
+      this.resetPlayback();
+      if (handle) stopManagedAudio(handle);
+    },
+    resetPlayback() {
+      this.playbackHandle = null;
       this.playing = false;
       this.playbackPosition = 0;
     },
@@ -515,7 +527,10 @@ export default {
       this.cancelH5Recording();
       this.stopPlayback();
       this.$emit('clear');
-      this.$nextTick(() => this.startRecord());
+      const request = this.recordingRequest;
+      this.$nextTick(() => {
+        if (request === this.recordingRequest) this.startRecord();
+      });
     },
     async chooseFile() {
       if (this.disabled || this.disposed || this.selectingFile) return;
