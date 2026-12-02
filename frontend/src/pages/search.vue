@@ -44,7 +44,14 @@
           variant="ghost"
           size="small"
           :text="`地区：${selectedDialectLabel}`"
-          @click="dialectPickerVisible = true"
+          @click="openDialectPicker(true)"
+        />
+        <BaseButton
+          v-if="filters.dialectId"
+          variant="ghost"
+          size="small"
+          text="不限地区"
+          @click="clearDialect(true)"
         />
         <BaseButton
           variant="ghost"
@@ -262,7 +269,7 @@
               :note="selectedDialectLabel"
               arrow
               hover
-              @click="dialectPickerVisible = true"
+              @click="openDialectPicker(false)"
             />
             <BaseLoading
               v-if="dialectsLoading"
@@ -295,7 +302,7 @@
                 size="small"
                 variant="ghost"
                 text="清除地区"
-                @click="clearDialect"
+                @click="clearDialect(false)"
               />
             </view>
 
@@ -573,6 +580,7 @@ export default {
       pendingSiteScope: null,
       dialectsError: '',
       dialectPickerVisible: false,
+      quickDialectPicker: true,
       writingPickerVisible: false,
       sourcePickerVisible: false,
       writingTypes: WRITING_TYPES,
@@ -940,14 +948,23 @@ export default {
         if (requestId === this.searchRequestId) this.loadingMore = false;
       }
     },
+    openDialectPicker(quick) {
+      this.quickDialectPicker = quick;
+      this.dialectPickerVisible = true;
+    },
     onDialectChange(context = {}) {
       this.dialectTouched = true;
-      this.filters.dialectId = context.value || '';
+      const value = context.value || '';
+      if (String(this.filters.dialectId) === String(value)) return;
+      this.filters.dialectId = value;
+      if (this.searched && this.quickDialectPicker) this.search();
     },
-    clearDialect() {
+    clearDialect(quick = true) {
       this.dialectTouched = true;
+      const hadDialect = Boolean(this.filters.dialectId);
       this.filters.dialectId = '';
       this.filters.dialectMatch = 'subtree';
+      if (this.searched && quick && hadDialect) this.search();
     },
     onWritingTypeChange(context = {}) {
       this.filters.writingType = context.value?.[0] || '';

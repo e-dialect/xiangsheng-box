@@ -33,6 +33,7 @@
         :key="`following-${feedRevision}`"
         class="home-page__feed"
         tab="following"
+        @listen-all="switchTab('recommended')"
       />
       <HomeFeed
         v-if="listenAvailable && isTabAlive('today')"
@@ -47,6 +48,7 @@
         :key="`dialect-${feedRevision}`"
         class="home-page__feed"
         tab="dialect"
+        @listen-all="switchTab('recommended')"
       />
       <HomeFeed
         v-if="listenAvailable && isTabAlive('phrase')"

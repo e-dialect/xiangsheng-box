@@ -46,6 +46,23 @@ describe('entry-first search page orchestration', () => {
     listAllDialects.mockReset().mockResolvedValue([]);
   });
 
+  it('refreshes only submitted searches for quick region changes and clears', () => {
+    const page = pageContext();
+    page.search = vi.fn();
+    page.onDialectChange({ value: 3 });
+    expect(page.search).not.toHaveBeenCalled();
+    page.searched = true;
+    page.onDialectChange({ value: '3' });
+    page.onDialectChange({ value: 4 });
+    page.clearDialect(true);
+    expect(page.search).toHaveBeenCalledTimes(2);
+    expect(page.filters.dialectId).toBe('');
+    page.openDialectPicker(false);
+    page.onDialectChange({ value: 5 });
+    page.clearDialect(false);
+    expect(page.search).toHaveBeenCalledTimes(2);
+  });
+
   it('starts a shared keyword search before the optional region catalog settles', async () => {
     const catalog = deferred();
     listAllDialects.mockReturnValueOnce(catalog.promise);
