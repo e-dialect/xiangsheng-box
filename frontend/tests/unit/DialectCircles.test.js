@@ -5,6 +5,8 @@ import {
 
 import CircleDetails from '@/pages/circles/details.vue';
 import CircleIndex from '@/pages/circles/index.vue';
+import { createUsageAttestation } from '@/services/entryRecording';
+import { notify } from '@/services/feedback';
 import { requireAuth } from '@/services/authGuard';
 import {
   getCircle, joinCircle, listCircleRecordings, listCircles,
@@ -16,6 +18,13 @@ vi.mock('@/services/guantou', () => ({
   leaveCircle: vi.fn(),
   listCircleRecordings: vi.fn(),
   listCircles: vi.fn(),
+}));
+vi.mock('@/services/entryRecording', async (original) => ({
+  ...await original(), createUsageAttestation: vi.fn(),
+}));
+vi.mock('@/services/feedback', () => ({ notify: vi.fn(), notifySuccess: vi.fn() }));
+vi.mock('@/services/capabilities', () => ({
+  ensureCapability: () => true, CAPABILITIES: { USAGE_ATTESTATION: 'usage_attestation' },
 }));
 vi.mock('@/services/authGuard', () => ({ requireAuth: vi.fn(() => true) }));
 
@@ -77,6 +86,27 @@ describe('dialect circles', () => {
     expect(uni.navigateTo).toHaveBeenCalledWith({
       url: '/pages/recordings/create?dialect_id=2',
     });
+  });
+
+  it('guards, retries and serializes local attestations per account', async () => {
+    const wrapper = mount(CircleDetails, { global: { stubs: stubs() } });
+    wrapper.vm.circleId = 4;
+    const payload = { entryId: 11, dialectId: 2 };
+    const recording = { entry_links: [{ entry: { id: 11 } }], usage_dialect: { id: 2 } };
+    requireAuth.mockReturnValueOnce(false);
+    await wrapper.vm.attest(payload);
+    expect(createUsageAttestation).not.toHaveBeenCalled();
+    createUsageAttestation.mockRejectedValueOnce(new Error('网络错误'));
+    await wrapper.vm.attest(payload);
+    expect(notify).toHaveBeenCalledWith({ title: '网络错误' });
+    const pending = wrapper.vm.attest(payload);
+    await wrapper.vm.attest(payload);
+    await pending;
+    expect(createUsageAttestation).toHaveBeenCalledTimes(2);
+    expect(wrapper.vm.isAttested(recording)).toBe(true);
+    uni.getStorageSync.mockReturnValue('other');
+    CircleDetails.onShow.call(wrapper.vm);
+    expect(wrapper.vm.isAttested(recording)).toBe(false);
   });
 
   it('keeps circle context visible when only recordings fail to load', async () => {
