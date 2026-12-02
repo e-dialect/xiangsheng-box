@@ -870,8 +870,12 @@ export default {
         return;
       }
       const filters = options?.regionOnly && this.appliedFilters
-        ? { ...this.appliedFilters, keyword: this.submittedKeyword, dialectId: this.filters.dialectId,
-          dialectMatch: this.filters.dialectId ? this.appliedFilters.dialectMatch : 'subtree' }
+        ? {
+          ...this.appliedFilters,
+          keyword: this.submittedKeyword,
+          dialectId: this.filters.dialectId,
+          dialectMatch: this.filters.dialectId ? this.appliedFilters.dialectMatch : 'subtree',
+        }
         : { ...this.filters };
       this.loadingMore = false;
       this.submittedKeyword = String(filters.keyword || '').trim();
