@@ -317,6 +317,8 @@
           <BaseButton
             block
             :variant="entry.is_bookmarked ? 'primary' : 'ghost'"
+            :disabled="bookmarkBusy"
+            :loading="bookmarkBusy"
             :text="entry.is_bookmarked ? '已收藏' : '收藏词条'"
             @click="toggleBookmark"
           />
@@ -327,6 +329,7 @@
 </template>
 
 <script>
+import entryStatusLabel from '@/utils/entryStatusLabel';
 import { productProfile } from '@/services/productProfile';
 import { observeSharedOpen } from '@/services/shareObservation';
 import PronunciationForms from '@/components/PronunciationForms.vue';
@@ -351,7 +354,7 @@ import {
   pageResults,
   unbookmarkEntry,
 } from '@/services/entryRecording';
-import { notifySuccess } from '@/services/feedback';
+import { notify, notifySuccess } from '@/services/feedback';
 import { goRecord, openPage, ROUTES } from '@/services/navigation';
 import { CAPABILITIES, ensureCapability } from '@/services/capabilities';
 import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
@@ -381,6 +384,7 @@ export default {
   data() {
     return {
       id: null,
+      bookmarkBusy: false,
       anchorCommentId: null,
       anchorRootId: null,
       entry: null,
@@ -459,14 +463,7 @@ export default {
     openReview() {
       openPage(ROUTES.entryReview, { entry_id: this.id });
     },
-    statusLabel(status) {
-      return {
-        draft: '初稿',
-        reviewed: '已整理',
-        disputed: '有分歧',
-        redirected: '已合并跳转',
-      }[status] || '待整理';
-    },
+    statusLabel: entryStatusLabel,
     writingTypeLabel(type) {
       return {
         orthographic: '汉字正字',
@@ -543,11 +540,19 @@ export default {
       goRecord({ entry_id: this.id });
     },
     async toggleBookmark() {
+      if (this.bookmarkBusy || !this.entry) return;
       if (!requireAuth('bookmark_entry', { page: 'entry_detail', entryId: this.id })) return;
       const action = this.entry.is_bookmarked ? unbookmarkEntry : bookmarkEntry;
-      const result = await action(this.id);
-      this.entry.is_bookmarked = result.bookmarked;
-      notifySuccess({ title: result.bookmarked ? '已收藏词条' : '已取消收藏' });
+      this.bookmarkBusy = true;
+      try {
+        const result = await action(this.id);
+        if (this.entry) this.entry.is_bookmarked = result.bookmarked;
+        notifySuccess({ title: result.bookmarked ? '已收藏词条' : '已取消收藏' });
+      } catch (error) {
+        notify({ title: error?.message || '收藏状态更新失败，请重试' });
+      } finally {
+        this.bookmarkBusy = false;
+      }
     },
     openPinyinGuide(dialect) {
       openPage(ROUTES.localTools, { dialect, tool: 'pinyin' });

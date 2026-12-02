@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import {
   beforeEach,
   describe,
@@ -130,6 +130,17 @@ describe('personal contribution and bookmark archives', () => {
     expect(wrapper.text()).toContain('2 份依据');
     wrapper.vm.goEntryDetail(entry.id);
     expect(goEntryDetail).toHaveBeenCalledWith(21);
+  });
+
+  it('refreshes the count and rows when returning from detail', async () => {
+    const wrapper = mountPage(BookmarksPage);
+    await wrapper.vm.load();
+    expect(wrapper.vm.statusLabel('reviewed')).toBe('已整理');
+    archive.listEntryBookmarks.mockResolvedValueOnce({ count: 0, results: [] });
+    BookmarksPage.onShow.call(wrapper.vm);
+    await flushPromises();
+    expect(wrapper.vm.entries).toEqual([]);
+    expect(wrapper.vm.total).toBe(0);
   });
 
   it('removes a bookmark only after the request succeeds', async () => {

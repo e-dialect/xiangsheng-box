@@ -31,7 +31,7 @@
       class="bookmark-pagination"
       role="status"
     >
-      <text>{{ loading ? '收藏已移除，正在刷新列表…' : '列表暂时刷新失败，已显示的词条仍可查看。' }}</text>
+      <text>{{ loading ? '正在刷新收藏列表…' : '列表暂时刷新失败，已显示的词条仍可查看。' }}</text>
       <BaseButton
         text="重新加载收藏列表"
         :loading="loading"
@@ -161,6 +161,7 @@
 </template>
 
 <script>
+import entryStatusLabel from '@/utils/entryStatusLabel';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
@@ -187,6 +188,7 @@ export default {
       error: '',
       paginationError: false,
       refreshRequired: false,
+      refreshOnCompletion: false,
       removingId: null,
       keyword: '',
       appliedSearch: '',
@@ -195,17 +197,16 @@ export default {
       next: false,
     };
   },
-  onLoad() { this.load(); },
+  onShow() {
+    if (this.loading) this.refreshOnCompletion = true;
+    else this.load(false, true);
+  },
   methods: {
     dialectLabel,
     entryTitle,
     goEntryDetail,
     goSearch,
-    statusLabel(status) {
-      return ({
-        published: '已公开', disputed: '有争议', draft: '待整理', rejected: '已退回',
-      })[status] || '整理中';
-    },
+    statusLabel: entryStatusLabel,
     captureSearchInput(event) {
       const value = typeof event === 'string' ? event : event?.value;
       if (typeof value === 'string') this.keyword = value;
@@ -254,9 +255,14 @@ export default {
         this.next = Boolean(response.next);
       } catch (error) {
         if (more) this.paginationError = true;
-        else if (!preserveEntries) this.error = error?.message || '请检查网络或登录状态后重试';
+        else if (preserveEntries && this.entries.length) this.refreshRequired = true;
+        else this.error = error?.message || '请检查网络或登录状态后重试';
       } finally {
         this.loading = false;
+        if (this.refreshOnCompletion) {
+          this.refreshOnCompletion = false;
+          this.load(false, true);
+        }
       }
     },
     async remove(id) {
@@ -342,12 +348,12 @@ export default {
   font-weight: 700;
 }
 
-.status-badge.published {
+.status-badge.reviewed {
   background: var(--accent-subtle-color);
   color: var(--accent-color);
 }
 
-.status-badge.rejected {
+.status-badge.disputed {
   background: var(--danger-subtle-color);
   color: var(--danger-color);
 }

@@ -444,6 +444,7 @@
 </template>
 
 <script>
+import entryStatusLabel from '@/utils/entryStatusLabel';
 import { observeSharedOpen } from '@/services/shareObservation';
 import {
   publicSearchShareParams, readPublicSearchFilters, SOURCE_TYPES, WRITING_TYPES,
@@ -811,14 +812,7 @@ export default {
     entryTitle,
     goEntryDetail,
     goRecord,
-    statusLabel(status) {
-      return {
-        draft: '初稿',
-        reviewed: '已整理',
-        disputed: '有分歧',
-        redirected: '已合并',
-      }[status] || '待整理';
-    },
+    statusLabel: entryStatusLabel,
     requestParams(page, filters = this.filters) {
       return buildEntrySearchParams({ ...filters, page, pageSize: 20 });
     },
