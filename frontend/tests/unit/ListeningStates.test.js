@@ -67,7 +67,7 @@ vi.mock('@/services/themeSchema', () => ({ getAppliedOutfitVars: vi.fn(() => ({}
 vi.mock('@/utils/audio', () => ({ stopAudio: vi.fn(), onExternalStop: vi.fn(() => vi.fn()) }));
 
 const entryRecording = await import('@/services/entryRecording');
-const { requireAuth } = await import('@/services/authGuard');
+const { requireAuth, isLoggedIn } = await import('@/services/authGuard');
 const { goRecord, goSearch } = await import('@/services/navigation');
 const { getAppliedOutfitVars } = await import('@/services/themeSchema');
 
@@ -90,6 +90,7 @@ function mountFeed(tab = 'recommended') {
 describe('listening feed visual states', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    isLoggedIn.mockReturnValue(false);
     globalThis.uni = { showToast: vi.fn() };
     globalThis.getApp = vi.fn(() => ({ globalData: { userInfo: {} } }));
   });
@@ -109,6 +110,8 @@ describe('listening feed visual states', () => {
   it('offers recording as the clear next step for an empty feed', async () => {
     entryRecording.listRecordings.mockResolvedValue({ results: [], next: null });
 
+    isLoggedIn.mockReturnValue(true);
+    getApp.mockReturnValue({ globalData: { userInfo: { primary_dialect: { id: 5 } } } });
     const wrapper = mountFeed('dialect');
     await flushPromises();
 
@@ -119,6 +122,31 @@ describe('listening feed visual states', () => {
 
     expect(requireAuth).toHaveBeenCalledWith('record_recording', { page: 'listen' });
     expect(goRecord).toHaveBeenCalledWith();
+    wrapper.unmount();
+  });
+
+  it.each([
+    ['following', false, '登录后查看关注的声音'],
+    ['dialect', false, '登录后设置主方言'],
+    ['dialect', true, '设置主方言后'],
+  ])('shows scope guidance for %s (signed in: %s) before requesting recordings', async (tab, auth, title) => {
+    isLoggedIn.mockReturnValue(auth);
+    const wrapper = mountFeed(tab);
+    await flushPromises();
+    expect(entryRecording.listRecordings).not.toHaveBeenCalled();
+    expect(wrapper.get('[data-feed-state="scope"]').text()).toContain(title);
+    wrapper.findAllComponents(BaseButton).at(-1).vm.$emit('click');
+    expect(wrapper.emitted('listen-all')).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it('offers discovery when the followed feed is empty', async () => {
+    isLoggedIn.mockReturnValue(true);
+    entryRecording.listRecordings.mockResolvedValue({ results: [] });
+    const wrapper = mountFeed('following');
+    await flushPromises();
+    expect(entryRecording.listRecordings).toHaveBeenCalledWith(expect.objectContaining({ following: true }));
+    expect(wrapper.text()).toContain('暂无新录音');
     wrapper.unmount();
   });
 

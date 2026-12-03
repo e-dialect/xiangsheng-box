@@ -57,7 +57,27 @@
       </view>
     </view>
     <view
-      v-if="loading && !items.length"
+      v-if="scopePrompt"
+      class="recording-feed__state"
+      data-feed-state="scope"
+    >
+      <text class="recording-feed__state-title">
+        {{ scopePrompt.title }}
+      </text>
+      <BaseButton
+        v-if="scopePrompt.action"
+        variant="light"
+        :text="scopePrompt.action"
+        @click="openScopeSettings"
+      />
+      <BaseButton
+        variant="light"
+        text="先听全部"
+        @click="$emit('listen-all')"
+      />
+    </view>
+    <view
+      v-else-if="loading && !items.length"
       class="recording-feed__state recording-feed__state--loading"
       data-feed-state="loading"
       aria-live="polite"
@@ -161,7 +181,7 @@ import BaseButton from '@/components/BaseButton.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
 import PlatformScroll from '@/components/PlatformScroll.vue';
-import { requireAuth } from '@/services/authGuard';
+import { isLoggedIn, requireAuth } from '@/services/authGuard';
 import {
   createUsageAttestation,
   listRecordings,
@@ -171,8 +191,7 @@ import {
 import { discoverRecording } from '@/services/recordingSocial';
 import { notifySuccess } from '@/services/feedback';
 import {
-  goEntryDetail,
-  goRecord,
+  goEntryDetail, goLogin, goRecord, goUserInformation,
 } from '@/services/navigation';
 
 export default {
@@ -183,6 +202,7 @@ export default {
   props: {
     tab: { type: String, default: 'recommended' },
   },
+  emits: ['listen-all'],
   data() {
     return {
       items: [],
@@ -198,11 +218,28 @@ export default {
     };
   },
   computed: {
+    scopeAccess() {
+      if (this.tab !== 'dialect' && this.tab !== 'following') return null;
+      if (!isLoggedIn()) {
+        return { title: this.tab === 'dialect' ? '登录后设置主方言，收听本地乡音' : '登录后查看关注的声音', action: '去登录' };
+      }
+      if (this.tab === 'dialect' && !this.query().dialect_id) {
+        return { title: '设置主方言后，即可收听本地乡音', action: '设置主方言' };
+      }
+      return null;
+    },
+    scopePrompt() {
+      if (this.scopeAccess) return this.scopeAccess;
+      if (this.tab === 'following' && !this.loading && !this.errorMessage && !this.items.length) {
+        return { title: '还没有关注乡友，或关注的乡友暂无新录音' };
+      }
+      return null;
+    },
     scopeText() {
       const labels = {
         today: '新近一段',
         following: '关注的声音',
-        dialect: '我的本地',
+        dialect: this.scopeAccess ? '本地乡音' : '我的本地',
         phrase: '短语片段',
         recommended: '全部乡音',
       };
@@ -232,7 +269,12 @@ export default {
       }
       return params;
     },
+    openScopeSettings() {
+      if (isLoggedIn()) goUserInformation();
+      else goLogin();
+    },
     async reload() {
+      if (this.scopeAccess) return;
       this.loading = true;
       this.errorMessage = '';
       try {
@@ -581,6 +623,10 @@ export default {
   .recording-feed__state:not(.recording-feed__state--loading) :deep(.base-button) {
     grid-column: 2;
     grid-row: 1 / 4;
+  }
+
+  .recording-feed__state[data-feed-state="scope"] :deep(.base-button) {
+    grid-row: auto;
   }
 
   .recording-feed__state--loading {

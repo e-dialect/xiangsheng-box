@@ -46,6 +46,93 @@ describe('entry-first search page orchestration', () => {
     listAllDialects.mockReset().mockResolvedValue([]);
   });
 
+  it('refreshes only submitted searches for quick region changes and clears', () => {
+    const page = pageContext();
+    page.search = vi.fn();
+    page.onDialectChange({ value: 3 });
+    expect(page.search).not.toHaveBeenCalled();
+    page.searched = true;
+    page.appliedFilters = { dialectId: 3 };
+    page.onDialectChange({ value: '3' });
+    page.openDialectPicker(false);
+    page.onDialectChange({ value: 4 });
+    page.openDialectPicker(true);
+    page.onDialectChange({ value: 4 });
+    expect(page.search).toHaveBeenCalledOnce();
+    page.appliedFilters.dialectId = 4;
+    page.openDialectPicker(false);
+    page.clearDialect(false);
+    page.openDialectPicker(true);
+    page.clearDialect(true);
+    expect(page.search).toHaveBeenCalledTimes(2);
+    expect(page.filters.dialectId).toBe('');
+    page.openDialectPicker(false);
+    page.onDialectChange({ value: 5 });
+    page.clearDialect(false);
+    expect(page.search).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['3', ''])('ignores late results after switching back to region "%s"', async (original) => {
+    const page = pageContext();
+    page.filters.keyword = '行怎么读';
+    page.filters.dialectId = original;
+    request.get.mockResolvedValue({ count: 1, results: [{ id: 1 }] });
+    await page.search();
+    page.siteScopeReady = Promise.resolve();
+    const stale = deferred();
+    const search = vi.spyOn(page, 'search');
+    request.get.mockReturnValueOnce(stale.promise);
+    page.onDialectChange({ value: '4' });
+    const first = search.mock.results[0].value;
+    await Promise.resolve();
+    if (original) page.onDialectChange({ value: original });
+    else page.clearDialect();
+    expect(search).toHaveBeenCalledTimes(2);
+    await search.mock.results[1].value;
+    stale.resolve({ count: 1, results: [{ id: 4 }] });
+    await first;
+    expect(request.get).toHaveBeenCalledTimes(3);
+    expect(page.entries).toEqual([{ id: 1 }]);
+    expect(page.appliedFilters.dialectId).toBe(original);
+    expect(page.submittedKeyword).toBe('行怎么读');
+  });
+
+  it('changes region without submitting pending search edits', async () => {
+    const page = pageContext();
+    request.get.mockResolvedValue({ count: 0, results: [] });
+    page.filters.keyword = '行';
+    await page.search();
+    Object.assign(page.filters, { keyword: '草稿', status: 'draft', dialectMatch: 'exact', dialectId: 4 });
+    await page.search({ regionOnly: true });
+    expect(page.appliedFilters).toMatchObject({ keyword: '行', dialectId: 4, dialectMatch: 'subtree' });
+    expect(page.appliedFilters.status).not.toBe('draft');
+    expect(page.filters).toMatchObject({ keyword: '草稿', status: 'draft', dialectMatch: 'exact' });
+  });
+
+  it('retries the failed quick region request while keeping unsubmitted edits', async () => {
+    const page = pageContext();
+    page.filters.keyword = '行';
+    request.get.mockResolvedValue({ count: 1, results: [{ id: 7 }] });
+    await page.search();
+
+    Object.assign(page.filters, { keyword: '草稿', status: 'draft', dialectMatch: 'exact' });
+    request.get.mockRejectedValueOnce(new Error('offline'));
+    const search = vi.spyOn(page, 'search');
+    page.onDialectChange({ value: 4 });
+    await search.mock.results[0].value;
+    expect(page.errorMessage).toBeTruthy();
+    const failedRequest = request.get.mock.calls[1];
+    expect(failedRequest[1]).toMatchObject({ search: '行', dialect_id: 4, dialect_scope: 'subtree' });
+
+    await page.handleErrorAction();
+    expect(request.get).toHaveBeenCalledTimes(3);
+    expect(request.get.mock.calls[2]).toEqual(failedRequest);
+    expect(page.errorMessage).toBe('');
+    expect(page.entries).toEqual([{ id: 7 }]);
+    expect(page.submittedKeyword).toBe('行');
+    expect(page.filters).toMatchObject({ keyword: '草稿', status: 'draft', dialectMatch: 'exact' });
+  });
+
   it('starts a shared keyword search before the optional region catalog settles', async () => {
     const catalog = deferred();
     listAllDialects.mockReturnValueOnce(catalog.promise);
@@ -148,10 +235,33 @@ describe('entry-first search page orchestration', () => {
     expect(request.get).not.toHaveBeenCalled();
     expect(page.errorMessage).toContain('指定的地区');
 
+    page.filters.keyword = '未提交';
     listAllDialects.mockResolvedValueOnce([{ id: 23, qualified_code: '闽.莆仙' }]);
     await page.handleErrorAction();
     expect(request.get).toHaveBeenCalledOnce();
-    expect(page.appliedFilters).toMatchObject({ dialectId: 23, dialectMatch: 'exact' });
+    expect(page.appliedFilters).toMatchObject({ keyword: '行', dialectId: 23, dialectMatch: 'exact' });
+    expect(page.filters.keyword).toBe('未提交');
+  });
+
+  it('keeps a newer region search when a catalog retry completes', async () => {
+    const page = pageContext();
+    page.filters.keyword = '行';
+    listAllDialects.mockRejectedValueOnce(new Error('offline'));
+    page.siteScopeReady = page.initializeSiteScope({ dialect: '闽.莆仙' });
+    await page.search();
+    const catalog = deferred();
+    listAllDialects.mockReturnValueOnce(catalog.promise);
+    const firstRetry = page.handleErrorAction();
+    const duplicateRetry = page.handleErrorAction();
+
+    request.get.mockResolvedValue({ results: [{ id: 7 }] });
+    const search = vi.spyOn(page, 'search');
+    page.onDialectChange({ value: 4 });
+    await search.mock.results[0].value;
+    catalog.resolve([{ id: 23, qualified_code: '闽.莆仙' }]);
+    await Promise.all([firstRetry, duplicateRetry]);
+    expect(request.get).toHaveBeenCalledOnce();
+    expect(page.appliedFilters.dialectId).toBe(4);
   });
 
   it('reports a failed region catalog and retries without replacing search state', async () => {

@@ -44,7 +44,14 @@
           variant="ghost"
           size="small"
           :text="`地区：${selectedDialectLabel}`"
-          @click="dialectPickerVisible = true"
+          @click="openDialectPicker(true)"
+        />
+        <BaseButton
+          v-if="filters.dialectId || appliedFilters?.dialectId"
+          variant="ghost"
+          size="small"
+          text="不限地区"
+          @click="clearDialect(true)"
         />
         <BaseButton
           variant="ghost"
@@ -262,7 +269,7 @@
               :note="selectedDialectLabel"
               arrow
               hover
-              @click="dialectPickerVisible = true"
+              @click="openDialectPicker(false)"
             />
             <BaseLoading
               v-if="dialectsLoading"
@@ -295,7 +302,7 @@
                 size="small"
                 variant="ghost"
                 text="清除地区"
-                @click="clearDialect"
+                @click="clearDialect(false)"
               />
             </view>
 
@@ -555,6 +562,7 @@ export default {
     return {
       filters: defaultFilters(),
       appliedFilters: null,
+      requestedFilters: null,
       openSections: [],
       entries: [],
       total: 0,
@@ -574,6 +582,7 @@ export default {
       pendingSiteScope: null,
       dialectsError: '',
       dialectPickerVisible: false,
+      quickDialectPicker: true,
       writingPickerVisible: false,
       sourcePickerVisible: false,
       writingTypes: WRITING_TYPES,
@@ -835,12 +844,24 @@ export default {
         goHome(true);
         return;
       }
-      if (this.pendingSiteScope) await this.loadDialects();
-      await this.search();
+      if (this.pendingSiteScope) {
+        if (this.dialectsLoading) return;
+        const requestId = this.searchRequestId;
+        await this.loadDialects();
+        if (this.searchRequestId !== requestId) return;
+      }
+      await this.search({ filters: this.requestedFilters });
     },
-    async search() {
+    async search(options) {
       const requestId = this.searchRequestId + 1;
       this.searchRequestId = requestId;
+      const prior = this.requestedFilters || this.filters;
+      const request = options?.regionOnly ? {
+        ...prior,
+        dialectId: this.filters.dialectId,
+        dialectMatch: this.filters.dialectId ? prior.dialectMatch : 'subtree',
+      } : { ...(options?.filters || this.filters) };
+      this.requestedFilters = request;
       if (this.siteScopeReady) await this.siteScopeReady;
       if (requestId !== this.searchRequestId) return;
       this.resolveSiteScope();
@@ -855,11 +876,17 @@ export default {
         this.errorMessage = '指定的地区暂时无法读取，请重试或手动选择地区';
         return;
       }
-      const filters = { ...this.filters };
+      // Route defaults can arrive with the catalogue after the initial search starts.
+      if (!this.dialectTouched && !request.dialectId) {
+        request.dialectId = this.filters.dialectId;
+        request.dialectMatch = this.filters.dialectMatch;
+      }
       this.loadingMore = false;
-      this.submittedKeyword = String(filters.keyword || '').trim();
-      filters.keyword = entryQuestionTerm(this.submittedKeyword, this.dialects);
-      rememberSearch(this.filters.keyword);
+      this.submittedKeyword = String(request.keyword || '').trim();
+      const filters = {
+        ...request, keyword: entryQuestionTerm(this.submittedKeyword, this.dialects),
+      };
+      rememberSearch(this.submittedKeyword);
       this.history = searchHistory();
       this.suggestions = [];
       clearTimeout(this.suggestTimer);
@@ -934,14 +961,28 @@ export default {
         if (requestId === this.searchRequestId) this.loadingMore = false;
       }
     },
+    openDialectPicker(quick) {
+      this.quickDialectPicker = quick;
+      this.dialectPickerVisible = true;
+    },
     onDialectChange(context = {}) {
       this.dialectTouched = true;
-      this.filters.dialectId = context.value || '';
+      const value = context.value || '';
+      this.filters.dialectId = value;
+      if (this.quickDialectPicker) this.refreshRegion(value);
     },
-    clearDialect() {
+    clearDialect(quick = true) {
       this.dialectTouched = true;
       this.filters.dialectId = '';
       this.filters.dialectMatch = 'subtree';
+      if (quick) this.refreshRegion('');
+    },
+    refreshRegion(value) {
+      if (!this.requestedFilters && !this.searched) return;
+      const latest = this.requestedFilters || this.appliedFilters;
+      if (this.errorMessage || String(latest?.dialectId ?? '') !== String(value)) {
+        this.search({ regionOnly: true });
+      }
     },
     onWritingTypeChange(context = {}) {
       this.filters.writingType = context.value?.[0] || '';
