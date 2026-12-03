@@ -318,6 +318,7 @@
           <BaseButton
             block
             :variant="entry.is_bookmarked ? 'primary' : 'ghost'"
+            :disabled="bookmarkBusy"
             :text="bookmarkRetry ? '重试收藏' : (entry.is_bookmarked ? '已收藏' : '收藏词条')"
             :loading="bookmarkBusy"
             @click="toggleBookmark"
@@ -329,6 +330,8 @@
 </template>
 
 <script>
+import { publishEntryBookmarkChange, subscribeEntryBookmarks } from '@/services/entryBookmarkChanges';
+import entryStatusLabel from '@/utils/entryStatusLabel';
 import { productProfile } from '@/services/productProfile';
 import { observeSharedOpen } from '@/services/shareObservation';
 import PronunciationForms from '@/components/PronunciationForms.vue';
@@ -354,7 +357,7 @@ import {
   pageResults,
   unbookmarkEntry,
 } from '@/services/entryRecording';
-import { notifySuccess } from '@/services/feedback';
+import { notify, notifySuccess } from '@/services/feedback';
 import { goRecord, openPage, ROUTES } from '@/services/navigation';
 import { CAPABILITIES, ensureCapability } from '@/services/capabilities';
 import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
@@ -427,11 +430,15 @@ export default {
   },
   onShow() {
     this.discussionActive = true;
+    this.unsubscribeBookmarks?.();
+    this.unsubscribeBookmarks = subscribeEntryBookmarks(this.bookmarksChanged);
     syncContentShareMenu(this, false);
     // 先完成页面激活，再刷新详情，避免提前卸载 Uni H5 的尺寸监听节点。
     if (this.id && this.entry) this.$nextTick(this.load);
   },
+  beforeUnmount() { this.unsubscribeBookmarks?.(); },
   onUnload() {
+    this.unsubscribeBookmarks?.();
     this.stopRecordingPlayback();
     this.loadVersion += 1;
   },
@@ -450,6 +457,7 @@ export default {
   // #endif
   onHide() {
     this.discussionActive = false;
+    this.unsubscribeBookmarks?.();
     this.stopRecordingPlayback();
   },
   methods: {
@@ -467,14 +475,7 @@ export default {
     openReview() {
       openPage(ROUTES.entryReview, { entry_id: this.id });
     },
-    statusLabel(status) {
-      return {
-        draft: '初稿',
-        reviewed: '已整理',
-        disputed: '有分歧',
-        redirected: '已合并跳转',
-      }[status] || '待整理';
-    },
+    statusLabel: entryStatusLabel,
     writingTypeLabel(type) {
       return {
         orthographic: '汉字正字',
@@ -573,6 +574,7 @@ export default {
         if (!stillCurrent()) return;
         this.entry.is_bookmarked = result.bookmarked;
         clearResumedTask();
+        publishEntryBookmarkChange(id, this);
         notifySuccess({ title: '已收藏词条' });
       } catch (error) {
         if (!stillCurrent() || returnFromUnavailable(error.statusCode)) return;
@@ -581,20 +583,28 @@ export default {
         this.bookmarkBusy = false;
       }
     },
+    bookmarksChanged(id, source) {
+      if (this.id === id && (source !== this || this.loading)) this.load();
+    },
     async toggleBookmark() {
-      if (this.bookmarkBusy) return;
+      if (this.bookmarkBusy || !this.entry) return;
       if (!requireAuth('bookmark_entry', { page: 'entry_detail', entryId: this.id })) return;
       if (this.bookmarkRetry) {
         this.bookmarkRetry = false;
         await this.resumeBookmark();
         return;
       }
-      const action = this.entry.is_bookmarked ? unbookmarkEntry : bookmarkEntry;
+      const { id, entry } = this;
+      const action = entry.is_bookmarked ? unbookmarkEntry : bookmarkEntry;
       this.bookmarkBusy = true;
       try {
-        const result = await action(this.id);
-        this.entry.is_bookmarked = result.bookmarked;
+        const result = await action(id);
+        const current = this.id === id && this.entry === entry;
+        if (current) this.entry.is_bookmarked = result.bookmarked;
+        publishEntryBookmarkChange(id, current ? this : null);
         notifySuccess({ title: result.bookmarked ? '已收藏词条' : '已取消收藏' });
+      } catch (error) {
+        notify({ title: error?.message || '收藏状态更新失败，请重试' });
       } finally {
         this.bookmarkBusy = false;
       }

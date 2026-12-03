@@ -275,6 +275,19 @@ describe('information settings page', () => {
     expect(notifySuccess).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['onDialectChange', 5, 'dialectIndex', 0, 1],
+    ['onBirthdayConfirm', '1992-08-08', 'date', '1991-02-03', '1992-08-08'],
+  ])('keeps the saved value and retries %s after failure', async (method, value, field, old, saved) => {
+    const wrapper = await showPage();
+    request.put.mockRejectedValueOnce(new Error('连接中断'));
+    await wrapper.vm[method]({ value });
+    expect(wrapper.vm[field]).toBe(old);
+    await wrapper.vm[method]({ value });
+    expect(request.put).toHaveBeenCalledTimes(2);
+    expect(wrapper.vm[field]).toBe(saved);
+  });
+
   it('uploads an avatar then writes the returned url', async () => {
     const wrapper = await showPage();
     await wrapper.vm.saveAvatarFromPath('/tmp/avatar.jpg');

@@ -17,7 +17,7 @@ vi.mock('@/services/authGuard', () => ({
   peekResumedTask: vi.fn(() => null),
   requireAuth: vi.fn(() => true),
 }));
-vi.mock('@/services/feedback', () => ({ notifySuccess: vi.fn() }));
+vi.mock('@/services/feedback', () => ({ notifySuccess: vi.fn(), notify: vi.fn() }));
 vi.mock('@/services/navigation', () => ({
   goRecordingDetail: vi.fn(),
   goRecordingDrafts: vi.fn(),
@@ -34,7 +34,7 @@ vi.mock('@/services/productAnalytics', () => ({
   trackProductEvent: vi.fn(),
 }));
 
-const { getEntry, listRecordings } = await import('@/services/entryRecording');
+const { bookmarkEntry, getEntry, listRecordings } = await import('@/services/entryRecording');
 const { requireAuth } = await import('@/services/authGuard');
 const { goRecord } = await import('@/services/navigation');
 
@@ -99,6 +99,22 @@ function mountPage() {
 }
 
 describe('entry detail information hierarchy', () => {
+  it('serializes bookmark clicks and permits retry after failure', async () => {
+    const wrapper = mountPage();
+    let reject;
+    bookmarkEntry.mockImplementationOnce(() => new Promise((done, fail) => { reject = fail; }));
+    const pending = wrapper.vm.toggleBookmark();
+    await wrapper.vm.toggleBookmark();
+    expect(bookmarkEntry).toHaveBeenCalledTimes(1);
+    reject(new Error('网络中断'));
+    await pending;
+    expect(wrapper.vm.entry.is_bookmarked).toBe(false);
+    bookmarkEntry.mockResolvedValueOnce({ bookmarked: true });
+    await wrapper.vm.toggleBookmark();
+    expect(wrapper.vm.entry.is_bookmarked).toBe(true);
+    wrapper.vm.entry.is_bookmarked = false;
+  });
+
   it('presents meaning, recordings, pronunciation, evidence, then actions', () => {
     const wrapper = mountPage();
     const sections = wrapper.findAll('[data-detail-section]').map(

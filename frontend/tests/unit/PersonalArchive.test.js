@@ -1,5 +1,6 @@
-import { mount } from '@vue/test-utils';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import {
+  afterEach,
   beforeEach,
   describe,
   expect,
@@ -23,6 +24,8 @@ vi.mock('@/services/navigation', async (importOriginal) => ({
   goRecord: vi.fn(),
   goSearch: vi.fn(),
 }));
+
+enableAutoUnmount(afterEach);
 
 const archive = await import('@/services/entryRecording');
 const { notify, notifySuccess } = await import('@/services/feedback');
@@ -130,6 +133,54 @@ describe('personal contribution and bookmark archives', () => {
     expect(wrapper.text()).toContain('2 份依据');
     wrapper.vm.goEntryDetail(entry.id);
     expect(goEntryDetail).toHaveBeenCalledWith(21);
+  });
+
+  it('refreshes the count and rows when returning from detail', async () => {
+    const wrapper = mountPage(BookmarksPage);
+    await wrapper.vm.load();
+    expect(wrapper.vm.statusLabel('reviewed')).toBe('已整理');
+    archive.listEntryBookmarks.mockResolvedValueOnce({ count: 0, results: [] });
+    BookmarksPage.onShow.call(wrapper.vm);
+    await flushPromises();
+    expect(wrapper.vm.entries).toEqual([]);
+    expect(wrapper.vm.total).toBe(0);
+  });
+
+  it('retains the second loaded page when returning from detail', async () => {
+    const second = { ...entry, id: 22 };
+    const wrapper = mountPage(BookmarksPage);
+    for (let round = 0; round < 2; round += 1) {
+      archive.listEntryBookmarks.mockResolvedValueOnce({ count: 2, results: [entry], next: 'page2' })
+        .mockResolvedValueOnce({ count: 2, results: [second], next: null });
+    }
+    await wrapper.vm.load();
+    await wrapper.vm.load(true);
+    BookmarksPage.onShow.call(wrapper.vm);
+    await flushPromises();
+    expect(wrapper.vm.entries).toEqual([entry, second]);
+    expect(wrapper.vm.page).toBe(2);
+  });
+
+  it.each([false, true])('defers a resume refresh until deletion settles (failure: %s)', async (fails) => {
+    const wrapper = mountPage(BookmarksPage);
+    await wrapper.vm.load();
+    let finishRemoval;
+    archive.unbookmarkEntry.mockImplementationOnce(() => new Promise((done, fail) => {
+      finishRemoval = () => (fails ? fail(new Error('offline')) : done());
+    }));
+    archive.listEntryBookmarks.mockResolvedValueOnce({
+      count: fails ? 1 : 0, results: fails ? [entry] : [],
+    });
+    const pending = wrapper.vm.remove(entry.id);
+    BookmarksPage.onShow.call(wrapper.vm);
+    BookmarksPage.onShow.call(wrapper.vm);
+    expect(archive.listEntryBookmarks).toHaveBeenCalledTimes(1);
+    finishRemoval();
+    await pending;
+    await flushPromises();
+    expect(archive.listEntryBookmarks).toHaveBeenCalledTimes(2);
+    expect(wrapper.vm.entries).toEqual(fails ? [entry] : []);
+    expect(wrapper.vm.total).toBe(fails ? 1 : 0);
   });
 
   it('removes a bookmark only after the request succeeds', async () => {
