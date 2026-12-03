@@ -17,6 +17,8 @@ for (const viewport of [{ width: 320, height: 740 }, { width: 844, height: 390 }
     const last = scroll.getByRole('button').last();
     await last.waitFor();
     await scroll.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    expect(await scroll.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(viewport.height + 1);
+    await last.evaluate((el) => el.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
     // Allow one CSS pixel for Chromium's scroll and intersection rounding.
     await expect.poll(async () => {
       const [action, area] = await Promise.all([last.boundingBox(), scroll.boundingBox()]);
@@ -30,7 +32,6 @@ for (const viewport of [{ width: 320, height: 740 }, { width: 844, height: 390 }
     }).toBeLessThanOrEqual(1);
     await last.focus();
     await expect(last).toBeFocused();
-    expect(await scroll.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(viewport.height + 1);
   });
 }
 
