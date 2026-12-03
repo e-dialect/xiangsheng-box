@@ -9,6 +9,7 @@ import {
   listLegacyRecordingDrafts,
   migrateLegacyRecordingDrafts,
   saveRecordingDraft,
+  saveInterruptedRecordingDraft,
   restoreRecordingDraft,
   listRecordingDrafts,
   deleteRecordingDraft,
@@ -25,6 +26,25 @@ beforeEach(() => {
   globalThis.uni = { getStorageSync: vi.fn((key) => key === 'id' ? user : storage.get(key)), setStorageSync: vi.fn((key, value) => storage.set(key, value)), removeStorageSync: vi.fn((key) => storage.delete(key)) };
 });
 const input = () => ({ form: { original_gloss: '月娘', usage_dialect_id: 2 }, audio: { path: 'blob:audio' }, entryId: 3 });
+
+it('waits for an interrupted save under its captured account and keeps the audio private', async () => {
+  let finishSave;
+  const savingEarlierEdit = new Promise((resolve) => { finishSave = resolve; });
+  persistDraftAudio.mockResolvedValue({ mediaId: 'audio-A', storage: 'indexeddb', persisted: true });
+  restoreDraftAudio.mockResolvedValue({ path: 'blob:restored', available: true });
+  const saving = saveInterruptedRecordingDraft(
+    { ...input(), id: 'record-A' }, 'user:1', savingEarlierEdit,
+  );
+  const restoring = restoreRecordingDraft('record-A', 'user:1');
+  user = 2;
+  await expect(restoreRecordingDraft('record-A')).rejects.toThrow('属于其他账号');
+  finishSave();
+  await saving;
+  await expect(restoring).resolves.toMatchObject({
+    id: 'record-A', owner: 'user:1', entryId: 3, form: { original_gloss: '月娘' },
+  });
+  expect(listRecordingDrafts()).toEqual([]);
+});
 describe('Recording draft lifecycle', () => {
   it('restores fields and audio after a refresh, keeps logout data isolated, then cleans submitted drafts', async () => {
     persistDraftAudio.mockResolvedValue({ persisted: true, mediaId: 'a', storage: 'indexeddb' });

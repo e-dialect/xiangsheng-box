@@ -1,7 +1,13 @@
 import { contentFeedbackParams } from '@/services/contentFeedback';
+import {
+  readTrail, rememberReturn, returnToTask, unavailableReturn,
+} from '@/services/authOrigin';
+import { notify } from '@/services/feedback';
 import { toLoginPage } from '@/routers/login';
 import {
   clearInterceptIntent,
+  clearResumedTask,
+  keepCancelledEditor,
   peekInterceptIntent,
   saveInterceptIntent,
 } from '@/services/authGuard';
@@ -35,6 +41,15 @@ export function resolveAuthDestination(intent) {
   if (!intent) return { kind: AUTH_DESTINATION_KINDS.DEFAULT };
 
   const context = intent.context || {};
+  if (intent.action === 'wechat_bind') {
+    return routeDestination(ROUTES.wechatConfirm, { bind: 1, request_id: context.requestId });
+  }
+  if (intent.action === 'resume_page') {
+    const trail = readTrail(intent);
+    const page = trail[trail.length - 1];
+    return page ? routeDestination(page.path, page.params)
+      : { kind: AUTH_DESTINATION_KINDS.FALLBACK };
+  }
   if (intent.voluntary || intent.action === 'open_mine') {
     return routeDestination(ROUTES.mine);
   }
@@ -55,6 +70,8 @@ export function resolveAuthDestination(intent) {
   if (intent.action === 'record_recording') {
     return routeDestination(ROUTES.record, {
       entry_id: context.entryId || undefined,
+      dialect_id: context.dialectId || undefined,
+      circle_id: context.circleId || undefined,
     });
   }
 
@@ -69,7 +86,7 @@ export function resolveAuthDestination(intent) {
   }
 
   if (intent.action === 'dm') {
-    if (!context.userId) return { kind: AUTH_DESTINATION_KINDS.FALLBACK };
+    if (!context.userId && context.page !== 'mail_send') return { kind: AUTH_DESTINATION_KINDS.FALLBACK };
     return routeDestination(ROUTES.mailSend, { id: context.userId });
   }
 
@@ -107,6 +124,9 @@ function validGuestObjectId(id) {
 }
 
 export function guestReturnDestination(intent) {
+  const trail = readTrail(intent);
+  const last = trail[trail.length - 1];
+  if (last) return routeDestination(last.path, last.params);
   const context = intent?.context;
   if (intent?.action === 'content_feedback') {
     const params = contentFeedbackParams(context?.object_type, context?.object_id);
@@ -122,6 +142,9 @@ export function guestReturnDestination(intent) {
     return routeDestination(routes[params.object_type], { id: params.object_id });
   }
   if (intent?.action === 'record_recording') {
+    if (validGuestObjectId(context?.circleId)) {
+      return routeDestination(ROUTES.circleDetail, { id: context.circleId });
+    }
     return validGuestObjectId(context?.entryId)
       ? routeDestination(ROUTES.entryDetail, { id: context.entryId }) : null;
   }
@@ -140,12 +163,27 @@ export function guestReturnDestination(intent) {
 
 export function cancelLogin(intent = peekInterceptIntent()) {
   const destination = guestReturnDestination(intent);
+  if (intent?.ownerId) keepCancelledEditor(intent);
   clearInterceptIntent();
+  rememberReturn(destination, readTrail(intent));
   if (canReturnToGuestPage()) {
     goBack(ROUTES.search);
     return;
   }
-  openPage(destination?.url || ROUTES.search, {}, { reset: true });
+  const trail = readTrail(intent);
+  if (destination && trail.length > 1) returnToTask(destination, trail);
+  else openPage(destination?.url || ROUTES.search, {}, { reset: true });
+}
+
+// Called only when a restored object's API confirms it was removed or is inaccessible.
+export function returnFromUnavailable(status) {
+  if (![403, 404, 410].includes(status)) return false;
+  const fallback = unavailableReturn();
+  if (!fallback) return false;
+  clearResumedTask();
+  notify({ title: '原内容已移除或无法访问，已返回浏览页' });
+  returnToTask(fallback.target, fallback.parents);
+  return true;
 }
 
 export default {

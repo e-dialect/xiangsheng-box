@@ -46,6 +46,7 @@ test('BaseField stays readable and full width on a 390px mobile viewport', async
 });
 
 test('mail composer searches and confirms a recognizable recipient', async ({ page }) => {
+  await installVisualFixture(page, { persona: 'member' });
   await page.route('**/users?*', async (route) => {
     await route.fulfill({
       status: 200,
@@ -60,7 +61,7 @@ test('mail composer searches and confirms a recognizable recipient', async ({ pa
       },
     });
   });
-  await page.goto('/pages/mails/send');
+  await openVisualRoute(page, '/pages/mails/send', { persona: 'member' });
 
   const recipientSearch = page.locator('.t-search input');
   await recipientSearch.fill('阿林');

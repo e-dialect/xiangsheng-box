@@ -3,6 +3,7 @@ import {
 } from 'vitest';
 
 vi.mock('@/services/recordingDrafts', () => ({
+  createRecordingDraftId: vi.fn(() => 'reserved-draft'),
   draftOwner: vi.fn(() => 'user:1'),
   saveRecordingDraft: vi.fn(),
   listRecordingDrafts: vi.fn(() => []),
@@ -21,7 +22,8 @@ vi.mock('@/services/entryRecording', () => ({
 vi.mock('@/services/feedback', () => ({
   confirm: vi.fn(), notify: vi.fn(), notifySuccess: vi.fn(),
 }));
-vi.mock('@/services/navigation', () => ({
+vi.mock('@/services/navigation', async (importOriginal) => ({
+  ...await importOriginal(),
   goRecordingDetail: vi.fn(), goRecordingDrafts: vi.fn(),
 }));
 vi.mock('@/services/productAnalytics', () => ({

@@ -1,5 +1,6 @@
 import request from '@/utils/request';
 import rawRequest from '@/utils/rawRequest';
+import { clearInterceptIntent, clearResumedTask } from '@/services/authGuard';
 import { afterLogin } from '@/services/login';
 import { endGuestDraftSession } from '@/services/recordingDrafts';
 import { afterThemeLogout } from '@/services/themeApi';
@@ -97,7 +98,7 @@ export async function searchUsers(query, limit = 8) {
     '/users',
     { search, limit },
     true,
-    PAGE_LOAD_OPTIONS,
+    { ...PAGE_LOAD_OPTIONS, redirectOnUnauthorized: true },
   );
   return Array.isArray(response?.users) ? response.users : [];
 }
@@ -192,7 +193,9 @@ export async function cancelBindingWechat(id) {
 export function clearUserInfo() {
   uni.removeStorageSync('token');
   uni.removeStorageSync('id');
-  uni.removeStorageSync('auth_intercept_intent');
+  uni.removeStorageSync('auth_pending_profile');
+  clearInterceptIntent();
+  clearResumedTask();
   const app = getApp();
   delete app.globalData.userInfo;
   delete app.globalData.contribution;

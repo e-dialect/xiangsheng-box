@@ -2,6 +2,7 @@ import { isLoggedIn } from '@/services/authGuard';
 import {
   bindThemeNetworkFlush,
   clearThemeLocalState,
+  currentThemeSession,
   flushThemeCloudQueue,
   guestThemeSnapshot,
   handleThemeAccountLogin,
@@ -99,10 +100,11 @@ function collectKey(row) {
   return `${row.item_type}:${row.item_id}`;
 }
 
-async function syncCollects(favorites) {
-  if (!favorites) return;
+async function syncCollects(favorites, isCurrent) {
+  if (!favorites || !isCurrent()) return;
   const local = toCollectList(favorites).collect_list || [];
   const remote = await request('GET', THEME_API_PATHS.collects, {}, silent);
+  if (!isCurrent()) return;
   const remoteList = remote?.collect_list || [];
   const remoteKeys = new Set(remoteList.map(collectKey));
   const localKeys = new Set(local.map(collectKey));
@@ -112,6 +114,7 @@ async function syncCollects(favorites) {
       item_id: row.item_id,
       item_type: row.item_type,
     }, silent)));
+  if (!isCurrent()) return;
   await Promise.all(remoteList
     .filter((row) => !localKeys.has(collectKey(row)))
     .map((row) => request(
@@ -122,10 +125,11 @@ async function syncCollects(favorites) {
     )));
 }
 
-async function syncMixes(outfits) {
-  if (!Array.isArray(outfits)) return;
+async function syncMixes(outfits, isCurrent) {
+  if (!Array.isArray(outfits) || !isCurrent()) return;
   const local = outfits.map((outfit) => toSavedMix(outfit)).filter(Boolean);
   const remote = await request('GET', THEME_API_PATHS.mixes, {}, silent);
+  if (!isCurrent()) return;
   const remoteList = Array.isArray(remote) ? remote : [];
   const remoteById = new Map(remoteList.map((row) => [row.mix_id, row]));
   const remoteIds = new Set(remoteList.map((row) => row.mix_id));
@@ -133,6 +137,7 @@ async function syncMixes(outfits) {
   await Promise.all(local
     .filter((row) => !remoteIds.has(row.mix_id))
     .map((row) => request('POST', THEME_API_PATHS.mixes, row, silent)));
+  if (!isCurrent()) return;
   await Promise.all(local
     .filter((row) => (
       remoteById.has(row.mix_id)
@@ -144,12 +149,13 @@ async function syncMixes(outfits) {
       { mix_name: row.mix_name },
       silent,
     )));
+  if (!isCurrent()) return;
   await Promise.all(remoteList
     .filter((row) => !localIds.has(row.mix_id))
     .map((row) => request('DELETE', `${THEME_API_PATHS.mixes}${row.mix_id}/`, {}, silent)));
 }
 
-export async function flushThemeConfig(payload = {}) {
+export async function flushThemeConfig(payload = {}, isCurrent = currentThemeSession()) {
   const body = toCurrentConfig({
     themeId: payload.themeId,
     localDress: payload.localDress || {},
@@ -162,30 +168,35 @@ export async function flushThemeConfig(payload = {}) {
   }, silent);
   let syncFailed = false;
   try {
-    await syncCollects(payload.favorites);
-    await syncMixes(payload.outfits);
+    await syncCollects(payload.favorites, isCurrent);
+    await syncMixes(payload.outfits, isCurrent);
   } catch {
     syncFailed = true;
   }
   return { ok: true, syncFailed };
 }
 
-export async function pullThemeCloudState() {
+export async function pullThemeCloudState(isCurrent = currentThemeSession()) {
   if (!isLoggedIn()) return { ok: false, reason: 'guest' };
   if (guestThemeSnapshot()) return { ok: false, reason: 'merge-pending' };
-  const pending = await flushThemeCloudQueue();
+  const pending = await flushThemeCloudQueue(isCurrent);
+  if (!isCurrent()) return { ok: false, reason: 'session-changed' };
   if (!pending.ok) return { ok: false, reason: 'sync-pending' };
   const config = await fetchThemeConfig();
+  if (!isCurrent()) return { ok: false, reason: 'session-changed' };
   const runtime = themeRuntime();
   runtime.hydrateFromCloudConfig(config);
   try {
     const remote = await request('GET', THEME_API_PATHS.collects, {}, silent);
+    if (!isCurrent()) return { ok: false, reason: 'session-changed' };
     runtime.hydrateFavoriteMap(remote?.collect_list);
   } catch {
     // Keep local favorites; apply/config already landed.
   }
   try {
+    if (!isCurrent()) return { ok: false, reason: 'session-changed' };
     const mixes = await request('GET', THEME_API_PATHS.mixes, {}, silent);
+    if (!isCurrent()) return { ok: false, reason: 'session-changed' };
     if (Array.isArray(mixes)) runtime.hydrateSavedOutfits(mixes);
   } catch {
     // Keep local mixes; config already landed.
@@ -193,11 +204,11 @@ export async function pullThemeCloudState() {
   return { ok: true, config };
 }
 
-export async function afterThemeLogin(userId) {
+export async function afterThemeLogin(userId, isCurrent = currentThemeSession()) {
   const result = await handleThemeAccountLogin(userId);
-  if (!result.merge) {
+  if (!result.merge && isCurrent()) {
     try {
-      await pullThemeCloudState();
+      await pullThemeCloudState(isCurrent);
     } catch {
       // Keep the local snapshot; theme-center can retry.
     }

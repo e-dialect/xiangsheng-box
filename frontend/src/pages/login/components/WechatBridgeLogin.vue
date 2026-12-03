@@ -4,14 +4,14 @@
     class="wechat-bridge"
   >
     <BaseButton
-      v-if="!attempt"
+      v-if="!attempt && (available || retryingAvailable)"
       block
-      text="微信登录"
+      :text="retryingAvailable ? retryLabel : '微信登录'"
       :disabled="disabled"
       :loading="starting"
       @click="begin"
     />
-    <template v-else>
+    <template v-else-if="attempt">
       <view
         class="wechat-bridge__status"
         role="status"
@@ -33,6 +33,14 @@
         block
         text="打开微信"
         @click="open"
+      />
+      <BaseButton
+        v-if="checkFailed"
+        block
+        variant="ghost"
+        text="重新检查登录结果"
+        :loading="checking"
+        @click="check"
       />
       <BaseButton
         block
@@ -75,7 +83,7 @@ export default {
   props: {
     disabled: { type: Boolean, default: false },
   },
-  emits: ['cancel'],
+  emits: ['cancel', 'profile-pending', 'profile-retry'],
   data() {
     return {
       available: false,
@@ -87,9 +95,15 @@ export default {
       timer: null,
       message: '',
       startSequence: 0,
+      retryingAvailable: false,
+      retryIntent: undefined,
+      checkFailed: false,
     };
   },
   computed: {
+    retryLabel() {
+      return bridgeChannel() === 'web_qr' ? '重新扫码' : '重新发起微信登录';
+    },
     instruction() {
       if (this.attempt.qr_image) return '请用手机微信扫一扫，在小程序中确认登录。';
       return this.attempt.channel === 'app'
@@ -142,7 +156,7 @@ export default {
     async begin() {
       if (this.starting || this.attempt || this.disabled) return;
       const sequence = this.startSequence;
-      const intent = peekInterceptIntent();
+      const intent = this.retryIntent === undefined ? peekInterceptIntent() : this.retryIntent;
       this.starting = true;
       this.message = '';
       try {
@@ -153,12 +167,18 @@ export default {
           return;
         }
         this.attempt = attempt;
+        this.retryingAvailable = false;
+        this.retryIntent = undefined;
         storeBridgeAttempt(attempt);
         if (attempt.launch_url) this.open();
         this.check();
       } catch (error) {
+        if (this.disposed || sequence !== this.startSequence) return;
         this.cancel();
-        if (!this.disposed) this.message = error.message || '无法开始微信登录，请重试';
+        this.retryingAvailable = error.statusCode !== 503;
+        if (error.statusCode === 503) this.available = false;
+        this.retryIntent = intent;
+        this.message = error.message || '无法开始微信登录，请重试';
       } finally {
         this.starting = false;
       }
@@ -178,12 +198,9 @@ export default {
     },
     clearAttempt() {
       this.attempt = null;
+      this.checkFailed = false;
       clearTimeout(this.timer);
-      try {
-        storeBridgeAttempt(null);
-      } catch {
-        // Storage can be unavailable in a restricted browser.
-      }
+      storeBridgeAttempt(null);
     },
     revoke(attempt) {
       cancelBridge(attempt).catch(() => {
@@ -197,33 +214,59 @@ export default {
     },
     cancel() {
       this.startSequence += 1;
+      this.retryingAvailable = false;
+      this.retryIntent = undefined;
       const { attempt } = this;
       this.clearAttempt();
       this.message = '';
       if (attempt) this.revoke(attempt);
+    },
+    expire(attempt) {
+      this.clearAttempt();
+      this.retryIntent = attempt.intent;
+      this.retryingAvailable = true;
+      this.message = '微信登录请求已失效，请重新发起。';
     },
     async check() {
       clearTimeout(this.timer);
       const { attempt } = this;
       if (!attempt || !this.foreground || this.checking || this.disposed) return;
       if (Date.parse(attempt.expires_at) <= Date.now()) {
-        this.clearAttempt();
-        this.message = '微信登录已超时，请重试。';
+        this.expire(attempt);
         return;
       }
       this.checking = true;
       try {
         const result = await exchangeBridge(attempt);
-        if (attempt !== this.attempt || result.status === 'pending') return;
+        if (attempt !== this.attempt) return;
+        if (this.checkFailed) this.message = '';
+        this.checkFailed = false;
+        if (result.status === 'pending') return;
         this.message = '';
         this.clearAttempt();
         if (attempt.intent) saveInterceptIntent(attempt.intent);
         else if (attempt.intent === null) clearInterceptIntent();
-        await afterLogin(result, { isNew: result.isNew });
+        try {
+          await afterLogin(result, {
+            isNew: result.isNew,
+            onProfilePending: (key) => this.$emit('profile-pending', key),
+            onProfileRetry: (key) => this.$emit('profile-retry', key),
+          });
+        } catch (error) {
+          if (!this.disposed) {
+            this.retryingAvailable = true;
+            this.retryIntent = attempt.intent;
+            this.message = error.message || '登录资料暂时无法读取，请重试。';
+          }
+        }
       } catch (error) {
         if (attempt !== this.attempt) return;
-        if (error.statusCode === 410) this.clearAttempt();
-        this.message = error.message || '暂时无法检查微信登录结果';
+        if (error.statusCode === 410) {
+          this.expire(attempt);
+        } else {
+          this.checkFailed = true;
+          this.message = error.message || '暂时无法检查微信登录结果';
+        }
       } finally {
         this.checking = false;
         if (this.attempt && this.foreground && !this.disposed) {

@@ -2,12 +2,17 @@ import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
 
-vi.mock('@/services/authGuard', () => ({ requireAuth: vi.fn(() => true) }));
+vi.mock('@/services/authGuard', () => ({
+  requireAuth: vi.fn(() => true),
+  registerAuthEditor: vi.fn(() => () => {}),
+  takeResumedEditor: vi.fn(() => null),
+}));
 vi.mock('@/services/capabilities', () => ({
   CAPABILITIES: { RECORDING: 'recording' },
   ensureCapability: vi.fn(() => true),
 }));
 vi.mock('@/services/recordingDrafts', () => ({
+  createRecordingDraftId: vi.fn(() => 'reserved-draft'),
   draftOwner: vi.fn(() => 'user:1'),
   listRecordingDrafts: vi.fn(() => []),
   restoreRecordingDraft: vi.fn(),
@@ -27,7 +32,8 @@ vi.mock('@/services/feedback', () => ({
   confirm: vi.fn(), notify: vi.fn(), notifySuccess: vi.fn(),
 }));
 vi.mock('@/services/guantou', () => ({ listAllDialects: vi.fn(async () => []) }));
-vi.mock('@/services/navigation', () => ({ goRecordingDetail: vi.fn(), goRecordingDrafts: vi.fn() }));
+vi.mock('@/services/navigation', async (importOriginal) => ({
+  ...await importOriginal(), goRecordingDetail: vi.fn(), goRecordingDrafts: vi.fn() }));
 vi.mock('@/services/recordingDraftAudio', () => ({ releaseDraftAudioUrl: vi.fn() }));
 vi.mock('@/services/productAnalytics', () => ({
   PRODUCT_EVENTS: { RECORDING_SUBMIT: 'recording_submit' }, trackProductEvent: vi.fn(),

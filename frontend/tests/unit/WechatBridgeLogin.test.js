@@ -102,7 +102,12 @@ describe('WeChat login through the mini-program', () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(afterLogin).toHaveBeenCalledOnce();
     expect(saveInterceptIntent).toHaveBeenCalledWith(intent);
-    expect(afterLogin).toHaveBeenCalledWith(result, { isNew: true });
+    const [, options] = afterLogin.mock.calls[0];
+    expect(options.isNew).toBe(true);
+    options.onProfilePending('attempt');
+    options.onProfileRetry('attempt');
+    expect(wrapper.emitted('profile-pending')).toEqual([['attempt']]);
+    expect(wrapper.emitted('profile-retry')).toEqual([['attempt']]);
     expect(storeBridgeAttempt).toHaveBeenLastCalledWith(null);
   });
 
@@ -115,7 +120,7 @@ describe('WeChat login through the mini-program', () => {
 
     await showLogin();
     expect(exchangeBridge).toHaveBeenCalledWith(attempt);
-    expect(afterLogin).toHaveBeenCalledWith(result, { isNew: false });
+    expect(afterLogin).toHaveBeenCalledWith(result, expect.objectContaining({ isNew: false }));
     expect(openBridgeLink).not.toHaveBeenCalled();
   });
 
@@ -137,7 +142,7 @@ describe('WeChat login through the mini-program', () => {
     globalThis.uni.onAppShow.mock.calls[0][0]();
     await flushPromises();
     expect(afterLogin).toHaveBeenCalledOnce();
-    expect(afterLogin).toHaveBeenCalledWith(result, { isNew: false });
+    expect(afterLogin).toHaveBeenCalledWith(result, expect.objectContaining({ isNew: false }));
   });
 
   it('ignores a response arriving after the user cancels', async () => {
@@ -153,5 +158,42 @@ describe('WeChat login through the mini-program', () => {
     expect(cancelBridge).toHaveBeenCalledOnce();
     expect(wrapper.emitted('cancel')).toHaveLength(1);
     expect(afterLogin).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['web_qr', '重新扫码'],
+    ['web', '重新发起微信登录'],
+  ])('renews an expired %s request with the original tab’s intended action', async (channel, label) => {
+    const intent = { action: 'bookmark_entry', context: { entryId: 9 } };
+    bridgeChannel.mockReturnValue(channel);
+    readBridgeAttempt.mockReturnValue({ ...ticket(), expires_at: new Date(0).toISOString(), intent });
+    peekInterceptIntent.mockReturnValue({ action: 'open_mine' });
+    startBridge.mockResolvedValue({ ...ticket(), qr_image: qr });
+    await showLogin();
+    expect(wrapper.text()).toContain('请求已失效');
+    await click(label);
+    expect(startBridge).toHaveBeenCalledOnce();
+    expect(storeBridgeAttempt).toHaveBeenLastCalledWith(expect.objectContaining({ intent }));
+  });
+
+  it('displays an unavailable channel without trying to render an absent ticket', async () => {
+    startBridge.mockRejectedValue({ statusCode: 503, message: '微信登录暂不可用，请使用账号密码登录' });
+    await showLogin();
+    await click('微信登录');
+    expect(wrapper.text()).toContain('请使用账号密码登录');
+    expect(wrapper.find('image').exists()).toBe(false);
+    expect(wrapper.findAllComponents({ name: 'BaseButton' })).toHaveLength(0);
+  });
+
+  it('recovers a temporary exchange failure without opening a new request', async () => {
+    startBridge.mockResolvedValue({ ...ticket(), qr_image: qr });
+    exchangeBridge.mockRejectedValueOnce({ statusCode: 0, message: '网络中断' });
+    await showLogin();
+    await click('微信登录');
+    expect(wrapper.text()).toContain('网络中断');
+    await click('重新检查登录结果');
+    expect(wrapper.text()).not.toContain('网络中断');
+    expect(startBridge).toHaveBeenCalledOnce();
+    expect(exchangeBridge).toHaveBeenCalledTimes(2);
   });
 });

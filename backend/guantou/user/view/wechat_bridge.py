@@ -16,8 +16,8 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 from user.models import UserInfo, WechatLoginRequest
-from user.tokens import generate_token
-from user.view.wechat import OpenId
+from user.tokens import generate_token, get_request_user
+from user.view.wechat import OpenId, bind_verified_wechat
 from user.wechat_launch import WechatLaunchUnavailable, launch_url, mini_program_code
 from utils.exceptions.payload import api_error_payload, request_id as api_request_id
 from utils.exceptions.types.not_found import NotFoundException
@@ -152,12 +152,19 @@ def details(request):
 @never_cache
 @csrf_exempt
 @require_POST
-def confirm(request):
+def confirm(request, action="legacy"):
     data = _body(request)
     pending = _active(data.get("request_id")).filter(status=Status.PENDING)
     login = pending.first()
     if login is None or not _enabled(login.channel):
         return _error(request, "登录请求已失效，请重新发起", 410)
+    owner = None
+    if action == "bind":
+        owner = get_request_user(request)
+        if not owner.is_authenticated or not owner.is_active:
+            return _error(request, "请先验证已有账号", 401)
+        if owner.pk != data.get("account_id"):
+            return _error(request, "当前账号已变化，请重新验证", 409)
     code = data.get("jscode")
     if not isinstance(code, str) or not code.strip() or len(code) > 256:
         return _error(request, "缺少有效的微信登录凭证", 400)
@@ -173,8 +180,20 @@ def confirm(request):
         )
         if not claimed:
             return _error(request, "登录请求已失效，请重新发起", 410)
+        if action == "bind":
+            conflict = bind_verified_wechat(owner, openid)
+            if conflict:
+                transaction.set_rollback(True)
+                return _error(request, conflict, 409)
         info = UserInfo.objects.select_related("user").filter(wechat=openid).first()
-        if info is None:
+        is_new = info is None
+        if is_new and action == "bound":
+            transaction.set_rollback(True)
+            return JsonResponse({"status": "needs_binding"})
+        if not is_new and action == "register":
+            transaction.set_rollback(True)
+            return _error(request, "此微信已绑定账号，请返回并选择微信登录", 409)
+        if is_new:
             user = User(username=f"wx_{secrets.token_hex(16)}")
             user.set_unusable_password()
             user.save()
@@ -185,7 +204,7 @@ def confirm(request):
         else:
             user = info.user
         WechatLoginRequest.objects.filter(pk=login.pk).update(
-            user=user, openid_digest=_digest(openid), is_new=info is None
+            user=user, openid_digest=_digest(openid), is_new=is_new
         )
 
     logger.info("wechat_bridge confirmed channel=%s", login.channel)

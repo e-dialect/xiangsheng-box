@@ -3,6 +3,8 @@
     title="查找词条"
     active="search"
     :product-switch-params="productSwitchParams"
+    :restore-scroll-top="restoreScrollTop"
+    @scroll="searchScrollTop = $event.scrollTop"
     @scrolltolower="loadMore"
   >
     <view class="entry-search">
@@ -461,6 +463,7 @@ import TCollapse from '@tdesign/uniapp/collapse/collapse.vue';
 import TCollapsePanel from '@tdesign/uniapp/collapse-panel/collapse-panel.vue';
 import TPicker from '@tdesign/uniapp/picker/picker.vue';
 import TPickerItem from '@tdesign/uniapp/picker-item/picker-item.vue';
+import { rememberSearchView, takeSearchViewport } from '@/services/authOrigin';
 import AppShell from '@/components/AppShell.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';
@@ -594,6 +597,8 @@ export default {
       suggestTimer: null,
       suggestSequence: 0,
       submittedKeyword: '',
+      searchScrollTop: 0,
+      restoreScrollTop: 0,
       audioOptions: [
         { label: '不限', value: '' },
         { label: '有录音', value: true },
@@ -713,6 +718,7 @@ export default {
   onShow() { this.history = searchHistory(); },
   onUnload() { clearTimeout(this.suggestTimer); this.suggestSequence += 1; },
   async onLoad(routeOptions = {}) {
+    const viewport = takeSearchViewport();
     const options = { ...routeOptions, ...readSoundLookupSearch(routeOptions.sound_lookup) };
     // #ifdef MP-WEIXIN
     if (isWechatMiniProgram()) showWechatShareMenu();
@@ -742,6 +748,20 @@ export default {
       if (!activeFilterCount(this.filters) && !this.pendingSiteScope) return;
     }
     await this.search();
+    if (viewport) {
+      const requestId = this.searchRequestId;
+      while (this.next && this.page < viewport.pageCount && requestId === this.searchRequestId) {
+        const previous = this.page;
+        // Pages use the cursor returned by the preceding request.
+        // eslint-disable-next-line no-await-in-loop
+        await this.loadMore();
+        if (this.page === previous) break;
+      }
+      if (requestId === this.searchRequestId) {
+        await this.$nextTick();
+        this.restoreScrollTop = viewport.scrollTop;
+      }
+    }
   },
   // #ifdef MP-WEIXIN
   onShareAppMessage() {
@@ -819,7 +839,12 @@ export default {
     clearHistory() { clearSearchHistory(); this.history = []; },
     dialectLabel,
     entryTitle,
-    goEntryDetail,
+    goEntryDetail(id) {
+      const keyword = this.submittedKeyword || this.filters.keyword;
+      const params = publicSearchShareParams(keyword, this.appliedFilters);
+      rememberSearchView(params, this.searchScrollTop, this.page);
+      goEntryDetail(id);
+    },
     goRecord,
     statusLabel: entryStatusLabel,
     requestParams(page, filters = this.filters) {

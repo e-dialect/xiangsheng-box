@@ -273,6 +273,25 @@ describe('themeApi', () => {
     }
   });
 
+  it('discards cloud configuration that arrives after the login is cancelled', async () => {
+    const hydrateFromCloudConfig = vi.fn();
+    const restore = bindThemeRuntimeAdapters({ hydrateFromCloudConfig });
+    let finish;
+    let current = true;
+    request.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    try {
+      const pull = pullThemeCloudState(() => current);
+      await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+      current = false;
+      finish({ global_theme_id: 'old' });
+      await expect(pull).resolves.toMatchObject({ ok: false });
+      expect(hydrateFromCloudConfig).not.toHaveBeenCalled();
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+      restore();
+    }
+  });
+
   it('posts apply with the current terminal', async () => {
     request.mockResolvedValue({ global_theme_id: 'paper' });
     await applyThemeRemote('theme', 'paper');

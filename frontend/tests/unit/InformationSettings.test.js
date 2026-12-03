@@ -144,6 +144,7 @@ describe('information settings page', () => {
     app.globalData.id = 7;
     app.globalData.userInfo = profile.user;
     globalThis.uni = {
+      getStorageSync: vi.fn((key) => ({ token: 'token', id: 7 })[key] ?? ''),
       chooseImage: vi.fn(),
       chooseMessageFile: vi.fn(),
       setStorageSync: vi.fn(),
@@ -368,10 +369,11 @@ describe('information settings page', () => {
   });
 
   it('sends guests to login when the page shows', async () => {
-    app.globalData.id = '';
+    uni.getStorageSync.mockReturnValue('');
     const wrapper = mountPage();
     await wrapper.vm.$options.onShow.call(wrapper.vm);
     expect(goLogin).toHaveBeenCalled();
     expect(request.get).not.toHaveBeenCalled();
+    expect(app.globalData.userInfo).toBeUndefined();
   });
 });

@@ -1,4 +1,6 @@
 import { BASE_URL } from '@/const/urls';
+import { currentEditorIntent, saveInterceptIntent } from '@/services/authGuard';
+import { livePages } from '@/services/authOrigin';
 import { toLoginPage } from '@/routers/login';
 import {
   hideLoading as hideGlobalLoading,
@@ -94,15 +96,52 @@ export function createApiError(error) {
   };
 }
 
+let pendingLogin = null;
+
 function notifyError(error, options) {
   const { canPresent = () => true } = options;
-  if (options.silent || !canPresent()) return;
-  notifyGlobalError(error);
-  if (error.statusCode === 401 && options.redirectOnUnauthorized) {
-    setTimeout(() => {
-      if (canPresent()) toLoginPage();
-    }, 1000);
+  if (!canPresent()) return;
+  if (error.statusCode !== 401 || !options.auth || !options.redirectOnUnauthorized) {
+    if (!options.silent) notifyGlobalError(error);
+    return;
   }
+  const { token, page } = options;
+  const stillCurrent = () => {
+    const pages = livePages();
+    return canPresent() && (uni.getStorageSync(TOKEN_STORAGE_KEY) || '') === token
+      && pages[pages.length - 1] === page;
+  };
+  if (!stillCurrent()) return;
+  if (pendingLogin && pendingLogin.token === token && pendingLogin.page === page) return;
+  const editor = options.authIntent || currentEditorIntent();
+  if (options.silent && !editor) return;
+  const ownerId = uni.getStorageSync('id');
+  const task = editor || { action: 'resume_page', context: {} };
+  if (!options.silent) notifyGlobalError(error);
+  const pending = { token, page };
+  pendingLogin = pending;
+  setTimeout(() => {
+    if (pendingLogin !== pending) return;
+    pendingLogin = null;
+    if (!stillCurrent()) return;
+    const latest = options.authIntent ? task : currentEditorIntent() || task;
+    saveInterceptIntent({ ...latest, ownerId });
+    uni.removeStorageSync('token');
+    uni.removeStorageSync('id');
+    const state = typeof getApp === 'function' ? getApp()?.globalData : null;
+    if (state) {
+      delete state.userInfo;
+      delete state.contribution;
+      delete state.id;
+    }
+    toLoginPage();
+  }, 1000);
+}
+
+function captureAuthRequest(options) {
+  const pages = livePages();
+  const token = options.auth ? uni.getStorageSync(TOKEN_STORAGE_KEY) || '' : '';
+  return { ...options, token, page: pages[pages.length - 1] };
 }
 
 function responseHeaderValue(headers, key) {
@@ -118,7 +157,7 @@ function persistVisitorId(res) {
 }
 
 export async function request(method = 'GET', url = '', data = {}, options = {}) {
-  const resolvedOptions = resolveOptions(options);
+  const resolvedOptions = captureAuthRequest(resolveOptions(options));
   const payload = {
     method,
     url: BASE_URL + url,
@@ -155,10 +194,10 @@ export async function request(method = 'GET', url = '', data = {}, options = {})
 }
 
 export async function upload(file, options = {}) {
-  const resolvedOptions = resolveOptions({
+  const resolvedOptions = captureAuthRequest(resolveOptions({
     loadingTitle: '上传中……',
     ...options,
-  });
+  }));
   let response;
   let requestError;
   showLoading(resolvedOptions);

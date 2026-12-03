@@ -226,6 +226,8 @@
 
           <AccountSettingsMenu
             :theme-label="themeLabel"
+            :username="username"
+            :has-password="hasPassword"
             :email="email"
             :show-wechat="showWechatMenu"
             :wechat-bound="wechatBound"
@@ -436,6 +438,7 @@ export default {
       followedDialects: [],
       email: '',
       themeLabel: getActiveTheme().name,
+      hasPassword: true,
       wechatBound: false,
       canUseWechatAuth: isCapabilityEnabled(CAPABILITIES.WECHAT_AUTH),
       isBinding: false,
@@ -565,6 +568,7 @@ export default {
           : 0;
         this.email = userInfo.user.email || '';
         this.wechatBound = Boolean(userInfo.user.wechat);
+        this.hasPassword = userInfo.user.has_password !== false;
         await this.loadCurationSummary();
       } catch (error) {
         this.loadError = error?.message || '档案加载失败，请检查网络后重试';

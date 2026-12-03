@@ -35,6 +35,16 @@ describe('PlatformScroll', () => {
     wrapper.unmount();
   });
 
+  it('reads the actual H5 element when uni-view wraps its scroll event', () => {
+    const wrapper = mount(PlatformScroll);
+    const ref = wrapper.vm.$refs.h5Scroll;
+    const container = ref.$el || ref;
+    container.scrollTop = 712;
+    wrapper.vm.onH5Scroll({ target: { dataset: {} }, currentTarget: { dataset: {} } });
+    expect(wrapper.emitted('scroll').at(-1)).toEqual([{ scrollTop: 712 }]);
+    wrapper.unmount();
+  });
+
   it('emits the H5 lower boundary once until the user scrolls away', () => {
     const wrapper = mount(PlatformScroll, {
       global: {

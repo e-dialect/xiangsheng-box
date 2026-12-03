@@ -14,6 +14,7 @@ vi.mock('@/services/entryRecording', () => ({
 }));
 
 vi.mock('@/services/authGuard', () => ({
+  peekResumedTask: vi.fn(() => null),
   requireAuth: vi.fn(() => true),
 }));
 vi.mock('@/services/feedback', () => ({ notifySuccess: vi.fn(), notify: vi.fn() }));
@@ -34,6 +35,8 @@ vi.mock('@/services/productAnalytics', () => ({
 }));
 
 const { bookmarkEntry, getEntry, listRecordings } = await import('@/services/entryRecording');
+const { requireAuth } = await import('@/services/authGuard');
+const { goRecord } = await import('@/services/navigation');
 
 const EntryDetails = (await import('@/pages/entries/details.vue')).default;
 
@@ -80,7 +83,9 @@ function mountPage() {
           props: ['dialect'],
           template: '<span>{{ dialect && dialect.name }}</span>',
         },
-        EntryRecordingCard: { template: '<div />', methods: { stopPlayback: vi.fn() } },
+        EntryRecordingCard: {
+          name: 'EntryRecordingCard', template: '<div />', methods: { stopPlayback: vi.fn() },
+        },
       },
     },
     data: () => ({
@@ -159,6 +164,42 @@ describe('entry detail information hierarchy', () => {
     }
   });
 
+});
+
+describe.each([['guest', false], ['signed-in user', true]])('entry recording actions for a %s', (_, signedIn) => {
+  it('continues in the selected recording’s dialect and leaves generic actions unscoped', async () => {
+    const wrapper = mountPage();
+    await wrapper.setData({
+      id: entry.id,
+      recordings: [
+        { id: 11, usage_dialect: { id: 5 } },
+        { id: 12, usage_dialect: { id: 8 } },
+      ],
+    });
+    const cards = wrapper.findAllComponents({ name: 'EntryRecordingCard' });
+    requireAuth.mockReturnValueOnce(signedIn);
+    cards[1].vm.$emit('continue', entry.id);
+
+    requireAuth.mockReturnValueOnce(signedIn);
+    await wrapper.findAll('button').find((button) => button.text() === '录下我这边的说法').trigger('click');
+
+    await wrapper.setData({ recordings: [] });
+    requireAuth.mockReturnValueOnce(signedIn);
+    wrapper.get('[data-detail-section="recordings"]').getComponent({ name: 'EmptyState' }).vm.$emit('action');
+
+    const entryContext = { page: 'entry_detail', entryId: entry.id };
+    expect(requireAuth.mock.calls).toEqual([
+      ['record_recording', { ...entryContext, dialectId: 8 }],
+      ['record_recording', entryContext],
+      ['record_recording', entryContext],
+    ]);
+    expect(goRecord.mock.calls).toEqual(signedIn ? [
+      [{ entry_id: entry.id, dialect_id: 8 }],
+      [{ entry_id: entry.id }],
+      [{ entry_id: entry.id }],
+    ] : []);
+    wrapper.unmount();
+  });
 });
 
 describe('entry recordings pagination', () => {

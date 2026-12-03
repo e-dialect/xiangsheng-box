@@ -4,6 +4,7 @@ import { installVisualFixture, openVisualRoute } from './helpers/visualReviewFix
 const profile = {
   id: 7,
   nickname: '采集者',
+  has_password: true,
   primary_dialect: { id: 3, name: '莆仙方言', qualified_code: '闽.莆仙' },
 };
 
@@ -89,7 +90,7 @@ async function openOnboarding(page, theme) {
     await expect(page.getByRole('button', { name: '完成设置', exact: true })).toBeEnabled();
     await page.screenshot({ path: `/tmp/xsb-onboarding-save-retry-${theme}.png`, fullPage: true });
     await page.getByRole('button', { name: '完成设置', exact: true }).click();
-    await expect(page).toHaveURL(/\/pages\/users\/recommend-follow$/);
+    await expect(page).toHaveURL(/(?:\/pages\/index|\/)$/);
     expect(attempts).toBe(2);
     expect(await page.evaluate(() => uni.getStorageSync('token'))).toBe('saved-profile-token');
     expect(pageErrors).toEqual([]);

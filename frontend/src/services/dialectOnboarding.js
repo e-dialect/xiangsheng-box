@@ -33,15 +33,15 @@ export function toDialectOnboarding(reason, closeAll = true) {
   );
 }
 
-export function ensureDialectOnboarding(user, reason) {
+export function ensureDialectOnboarding(user, reason, launchPath = '') {
   if (!needsDialectOnboarding(user)) return false;
   const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
   const currentRoute = pages.length ? pages[pages.length - 1].route : '';
   const currentPath = typeof window !== 'undefined' ? window.location.pathname : '';
-  const onboardingRoute = ROUTES.onboarding.slice(1);
-  const alreadyOnboarding = String(currentRoute).replace(/^\//, '') === onboardingRoute
-    || String(currentPath).replace(/^\//, '') === onboardingRoute;
-  if (alreadyOnboarding) return true;
+  const paths = [launchPath, currentRoute, currentPath].map((path) => `/${String(path).replace(/^\//, '')}`);
+  // The confirming device must finish the scanned request. Its initiating client owns onboarding.
+  if (paths.includes(ROUTES.wechatConfirm)) return false;
+  if (paths.includes(ROUTES.onboarding)) return true;
   toDialectOnboarding(reason, true);
   return true;
 }

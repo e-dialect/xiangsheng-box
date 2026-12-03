@@ -43,9 +43,9 @@ Traefik 不按 path 前缀区分前后端，这样资源路径可以在后端域
 网页和原生 App 共用正式小程序中的 `pages/login/wechat-confirm`。手机网页和 App 使用微信 URL Link，电脑网页使用小程序码。
 
 1. 核对后端 `APP_ID` 与正式小程序的 AppID 一致，确认该小程序可生成 URL Link 和小程序码，并已配置后端 HTTPS 请求域名。
-2. 部署包含数据库迁移的后端，发布包含确认页的小程序。H5 和 App 的构建使用同一套后端。小程序和 App 构建时把 `VITE_BACKEND_URL` 指向该 HTTPS API。
-3. 将后端的 `WECHAT_BRIDGE_WEB_ENABLED` 和 `WECHAT_BRIDGE_APP_ENABLED` 分别设为 `true`。两个开关默认关闭，关闭对应开关会停止该入口发起和完成微信登录。
-4. 用 iOS Safari、Android Chrome、微信内置浏览器、电脑扫码和 Android／iOS 安装包各验一次。覆盖已有账号、首次注册、取消与超时。确认后手动切回原网页或 App。
+2. 先部署包含短期登录请求表和新确认接口的后端，再发布包含确认页的小程序。新版小程序调用 `confirm-bound` 检查已绑定的微信。首次使用者可验证原账号并调用 `bind-confirm`，或选择 `confirm-register` 创建账号。旧版小程序继续使用原 `confirm` 接口。H5 和 App 使用同一套后端，小程序和 App 构建时把 `VITE_BACKEND_URL` 指向该 HTTPS API。
+3. 先在隔离的测试或受控验收环境打开待验证入口，正式端保持关闭。链接和小程序码都指定 `release`，须确认对应 AppID 已发布的确认页与发起端访问同一套验收后端。网页端用 iOS Safari、Android Chrome、微信内置浏览器和电脑扫码验收，App 端使用签名的 Android 和 iOS 安装包。
+4. 两端分别用带收藏和录音的旧账号验证首次绑定，切回发起端后核对账号、内容和原任务。同时覆盖已绑定微信、主动创建、绑定冲突、取消、过期和重新发起。每个入口完成真机验收后才在正式端分别启用 `WECHAT_BRIDGE_WEB_ENABLED` 或 `WECHAT_BRIDGE_APP_ENABLED`。回退时关闭对应开关即可停止该入口发起和完成登录，保留账号密码登录和已有数据。
 
 ## GitHub Actions
 

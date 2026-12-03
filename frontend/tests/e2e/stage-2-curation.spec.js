@@ -17,6 +17,7 @@ async function setup(page, theme, evidence = source) {
     if (pathname === '/login') return route.fulfill({ json: { token: 'visual-review-token', id: '7' } });
     if (pathname === '/users/7') return route.fulfill({ json: { user: {
       id: 7, username: 'curation-reviewer', nickname: '合成整理员',
+      has_password: true,
       primary_dialect: original, is_staff: state.staff,
     } } });
     if (pathname === '/dialects/') return route.fulfill({ json: { results: [original, target], next: null } });

@@ -399,6 +399,7 @@ class WechatPasswordlessRegistrationTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(missing.status_code, 404)
+        self.assertEqual(missing.json()["data"]["reason"], "wechat_unbound")
 
         exact = User.objects.create_user(username="exact")
         UserInfo.objects.create(user=exact, wechat="openid-1")

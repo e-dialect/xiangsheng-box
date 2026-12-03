@@ -29,6 +29,7 @@
     :refresher-enabled="refreshable"
     :refresher-triggered="refreshing"
     :scroll-into-view="scrollIntoView"
+    :scroll-top="restoreScrollTop"
     class="platform-scroll"
     :class="resolvedClasses"
     @refresherrefresh="requestRefresh"
@@ -46,6 +47,7 @@ export default {
   props: {
     refreshable: { type: Boolean, default: false },
     refreshing: { type: Boolean, default: false },
+    restoreScrollTop: { type: Number, default: 0 },
     scrollIntoView: {
       type: String,
       default: '',
@@ -81,6 +83,14 @@ export default {
     },
   },
   watch: {
+    restoreScrollTop: {
+      flush: 'post',
+      handler(value) {
+      // #ifdef H5
+        this.restoreH5Position(value);
+      // #endif
+      },
+    },
     refreshing(value) {
       if (!value) this.refreshRequested = false;
       this.resetPull();
@@ -90,7 +100,31 @@ export default {
       this.scrollToTarget();
     },
   },
+  beforeUnmount() {
+    // #ifdef H5
+    this.positionObserver?.disconnect();
+    // #endif
+  },
   methods: {
+    // #ifdef H5
+    restoreH5Position(value) {
+      this.positionObserver?.disconnect();
+      const container = this.$refs.h5Scroll?.$el || this.$refs.h5Scroll;
+      if (!container) return;
+      if (container.clientHeight || !value || typeof ResizeObserver === 'undefined') {
+        container.scrollTop = value;
+        return;
+      }
+      // A rebuilt search page can sit behind its entry detail while the results load.
+      // Its scroll range is zero until the reader returns and the container has layout.
+      this.positionObserver = new ResizeObserver(() => {
+        if (!container.clientHeight) return;
+        container.scrollTop = value;
+        this.positionObserver.disconnect();
+      });
+      this.positionObserver.observe(container);
+    },
+    // #endif
     resetPull() { this.pullStart = null; this.pullDistance = 0; },
     requestRefresh() {
       if (!this.refreshable || this.refreshing || this.refreshRequested) return;
@@ -159,9 +193,12 @@ export default {
       this.$emit('scrolltolower');
     },
     onH5Scroll(event) {
-      this.onNativeScroll(event);
-      const target = event?.currentTarget ?? event?.target;
+      // uni-view wraps DOM events and may omit all scroll geometry from their targets.
+      const ref = this.$refs.h5Scroll;
+      const target = Number.isFinite(event?.currentTarget?.scrollTop)
+        ? event.currentTarget : ref?.$el || ref;
       if (!target) return;
+      this.$emit('scroll', { scrollTop: target.scrollTop });
       const remaining = target.scrollHeight - target.clientHeight - target.scrollTop;
       if (remaining <= 1 && !this.reachedLowerBoundary) {
         this.reachedLowerBoundary = true;

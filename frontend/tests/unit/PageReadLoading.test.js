@@ -85,7 +85,7 @@ describe('page-owned loading feedback', () => {
 
     expect(request.post).toHaveBeenNthCalledWith(1, '/circles/3/membership/', {});
     expect(request.del).toHaveBeenCalledWith('/circles/3/membership/');
-    expect(request.post).toHaveBeenNthCalledWith(2, '/notifications', { title: '乡音回复' }, false);
+    expect(request.post).toHaveBeenNthCalledWith(2, '/notifications', { title: '乡音回复' }, false, { redirectOnUnauthorized: true });
     expect(request.put).toHaveBeenNthCalledWith(1, '/notifications/unread', { notifications: [31] });
     expect(request.put).toHaveBeenNthCalledWith(2, '/dialects/3/follow/');
   });

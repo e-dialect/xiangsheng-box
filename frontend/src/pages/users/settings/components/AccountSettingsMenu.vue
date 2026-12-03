@@ -59,6 +59,10 @@
           账户与安全
         </view>
         <t-cell
+          title="登录用户名"
+          :description="username"
+        />
+        <t-cell
           title="邮箱"
           :description="email ? `已绑定：${email}` : '未绑定，用于找回账号'"
           arrow
@@ -70,27 +74,25 @@
           @keydown.enter.space.prevent="$emit('email')"
         />
         <t-cell
-          title="修改密码"
-          description="更新登录密码"
+          :title="hasPassword ? '修改密码' : '设置密码'"
+          :description="hasPassword ? '更新登录密码' : '设置后可用用户名和密码登录'"
           arrow
           hover
-          aria-label="修改密码，更新登录密码"
+          :aria-label="hasPassword ? '修改密码，更新登录密码' : '设置密码，启用用户名登录'"
           role="button"
           tabindex="0"
           @click="$emit('password')"
           @keydown.enter.space.prevent="$emit('password')"
         />
-        <view
-          v-if="showWechat"
-          class="account-settings__action"
-        >
+        <view class="account-settings__action">
           <view class="account-settings__action-copy">
             <text>微信</text>
             <text class="account-settings__description">
-              {{ wechatBound ? '已绑定' : '未绑定' }}
+              {{ wechatBound ? '已绑定' : (showWechat ? '未绑定' : '未绑定，可在微信小程序中绑定') }}
             </text>
           </view>
           <BaseButton
+            v-if="showWechat"
             variant="ghost"
             :text="wechatBound ? '解绑微信' : '绑定微信'"
             :loading="wechatBusy"
@@ -134,6 +136,8 @@ export default {
   components: { TCell, BaseButton },
   props: {
     themeLabel: { type: String, required: true },
+    username: { type: String, default: '' },
+    hasPassword: { type: Boolean, default: true },
     email: { type: String, default: '' },
     showWechat: { type: Boolean, default: false },
     wechatBound: { type: Boolean, default: false },

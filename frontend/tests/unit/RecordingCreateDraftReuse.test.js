@@ -2,12 +2,17 @@ import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
 
-vi.mock('@/services/authGuard', () => ({ requireAuth: vi.fn(() => true) }));
+vi.mock('@/services/authGuard', () => ({
+  requireAuth: vi.fn(() => true),
+  registerAuthEditor: vi.fn(() => () => {}),
+  takeResumedEditor: vi.fn(() => null),
+}));
 vi.mock('@/services/capabilities', () => ({
   CAPABILITIES: { RECORDING: 'recording' },
   ensureCapability: vi.fn(() => true),
 }));
 vi.mock('@/services/recordingDrafts', () => ({
+  createRecordingDraftId: vi.fn(() => 'reserved-draft'),
   draftOwner: vi.fn(() => 'user:1'),
   listRecordingDrafts: vi.fn(() => []),
   restoreRecordingDraft: vi.fn(),
@@ -27,7 +32,8 @@ vi.mock('@/services/feedback', () => ({
   confirm: vi.fn(), notify: vi.fn(), notifySuccess: vi.fn(),
 }));
 vi.mock('@/services/guantou', () => ({ listAllDialects: vi.fn(async () => []) }));
-vi.mock('@/services/navigation', () => ({ goRecordingDetail: vi.fn(), goRecordingDrafts: vi.fn() }));
+vi.mock('@/services/navigation', async (importOriginal) => ({
+  ...await importOriginal(), goRecordingDetail: vi.fn(), goRecordingDrafts: vi.fn() }));
 vi.mock('@/services/recordingDraftAudio', () => ({ releaseDraftAudioUrl: vi.fn() }));
 vi.mock('@/services/productAnalytics', () => ({
   PRODUCT_EVENTS: { RECORDING_SUBMIT: 'recording_submit' }, trackProductEvent: vi.fn(),
@@ -38,6 +44,7 @@ const {
 } = await import('@/services/recordingDrafts');
 const { getEntry, createRecording } = await import('@/services/entryRecording');
 const { uploadFile } = await import('@/services/file');
+const { takeResumedEditor } = await import('@/services/authGuard');
 const { notify } = await import('@/services/feedback');
 const { listAllDialects } = await import('@/services/guantou');
 const RecordingCreate = (await import('@/pages/recordings/create.vue')).default;
@@ -59,6 +66,32 @@ beforeEach(() => {
 });
 
 describe('recording page draft reuse by entry', () => {
+  it('keeps the circle dialect and ignores a previous draft belonging to a different area', async () => {
+    listAllDialects.mockResolvedValueOnce([{ id: '3' }]);
+    listRecordingDrafts.mockReturnValue([
+      { id: 'other-area', entryId: 17, form: { usage_dialect_id: 2 } },
+    ]);
+    const page = pageContext();
+    await RecordingCreate.onLoad.call(page, { entry_id: '17', dialect_id: '3' });
+    expect(page.form.usage_dialect_id).toBe('3');
+    expect(page.linkedEntryId).toBe('17');
+    expect(restoreRecordingDraft).not.toHaveBeenCalled();
+    expect(createRecording).not.toHaveBeenCalled();
+  });
+
+  it('reopens the exact private draft captured on expiry without uploading', async () => {
+    takeResumedEditor.mockReturnValueOnce({ draftId: 'interrupted', entryId: 17, dialectId: 3 });
+    restoreRecordingDraft.mockResolvedValueOnce({
+      id: 'interrupted', entryId: 17,
+      form: { usage_dialect_id: 3, original_gloss: '仅属于本人' }, audio: null,
+    });
+    const page = pageContext();
+    await RecordingCreate.onLoad.call(page, { entry_id: '17' });
+    expect(restoreRecordingDraft).toHaveBeenCalledWith('interrupted', 'user:1');
+    expect(page.form.original_gloss).toBe('仅属于本人');
+    expect(uploadFile).not.toHaveBeenCalled();
+    expect(createRecording).not.toHaveBeenCalled();
+  });
   it('restores the newest draft for the selected entry instead of opening a duplicate', async () => {
     listRecordingDrafts.mockReturnValue([
       { id: 'older', entryId: 17, updatedAt: 10 },

@@ -2,6 +2,8 @@ import { mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/services/authGuard', () => ({
+  keepCancelledEditor: vi.fn(),
+  clearInterceptIntent: vi.fn(),
   actionLabel: vi.fn((action) => ({ record_recording: '录制乡音' }[action] || action)),
   peekInterceptIntent: vi.fn(),
 }));
@@ -13,6 +15,8 @@ vi.mock('@/services/authJourney', () => ({
 }));
 
 vi.mock('@/services/login', () => ({
+  pendingLoginProfileKey: vi.fn(() => ''),
+  retryLoginProfile: vi.fn(),
   mpLogin: vi.fn(),
   normalLogin: vi.fn(),
 }));
@@ -28,8 +32,12 @@ vi.mock('@/routers/login', () => ({
   toWechatRegisterPage: vi.fn(),
 }));
 
+vi.mock('@/services/user', () => ({ clearUserInfo: vi.fn() }));
+
+import { clearUserInfo } from '@/services/user';
+import { pendingLoginProfileKey, retryLoginProfile } from '@/services/login';
 import { cancelLogin } from '@/services/authJourney';
-import { peekInterceptIntent } from '@/services/authGuard';
+import { clearInterceptIntent, peekInterceptIntent } from '@/services/authGuard';
 import { loginWithPhone, requestPhoneCode } from '@/services/phoneAuth';
 import { toForgetPage, toRegisterPage } from '@/routers/login';
 
@@ -41,6 +49,7 @@ globalThis.getApp = vi.fn(() => ({
 }));
 
 const { default: LoginPage } = await import('@/pages/login/login.vue');
+
 const phoneCodeLoginEnabled = import.meta.env.VITE_PHONE_CODE_LOGIN_ENABLED === 'true';
 
 function mountLogin(query) {
@@ -60,6 +69,7 @@ function mountLogin(query) {
 describe('login page intent', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    pendingLoginProfileKey.mockReturnValue('');
     globalThis.uni = {
       getStorageSync: vi.fn(() => ''),
       onThemeChange: vi.fn(),
@@ -95,7 +105,6 @@ describe('login page intent', () => {
       '暂不登录，先去查词',
       '忘记密码',
       '用户注册',
-      '微信注册',
     ]);
 
     textButtons.find((component) => component.props('ariaLabel') === '忘记密码').vm.$emit('click');
@@ -198,5 +207,55 @@ describe('login page intent', () => {
     expect(uni.showToast).toHaveBeenCalledWith({ title: '手机号或验证码错误', icon: 'none' });
     expect(wrapper.vm.errors.phone).toBe('');
     expect(wrapper.vm.errors.code).toBe('');
+  });
+  it('clears only the abandoned task on a native page pop', () => {
+    const original = { action: 'record_recording', createdAt: 120 };
+    peekInterceptIntent.mockReturnValue(original);
+    const wrapper = mountLogin();
+    peekInterceptIntent.mockReturnValue({ ...original, createdAt: 130 });
+    wrapper.vm.$options.onUnload.call(wrapper.vm);
+    expect(clearInterceptIntent).not.toHaveBeenCalled();
+    peekInterceptIntent.mockReturnValue(original);
+    wrapper.vm.$options.onUnload.call(wrapper.vm);
+    expect(clearInterceptIntent).toHaveBeenCalledOnce();
+  });
+
+  it('opens only account verification and recovery when binding an existing account', async () => {
+    peekInterceptIntent.mockReturnValue({ action: 'wechat_bind' });
+    const wrapper = mountLogin();
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get('.password-form').classes()).not.toContain('login-alternative--hidden');
+    expect(wrapper.text()).toContain('先验证已有账号');
+    expect(wrapper.text()).toContain('忘记密码');
+    expect(wrapper.text()).not.toContain('用户注册');
+    expect(wrapper.text()).not.toContain('微信一键登录');
+  });
+
+  it('retries loading an authenticated profile without offering another login', async () => {
+    pendingLoginProfileKey.mockReturnValue('attempt');
+    const wrapper = mountLogin({ profile_retry: 'attempt' });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.text()).toContain('已验证身份');
+    expect(wrapper.find('.password-form').exists()).toBe(false);
+    await wrapper.vm.retryProfile();
+    expect(retryLoginProfile).toHaveBeenCalledWith('attempt');
+  });
+
+  it('does not sign out a newer login when an older retry page is cancelled', () => {
+    pendingLoginProfileKey.mockReturnValue('old');
+    const page = mountLogin({ profile_retry: 'old' });
+    expect(page.vm.profilePending).toBe(true);
+    pendingLoginProfileKey.mockReturnValue('new');
+    page.vm.cancelLogin();
+    expect(clearUserInfo).not.toHaveBeenCalled();
+  });
+
+  it('leaves a verified session intact when moving to its own retry page', () => {
+    const page = mountLogin();
+    pendingLoginProfileKey.mockReturnValue('own');
+    page.vm.onProfilePending('own');
+    page.vm.onProfileRetry('own');
+    page.vm.$options.onUnload.call(page.vm);
+    expect(clearUserInfo).not.toHaveBeenCalled();
   });
 });

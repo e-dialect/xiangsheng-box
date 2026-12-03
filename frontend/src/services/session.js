@@ -1,30 +1,23 @@
 function readStorage(key) {
-  if (typeof uni === 'undefined' || typeof uni.getStorageSync !== 'function') {
-    return '';
-  }
+  if (typeof uni === 'undefined' || typeof uni.getStorageSync !== 'function') return '';
   return uni.getStorageSync(key);
 }
 
-export function hydrateAppSessionFromStorage() {
-  const currentApp = typeof getApp === 'function' ? getApp() : null;
-  const state = currentApp?.globalData;
-  if (!state || state.id) return;
-  const token = readStorage('token');
+export function hydrateAppSessionFromStorage(appState) {
+  const state = appState || (typeof getApp === 'function' ? getApp()?.globalData : null);
   const storedId = readStorage('id');
-  if (token && storedId !== undefined && storedId !== null && storedId !== '') {
-    state.id = storedId;
+  const id = readStorage('token') && storedId ? storedId : '';
+  if (state) {
+    const owners = [state.id, state.userInfo?.id].filter(Boolean);
+    if (owners.some((owner) => String(owner) !== String(id))) {
+      delete state.userInfo;
+      delete state.contribution;
+    }
+    state.id = id || null;
   }
+  return id;
 }
 
 export function resolveSessionUserId() {
-  const app = typeof getApp === 'function' ? getApp() : null;
-  const liveId = app?.globalData?.id;
-  if (liveId) return liveId;
-  const token = readStorage('token');
-  const storedId = readStorage('id');
-  if (!token || storedId === undefined || storedId === null || storedId === '') {
-    return '';
-  }
-  if (app?.globalData) app.globalData.id = storedId;
-  return storedId;
+  return hydrateAppSessionFromStorage();
 }

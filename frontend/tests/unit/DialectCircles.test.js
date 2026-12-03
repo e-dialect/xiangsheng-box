@@ -84,7 +84,7 @@ describe('dialect circles', () => {
       dialectId: 2,
     });
     expect(uni.navigateTo).toHaveBeenCalledWith({
-      url: '/pages/recordings/create?dialect_id=2',
+      url: '/pages/recordings/create?dialect_id=2&circle_id=4',
     });
   });
 

@@ -5,6 +5,7 @@ export default {
     return {
       codeRequests: new Map(),
       codeTimer: null,
+      codePageActive: true,
     };
   },
   computed: {
@@ -17,13 +18,23 @@ export default {
       return `重新获取(${this.codeRequest.seconds})`;
     },
   },
+  onShow() {
+    this.codePageActive = true;
+  },
+  onHide() {
+    this.codePageActive = false;
+  },
   onUnload() {
-    this.clearCodeRequests();
+    this.disposeCodeRequests();
   },
   beforeUnmount() {
-    this.clearCodeRequests();
+    this.disposeCodeRequests();
   },
   methods: {
+    shareCodeRequests(firstStep) {
+      this.codeRequests = firstStep.codeRequests;
+      this.codeRequestOwner = firstStep;
+    },
     async sendVerificationCode(request, onSuccess, onError) {
       const destination = this.codeDestination;
       if (!destination || this.codeRequests.has(destination)) return;
@@ -34,7 +45,7 @@ export default {
         response = await request();
       } catch (error) {
         if (!this.codeRequests.delete(destination)) return;
-        if (destination === this.codeDestination) onError(error);
+        if (this.codePageActive && destination === this.codeDestination) onError(error);
         return;
       }
       if (!this.codeRequests.has(destination)) return;
@@ -43,10 +54,9 @@ export default {
         expiresAt: Date.now() + RESEND_SECONDS * 1000,
         seconds: RESEND_SECONDS,
       });
-      if (this.codeTimer === null) {
-        this.codeTimer = setInterval(this.tickCodeRequests, 1000);
-      }
-      if (destination === this.codeDestination) onSuccess(response);
+      const owner = this.codeRequestOwner || this;
+      if (owner.codeTimer === null) owner.codeTimer = setInterval(owner.tickCodeRequests, 1000);
+      if (this.codePageActive && destination === this.codeDestination) onSuccess(response);
     },
     tickCodeRequests() {
       const now = Date.now();
@@ -66,7 +76,9 @@ export default {
         this.codeTimer = null;
       }
     },
-    clearCodeRequests() {
+    disposeCodeRequests() {
+      this.codePageActive = false;
+      if (this.codeRequestOwner) return;
       clearInterval(this.codeTimer);
       this.codeTimer = null;
       this.codeRequests.clear();

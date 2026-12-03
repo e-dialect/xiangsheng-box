@@ -81,12 +81,16 @@ class WechatLogin(View):
         body = demjson3.decode(request.body)
         jscode = body["jscode"]
         openid = OpenId(jscode).get_openid()
-        user_info = UserInfo.objects.filter(wechat=openid)
-        if not user_info.exists():
-            raise NotFoundException("当前微信未绑定账号")
-        user = user_info[0].user
+        info = UserInfo.objects.select_related("user").filter(wechat=openid).first()
+        if info is None:
+            return JsonResponse(
+                {"msg": "当前微信未绑定账号", "reason": "wechat_unbound"}, status=404
+            )
+        user = info.user
+        if not user.is_active:
+            return JsonResponse({"msg": "此账号无法登录"}, status=403)
         user.last_login = timezone.now()
-        user.save()
+        user.save(update_fields=["last_login"])
         return JsonResponse({"token": generate_token(user), "id": user.id}, status=200)
 
 
@@ -141,10 +145,27 @@ class WechatRegister(View):
             )
 
 
+def bind_verified_wechat(user, openid, *, overwrite=False):
+    """Return a conflict message or persist this verified OpenID on the owner."""
+    if UserInfo.objects.filter(wechat=openid).exclude(user=user).exists():
+        return "该微信已绑定其他账号"
+    bindings = UserInfo.objects.filter(user=user)
+    if not overwrite:
+        bindings = bindings.filter(wechat__in=["", openid])
+    try:
+        with transaction.atomic():
+            updated = bindings.update(wechat=openid)
+    except IntegrityError:
+        return "该微信已绑定其他账号"
+    return None if updated else "该账户已绑定微信"
+
+
 class BindWechat(View):
     # US0304 绑定微信
     def put(self, request, id) -> JsonResponse:
         user = check_request_user(request, id)
+        if user.pk != id or not user.is_active:
+            raise ForbiddenException
         body = demjson3.decode(request.body)
         if body.get("demo"):
             if not getattr(settings, "WECHAT_BIND_DEMO_MODE", False):
@@ -155,13 +176,11 @@ class BindWechat(View):
         else:
             jscode = body["jscode"]
             openid = OpenId(jscode).get_openid()
-        if UserInfo.objects.filter(wechat=openid).exclude(user=user).exists():
-            return JsonResponse({"msg": "该微信已绑定其他账号"}, status=409)
-        if len(user.user_info.wechat):
-            if not body.get("overwrite"):
-                return JsonResponse({"msg": "该账户已绑定微信"}, status=409)
-        user.user_info.wechat = openid
-        user.user_info.save()
+        conflict = bind_verified_wechat(
+            user, openid, overwrite=body.get("overwrite") is True
+        )
+        if conflict:
+            return JsonResponse({"msg": conflict}, status=409)
         return JsonResponse({}, status=200)
 
     # US0305 取消绑定微信

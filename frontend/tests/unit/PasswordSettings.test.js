@@ -83,6 +83,7 @@ describe('password settings form', () => {
     app.globalData.id = 7;
     app.globalData.userInfo = { username: 'collector' };
     globalThis.uni = {
+      getStorageSync: vi.fn((key) => ({ token: 'token', id: 7 }[key] || '')),
       showToast: vi.fn(),
       setStorageSync: vi.fn(),
     };
@@ -224,7 +225,7 @@ describe('password settings form', () => {
   });
 
   it('sends guests to login when the page shows', () => {
-    app.globalData.id = '';
+    uni.getStorageSync.mockReturnValue('');
     const wrapper = mountForm();
     wrapper.vm.$options.onShow.call(wrapper.vm);
     expect(goLogin).toHaveBeenCalled();

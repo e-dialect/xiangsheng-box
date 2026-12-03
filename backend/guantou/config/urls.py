@@ -19,6 +19,15 @@ urlpatterns = [
     path("login/wechat/bridge/start", wechat_bridge.start),
     path("login/wechat/bridge/details", wechat_bridge.details),
     path("login/wechat/bridge/confirm", wechat_bridge.confirm),
+    path(
+        "login/wechat/bridge/confirm-bound", wechat_bridge.confirm, {"action": "bound"}
+    ),
+    path(
+        "login/wechat/bridge/confirm-register",
+        wechat_bridge.confirm,
+        {"action": "register"},
+    ),
+    path("login/wechat/bridge/bind-confirm", wechat_bridge.confirm, {"action": "bind"}),
     path("login/wechat/bridge/exchange", wechat_bridge.exchange),
     path("login/wechat/bridge/cancel", wechat_bridge.cancel),
     path("login/", include("user.urls", namespace="login")),

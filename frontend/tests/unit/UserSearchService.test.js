@@ -31,7 +31,7 @@ describe('user recipient search service', () => {
       '/users',
       { search: '阿林', limit: 8 },
       true,
-      { loading: false },
+      { loading: false, redirectOnUnauthorized: true },
     );
   });
 

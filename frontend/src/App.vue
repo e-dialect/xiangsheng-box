@@ -1,7 +1,8 @@
 <script>
 import { appRoutePath, goNotFound } from '@/services/navigation';
 // app.js
-import { getLoginStatus } from '@/services/login';
+import { getLoginStatus, pendingLoginProfile } from '@/services/login';
+import { hydrateAppSessionFromStorage } from '@/services/session';
 import { hydrateCapabilities } from '@/services/capabilities';
 // #ifdef MP-QQ
 import { openQQSharedContent } from '@/services/contentShare';
@@ -21,20 +22,21 @@ export default {
   data() {
     return {};
   },
-  async onLaunch() {
+  async onLaunch(options = {}) {
+    hydrateAppSessionFromStorage(this.globalData);
+    // #ifdef H5
+    window.addEventListener('storage', (event) => {
+      if (!event.key || event.key === 'id' || event.key === 'token') {
+        hydrateAppSessionFromStorage(this.globalData);
+      }
+    });
+    // #endif
     bindThemeAdapters();
     applyTheme();
     hydrateOutfitStyle();
     syncProductTitle();
     loadProductProfile();
     this.globalData.capabilities = await hydrateCapabilities();
-    if (!this.globalData.id) {
-      const token = uni.getStorageSync('token');
-      const storedId = uni.getStorageSync('id');
-      if (token && storedId !== undefined && storedId !== null && storedId !== '') {
-        this.globalData.id = storedId;
-      }
-    }
     if (uni.getSystemInfoSync().uniPlatform === 'web') {
       const pages = pagesJson.pages.map((page) => `/${page.path}`);
       const currentPath = appRoutePath(window.location.pathname, import.meta.env.BASE_URL);
@@ -67,23 +69,28 @@ export default {
       },
     });
     const loggedIn = await getLoginStatus();
-    if (loggedIn) {
+    if (loggedIn && !pendingLoginProfile()) {
+      const ownerId = this.globalData.id;
       try {
         await pullThemeCloudState();
       } catch {
         // Local outfit stays until the next successful sync.
       }
+      const currentId = hydrateAppSessionFromStorage(this.globalData);
+      if (ownerId !== currentId || pendingLoginProfile()) return;
       ensureDialectOnboarding(
         this.globalData.userInfo,
         ONBOARDING_REASONS.MISSING_DIALECT,
+        options.path,
       );
     }
   },
-  // #ifdef MP-QQ
   onShow(options) {
+    hydrateAppSessionFromStorage(this.globalData);
+    // #ifdef MP-QQ
     openQQSharedContent(options?.query);
+    // #endif
   },
-  // #endif
   globalData: {
     userInfo: {
       avatar: '',

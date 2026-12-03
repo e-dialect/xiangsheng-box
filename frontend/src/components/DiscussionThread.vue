@@ -109,6 +109,23 @@
       @click="loadComments(true)"
     />
 
+    <view
+      v-if="unavailableReply"
+      role="status"
+    >
+      <text>原回复对象暂时无法读取，已保留你的文字。</text>
+      <text>{{ unavailableReply.body }}</text>
+      <BaseButton
+        variant="ghost"
+        text="重新查找原回复"
+        @click="retryReply"
+      />
+      <BaseButton
+        variant="ghost"
+        text="改为新留言"
+        @click="editAsNewComment"
+      />
+    </view>
     <BaseForm
       ref="commentForm"
       :data="form"
@@ -119,7 +136,9 @@
         name="body"
         label="写一条留言"
         type="textarea"
+        :focus="commentFocused"
         placeholder="你那里怎么说？"
+        @blur="commentFocused = false"
       />
       <BaseButton
         text="发送留言"
@@ -274,8 +293,12 @@ import { pageResults } from '@/services/entryRecording';
 import {
   listComments, createComment, deleteComment, likeComment, commentRequestId,
 } from '@/services/recordingSocial';
-import { requireAuth } from '@/services/authGuard';
+import { registerAuthEditor, requireAuth, takeResumedEditor } from '@/services/authGuard';
 import { notify, confirm } from '@/services/feedback';
+
+function currentAuthor() {
+  return String((typeof uni !== 'undefined' && uni.getStorageSync?.('id')) || '');
+}
 
 export default {
   name: 'DiscussionThread',
@@ -291,6 +314,7 @@ export default {
     },
     anchorCommentId: { type: [Number, String], default: null },
     anchorRootId: { type: [Number, String], default: null },
+    pageActive: { type: Boolean, default: true },
   },
   data: () => ({
     busy: false,
@@ -318,20 +342,115 @@ export default {
     sheetRequestId: 0,
     sheetScrollTarget: '',
     replyFocused: false,
+    commentFocused: false,
+    unavailableReply: null,
+    editorOwner: null,
+    editorVersion: 0,
   }),
+  watch: {
+    pageActive(active) {
+      if (active) this.activateEditor();
+      else this.deactivateEditor();
+    },
+  },
   mounted() {
+    if (this.pageActive) this.activateEditor();
     this.initializeDiscussion();
   },
+  beforeUnmount() { this.deactivateEditor(); },
   methods: {
+    activateEditor() {
+      const owner = currentAuthor();
+      if (this.editorOwner !== owner) {
+        this.form.body = '';
+        this.replyDraft.body = '';
+        this.requestId = '';
+        this.requestSignature = '';
+        this.unavailableReply = null;
+        this.closeReplies();
+      }
+      this.editorOwner = owner;
+      this.disposeAuthEditor?.();
+      this.disposeAuthEditor = registerAuthEditor(() => (
+        this.editorOwner === currentAuthor() ? this.discussionEditor() : null
+      ));
+    },
+    deactivateEditor() {
+      this.editorVersion += 1;
+      this.disposeAuthEditor?.();
+    },
+    discussionEditor(reply = this.sheet.visible) {
+      const action = this.targetType === 'entry' ? 'interact_entry' : 'interact_recording';
+      const context = { [`${this.targetType}Id`]: this.targetId, editor: 'discussion' };
+      if (this.unavailableReply) return { action, context: this.unavailableReply };
+      context.body = reply ? this.replyDraft.body : this.form.body;
+      if (reply && this.sheet.parent) context.parentId = this.sheet.parent.id;
+      if (reply && this.sheet.replyTarget) context.replyToId = this.sheet.replyTarget.id;
+      const signature = JSON.stringify([
+        context.body.trim(), context.parentId || null, context.replyToId || null,
+      ]);
+      if (signature === this.requestSignature && this.requestId) context.clientId = this.requestId;
+      return { action, context };
+    },
     async initializeDiscussion() {
       await this.loadComments();
-      await this.focusAnchor();
+      const { action } = this.discussionEditor();
+      const context = this.pageActive && takeResumedEditor(action, {
+        [`${this.targetType}Id`]: this.targetId, editor: 'discussion',
+      });
+      if (context) await this.restoreDiscussion(context);
+      else await this.focusAnchor();
     },
-    auth() {
-      return requireAuth(
-        this.targetType === 'entry' ? 'interact_entry' : 'interact_recording',
-        { [`${this.targetType}Id`]: this.targetId },
-      );
+    async restoreDiscussion(context) {
+      if (!context.parentId) {
+        this.form.body = context.body || '';
+        this.commentFocused = true;
+      } else {
+        const version = this.editorVersion;
+        this.unavailableReply = context;
+        const root = await this.loadCommentsUntil(context.parentId);
+        if (!root || version !== this.editorVersion) return;
+        await this.openReplies(root, true);
+        const requestId = this.sheetRequestId;
+        if (context.replyToId) {
+          const found = await this.loadSheetRepliesUntil(context.replyToId, requestId);
+          if (version !== this.editorVersion || requestId !== this.sheetRequestId) return;
+          if (!found) { this.closeReplies(); return; }
+          this.sheet.replyTarget = this.sheetReplies.find(
+            (row) => String(row.id) === String(context.replyToId),
+          );
+        }
+        if (version !== this.editorVersion || requestId !== this.sheetRequestId) return;
+        this.replyDraft.body = context.body || '';
+        this.unavailableReply = null;
+      }
+      if (context.clientId) {
+        this.requestId = context.clientId;
+        this.requestSignature = JSON.stringify([
+          (context.body || '').trim(), Number(context.parentId) || null, Number(context.replyToId) || null,
+        ]);
+      }
+    },
+    async retryReply() {
+      const context = this.unavailableReply;
+      const version = this.editorVersion;
+      await this.loadComments();
+      if (context && version === this.editorVersion) await this.restoreDiscussion(context);
+    },
+    editAsNewComment() {
+      this.form.body = this.unavailableReply.body;
+      this.unavailableReply = null;
+      this.commentFocused = true;
+      this.closeReplies();
+    },
+    auth(editor = false) {
+      if (this.editorOwner !== null && this.editorOwner !== currentAuthor()) {
+        this.activateEditor();
+        notify({ title: '账号已切换，请重新填写' });
+        return false;
+      }
+      const { action, context } = this.discussionEditor(editor === 'reply');
+      return requireAuth(action, editor ? context : { [`${this.targetType}Id`]: this.targetId });
     },
     isAnchor(id) {
       return String(id) === String(this.anchorCommentId || '');
@@ -492,11 +611,13 @@ export default {
       return this.loadSheetRepliesUntil(targetId, requestId);
     },
     async sendTopLevel() {
-      if (this.sendingTop || !this.auth()) return;
-      if (await this.$refs.commentForm.validate() !== true) return;
+      if (this.sendingTop || !this.auth('top')) return;
+      const owner = currentAuthor();
       this.sendingTop = true;
       try {
+        if (await this.$refs.commentForm.validate() !== true || owner !== currentAuthor()) return;
         const comment = await this.submitComment(null);
+        if (owner !== currentAuthor()) return;
         this.form.body = '';
         this.localTopLevelComments = this.mergeCommentRows(
           this.localTopLevelComments,
@@ -517,14 +638,16 @@ export default {
       this.replyFocused = true;
     },
     async sendReply() {
-      if (this.sendingReply || !this.auth() || !this.sheet.parent) return;
+      if (this.sendingReply || !this.auth('reply') || !this.sheet.parent) return;
       const { parent, replyTarget } = this.sheet;
       const requestId = this.sheetRequestId;
+      const owner = currentAuthor();
       this.sendingReply = true;
       try {
         if (await this.$refs.replyForm.validate() !== true
-          || requestId !== this.sheetRequestId) return;
+          || requestId !== this.sheetRequestId || owner !== currentAuthor()) return;
         const reply = await this.submitComment(parent.id, replyTarget?.id || null);
+        if (owner !== currentAuthor()) return;
         this.addSentReply(parent, reply);
         if (requestId === this.sheetRequestId) {
           this.replyDraft.body = '';

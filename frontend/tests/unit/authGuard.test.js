@@ -56,6 +56,31 @@ describe('authGuard', () => {
     expect(toLoginPage).not.toHaveBeenCalled();
   });
 
+  it('makes private editor state available only to its owner and consumes it once', () => {
+    const task = { action: 'dm', createdAt: Date.now(), context: { userId: 42, content: '私信正文' } };
+    authGuard.stageResumedTask(task, 7);
+    uni.setStorageSync('id', 9);
+    uni.setStorageSync('token', 'another');
+    expect(authGuard.takeResumedEditor('dm', { userId: 42 })).toBeNull();
+    uni.setStorageSync('id', 7);
+    expect(authGuard.takeResumedEditor('dm', { userId: 43 })).toBeNull();
+    expect(authGuard.takeResumedEditor('dm', { userId: '42' })).toEqual(task.context);
+    expect(authGuard.takeResumedEditor('dm', { userId: 42 })).toBeNull();
+  });
+
+  it('preserves independently cancelled drafts for different private recipients', () => {
+    uni.setStorageSync('id', 7);
+    uni.setStorageSync('token', 'member');
+    for (const userId of [42, 45]) {
+      authGuard.keepCancelledEditor({
+        ownerId: '7', action: 'dm', createdAt: Date.now(), context: { userId, content: String(userId) },
+      });
+    }
+    expect(authGuard.takeResumedEditor('dm', { userId: '' })).toBeNull();
+    expect(authGuard.takeResumedEditor('dm', { userId: 42 }).content).toBe('42');
+    expect(authGuard.takeResumedEditor('dm', { userId: 45 }).content).toBe('45');
+  });
+
   it('clears expired intercept intents', () => {
     authGuard.saveInterceptIntent({
       action: 'record_recording',

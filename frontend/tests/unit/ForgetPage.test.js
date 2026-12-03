@@ -1,3 +1,4 @@
+import { takeRecoveredUsername } from '@/pages/login/formNavigation';
 import { mount } from '@vue/test-utils';
 import {
   afterEach, beforeEach, describe, expect, it, vi,
@@ -27,6 +28,16 @@ function mountPage() {
   });
 }
 
+function openResetStep(first) {
+  const second = mountPage();
+  globalThis.getCurrentPages = () => [
+    { route: 'pages/login/login' }, { route: 'pages/login/forget', $vm: first.vm },
+    { route: 'pages/login/forget' },
+  ];
+  second.vm.$options.onLoad.call(second.vm, { step: '2' });
+  return second;
+}
+
 function fillResetForm(wrapper) {
   Object.assign(wrapper.vm, {
     password: 'password123',
@@ -39,8 +50,9 @@ describe('forget password page', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
+    globalThis.getCurrentPages = () => [];
     globalThis.uni = {
-      showToast: vi.fn(),
+      showToast: vi.fn(), navigateTo: vi.fn(), reLaunch: vi.fn(), redirectTo: vi.fn(),
       navigateBack: vi.fn(),
     };
     mocks.getEmailByUsername.mockResolvedValue({ email_masked: 'c***@example.com' });
@@ -62,8 +74,10 @@ describe('forget password page', () => {
 
     await wrapper.vm.next();
 
-    expect(wrapper.vm.steps).toBe(1);
-    expect(wrapper.vm.emailMasked).toBe('c***@example.com');
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/login/forget?step=2' });
+    const second = openResetStep(wrapper);
+    expect(second.vm.steps).toBe(1);
+    expect(second.vm.emailMasked).toBe('c***@example.com');
   });
 
   it('requires confirmation of the current username if it changes during lookup', async () => {
@@ -79,9 +93,10 @@ describe('forget password page', () => {
   });
 
   it('returns to username editing and clears sensitive reset drafts', async () => {
-    const wrapper = mountPage();
-    wrapper.vm.username = 'collector';
-    wrapper.vm.steps = 1;
+    const first = mountPage();
+    first.vm.username = 'collector';
+    await first.vm.next();
+    const wrapper = openResetStep(first);
     fillResetForm(wrapper);
     wrapper.vm.errors.password = '密码错误';
     wrapper.vm.errors.repeatedPassword = '两次密码不一致';
@@ -93,16 +108,12 @@ describe('forget password page', () => {
     expect(backAction.props('variant')).toBe('text');
     backAction.vm.$emit('click');
 
-    expect(wrapper.vm.steps).toBe(0);
-    expect(wrapper.vm.username).toBe('collector');
-    expect(wrapper.vm.password).toBe('');
-    expect(wrapper.vm.repeatedPassword).toBe('');
-    expect(wrapper.vm.code).toBe('');
-    expect(wrapper.vm.errors).toMatchObject({
-      password: '',
-      repeatedPassword: '',
-      code: '',
-    });
+    expect(uni.navigateBack).toHaveBeenCalledWith({ delta: 1 });
+    wrapper.unmount();
+    expect(first.vm.username).toBe('collector');
+    expect(first.vm.password).toBe('');
+    expect(first.vm.repeatedPassword).toBe('');
+    expect(first.vm.code).toBe('');
   });
 
   it('offers a friendly message when the username is unknown', async () => {
@@ -131,9 +142,10 @@ describe('forget password page', () => {
   });
 
   it('keeps a late code response and its cooldown with the original account', async () => {
-    const wrapper = mountPage();
-    wrapper.vm.username = 'collector';
-    await wrapper.vm.next();
+    const first = mountPage();
+    first.vm.username = 'collector';
+    await first.vm.next();
+    const wrapper = openResetStep(first);
     let resolveSend;
     mocks.requestPasswordResetCode.mockReturnValueOnce(new Promise((resolve) => {
       resolveSend = resolve;
@@ -145,21 +157,24 @@ describe('forget password page', () => {
     expect(mocks.requestPasswordResetCode).toHaveBeenCalledTimes(1);
     expect(mocks.requestPasswordResetCode).toHaveBeenCalledWith('collector');
 
-    wrapper.vm.returnToAccountStep();
-    wrapper.vm.username = 'another';
+    wrapper.unmount();
+    first.vm.username = 'another';
     mocks.getEmailByUsername.mockResolvedValueOnce({ email_masked: 'a***@example.com' });
-    await wrapper.vm.next();
+    await first.vm.next();
+    const other = openResetStep(first);
     resolveSend({ email_masked: 'c***@example.com' });
     await sending;
 
-    expect(wrapper.vm.emailMasked).toBe('a***@example.com');
-    expect(wrapper.vm.sendCodeMsg).toBe('获取验证码');
+    expect(other.vm.emailMasked).toBe('a***@example.com');
+    expect(other.vm.sendCodeMsg).toBe('获取验证码');
     expect(uni.showToast).not.toHaveBeenCalled();
-    wrapper.vm.returnToAccountStep();
-    wrapper.vm.username = 'collector';
-    await wrapper.vm.next();
-    expect(wrapper.vm.sendCodeMsg).toBe('重新获取(30)');
-    wrapper.unmount();
+    other.unmount();
+    first.vm.username = 'collector';
+    await first.vm.next();
+    const original = openResetStep(first);
+    expect(original.vm.sendCodeMsg).toBe('重新获取(30)');
+    original.unmount();
+    first.unmount();
   });
 
   it('maps reset-code field errors without duplicating a toast', async () => {
@@ -187,7 +202,23 @@ describe('forget password page', () => {
     await wrapper.vm.reset();
 
     expect(mocks.resetPassword).toHaveBeenCalledWith('collector', 'password123', '654321');
-    expect(uni.navigateBack).toHaveBeenCalled();
+    expect(uni.reLaunch).toHaveBeenCalledWith({ url: '/pages/login/login' });
+    expect(takeRecoveredUsername()).toBe('collector');
+    expect(takeRecoveredUsername()).toBe('');
+  });
+
+  it('keeps a completed reset from navigating after the user has already left', async () => {
+    const wrapper = mountPage();
+    wrapper.vm.username = 'collector';
+    fillResetForm(wrapper);
+    let complete;
+    mocks.resetPassword.mockReturnValueOnce(new Promise((resolve) => { complete = resolve; }));
+    const pending = wrapper.vm.reset();
+    wrapper.vm.$options.onHide.call(wrapper.vm);
+    complete({});
+    await pending;
+    expect(uni.reLaunch).not.toHaveBeenCalled();
+    expect(uni.navigateBack).not.toHaveBeenCalled();
   });
 
   it('maps the server verification-code error onto the code field', async () => {

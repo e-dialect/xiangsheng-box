@@ -138,15 +138,13 @@ import { bindingWechat, cancelBindingWechat, clearUserInfo, changeUserInfo, getU
 import request from '@/utils/request';
 import confirmDialog from '@/components/ConfirmDialog';
 
+const accountProfile = {
+  id: 7, nickname: '采集者', username: 'collector', telephone: '13900000001',
+};
 const app = {
   globalData: {
     id: 7,
-    userInfo: {
-      id: 7,
-      nickname: '采集者',
-      username: 'collector',
-      telephone: '13900000001',
-    },
+    userInfo: { ...accountProfile },
   },
 };
 globalThis.getApp = vi.fn(() => app);
@@ -316,8 +314,9 @@ describe('nickname settings form', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     app.globalData.id = 7;
+    app.globalData.userInfo = { ...accountProfile };
     globalThis.uni = {
-      getStorageSync: vi.fn((key) => (key === 'id' ? 7 : '')),
+      getStorageSync: vi.fn((key) => ({ token: 'token', id: 7 })[key] ?? ''),
       setStorageSync: vi.fn(),
       showToast: vi.fn(),
     };
@@ -486,6 +485,21 @@ describe('user details page', () => {
     expect(wrapper.vm.worksPanelTitle).toBe('留下 4 段录音');
   });
 
+  it('refreshes follow state when the guest profile is shown after login', async () => {
+    let viewerId = '';
+    globalThis.uni.getStorageSync = vi.fn((key) => (key === 'id' ? viewerId : ''));
+    const wrapper = mountForm(UserDetailsPage);
+    wrapper.vm.id = 9;
+    viewerId = '7';
+    getUserInfo.mockResolvedValueOnce({
+      user: { is_following: true, follower_count: 4 },
+      contribution: {},
+    });
+    await UserDetailsPage.onShow.call(wrapper.vm);
+    expect(getUserInfo).toHaveBeenCalledWith(9, true);
+    expect(wrapper.vm.userInfo.user).toMatchObject({ is_following: true, follower_count: 4 });
+  });
+
   it('gives visitors a next step when the public recording list is empty', () => {
     const wrapper = mountForm(UserDetailsPage);
     wrapper.vm.id = 9;
@@ -630,6 +644,24 @@ describe('mine page logout', () => {
     expect(wrapper.vm.showWechatMenu).toBe(false);
     expect(wrapper.get('.account-settings').text()).not.toContain('绑定微信');
     expect(bindingWechat).not.toHaveBeenCalled();
+  });
+
+  it('shows the actual username, recovery email, password state and WeChat status', async () => {
+    getUserInfo.mockResolvedValueOnce({
+      user: { id: 7, username: 'wx_collector', email: 'c@example.com', has_password: false, wechat: true },
+      contribution: {},
+    });
+    const wrapper = mountForm(MePage);
+    await flushPromises();
+    const settings = wrapper.get('.account-settings');
+    const cells = settings.findAllComponents({ name: 'TCell' });
+    expect(cells.find((cell) => cell.props('title') === '登录用户名').props('description')).toBe('wx_collector');
+    expect(cells.find((cell) => cell.props('title') === '邮箱').props('description')).toContain('c@example.com');
+    expect(settings.text()).toContain('设置密码');
+    expect(settings.text()).toContain('已绑定');
+    await wrapper.setData({ hasPassword: true, wechatBound: false });
+    expect(settings.text()).toContain('修改密码');
+    expect(settings.text()).toContain('未绑定，可在微信小程序中绑定');
   });
 
   it('asks before binding WeChat when mini-program auth is available', async () => {

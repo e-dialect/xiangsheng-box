@@ -101,7 +101,7 @@ test('cancelling a guest bookmark returns to the same entry without bookmarking'
   const bookmark = page.getByRole('button', { name: /^(已收藏|收藏词条)$/ });
   await bookmark.click();
   await expect(page).toHaveURL(/\/pages\/login\/login$/);
-  await expect(page.getByText('你刚才想收藏词条，验证身份后会回到原来的位置。')).toBeVisible();
+  await expect(page.getByText('登录后将这个词条加入收藏。')).toBeVisible();
 
   const browseFirst = page.getByRole('button', { name: '暂不登录，返回浏览' });
   await browseFirst.scrollIntoViewIfNeeded();
@@ -114,6 +114,57 @@ test('cancelling a guest bookmark returns to the same entry without bookmarking'
   expect(bookmarkRequests).toEqual([]);
   expect(runtimeIssues).toEqual([]);
 });
+for (const control of ['toolbar', 'browser', 'browser after reload']) {
+  test(`onboarding cancellation returns a guest to the bookmarked entry using ${control}`, async ({ page }) => {
+    await installVisualFixture(page, { preserveStorage: true });
+    const writes = [];
+    await page.route('**/entries/21/', (route) => route.fulfill({ json: {
+      id: 21, display_writing: '落大雨', is_bookmarked: false, writings: [], senses: [],
+    } }));
+    await page.route('**/entries/21/bookmark/', (route) => {
+      writes.push(route.request().method());
+      return route.fulfill({ json: { bookmarked: true } });
+    });
+    await page.route('**/login', (route) => route.fulfill({ json: { id: 7, token: 'fixture-token' } }));
+    await page.route('**/users/7', (route) => {
+      if (route.request().method() === 'PUT') writes.push('profile');
+      return route.fulfill({ json: {
+        user: { id: 7, username: 'collector', nickname: '采集者', has_password: true, primary_dialect: null },
+        contribution: {},
+      } });
+    });
+    await page.goto('/pages/entries/details?id=21');
+    const bookmark = page.getByRole('button', { name: '收藏词条', exact: true });
+    await bookmark.click();
+    const fields = page.locator('.password-form input');
+    await fields.first().fill('collector');
+    await fields.last().fill('samplepass123');
+    await page.getByRole('button', { name: '账号密码登录', exact: true }).click();
+    await expect(page).toHaveURL(/onboarding/);
+    if (control === 'browser after reload') await page.reload();
+    const nickname = page.locator('.nickname-input input');
+    await nickname.fill('我的昵称');
+    await page.getByRole('button', { name: '继续选择主方言', exact: true }).click();
+    await expect(page.getByRole('button', { name: '保存并收藏词条', exact: true })).toBeVisible();
+    const back = () => (control === 'toolbar'
+      ? page.getByRole('button', { name: '返回', exact: true }).click()
+      : page.goBack({ waitUntil: 'commit' }));
+    await back();
+    await expect(nickname).toBeVisible();
+    await expect(nickname).toHaveValue('我的昵称');
+    expect(await page.evaluate(() => Boolean(uni.getStorageSync('token')))).toBe(true);
+    await back();
+    await expect(page).toHaveURL(/\/pages\/entries\/details\?id=21$/);
+    await expect(bookmark).toBeVisible();
+    expect(await page.evaluate(() => ({
+      token: uni.getStorageSync('token'), id: uni.getStorageSync('id'),
+      intent: sessionStorage.getItem('auth_intercept_intent'),
+      resumed: sessionStorage.getItem('auth_resumed_task'),
+    }))).toEqual({ token: '', id: '', intent: null, resumed: null });
+    expect(writes).toEqual([]);
+  });
+}
+
 test.describe('WeChat sign-in cold return', () => {
   for (const outcome of ['cancel', 'confirm']) {
     test(`same-origin ${outcome} restores the initiating entry after a full reload`, async ({ page }) => {
@@ -149,9 +200,9 @@ test.describe('WeChat sign-in cold return', () => {
       await page.reload();
       await expect(page.getByText('核对编号 432100')).toBeVisible();
       await page.evaluate(() => {
-        const value = JSON.parse(localStorage.getItem('auth_intercept_intent'));
+        const value = JSON.parse(sessionStorage.getItem('auth_intercept_intent'));
         value.context.entryId = 99;
-        localStorage.setItem('auth_intercept_intent', JSON.stringify(value));
+        sessionStorage.setItem('auth_intercept_intent', JSON.stringify(value));
       });
 
       if (outcome === 'cancel') {
@@ -164,8 +215,124 @@ test.describe('WeChat sign-in cold return', () => {
       await expect.poll(() => page.evaluate(() => ({
         loggedIn: Boolean(localStorage.getItem('token')),
         pending: Boolean(sessionStorage.getItem('wechat_login_request')),
-        intent: Boolean(localStorage.getItem('auth_intercept_intent')),
+        intent: Boolean(sessionStorage.getItem('auth_intercept_intent')),
       }))).toEqual({ loggedIn: outcome === 'confirm', pending: false, intent: false });
     });
   }
 });
+
+test('a guest registers, selects a dialect, bookmarks once and returns to the filtered search', async ({ page }) => {
+  await installVisualFixture(page, { preserveStorage: true });
+  const dialect = { id: 3, name: '莆田话', qualified_code: '闽.莆仙.莆田', parent_id: null };
+  const user = { id: 7, username: 'collector', nickname: '采集者', has_password: true, primary_dialect: null };
+  let registered = false;
+  let bookmarked = false;
+  let writes = 0;
+  await page.route('**/users', async (route) => {
+    if (route.request().method() !== 'POST') { await route.fallback(); return; }
+    registered = true;
+    await route.fulfill({ status: 201, json: { id: 7 } });
+  });
+  await page.route('**/login', async (route) => {
+    if (!['POST', 'PUT'].includes(route.request().method())) { await route.fallback(); return; }
+    expect(registered).toBe(true);
+    await route.fulfill({ json: { id: 7, token: 'fixture-token' } });
+  });
+  await page.route('**/users/7', async (route) => {
+    if (route.request().method() === 'PUT') user.primary_dialect = dialect;
+    await route.fulfill({ json: { user, contribution: {} } });
+  });
+  await page.route('**/dialects/?*', (route) => route.fulfill({ json: { count: 1, next: null, results: [dialect] } }));
+  await page.route('**/entries/21/', (route) => route.fulfill({ json: {
+    id: 21, display_writing: '落大雨', writings: [], senses: [], is_bookmarked: bookmarked,
+  } }));
+  await page.route('**/entries/21/bookmark/', async (route) => {
+    expect(user.primary_dialect?.id).toBe(3);
+    bookmarked = route.request().method() === 'PUT';
+    writes += 1;
+    await route.fulfill({ json: { bookmarked } });
+  });
+  await page.route('**/entries/?*', (route) => {
+    const results = Array.from({ length: 20 }, (_, i) => ({
+      id: i + 2, display_writing: i === 19 ? '落大雨' : `雨词条${i}`, status: 'reviewed',
+    }));
+    return route.fulfill({ json: { count: results.length, results, next: null } });
+  });
+  const filters = encodeURIComponent(JSON.stringify({ status: 'reviewed' }));
+  await page.goto('/pages/search?key=落大雨&filters=' + filters);
+  const result = page.getByRole('button', { name: '查看词条：落大雨' });
+  const scroll = page.locator('.app-shell__scroll:visible');
+  await result.scrollIntoViewIfNeeded();
+  const scrollTop = await scroll.evaluate((el) => el.scrollTop);
+  expect(scrollTop).toBeGreaterThan(200);
+  await result.click();
+  await page.getByRole('button', { name: '收藏词条', exact: true }).click();
+  const originalSearch = await page.evaluate(() => JSON.parse(sessionStorage.getItem('auth_intercept_intent')).trail.find((row) => row.path === '/pages/search'));
+  expect(originalSearch.scrollTop).toBeGreaterThan(200);
+  await page.getByRole('button', { name: /^(用户注册|邮箱注册)$/ }).click();
+  await expect(page).toHaveURL(/login\/register$/);
+  const form = page.locator('.auth-form:visible');
+  await form.locator('input').nth(0).fill('collector');
+  await form.locator('input').nth(1).fill('samplepass123');
+  await form.locator('input').nth(2).fill('samplepass123');
+  await page.getByText('继续验证邮箱', { exact: true }).click();
+  await form.locator('input').nth(0).fill('test@example.org');
+  await form.locator('input').nth(1).fill('123456');
+  await page.getByText('创建账户并继续', { exact: true }).click();
+  await expect(page).toHaveURL(/onboarding/);
+  expect(writes).toBe(0);
+  await page.locator('.nickname-input input').fill('采集者');
+  await page.getByText('继续选择主方言', { exact: true }).click();
+  await page.getByText('逐级选择主方言', { exact: true }).click();
+  await page.locator('.dialect-selector__node').filter({ hasText: '莆田话' }).click();
+  await page.getByRole('button', { name: '保存并收藏词条', exact: true }).click();
+  await expect(page.getByRole('button', { name: '已收藏', exact: true })).toBeVisible();
+  expect(writes).toBe(1);
+  await page.getByRole('button', { name: '已收藏', exact: true }).click();
+  await expect(page.getByRole('button', { name: '收藏词条', exact: true })).toBeVisible();
+  expect(writes).toBe(2);
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(page).toHaveURL(/pages\/search/);
+  await expect(page.locator('.entry-search__bar input')).toHaveValue('落大雨');
+  expect(new URL(page.url()).searchParams.get('filters')).toContain('reviewed');
+  await expect.poll(() => scroll.evaluate((el, y) => Math.abs(el.scrollTop - y), scrollTop)).toBeLessThan(3);
+});
+
+for (const result of ['temporarily unavailable', 'removed']) {
+  test(`returns to a usable page when the bookmarked entry is ${result}`, async ({ page }) => {
+    await installVisualFixture(page, { preserveStorage: true });
+    let signedIn = false;
+    let writes = 0;
+    await page.route('**/entries/21/', (route) => {
+      if (signedIn && result === 'removed') return route.fulfill({ status: 404, json: {} });
+      return route.fulfill({ json: {
+        id: 21, display_writing: '落大雨', writings: [], senses: [], is_bookmarked: false,
+      } });
+    });
+    await page.route('**/entries/21/bookmark/', (route) => {
+      writes += 1;
+      return writes === 1
+        ? route.fulfill({ status: 503, json: {} })
+        : route.fulfill({ json: { bookmarked: true } });
+    });
+    await page.route('**/login', (route) => {
+      signedIn = true;
+      return route.fulfill({ json: { token: 'fixture-token', id: 7 } });
+    });
+    await page.goto('/pages/search?key=落大雨');
+    await page.getByRole('button', { name: '查看词条：落大雨' }).click();
+    await page.getByRole('button', { name: '收藏词条', exact: true }).click();
+    const fields = page.locator('.password-form input');
+    await fields.first().fill('collector');
+    await fields.last().fill('samplepass123');
+    await page.getByText('账号密码登录', { exact: true }).click();
+    if (result === 'removed') {
+      await expect(page.locator('.entry-search__bar input')).toHaveValue('落大雨');
+      expect(writes).toBe(0);
+    } else {
+      await page.getByRole('button', { name: '重试收藏', exact: true }).click();
+      await expect(page.getByRole('button', { name: '已收藏', exact: true })).toBeVisible();
+      expect(writes).toBe(2);
+    }
+  });
+}

@@ -9,6 +9,7 @@ vi.mock('@/routers/login', () => ({
 const { toLoginPage } = await import('@/routers/login');
 const feedback = await import('@/services/feedback');
 const httpClient = await import('@/utils/httpClient');
+const { registerAuthEditor, peekInterceptIntent } = await import('@/services/authGuard');
 const request = (await import('@/utils/request')).default;
 const rawRequest = (await import('@/utils/rawRequest')).default;
 
@@ -22,6 +23,7 @@ function installUniMock() {
     setStorageSync: vi.fn((key, value) => {
       storage[key] = value;
     }),
+    removeStorageSync: vi.fn((key) => { delete storage[key]; }),
     request: vi.fn(),
     uploadFile: vi.fn(),
     showLoading: vi.fn(),
@@ -217,6 +219,39 @@ describe('httpClient compatibility wrappers', () => {
     expect(toLoginPage).not.toHaveBeenCalled();
     vi.runAllTimers();
     expect(toLoginPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens one recovery for concurrent unauthorized requests and ignores a replaced token', async () => {
+    vi.useFakeTimers();
+    uni.request.mockResolvedValue({ statusCode: 401 });
+    const both = () => Promise.allSettled([request.get('/private-a'), request.get('/private-b')]);
+    await both();
+    uni.setStorageSync('token', 'another-session');
+    vi.runAllTimers();
+    expect(toLoginPage).not.toHaveBeenCalled();
+    expect(uni.getStorageSync('token')).toBe('another-session');
+    await both();
+    vi.runAllTimers();
+    expect(toLoginPage).toHaveBeenCalledOnce();
+    expect(uni.getStorageSync('token')).toBe('');
+  });
+
+  it.each([false, true])('preserves the right intent on delayed redirect (explicit: %s)', async (explicit) => {
+    vi.useFakeTimers();
+    let body = '第一段';
+    const unregister = registerAuthEditor(() => ({ action: 'dm', context: { body } }));
+    try {
+      uni.request.mockResolvedValue({ statusCode: 401 });
+      const action = { action: 'bookmark_entry', context: { entryId: 21 } };
+      await expect(httpClient.request('POST', '/private', {}, {
+        authIntent: explicit ? action : undefined,
+      })).rejects.toMatchObject({ statusCode: 401 });
+      body += '，等候时补写';
+      vi.runAllTimers();
+      expect(peekInterceptIntent()).toMatchObject(explicit ? action : { action: 'dm', context: { body } });
+    } finally {
+      unregister();
+    }
   });
 
   it.each(['request', 'uploadFile'])('ignores feedback from a late %s error', async (adapter) => {

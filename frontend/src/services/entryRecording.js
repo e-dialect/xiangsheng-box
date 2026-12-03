@@ -31,7 +31,9 @@ export function listPublicCreatorEntries(creatorId, page) {
 }
 
 export function bookmarkEntry(id) {
-  return request.put(`/entries/${id}/bookmark/`, {});
+  return request.put(`/entries/${id}/bookmark/`, {}, false, {
+    authIntent: { action: 'bookmark_entry', context: { entryId: id } },
+  });
 }
 
 export function unbookmarkEntry(id) {

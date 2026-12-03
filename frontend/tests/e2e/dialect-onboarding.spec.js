@@ -22,8 +22,10 @@ test('new user selects a primary dialect and reaches home', async ({ page }) => 
     }
     await route.continue();
   });
+  let savedDialect = null;
   await page.route('**/users/7', async (route) => {
     if (route.request().method() === 'PUT') {
+      savedDialect = dialect;
       await route.fulfill({
         json: {
           token: 'profile-token',
@@ -31,6 +33,7 @@ test('new user selects a primary dialect and reaches home', async ({ page }) => 
             id: 7,
             username: 'collector',
             nickname: '采集者',
+            has_password: true,
             primary_dialect: dialect,
           },
         },
@@ -43,7 +46,8 @@ test('new user selects a primary dialect and reaches home', async ({ page }) => 
           id: 7,
           username: 'collector',
           nickname: '采集者',
-          primary_dialect: null,
+          has_password: true,
+          primary_dialect: savedDialect,
         },
         contribution: {},
       },
@@ -82,14 +86,6 @@ test('new user selects a primary dialect and reaches home', async ({ page }) => 
       },
     });
   });
-  await page.route('**/users/recommendations**', async (route) => {
-    await route.fulfill({
-      json: {
-        results: [],
-      },
-    });
-  });
-
   await page.goto('/pages/users/onboarding?reason=new_user');
   await expect(page.getByText('欢迎加入乡声集盒')).toBeVisible();
   await page.locator('.nickname-input input, input.nickname-input').fill('采集者');
@@ -104,10 +100,6 @@ test('new user selects a primary dialect and reaches home', async ({ page }) => 
     });
   }
   await page.locator('.base-button').filter({ hasText: '完成设置' }).click();
-
-  await expect(page).toHaveURL(/\/pages\/users\/recommend-follow$/);
-  await expect(page.getByText('暂时没有可推荐的同方言作者')).toBeVisible();
-  await page.locator('.base-button').filter({ hasText: '暂时跳过' }).click();
 
   await expect(page).toHaveURL(/\/$/);
   /* 新首页品牌小标 */

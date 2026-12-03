@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/services/user', () => ({ registerUser: mocks.registerUser }));
-vi.mock('@/services/login', () => ({ normalLogin: mocks.normalLogin }));
+vi.mock('@/services/login', () => ({ normalLogin: mocks.normalLogin, pendingLoginProfileKey: () => '' }));
 vi.mock('@/services/verification', () => ({ sendEmailCode: mocks.sendEmailCode }));
 
 const { default: RegisterPage } = await import('@/pages/login/register.vue');
@@ -23,6 +23,15 @@ function mountPage() {
       },
     },
   });
+}
+
+function openContactStep(first) {
+  const second = mountPage();
+  globalThis.getCurrentPages = () => [
+    { route: 'pages/login/register', $vm: first.vm }, { route: 'pages/login/register' },
+  ];
+  second.vm.$options.onLoad.call(second.vm, { step: '2' });
+  return second;
 }
 
 function fillValidForm(wrapper) {
@@ -39,8 +48,9 @@ describe('register page', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
+    globalThis.getCurrentPages = () => [];
     globalThis.uni = {
-      showToast: vi.fn(),
+      showToast: vi.fn(), navigateTo: vi.fn(), navigateBack: vi.fn(), redirectTo: vi.fn(),
     };
     mocks.registerUser.mockResolvedValue({ id: 9 });
     mocks.normalLogin.mockResolvedValue({ id: 9 });
@@ -63,8 +73,20 @@ describe('register page', () => {
       'collector@example.com',
       '123456',
     );
-    expect(mocks.normalLogin).toHaveBeenCalledWith('collector', 'password123', { isNew: true });
+    expect(mocks.normalLogin).toHaveBeenCalledWith('collector', 'password123', expect.objectContaining({ isNew: true, isCurrent: expect.any(Function) }));
     expect(wrapper.vm.submitting).toBe(false);
+  });
+
+  it('does not sign in after leaving a pending registration', async () => {
+    const page = mountPage();
+    fillValidForm(page);
+    let complete;
+    mocks.registerUser.mockReturnValueOnce(new Promise((resolve) => { complete = resolve; }));
+    const pending = page.vm.register();
+    page.vm.$options.onHide.call(page.vm);
+    complete({ id: 9 });
+    await pending;
+    expect(mocks.normalLogin).not.toHaveBeenCalled();
   });
 
   it('blocks submission when client validation fails', async () => {
@@ -94,24 +116,27 @@ describe('register page', () => {
     await wrapper.vm.$nextTick();
 
     expect(wrapper.vm.username).toBe('collector');
-    expect(wrapper.vm.formStep).toBe(2);
-    expect(wrapper.text()).toContain('邮箱只用于验证身份');
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/login/register?step=2' });
+    const contact = openContactStep(wrapper);
+    await contact.vm.$nextTick();
+    expect(contact.text()).toContain('邮箱只用于验证身份');
+    expect(contact.vm.password).toBe('password123');
   });
 
   it('returns to account details through a TDesign text action without losing email draft', async () => {
-    const wrapper = mountPage();
-    fillValidForm(wrapper);
-    wrapper.vm.formStep = 2;
-    await wrapper.vm.$nextTick();
-
+    const first = mountPage();
+    fillValidForm(first);
+    const wrapper = openContactStep(first);
+    await wrapper.setData({ email: 'other@example.com', code: '654321' });
     const backAction = wrapper.findAllComponents({ name: 'TDesignStub' })
       .find((component) => component.props('ariaLabel') === '返回修改账号信息');
     expect(backAction.props('variant')).toBe('text');
     backAction.vm.$emit('click');
 
-    expect(wrapper.vm.formStep).toBe(1);
-    expect(wrapper.vm.email).toBe('collector@example.com');
-    expect(wrapper.vm.code).toBe('123456');
+    expect(uni.navigateBack).toHaveBeenCalledWith({ delta: 1 });
+    expect(first.vm.formStep).toBe(1);
+    expect(first.vm.email).toBe('other@example.com');
+    expect(first.vm.code).toBe('654321');
   });
 
   it('blocks repeat requests while sending and only cools down the destination email', async () => {
