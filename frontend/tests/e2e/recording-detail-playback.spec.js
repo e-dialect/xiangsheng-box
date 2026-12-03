@@ -17,7 +17,17 @@ for (const viewport of [{ width: 320, height: 740 }, { width: 844, height: 390 }
     const last = scroll.getByRole('button').last();
     await last.waitFor();
     await scroll.evaluate((el) => { el.scrollTop = el.scrollHeight; });
-    await expect(last).toBeInViewport({ ratio: 1 });
+    // Allow one CSS pixel for Chromium's scroll and intersection rounding.
+    await expect.poll(async () => {
+      const [action, area] = await Promise.all([last.boundingBox(), scroll.boundingBox()]);
+      if (!action || !area) return Infinity;
+      return Math.max(
+        Math.max(0, area.x) - action.x,
+        Math.max(0, area.y) - action.y,
+        action.x + action.width - Math.min(viewport.width, area.x + area.width),
+        action.y + action.height - Math.min(viewport.height, area.y + area.height),
+      );
+    }).toBeLessThanOrEqual(1);
     await last.focus();
     await expect(last).toBeFocused();
     expect(await scroll.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(viewport.height + 1);
