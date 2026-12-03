@@ -83,6 +83,22 @@ describe('recording page draft reuse by entry', () => {
     expect(getEntry).toHaveBeenCalledWith(17);
   });
 
+  it.each([
+    [{ dialect_id: '8' }, 8],
+    [{ dialect_id: '8', entry_id: '17' }, 8],
+    [{ dialect_id: '999' }, 3],
+    [{ dialect_id: '-8' }, 3],
+  ])('selects the circle region or a safe default for %j', async (options, expected) => {
+    const page = pageContext();
+    page.primaryDialect = { id: 3 };
+    listAllDialects.mockResolvedValueOnce([{ id: 3 }, { id: 8 }]);
+    listRecordingDrafts.mockReturnValue([{ id: 'other', entryId: 17, form: { usage_dialect_id: 3 } }]);
+    await RecordingCreate.onLoad.call(page, options);
+    expect(page.form.usage_dialect_id).toBe(expected);
+    expect(restoreRecordingDraft).not.toHaveBeenCalled();
+    expect(page.draftId).toBe('');
+  });
+
   it('loads the selected entry normally when it has no matching draft', async () => {
     const page = pageContext();
 
@@ -227,6 +243,7 @@ describe('pending entry lookup does not block draft persistence', () => {
 describe('recording page continues initialization after a region load failure', () => {
   it.each([
     [{ draft_id: 'saved' }, false],
+    [{ draft_id: 'saved', dialect_id: '8' }, false],
     [{ entry_id: '17' }, true],
   ])('restores the draft and its selected region for %j', async (options, matchingEntry) => {
     listAllDialects.mockRejectedValueOnce(new Error('offline'));

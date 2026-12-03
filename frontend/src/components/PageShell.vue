@@ -89,7 +89,7 @@
 </template>
 
 <script>
-import { getAccentPreference } from '@/services/theme';
+import { getAccentPreference, resolveTheme } from '@/services/theme';
 import { hydrateOutfitStyle } from '@/services/themeCenter';
 import { getAppliedOutfitVars } from '@/services/themeSchema';
 import { goBack, ROUTES } from '@/services/navigation';
@@ -141,7 +141,7 @@ export default {
   data() {
     return {
       profile: productProfile,
-      resolvedTheme: 'light',
+      resolvedTheme: resolveTheme(),
       accent: getAccentPreference(),
       outfitVars: {},
     };
@@ -149,7 +149,7 @@ export default {
   mounted() {
     uni.$on('theme-change', this.handleThemeChange);
     hydrateOutfitStyle();
-    this.syncOutfitVars();
+    this.handleThemeChange();
   },
   beforeUnmount() {
     uni.$off('theme-change', this.handleThemeChange);
@@ -162,7 +162,7 @@ export default {
       this.outfitVars = getAppliedOutfitVars();
     },
     handleThemeChange(theme) {
-      this.resolvedTheme = theme?.resolved || 'light';
+      this.resolvedTheme = theme?.resolved || resolveTheme();
       this.accent = theme?.accent || getAccentPreference();
       this.syncOutfitVars();
     },
