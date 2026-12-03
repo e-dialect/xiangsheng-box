@@ -478,9 +478,9 @@ export default {
     this.id = options.id;
     await this.getInfo();
   },
-  onShow() {
+  async onShow() {
     if (this.id && this.profileViewerId !== String(uni.getStorageSync('id') || '')) {
-      return this.getInfo(false);
+      await this.getInfo(false);
     }
   },
   onHide() {
