@@ -141,6 +141,7 @@
             </view>
             <view class="record-section__capture">
               <AudioCapture
+                ref="audioCapture"
                 :audio="audio"
                 :disabled="isSubmissionLocked()"
                 :invalid="Boolean(audio.invalid || (audio.path && fieldErrors.audio_url))"
@@ -515,6 +516,7 @@ export default {
       validatingSubmission: false,
       draftId: '',
       reservedDraftId: '',
+      circleDialectId: null,
       ownerScope: '',
       savingDraft: false,
       draftMessage: '',
@@ -597,7 +599,10 @@ export default {
     const entryId = resume?.entryId || options.entry_id;
     const dialectId = resume?.dialectId || options.dialect_id;
     this.circleId = resume?.circleId || options.circle_id || null;
-    if (dialectId) this.form.usage_dialect_id = dialectId;
+    if (!draftId && /^[1-9]\d*$/.test(dialectId || '')) {
+      const id = Number(dialectId);
+      if (Number.isSafeInteger(id)) this.circleDialectId = id;
+    }
     await this.loadDialects({ applyDefault: true });
     if (draftOwner() !== this.ownerScope) return;
     if (draftId) {
@@ -605,7 +610,7 @@ export default {
     } else if (entryId) {
       const matchingDraft = listRecordingDrafts(this.ownerScope)
         .filter((draft) => String(draft.entryId) === String(entryId)
-          && (!dialectId || String(draft.form?.usage_dialect_id) === String(dialectId)))
+          && (!dialectId || Number(draft.form?.usage_dialect_id) === this.circleDialectId))
         .sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0))[0];
       if (matchingDraft) await this.restoreDraft(matchingDraft.id);
       else this.loadEntry(entryId);
@@ -653,6 +658,7 @@ export default {
   },
   onHide() {
     this.disposeAuthEditor?.();
+    this.$refs?.audioCapture?.stopActiveSession();
     this.submissionViewVersion += 1;
     this.persistDirtyDraft({ canPresent: () => false });
   },
@@ -726,6 +732,7 @@ export default {
     },
     async goRecordingDrafts() {
       if (this.isSubmissionLocked()) return;
+      this.$refs?.audioCapture?.stopActiveSession();
       await this.persistDirtyDraft();
       goRecordingDrafts();
     },
@@ -821,8 +828,9 @@ export default {
         if (!dialects.length) throw new Error('地区列表为空');
         this.dialects = dialects;
         this.dialectsError = '';
-        if (applyDefault && !this.form.usage_dialect_id && this.primaryDialect?.id) {
-          this.form.usage_dialect_id = this.primaryDialect.id;
+        if ((applyDefault || this.circleDialectId) && !this.form.usage_dialect_id) {
+          const target = dialects.find(({ id }) => Number(id) === this.circleDialectId);
+          this.form.usage_dialect_id = target?.id || this.primaryDialect?.id || '';
         }
       } catch (error) {
         this.dialectsError = '地区列表暂时无法读取，请重试。已填写的内容会保留。';

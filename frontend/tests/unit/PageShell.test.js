@@ -5,6 +5,7 @@ import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
 
+import AppShell from '@/components/AppShell.vue';
 import PageShell from '@/components/PageShell.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import FeedbackHost from '@/components/FeedbackHost.vue';
@@ -73,6 +74,13 @@ describe('PageShell', () => {
     expect(action.props('text')).toBe('保存');
     action.vm.$emit('click');
     expect(wrapper.emitted('action')).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it.each([PageShell, AppShell])('mounts a fresh shell with the saved dark palette', (shell) => {
+    uni.getStorageSync.mockImplementation((key) => ({ ui_theme: 'dark', ui_accent: 'tea' }[key]));
+    const wrapper = mount(shell, { shallow: true, props: { title: '主题', ...(shell === AppShell && { active: 'mine' }) } });
+    expect(wrapper.classes()).toEqual(expect.arrayContaining(['theme-dark', 'accent-tea']));
     wrapper.unmount();
   });
 

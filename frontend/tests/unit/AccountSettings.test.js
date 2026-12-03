@@ -485,6 +485,21 @@ describe('user details page', () => {
     expect(wrapper.vm.worksPanelTitle).toBe('留下 4 段录音');
   });
 
+  it('refreshes follow state when the guest profile is shown after login', async () => {
+    let viewerId = '';
+    globalThis.uni.getStorageSync = vi.fn((key) => (key === 'id' ? viewerId : ''));
+    const wrapper = mountForm(UserDetailsPage);
+    wrapper.vm.id = 9;
+    viewerId = '7';
+    getUserInfo.mockResolvedValueOnce({
+      user: { is_following: true, follower_count: 4 },
+      contribution: {},
+    });
+    await UserDetailsPage.onShow.call(wrapper.vm);
+    expect(getUserInfo).toHaveBeenCalledWith(9, true);
+    expect(wrapper.vm.userInfo.user).toMatchObject({ is_following: true, follower_count: 4 });
+  });
+
   it('gives visitors a next step when the public recording list is empty', () => {
     const wrapper = mountForm(UserDetailsPage);
     wrapper.vm.id = 9;

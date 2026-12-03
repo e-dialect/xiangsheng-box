@@ -366,6 +366,7 @@ export default {
     return {
       ROUTES,
       id: 0,
+      profileViewerId: String(uni.getStorageSync('id') || ''),
       loading: true,
       loadError: '',
       userInfo: {
@@ -419,7 +420,7 @@ export default {
         .slice(0, 1) || '乡';
     },
     isSelf() {
-      const mine = Number(uni.getStorageSync('id'));
+      const mine = Number(this.profileViewerId);
       const theirs = Number(this.id);
       return Boolean(mine) && mine === theirs;
     },
@@ -477,6 +478,11 @@ export default {
     this.id = options.id;
     await this.getInfo();
   },
+  onShow() {
+    if (this.id && this.profileViewerId !== String(uni.getStorageSync('id') || '')) {
+      return this.getInfo(false);
+    }
+  },
   onHide() {
     stopAudio();
   },
@@ -524,23 +530,30 @@ export default {
       }
       return contribution[kind] ?? 0;
     },
-    async getInfo() {
+    async getInfo(loadRecordings = true) {
       if (!this.id) {
         this.loading = false;
         this.loadError = '缺少用户编号，请从主页或搜索再打开一次';
         return;
       }
+      const viewerId = String(uni.getStorageSync('id') || '');
+      this.profileViewerId = viewerId;
       this.loading = true;
       this.loadError = '';
       try {
-        this.userInfo = await getUserInfo(this.id, true);
+        const profile = await getUserInfo(this.id, true);
+        if (this.profileViewerId !== viewerId) return;
+        this.userInfo = profile;
       } catch (error) {
+        if (this.profileViewerId !== viewerId) return;
         if (returnFromUnavailable(error.statusCode)) return;
         this.loadError = error?.message || '用户档案加载失败，请检查网络后重试';
       } finally {
-        this.loading = false;
+        if (this.profileViewerId === viewerId) this.loading = false;
       }
-      if (!this.loadError && this.showPublicRecordings) await this.loadPublicRecordings();
+      if (loadRecordings && !this.loadError && this.showPublicRecordings) {
+        await this.loadPublicRecordings();
+      }
     },
     async loadPublicRecordings(more = false) {
       if (this.recordingsLoading || (more && !this.hasMoreRecordings)) return;
@@ -585,6 +598,7 @@ export default {
       }
     },
     async toggleFollow() {
+      if (this.loading || this.loadError) return;
       if (!requireAuth('follow', { page: 'user_detail', userId: this.id })) return;
       if (this.followingBusy) return;
       this.followingBusy = true;
