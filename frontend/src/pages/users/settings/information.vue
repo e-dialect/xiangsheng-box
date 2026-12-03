@@ -96,6 +96,12 @@
       >
         {{ saveError }}
       </view>
+      <view
+        v-if="saving"
+        role="status"
+      >
+        正在保存资料…
+      </view>
       <view class="edit-hero">
         <view
           class="avatar-hit pressable"
@@ -538,7 +544,7 @@ export default {
       }
     },
     async persistUser(nextUser) {
-      if (this.saving) return;
+      if (this.saving) return false;
       this.saving = true;
       this.saveError = '';
       try {
@@ -546,6 +552,7 @@ export default {
         this.user = { ...(res.user || nextUser) };
         app.globalData.userInfo = this.user;
         notifySuccess('修改成功');
+        return true;
       } catch (error) {
         this.saveError = fieldErrorMessage(error, 'primary_dialect')
           || fieldErrorMessage(error, 'birthday')
@@ -555,6 +562,7 @@ export default {
           || error?.message
           || '保存失败，请检查网络后重试';
         notify({ title: this.saveError });
+        return false;
       } finally {
         this.saving = false;
       }
@@ -564,8 +572,7 @@ export default {
       this.closeBirthdayPicker();
       if (!isDateValue(value) || value < BIRTHDAY_START || value > BIRTHDAY_END) return;
       if (value === this.date) return;
-      this.date = value;
-      await this.persistUser({ ...this.user, birthday: value });
+      if (await this.persistUser({ ...this.user, birthday: value })) this.date = value;
     },
     async onDialectChange({ value }) {
       const dialectId = Number(value);
@@ -573,8 +580,9 @@ export default {
       if (nextIndex < 0) return;
       if (nextIndex === this.dialectIndex) return;
       const dialect = this.dialectOptions[nextIndex];
-      this.dialectIndex = nextIndex;
-      await this.persistUser({ ...this.user, primary_dialect_id: dialect.id });
+      if (await this.persistUser({ ...this.user, primary_dialect_id: dialect.id })) {
+        this.dialectIndex = nextIndex;
+      }
     },
   },
 };

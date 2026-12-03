@@ -31,7 +31,7 @@
       class="bookmark-pagination"
       role="status"
     >
-      <text>{{ loading ? '收藏已移除，正在刷新列表…' : '列表暂时刷新失败，已显示的词条仍可查看。' }}</text>
+      <text>{{ loading ? '正在刷新收藏列表…' : '列表暂时刷新失败，已显示的词条仍可查看。' }}</text>
       <BaseButton
         text="重新加载收藏列表"
         :loading="loading"
@@ -161,6 +161,8 @@
 </template>
 
 <script>
+import { publishEntryBookmarkChange, subscribeEntryBookmarks } from '@/services/entryBookmarkChanges';
+import entryStatusLabel from '@/utils/entryStatusLabel';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
@@ -187,6 +189,7 @@ export default {
       error: '',
       paginationError: false,
       refreshRequired: false,
+      refreshOnCompletion: false,
       removingId: null,
       keyword: '',
       appliedSearch: '',
@@ -195,17 +198,19 @@ export default {
       next: false,
     };
   },
-  onLoad() { this.load(); },
+  onShow() {
+    this.unsubscribeBookmarks = subscribeEntryBookmarks(this.bookmarksChanged);
+    this.queueRefresh();
+  },
+  onHide() { this.unsubscribeBookmarks?.(); },
+  onUnload() { this.unsubscribeBookmarks?.(); },
+  beforeUnmount() { this.unsubscribeBookmarks?.(); },
   methods: {
     dialectLabel,
     entryTitle,
     goEntryDetail,
     goSearch,
-    statusLabel(status) {
-      return ({
-        published: '已公开', disputed: '有争议', draft: '待整理', rejected: '已退回',
-      })[status] || '整理中';
-    },
+    statusLabel: entryStatusLabel,
     captureSearchInput(event) {
       const value = typeof event === 'string' ? event : event?.value;
       if (typeof value === 'string') this.keyword = value;
@@ -224,9 +229,22 @@ export default {
       this.keyword = '';
       this.submitSearch();
     },
+    bookmarksChanged(id, source) {
+      if (source !== this) this.queueRefresh();
+    },
+    queueRefresh() {
+      this.refreshOnCompletion = true;
+      this.refreshWhenIdle();
+    },
+    refreshWhenIdle() {
+      if (!this.refreshOnCompletion || this.loading || this.removingId !== null) return;
+      this.refreshOnCompletion = false;
+      this.load(false, true);
+    },
     async load(more = false, preserveEntries = false) {
       if (this.loading || (more && (!this.next || this.refreshRequired))) return;
-      const page = more ? this.page + 1 : 1;
+      let page = more ? this.page + 1 : 1;
+      const lastPage = preserveEntries ? this.page : page;
       this.loading = true;
       this.error = '';
       this.paginationError = false;
@@ -236,11 +254,19 @@ export default {
         this.next = false;
       }
       try {
-        const response = await listEntryBookmarks({
-          page,
-          ...(this.appliedSearch ? { search: this.appliedSearch } : {}),
-        });
-        const results = pageResults(response);
+        const results = [];
+        let response;
+        for (;;) {
+          // Fetch the next page only once the server confirms it exists.
+          // eslint-disable-next-line no-await-in-loop
+          response = await listEntryBookmarks({
+            page,
+            ...(this.appliedSearch ? { search: this.appliedSearch } : {}),
+          });
+          results.push(...pageResults(response));
+          if (!response.next || page >= lastPage) break;
+          page += 1;
+        }
         const existing = more ? this.entries : [];
         const loadedIds = new Set(existing.map((entry) => entry.id));
         this.entries = [...existing, ...results.filter((entry) => {
@@ -254,9 +280,11 @@ export default {
         this.next = Boolean(response.next);
       } catch (error) {
         if (more) this.paginationError = true;
-        else if (!preserveEntries) this.error = error?.message || '请检查网络或登录状态后重试';
+        else if (preserveEntries && this.entries.length) this.refreshRequired = true;
+        else this.error = error?.message || '请检查网络或登录状态后重试';
       } finally {
         this.loading = false;
+        this.refreshWhenIdle();
       }
     },
     async remove(id) {
@@ -266,9 +294,11 @@ export default {
         await unbookmarkEntry(id);
         this.entries = this.entries.filter((entry) => entry.id !== id);
         this.total = Math.max(0, this.total - 1);
+        publishEntryBookmarkChange(id, this);
         notifySuccess('已移出收藏');
         // Removing a row shifts the offset for pages that have not been loaded.
         if (this.next || this.refreshRequired) {
+          this.refreshOnCompletion = false;
           this.refreshRequired = true;
           this.next = false;
           await this.load(false, true);
@@ -277,6 +307,7 @@ export default {
         notify({ title: error?.message || '暂时无法移出收藏' });
       } finally {
         this.removingId = null;
+        this.refreshWhenIdle();
       }
     },
   },
@@ -342,12 +373,12 @@ export default {
   font-weight: 700;
 }
 
-.status-badge.published {
+.status-badge.reviewed {
   background: var(--accent-subtle-color);
   color: var(--accent-color);
 }
 
-.status-badge.rejected {
+.status-badge.disputed {
   background: var(--danger-subtle-color);
   color: var(--danger-color);
 }
