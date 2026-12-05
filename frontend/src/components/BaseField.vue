@@ -157,7 +157,25 @@ export default {
       return { minHeight: 80 };
     },
   },
+  // #ifdef H5
+  mounted() {
+    this.syncNativeField();
+  },
+  updated() {
+    this.syncNativeField();
+  },
+  // #endif
   methods: {
+    syncNativeField() {
+      if (this.$slots.default) return;
+      const control = this.$el?.querySelector?.('input, textarea');
+      if (!control) return;
+      const name = this.ariaLabel || this.label;
+      if (name) control.setAttribute('aria-label', name);
+      else control.removeAttribute('aria-label');
+      if (this.ariaRole) control.setAttribute('role', this.ariaRole);
+      else control.removeAttribute('role');
+    },
     handleChange(event) {
       const value = event?.detail?.value ?? event?.value ?? event ?? '';
       this.$emit('update:modelValue', value);

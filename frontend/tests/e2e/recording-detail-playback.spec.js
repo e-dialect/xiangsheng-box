@@ -1,6 +1,40 @@
 import { expect, test } from '@playwright/test';
 import { installVisualFixture, openVisualRoute } from './helpers/visualReviewFixture';
 
+for (const viewport of [{ width: 320, height: 740 }, { width: 844, height: 390 }]) {
+  test(`wrapped recording title leaves the final action reachable at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await installVisualFixture(page, { persona: 'member' });
+    await openVisualRoute(page, '/pages/recordings/details?id=11', { persona: 'member' });
+    const bar = page.locator('.shell-topbar').last();
+    const original = (await bar.boundingBox()).height;
+    await bar.locator('.shell-title').evaluate((title) => {
+      title.style.fontSize = '3rem';
+      title.style.maxWidth = '2em';
+    });
+    expect((await bar.boundingBox()).height).toBeGreaterThan(original);
+    const scroll = page.locator('.platform-scroll--page-shell').last();
+    const last = scroll.getByRole('button').last();
+    await last.waitFor();
+    await scroll.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    expect(await scroll.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(viewport.height + 1);
+    await last.evaluate((el) => el.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+    // Allow one CSS pixel for Chromium's scroll and intersection rounding.
+    await expect.poll(async () => {
+      const [action, area] = await Promise.all([last.boundingBox(), scroll.boundingBox()]);
+      if (!action || !area) return Infinity;
+      return Math.max(
+        Math.max(0, area.x) - action.x,
+        Math.max(0, area.y) - action.y,
+        action.x + action.width - Math.min(viewport.width, area.x + area.width),
+        action.y + action.height - Math.min(viewport.height, area.y + area.height),
+      );
+    }).toBeLessThanOrEqual(1);
+    await last.focus();
+    await expect(last).toBeFocused();
+  });
+}
+
 ['light', 'dark'].forEach((theme) => {
   [390, 1440].forEach((width) => {
     test(`detail playback stops before contributor navigation at ${width}px in ${theme}`, async ({ page }) => {
@@ -39,7 +73,7 @@ import { installVisualFixture, openVisualRoute } from './helpers/visualReviewFix
         });
       });
       await openVisualRoute(page, '/pages/recordings/details?id=11');
-      await page.getByRole('button', { name: '听录音', exact: true }).click();
+      await page.getByRole('button', { name: '听录音', exact: true }).press('Space');
       await expect(page.getByRole('button', { name: '停止播放', exact: true })).toBeVisible();
       expect(await page.evaluate(() => window.testAudio.some((audio) => !audio.paused))).toBe(true);
       await page.getByRole('button', { name: '听这位乡友的录音', exact: true }).click();
