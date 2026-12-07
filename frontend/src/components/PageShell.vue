@@ -1,7 +1,7 @@
 <template>
   <view
     class="page-shell"
-    :class="[`theme-${resolvedTheme}`, `accent-${accent}`]"
+    :class="[`theme-${resolvedTheme}`, `accent-${accent}`, { 'page-shell--scroll': scroll }]"
     :style="outfitVars"
   >
     <view
@@ -290,6 +290,10 @@ export default {
 }
 
 /* #ifdef H5 */
+.shell-topbar {
+  height: auto;
+  min-height: calc(104rpx + env(safe-area-inset-top));
+}
 .page-shell {
   min-height: 100dvh;
 }
@@ -298,8 +302,19 @@ export default {
   min-height: calc(100dvh - 104rpx - env(safe-area-inset-top));
 }
 
-.shell-scroll {
-  height: calc(100dvh - 104rpx - env(safe-area-inset-top));
+.page-shell--scroll {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+}
+.page-shell--scroll > .shell-topbar {
+  flex: none;
+}
+.page-shell--scroll > .shell-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
 }
 
 @media screen and (min-width: 960px) {
@@ -318,7 +333,7 @@ export default {
 
 @media screen and (min-width: 600px) and (max-height: 500px) and (orientation: landscape) {
   .shell-topbar {
-    height: calc(56px + env(safe-area-inset-top));
+    min-height: calc(56px + env(safe-area-inset-top));
     padding: env(safe-area-inset-top) 20px 0;
     grid-template-columns: minmax(40px, 1fr) auto minmax(40px, 1fr);
     gap: 12px;
@@ -339,10 +354,6 @@ export default {
     padding: 16px 24px;
   }
 
-  .shell-scroll {
-    height: calc(100vh - 56px - env(safe-area-inset-top));
-    height: calc(100dvh - 56px - env(safe-area-inset-top));
-  }
 }
 /* #endif */
 </style>

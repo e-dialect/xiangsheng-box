@@ -108,14 +108,14 @@ test('search moves from one clue to separate same-writing results', async ({ pag
 
   await page.goto('/pages/search');
 
-  const input = page.locator('.entry-search__bar input');
+  const input = page.getByRole('searchbox', { name: '写法、意思或读音' });
   const initial = page.locator('[data-search-state="initial"]');
   const filters = page.locator('.entry-search__advanced');
   await expect(page.getByText('从一个线索开始')).toBeVisible();
   expect((await input.boundingBox()).y).toBeLessThan((await initial.boundingBox()).y);
   expect((await initial.boundingBox()).y).toBeLessThan((await filters.boundingBox()).y);
 
-  await page.getByRole('button', { name: '试试：行' }).click();
+  await page.getByRole('button', { name: '试试：行' }).press('Enter');
 
   await expect(page.getByText('找到 2 个独立词条')).toBeVisible();
   await expect(page.getByRole('button', { name: '查看词条：行' })).toHaveCount(2);

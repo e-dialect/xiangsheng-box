@@ -130,16 +130,39 @@ export default {
     },
   },
   mounted() {
+    // #ifdef H5
+    this.$el?.addEventListener?.('keydown', this.handleKeyDown);
+    this.$el?.addEventListener?.('keyup', this.handleKeyUp);
+    // #endif
     if (typeof uni !== 'undefined' && typeof uni.$on === 'function') {
       uni.$on('theme-change', this.handleThemeChange);
     }
   },
   beforeUnmount() {
+    // #ifdef H5
+    this.$el?.removeEventListener?.('keydown', this.handleKeyDown);
+    this.$el?.removeEventListener?.('keyup', this.handleKeyUp);
+    // #endif
     if (typeof uni !== 'undefined' && typeof uni.$off === 'function') {
       uni.$off('theme-change', this.handleThemeChange);
     }
   },
   methods: {
+    handleKeyDown(event) {
+      if (this.$attrs.onKeydown || this.$attrs.onKeyup) return;
+      if (event.target !== event.currentTarget || event.currentTarget?.tagName !== 'UNI-BUTTON') return;
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      if (event.key === 'Enter' && !event.repeat && !this.disabled && !this.loading) event.currentTarget.click();
+    },
+    handleKeyUp(event) {
+      if (this.$attrs.onKeydown || this.$attrs.onKeyup) return;
+      if (event.target !== event.currentTarget || event.currentTarget?.tagName !== 'UNI-BUTTON') return;
+      if (event.key === ' ' && !this.disabled && !this.loading) {
+        event.preventDefault();
+        event.currentTarget.click();
+      }
+    },
     handleThemeChange(theme) {
       this.primaryLook = theme?.primaryLook || theme?.buttonStyle || getPrimaryLookPreference();
       this.ghostLook = theme?.ghostLook || getGhostLookPreference();
