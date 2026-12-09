@@ -28,4 +28,4 @@ cos-python-sdk-v5
 
 # Development Tools
 setuptools>=84.2.1,<85
-black==26.10.1
+black==26.12.0
