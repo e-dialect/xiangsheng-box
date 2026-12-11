@@ -72,7 +72,7 @@
     "@dcloudio/uni-ui": "^1.4.24",
     "@rollup/plugin-alias": "^6.0.1",
     "@tdesign/uniapp": "^1.0.0",
-    "marked": "^18.4.0",
+    "marked": "^18.4.1",
     "postcss": "^8.5.34",
     "vue": "3.4.21"
   },
