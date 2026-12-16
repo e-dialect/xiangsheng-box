@@ -15,9 +15,23 @@
       <text class="recording-card__dialect">
         {{ dialectText }}
       </text>
-      <text class="recording-card__type">
+      <text
+        v-if="!conciseContext || recording.recording_type !== 'word'"
+        class="recording-card__type"
+      >
         {{ typeText }}
       </text>
+      <view
+        v-if="conciseContext && detailLink"
+        class="recording-card__credit"
+        role="button"
+        tabindex="0"
+        :aria-label="`${creditText}，查看录音详情`"
+        @tap="goRecordingDetail(recording.id)"
+        @keydown.enter.space.prevent="goRecordingDetail(recording.id)"
+      >
+        {{ creditText }} ›
+      </view>
     </view>
 
     <view
@@ -26,16 +40,29 @@
     >
       {{ title }}
     </view>
-    <text class="recording-card__gloss-label">
+    <text
+      v-if="!conciseContext"
+      class="recording-card__gloss-label"
+    >
       贡献者原始大意
     </text>
-    <view class="recording-card__gloss">
+    <view
+      v-if="!conciseContext || recording.original_gloss"
+      class="recording-card__gloss"
+    >
       {{ recording.original_gloss || '贡献者暂未补充大意' }}
     </view>
+    <text
+      v-if="readingLabel"
+      class="recording-card__type"
+    >
+      投稿文白读 · {{ readingLabel }}
+    </text>
 
     <RecordingContext
       :recording="recording"
       :expanded="!detailLink"
+      :concise="conciseContext"
     />
 
     <view
@@ -81,6 +108,7 @@
     </view>
 
     <view
+      v-if="!conciseContext || !detailLink || compact"
       class="recording-card__author"
     >
       <AvatarFrame
@@ -122,8 +150,9 @@
 </template>
 
 <script>
-import privateRecordingAudio from '@/services/recordingMedia';
+import recordingAudio from '@/services/recordingMedia';
 import { goRecordingDetail } from '@/services/navigation';
+import { productProfile } from '@/services/productProfile';
 import BaseButton from '@/components/BaseButton.vue';
 import AvatarFrame from '@/components/AvatarFrame.vue';
 import RecordingContext from '@/components/RecordingContext.vue';
@@ -135,6 +164,9 @@ import {
 import {
   onExternalStop, playManaged, stopManagedAudio,
 } from '@/utils/audio';
+import { pronunciationSummary } from '@/utils/pronunciationAlignment';
+import { recordingReadingLabel } from '@/services/recordingReadingType';
+import { readingLocation } from '@/utils/dialectTree';
 
 const TYPE_LABELS = {
   word: '词',
@@ -151,6 +183,7 @@ export default {
     community: { type: Boolean, default: true },
     compact: { type: Boolean, default: false },
     detailLink: { type: Boolean, default: true },
+    conciseContext: { type: Boolean, default: false },
     attested: { type: Boolean, default: false },
   },
   emits: ['attest', 'continue', 'open-entry'],
@@ -175,24 +208,36 @@ export default {
         || this.recording.recorder?.username
         || '乡音贡献者';
     },
+    creditText() {
+      const author = this.recording.recorder?.nickname || this.recording.recorder?.username;
+      if (!author) return '录音详情';
+      return this.recording.speaker_role === 'other' ? `${author} 代录` : `${author} 投稿`;
+    },
     title() {
       return this.entry ? entryTitle(this.entry) : '待整理乡音';
     },
     dialectText() {
+      if (this.conciseContext && productProfile.key === 'pxm') {
+        const place = readingLocation(this.recording.usage_dialect);
+        if (place) return place;
+      }
       return dialectLabel(this.recording.usage_dialect);
     },
     typeText() {
       return TYPE_LABELS[this.recording.recording_type] || TYPE_LABELS.other;
     },
+    readingLabel() {
+      return recordingReadingLabel(this.recording, { showUnknown: !this.detailLink });
+    },
     pronunciationText() {
       const variant = this.entry?.pronunciation_variants?.[0];
-      return variant?.surface_romanization || variant?.base_romanization || variant?.ipa || '';
+      return pronunciationSummary(this.entry?.display_writing, variant, productProfile.key === 'pxm');
     },
     audioSource() {
       return String(this.recording.audio_url || '').trim();
     },
     hasAudio() {
-      return Boolean(this.audioSource && this.audioSource !== 'null');
+      return Boolean(this.recording.media_id || (this.audioSource && this.audioSource !== 'null'));
     },
     playbackMessage() {
       if (!this.hasAudio) return '这段录音暂无可播放的音频。';
@@ -248,11 +293,12 @@ export default {
       const request = this.playbackRequest;
       try {
         let source = this.audioSource;
-        if (this.recording.media_id && !this.recording.visibility) {
+        if (this.recording.media_id) {
           this.playing = true;
-          const token = uni.getStorageSync('token');
-          const audio = await privateRecordingAudio(this.recording.media_id);
-          if (request !== this.playbackRequest || token !== uni.getStorageSync('token')) {
+          const requireLogin = !this.recording.visibility;
+          const token = requireLogin ? uni.getStorageSync('token') : '';
+          const audio = await recordingAudio(this.recording.media_id, { requireLogin });
+          if (request !== this.playbackRequest || (requireLogin && token !== uni.getStorageSync('token'))) {
             audio.release();
             return;
           }
@@ -301,6 +347,16 @@ export default {
   opacity: var(--dress-card-texture-opacity, var(--dress-grain-opacity, 0));
   background-image: var(--dress-card-texture-image, var(--dress-grain-image, none));
   background-size: var(--dress-card-texture-size, var(--dress-grain-size, 46rpx 46rpx));
+}
+
+.recording-card__credit {
+  margin-left: auto;
+  min-width: 0;
+  max-width: 60%;
+  overflow-wrap: anywhere;
+  padding-block: var(--space-1);
+  color: var(--on-immersive-muted-color);
+  font-size: var(--font-size-xs);
 }
 
 .recording-card__author {
@@ -405,7 +461,7 @@ export default {
   font-size: var(--font-size-sm);
 }
 .recording-card__actions :deep(.base-button) {
-  min-height: 88rpx;
+  min-height: 44px;
 }
 .recording-card__community :deep(.base-button) {
   white-space: normal;

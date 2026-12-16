@@ -1,6 +1,6 @@
 <template>
   <view
-    v-if="available || attempt || message"
+    v-if="available || attempt || message || availabilityNote"
     class="wechat-bridge"
   >
     <BaseButton
@@ -56,6 +56,22 @@
     >
       {{ message }}
     </view>
+    <template v-else-if="availabilityNote">
+      <view
+        class="wechat-bridge__status"
+        role="status"
+      >
+        {{ availabilityNote }}
+      </view>
+      <BaseButton
+        v-if="availabilityState === 'failed'"
+        block
+        variant="ghost"
+        text="重新检查微信登录"
+        :disabled="disabled"
+        @click="checkAvailability"
+      />
+    </template>
   </view>
 </template>
 
@@ -82,11 +98,14 @@ export default {
   components: { BaseButton },
   props: {
     disabled: { type: Boolean, default: false },
+    importedAccounts: { type: Boolean, default: false },
+    originalAvailable: { type: Boolean, default: false },
   },
   emits: ['cancel', 'profile-pending', 'profile-retry'],
   data() {
     return {
       available: false,
+      availabilityState: 'checking',
       attempt: null,
       starting: false,
       checking: false,
@@ -101,6 +120,14 @@ export default {
     };
   },
   computed: {
+    availabilityNote() {
+      if (!this.importedAccounts || !isH5Runtime() || this.available || this.attempt || this.retryingAvailable) return '';
+      if (this.availabilityState === 'checking') return '正在检查微信登录是否可用…';
+      if (this.availabilityState === 'failed') return '暂时无法获取微信登录状态，请稍后重试。';
+      return this.originalAvailable
+        ? '网页版暂未开放微信登录。老用户可以直接用原账号和密码登录。'
+        : '网页版暂未开放微信登录。';
+    },
     retryLabel() {
       return bridgeChannel() === 'web_qr' ? '重新扫码' : '重新发起微信登录';
     },
@@ -122,12 +149,7 @@ export default {
       uni.onAppShow?.(this.onForeground);
       uni.onAppHide?.(this.onBackground);
     }
-    try {
-      const flags = await getBridgeAvailability();
-      this.available = flags[bridgeChannel() === 'app' ? 'app' : 'web'] === true;
-    } catch {
-      this.available = false;
-    }
+    await this.checkAvailability();
   },
   beforeUnmount() {
     this.disposed = true;
@@ -141,6 +163,20 @@ export default {
     this.cancel();
   },
   methods: {
+    async checkAvailability() {
+      this.availabilityState = 'checking';
+      try {
+        const flags = await getBridgeAvailability();
+        const channel = bridgeChannel() === 'app' ? 'app' : 'web';
+        if (this.disposed) return;
+        this.available = flags?.[channel] === true;
+        this.availabilityState = typeof flags?.[channel] === 'boolean' ? 'checked' : 'failed';
+      } catch {
+        if (this.disposed) return;
+        this.available = false;
+        this.availabilityState = 'failed';
+      }
+    },
     onWebVisibility() {
       if (document.hidden) this.onBackground();
       else this.onForeground();
@@ -291,6 +327,7 @@ export default {
   color: var(--text-secondary-color);
   text-align: center;
   font-size: 26rpx;
+  line-height: 1.6;
 }
 
 .wechat-bridge__qr {

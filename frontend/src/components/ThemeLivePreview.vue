@@ -94,7 +94,7 @@
           class="mock-nav"
           :class="{ locked: model.nativeLocked }"
         >
-          {{ model.nativeLocked ? '系统默认顶栏' : '乡声集盒' }}
+          {{ model.nativeLocked ? '系统默认顶栏' : previewProductName }}
         </view>
         <view
           v-for="recording in model.sample.recordings"
@@ -144,13 +144,13 @@
         :style="model.vars"
       >
         <view class="mock-nav">
-          乡声集盒 · 月下乡音
+          {{ previewProductName }} · 月下乡音
         </view>
         <view class="mock-recording">
           <view class="mock-recording-title">
-            01 月娘
+            示例词条
           </view><view class="muted">
-            月亮 · 2 段乡音
+            示例释义
           </view><view class="mock-pill">
             城里 › 听录音
           </view><view class="mock-pill">
@@ -262,6 +262,7 @@
 
 <script>
 import BaseButton from '@/components/BaseButton.vue';
+import { productProfile } from '@/services/productProfile';
 import {
   THEME_PREVIEW_HINT,
   THEME_PREVIEW_SAMPLE,
@@ -289,6 +290,11 @@ export default {
   emits: ['cancel', 'apply'],
   data() {
     return { hint: THEME_PREVIEW_HINT };
+  },
+  computed: {
+    previewProductName() {
+      return productProfile.key === 'pxm' ? productProfile.name : '乡声集盒';
+    },
   },
 };
 </script>

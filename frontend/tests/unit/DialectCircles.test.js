@@ -5,11 +5,12 @@ import {
 
 import CircleDetails from '@/pages/circles/details.vue';
 import CircleIndex from '@/pages/circles/index.vue';
+import { productProfile } from '@/services/productProfile';
 import { createUsageAttestation } from '@/services/entryRecording';
 import { notify } from '@/services/feedback';
 import { requireAuth } from '@/services/authGuard';
 import {
-  getCircle, joinCircle, listCircleRecordings, listCircles,
+  getCircle, joinCircle, listCircleRecordings, listCircles, resolveDialect,
 } from '@/services/guantou';
 
 vi.mock('@/services/guantou', () => ({
@@ -18,6 +19,7 @@ vi.mock('@/services/guantou', () => ({
   leaveCircle: vi.fn(),
   listCircleRecordings: vi.fn(),
   listCircles: vi.fn(),
+  resolveDialect: vi.fn(),
 }));
 vi.mock('@/services/entryRecording', async (original) => ({
   ...await original(), createUsageAttestation: vi.fn(),
@@ -60,15 +62,87 @@ describe('dialect circles', () => {
     globalThis.uni = { navigateTo: vi.fn(), getStorageSync: vi.fn(() => 'circle-test') };
   });
 
-  it('lists circles and updates membership without mutating the source item', async () => {
+  it('opens the selected circle before exposing its membership action', async () => {
     const wrapper = mount(CircleIndex, { global: { stubs: stubs() } });
     await wrapper.vm.refresh();
-    await wrapper.vm.toggleMembership(wrapper.vm.circles[0]);
-    await flushPromises();
-
-    expect(joinCircle).toHaveBeenCalledWith(4);
-    expect(wrapper.vm.circles[0].is_member).toBe(true);
+    await wrapper.get('[aria-label="查看圈子：闽语圈"]').trigger('tap');
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/circles/details?id=4' });
+    expect(joinCircle).not.toHaveBeenCalled();
     expect(circle.is_member).toBe(false);
+  });
+
+  it('opens the PXM root and its recordings for a Jiangkou speaker before any narrowing', async () => {
+    const prior = productProfile.key;
+    const values = new Map([['token', 'test'], ['id', 7]]);
+    const dialect = { id: 70, name: '江口' };
+    const user = { primary_dialect: dialect };
+    vi.stubGlobal('getApp', () => ({ globalData: { userInfo: user } }));
+    uni.getStorageSync = (key) => values.get(key);
+    uni.redirectTo = vi.fn();
+    const root = { ...circle, name: '莆仙话圈', dialect: { id: 2, name: '莆仙话' } };
+    listCircles.mockResolvedValue({ results: [root] });
+    getCircle.mockResolvedValue(root);
+    listCircleRecordings.mockResolvedValue({
+      results: [{ id: 10, usage_dialect: dialect }, { id: 11, usage_dialect: { name: '枫亭' } }],
+    });
+    try {
+      productProfile.key = 'pxm';
+      const wrapper = mount(CircleIndex, { global: { stubs: stubs() } });
+      await CircleIndex.onLoad.call(wrapper.vm);
+      expect(listCircles).toHaveBeenCalledWith({ station_root: true, page_size: 1 }, true);
+      expect(uni.redirectTo).toHaveBeenCalledWith({ url: '/pages/circles/details?id=4' });
+
+      const detail = mount(CircleDetails, { global: { stubs: stubs() } });
+      CircleDetails.onLoad.call(detail.vm, { id: root.id });
+      await flushPromises();
+      expect(listCircleRecordings).toHaveBeenCalledWith(root.id, { page: 1, page_size: 50 });
+      expect(detail.vm.recordings.map((item) => item.usage_dialect.name)).toEqual(['江口', '枫亭']);
+      expect(joinCircle).not.toHaveBeenCalled();
+      expect(user.primary_dialect).toBe(dialect);
+      detail.vm.openDirectory();
+      expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/circles/index?view=all' });
+      listCircles.mockClear();
+      await CircleIndex.onLoad.call(wrapper.vm, { view: 'all' });
+      await flushPromises();
+      expect(listCircles).toHaveBeenCalledWith({ page: 1, search: '' }, true);
+      detail.unmount();
+      wrapper.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+      productProfile.key = prior;
+    }
+  });
+
+  it('opens the same broad circle for a Puxian account on the shared client', async () => {
+    const prior = productProfile.key;
+    productProfile.key = 'box';
+    const dialect = { id: 100, name: '江口', qualified_code: '闽.莆仙.莆田.江口' };
+    vi.stubGlobal('getApp', () => ({
+      globalData: { userInfo: { id: 10, primary_dialect: dialect } },
+    }));
+    uni.getStorageSync = (key) => ({ token: 'credential', id: 10 }[key]);
+    uni.redirectTo = vi.fn();
+    resolveDialect.mockResolvedValueOnce({ id: 23, name: '莆仙话' });
+    const wrapper = mount(CircleIndex, { global: { stubs: stubs() } });
+    try {
+      await CircleIndex.onLoad.call(wrapper.vm);
+      expect(listCircles).toHaveBeenCalledWith({ dialect_id: 23, page_size: 1 }, true);
+      expect(joinCircle).not.toHaveBeenCalled();
+    } finally {
+      wrapper.unmount();
+      vi.unstubAllGlobals();
+      productProfile.key = prior;
+    }
+  });
+
+  it('routes to membership and does not load recordings in that view', async () => {
+    const wrapper = mount(CircleDetails, { global: { stubs: stubs() } });
+    CircleDetails.onLoad.call(wrapper.vm, { id: 4, view: 'membership' });
+    await flushPromises();
+    expect(listCircleRecordings).not.toHaveBeenCalled();
+    await wrapper.vm.toggleMembership();
+    expect(joinCircle).toHaveBeenCalledWith(4);
+    expect(wrapper.vm.circle.is_member).toBe(true);
   });
 
   it('opens recording creation with the circle dialect preselected', async () => {

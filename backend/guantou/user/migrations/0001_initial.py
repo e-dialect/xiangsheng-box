@@ -58,7 +58,7 @@ class Migration(migrations.Migration):
                     "avatar",
                     models.URLField(
                         blank=True,
-                        default="https://cos.edialect.top/website/默认头像.jpg",
+                        default="https://cos.example.invalid/website/默认头像.jpg",
                         verbose_name="头像",
                     ),
                 ),

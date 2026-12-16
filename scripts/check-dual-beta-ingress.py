@@ -28,7 +28,7 @@ class EntryModules(HTMLParser):
             self.paths.append(attrs["src"])
 
 
-def check_site(origin, key, other_origin, other_key):
+def check_site(origin, key, other_origin, other_key, dialect):
     client = build_opener(NoRedirect())
 
     def get(path, status=200):
@@ -90,7 +90,7 @@ def check_site(origin, key, other_origin, other_key):
         for t in profile["switch_targets"]
     ):
         raise ValueError("peer station is missing from the registered switch targets")
-    headers, body = get("/local-tools/?" + urlencode({"dialect": "闽.莆仙"}))
+    headers, body = get("/local-tools/?" + urlencode({"dialect": dialect}))
     if headers.get_content_type() != "application/json" or not isinstance(
         json.loads(body)["packs"], dict
     ):
@@ -106,8 +106,9 @@ def check_site(origin, key, other_origin, other_key):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--box", default="https://box.test.edialect.top")
-    parser.add_argument("--pxm", default="https://pxm.test.edialect.top")
+    parser.add_argument("--box", required=True)
+    parser.add_argument("--pxm", required=True)
+    parser.add_argument("--dialect", required=True, help="A configured public dialect code on the tested station")
     args = parser.parse_args()
     origins = [origin.rstrip("/") for origin in (args.box, args.pxm)]
     if origins[0] == origins[1]:
@@ -130,7 +131,7 @@ def main():
             ("box", origins[0], "pxm", origins[1]),
             ("pxm", origins[1], "box", origins[0]),
         ):
-            receipts.append(check_site(origin, key, other_origin, other_key))
+            receipts.append(check_site(origin, key, other_origin, other_key, args.dialect))
         if receipts[0]["entryModulesSHA256"] != receipts[1]["entryModulesSHA256"]:
             raise ValueError("the two sites serve different H5 entry modules")
     except (OSError, URLError, ValueError, KeyError, TypeError) as error:

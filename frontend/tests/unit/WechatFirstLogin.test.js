@@ -6,7 +6,9 @@ import BaseButton from '@/components/BaseButton.vue';
 import LoginPage from '@/pages/login/login.vue';
 import WechatConfirm from '@/pages/login/wechat-confirm.vue';
 import { isCapabilityEnabled } from '@/services/capabilities';
-import { mpLogin, normalLogin, registerWithWechatCode } from '@/services/login';
+import {
+  getHinghwaLoginAvailability, mpLogin, normalLogin, registerWithWechatCode,
+} from '@/services/login';
 import { peekInterceptIntent, saveInterceptIntent } from '@/services/authGuard';
 import { confirmBridge, getWechatCode } from '@/services/wechatBridge';
 import { isWechatMiniProgram } from '@/services/platform';
@@ -22,6 +24,7 @@ vi.mock('@/services/login', () => ({
   retryLoginProfile: vi.fn(),
   mpLogin: vi.fn(),
   normalLogin: vi.fn(),
+  getHinghwaLoginAvailability: vi.fn(),
   registerWithWechatCode: vi.fn(),
   resumeInterruptedPageAfterLogin: vi.fn(() => true),
 }));
@@ -111,6 +114,20 @@ describe('WeChat-first login', () => {
     expect(wrapper.text()).toContain('当前账号已变更');
     expect(rawRequest.put).not.toHaveBeenCalled();
     expect(confirmBridge).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('identifies an original account without displaying the generated username', async () => {
+    const wrapper = showConfirm();
+    const username = `preview_wx_${'c'.repeat(32)}`;
+    await wrapper.setData({
+      native: true,
+      stage: 'bind',
+      account: { id: 7, username, nickname: '采录者', original_account: true },
+    });
+    expect(wrapper.text()).toContain('采录者（兴化语记原账号）');
+    expect(wrapper.text()).not.toContain(username);
+    expect(rawRequest.put).not.toHaveBeenCalled();
     wrapper.unmount();
   });
 
@@ -215,6 +232,29 @@ describe('WeChat-first login', () => {
 
     expect(wrapper.get('.password-form').isVisible()).toBe(true);
     expect(wrapper.text()).toContain('你刚才想录制乡音');
+  });
+
+  it('keeps WeChat primary while the original account check finishes in the test mini program', async () => {
+    vi.stubEnv('VITE_TEST_ACCOUNT_SNAPSHOT', '1');
+    try {
+      let finishAvailability;
+      getHinghwaLoginAvailability.mockReturnValueOnce(new Promise((resolve) => {
+        finishAvailability = resolve;
+      }));
+      const wrapper = mountLogin();
+      expect(findButton(wrapper, '微信一键登录').props('variant')).toBe('primary');
+      expect(findButton(wrapper, '兴化语记原账号')).toBeUndefined();
+      mpLogin.mockImplementationOnce((onFallback) => {
+        finishAvailability(true);
+        onFallback();
+      });
+      await wrapper.vm.startWechatLogin();
+      await flushPromises();
+      expect(findButton(wrapper, '兴化语记原账号').props('variant')).toBe('primary');
+      wrapper.unmount();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('keeps existing account options when WeChat auth is unavailable', async () => {

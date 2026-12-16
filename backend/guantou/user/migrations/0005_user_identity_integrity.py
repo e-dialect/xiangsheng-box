@@ -1,7 +1,7 @@
 from django.db import migrations, models
 
 LEGACY_BIRTHDAY = "1970-01-01"
-LEGACY_AVATAR = "https://cos.edialect.top/website/默认头像.jpg"
+LEGACY_AVATAR = "https://cos.example.invalid/website/默认头像.jpg"
 
 
 def normalize_identity_fields(apps, schema_editor):

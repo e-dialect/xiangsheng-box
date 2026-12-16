@@ -1,3 +1,4 @@
+// Search terms and source labels in this fixture are invented.
 import { mount } from '@vue/test-utils';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -305,7 +306,7 @@ describe('BaseField', () => {
     expect(input.vm.$attrs.focus).toBe(true);
     expect(input.vm.$attrs['confirm-type']).toBe('search');
     expect(input.vm.$attrs['aria-role']).toBe('searchbox');
-    input.vm.$emit('enter', { value: '月亮' });
+    input.vm.$emit('enter', { value: '义甲' });
     await wrapper.vm.$nextTick();
 
     expect(wrapper.emitted('enter')).toHaveLength(1);

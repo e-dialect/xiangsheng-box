@@ -1,0 +1,44 @@
+.station-paper {
+  display: grid;
+  width: 100%;
+  max-width: 760px;
+  box-sizing: border-box;
+  gap: 24rpx;
+  padding: 24rpx 16rpx 96rpx;
+  margin: auto;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  color: var(--text-color);
+}
+.station-panel {
+  display: grid;
+  min-width: 0;
+  gap: 16rpx;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  padding: 26rpx;
+  background-color: var(--surface-color);
+}
+.station-title {
+  font-size: 36rpx;
+  font-weight: 650;
+  line-height: 1.45;
+}
+.station-copy {
+  white-space: pre-wrap;
+  line-height: 1.9;
+}
+.station-note {
+  font-size: 26rpx;
+  color: var(--text-secondary-color);
+}
+.station-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14rpx;
+}
+.station-separator {
+  border-top: 1px solid var(--border-color);
+  padding-top: 16rpx;
+}

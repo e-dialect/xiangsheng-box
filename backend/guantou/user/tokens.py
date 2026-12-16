@@ -34,7 +34,7 @@ def token_pass(token, user_id=0):
         raise InvalidTokenException()
 
     try:
-        user = User.objects.get(id=info["id"])
+        user = User.objects.get(id=info["id"], is_active=True)
     except User.DoesNotExist as exc:
         raise InvalidTokenException() from exc
 
@@ -52,7 +52,10 @@ def token_pass(token, user_id=0):
 def token_user(token):
     token_pass(token)
     info = jwt.decode(token, settings.JWT_KEY, algorithms=["HS256"])
-    return User.objects.get(id=info["id"])
+    try:
+        return User.objects.get(id=info["id"], is_active=True)
+    except User.DoesNotExist as exc:
+        raise InvalidTokenException() from exc
 
 
 def token_check(token, required_user_id=0):
@@ -60,7 +63,7 @@ def token_check(token, required_user_id=0):
         info = jwt.decode(token, settings.JWT_KEY, algorithms=["HS256"])
         if info["exp"] < timezone.now().timestamp():
             return 0
-        user = User.objects.get(id=info["id"])
+        user = User.objects.get(id=info["id"], is_active=True)
         if user.username == info["username"] and (
             required_user_id == 0 or required_user_id == info["id"] or user.is_superuser
         ):
@@ -86,7 +89,7 @@ def get_request_user(request):
         if info["exp"] < timezone.now().timestamp():
             request.user = AnonymousUser()
             return request.user
-        user = User.objects.get(id=info["id"])
+        user = User.objects.get(id=info["id"], is_active=True)
         if user.username != info["username"]:
             request.user = AnonymousUser()
             return request.user

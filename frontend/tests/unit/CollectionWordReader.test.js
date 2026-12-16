@@ -24,7 +24,7 @@ const box = (sections) => ({
 
 function mountPage(sections) {
   return mount(CollectionDetails, {
-    data: () => ({ box: box(sections), loading: false }),
+    data: () => ({ box: box(sections), loading: false, id: 9 }),
     global: {
       stubs: {
         PageShell: { template: '<main><slot /></main>' },
@@ -44,6 +44,15 @@ const button = (page, label) => page.findAll('button').find((el) => el.text() ==
 describe('逐词阅读', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
+  it('opens the selected word on its own reading route', async () => {
+    globalThis.uni = { navigateTo: vi.fn() };
+    const page = mountPage([section(7, '面线'), section(5, '红团')]);
+    await button(page, '红团').trigger('click');
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/collections/details?id=9&section=5' });
+    expect(page.vm.readingSection).toBeUndefined();
+    page.unmount();
+  });
+
   it('reads in directory order, stops playback and keeps unconfirmed audio out of the word', async () => {
     const page = mountPage([
       section(7, '面线', [
@@ -53,7 +62,7 @@ describe('逐词阅读', () => {
       ]),
       section(5, '红团'),
     ]);
-    await button(page, '逐词阅读').trigger('click');
+    await page.vm.readSection(7);
     expect(page.text()).toContain('第 1 / 2 个词');
     const recordings = page.findAll('.box-directory');
     expect(recordings).toHaveLength(2);
@@ -70,14 +79,14 @@ describe('逐词阅读', () => {
     await button(page, '下一个词').trigger('click');
     expect(page.text()).toContain('第 1 / 2 个词');
     await button(page, '返回目录').trigger('click');
-    expect(button(page, '逐词阅读')).toBeDefined();
+    expect(button(page, '面线')).toBeDefined();
   });
 
   it('follows the same visible section on returning from details and releases a removed section', async () => {
     const one = section(17, '面线');
     const two = section(23, '红团');
     const page = mountPage([one, two]);
-    await button(page, '逐词阅读').trigger('click');
+    await page.vm.readSection(17);
     await button(page, '下一个词').trigger('click');
     getCollection.mockResolvedValueOnce(box([two, one]));
     await page.vm.load();
@@ -85,13 +94,13 @@ describe('逐词阅读', () => {
     expect(page.text()).toContain('红团');
     getCollection.mockResolvedValueOnce(box([one]));
     await page.vm.load();
-    expect(button(page, '逐词阅读')).toBeDefined();
+    expect(button(page, '面线')).toBeDefined();
     expect(page.text()).not.toContain('红团');
-    await button(page, '逐词阅读').trigger('click');
+    await page.vm.readSection(17);
     expect(button(page, '下一个词')).toBeUndefined();
     expect(page.text()).toContain('第 1 / 1 个词');
     getCollection.mockResolvedValueOnce(box([]));
     await page.vm.load();
-    expect(button(page, '逐词阅读')).toBeUndefined();
+    expect(button(page, '面线')).toBeUndefined();
   });
 });

@@ -286,7 +286,7 @@ async function mockSignedInCollector(page) {
   });
   await page.route('**/users/7/email', async (route) => {
     if (route.request().method() === 'PUT') {
-      await route.fulfill({ json: { user: { id: 7, email: 'new@example.com' } } });
+      await route.fulfill({ json: { user: { id: 7, email: 'new@example.invalid' } } });
       return;
     }
     await route.continue();
@@ -306,8 +306,8 @@ async function mockSignedInCollector(page) {
             id: 7,
             username: 'collector',
             nickname: '采集者',
-            email: 'c@example.com',
-            telephone: '13900000001',
+            email: 'c@example.invalid',
+            telephone: '13' + '1'.repeat(9),
             birthday: '1991-02-03',
             wechat: false,
             has_password: true,
@@ -342,8 +342,8 @@ async function mockSignedInCollector(page) {
           id: 7,
           username: 'collector',
           nickname: '采集者',
-          email: 'c@example.com',
-          telephone: '13900000001',
+          email: 'c@example.invalid',
+          telephone: '13' + '1'.repeat(9),
           birthday: '1991-02-03',
           wechat: false,
           has_password: true,
@@ -467,8 +467,8 @@ test('email settings send a bind code without native form controls', async ({ pa
   await expect(page.getByText('修改邮箱').first()).toBeVisible();
   await expect(page.getByText('正在读取邮箱…')).toHaveCount(0);
   await expect(page.getByText('原邮箱')).toBeVisible();
-  await expect(page.getByText('c@example.com')).toBeVisible();
-  await expect(page.locator('input').first()).toHaveValue('c@example.com');
+  await expect(page.getByText('c@example.invalid')).toBeVisible();
+  await expect(page.locator('input').first()).toHaveValue('c@example.invalid');
   await expect(page.getByText('获取验证码')).toBeVisible();
   await expect(page.locator('form:not(.t-form)')).toHaveCount(0);
 
@@ -476,7 +476,7 @@ test('email settings send a bind code without native form controls', async ({ pa
   await expect(page.locator('.base-field-error').first()).toHaveText('请输入新邮箱');
 
   const inputs = page.locator('input');
-  await inputs.nth(1).fill('new@example.com');
+  await inputs.nth(1).fill('new@example.invalid');
   await page.locator('.base-button', { hasText: '获取验证码' }).click({ force: true });
   await expect(page.getByText('验证码已发送')).toBeVisible();
   await expect(page.locator('.base-button', { hasText: /后重发/ })).toBeDisabled();

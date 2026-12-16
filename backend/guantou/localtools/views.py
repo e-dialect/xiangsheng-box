@@ -10,8 +10,7 @@ from .models import MaterialPack, MaterialRevision
 from .public import public_material
 
 
-def parent_pinyin_for(dialect):
-    # A guide may name specific dialect points served by the same revision.
+def ancestor_materials(dialect, kind):
     ancestors = []
     node = dialect.parent
     while node and node.pk not in ancestors:
@@ -21,16 +20,29 @@ def parent_pinyin_for(dialect):
         pack.dialect_id: pack.active_revision
         for pack in MaterialPack.objects.filter(
             dialect_id__in=ancestors,
-            kind=MaterialPack.Kind.PINYIN,
+            kind=kind,
             active_revision__available=True,
             active_revision__published_at__isnull=False,
         ).select_related("active_revision")
     }
+    return (published[pk] for pk in ancestors if pk in published)
+
+
+def parent_pinyin_for(dialect):
+    # A guide may name specific dialect points served by the same revision.
     code = dialect.qualified_code
-    for pk in ancestors:
-        revision = published.get(pk)
-        coverage = revision.payload.get("also_for") if revision else None
+    for revision in ancestor_materials(dialect, MaterialPack.Kind.PINYIN):
+        coverage = revision.payload.get("also_for")
         if isinstance(coverage, list) and code in coverage:
+            return revision
+    return None
+
+
+def parent_kinship_for(dialect, scope):
+    for revision in ancestor_materials(dialect, MaterialPack.Kind.KINSHIP):
+        if revision.payload.get("allow_as_reference") is True and (
+            scope is None or revision.pack.dialect_id in scope
+        ):
             return revision
     return None
 
@@ -46,7 +58,8 @@ class LocalToolPacks(APIView):
         if not code or len(code) > 512 or len(quiz_version) > 40:
             return Response({"detail": "请提供有效的方言限定码与资料版本"}, status=400)
         dialect = resolve_dialect(code)
-        if dialect is None:
+        scope = getattr(request, "station_scope_ids", None)
+        if dialect is None or (scope is not None and dialect.pk not in scope):
             return Response(
                 {"dialect": None, "packs": {}, "quiz_unavailable": bool(quiz_version)}
             )
@@ -70,11 +83,18 @@ class LocalToolPacks(APIView):
                     published_at__isnull=False,
                 ).first()
             if revision:
-                packs[pack.kind] = public_material(revision)
+                packs[pack.kind] = public_material(revision, scope)
         if MaterialPack.Kind.PINYIN not in packs:
             guide = parent_pinyin_for(dialect)
             if guide:
                 packs[MaterialPack.Kind.PINYIN] = public_material(guide)
+        if MaterialPack.Kind.KINSHIP not in packs:
+            reference = parent_kinship_for(dialect, scope)
+            if reference:
+                packs[MaterialPack.Kind.KINSHIP] = {
+                    **public_material(reference, scope),
+                    "reference_dialect": reference.pack.dialect.name,
+                }
         return Response(
             {
                 "dialect": {

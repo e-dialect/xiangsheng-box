@@ -3,6 +3,7 @@ import time
 
 import environ
 from django.core.exceptions import ImproperlyConfigured
+from .station_registry import bind_station_hosts
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROJECT_ROOT = os.path.dirname(os.path.dirname(BASE_DIR))
@@ -48,10 +49,38 @@ ALLOWED_HOSTS = ["*"]
 # Public H5 profile lookup only. These origins do not grant API permissions.
 BOX_PRODUCT_PROFILE_ORIGINS = env.json("BOX_PRODUCT_PROFILE_ORIGINS", default=None)
 
+BOX_STATION_ROOTS = env.json("BOX_STATION_ROOTS", default={"pxm": "闽.莆仙"})
+BOX_STATION_HOSTS = env.json(
+    "BOX_STATION_HOSTS",
+    default={
+        host: "pxm"
+        for host in (
+            "hinghwa.example.invalid",
+            "www.hinghwa.example.invalid",
+            "m.hinghwa.example.invalid",
+            "pxm.example.invalid",
+            "api.pxm.example.invalid",
+            "api.pxm.test.example.invalid",
+        )
+    },
+)
+BOX_MINI_API_HOSTS = env.json(
+    "BOX_MINI_API_HOSTS",
+    default={"mp-api.pxm.example.invalid": "pxm", "mp-api.pxm.test.example.invalid": "pxm"},
+)
+
+bind_station_hosts(
+    env.str("BOX_STATION_REGISTRY", ""),
+    env.str("BOX_STATION_ENV", "production" if ENVIRONMENT == "production" else "test"),
+    BOX_STATION_ROOTS,
+    BOX_STATION_HOSTS,
+    BOX_MINI_API_HOSTS,
+)
+
 # Application definition
 
 INSTALLED_APPS = [
-    "simpleui",
+    "config.admin_theme.AdminThemeConfig",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -65,6 +94,9 @@ INSTALLED_APPS = [
     "audit",
     "siteconfig",
     "files",
+    "lexicon",
+    "heritage",
+    "exams",
     "inbox",
     "themes",
     "productanalytics",
@@ -85,7 +117,9 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "config.admin_theme.history_dialog",
     "utils.exceptions.middleware.ExceptionMiddleware",
+    "siteconfig.stations.StationMiddleware",
     "audit.middleware.VisitorTrackingMiddleware",
 ]
 
@@ -94,7 +128,7 @@ ROOT_URLCONF = "config.urls"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
+        "DIRS": [os.path.join(BASE_DIR, "templates")],
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [
@@ -151,6 +185,11 @@ USE_TZ = False
 
 STATIC_URL = "/static/"
 STATIC_ROOT = os.path.join(BASE_DIR, "staticfiles")
+STATICFILES_DIRS = (
+    [os.path.join(BASE_DIR, "static")]
+    if os.path.isdir(os.path.join(BASE_DIR, "static"))
+    else []
+)
 
 LOGIN_REDIRECT_URL = "/home/"
 LOGIN_URL = "/login"
@@ -166,7 +205,7 @@ EMAIL_CODE_THROTTLE_SECONDS = env.int("EMAIL_CODE_THROTTLE_SECONDS", 60)
 EMAIL_CODE_MAX_ATTEMPTS = env.int("EMAIL_CODE_MAX_ATTEMPTS", 5)
 DEFAULT_AVATAR_URL = env.str(
     "DEFAULT_AVATAR_URL",
-    "https://cos.edialect.top/website/默认头像.jpg",
+    "",
 )
 # EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
 
@@ -175,6 +214,12 @@ MEDIA_URL = "/media/"
 MEDIA_ROOT = env.str("MEDIA_ROOT", os.path.join(DEFAULT_DATA_DIR, "media"))
 # Public origin used to build local file URLs when COS is not configured.
 PUBLIC_BACKEND_URL = env.str("PUBLIC_BACKEND_URL", "http://localhost:8000")
+BOX_ATLAS_ASSET_BASE_URL = env.str("BOX_ATLAS_ASSET_BASE_URL", "")
+HINGHWA_PREVIEW_API_ORIGIN = env.str("HINGHWA_PREVIEW_API_ORIGIN", "")
+HINGHWA_PREVIEW_WEB_ORIGIN = env.str("HINGHWA_PREVIEW_WEB_ORIGIN", "")
+HINGHWA_PREVIEW_MINI_HOST = env.str("HINGHWA_PREVIEW_MINI_HOST", "")
+HINGHWA_ORIGINAL_LOGIN_HOST = env.str("HINGHWA_ORIGINAL_LOGIN_HOST", "")
+COS_PUBLIC_HOST = env.str("COS_PUBLIC_HOST", "")
 
 
 # 跨域访问设置
@@ -185,8 +230,8 @@ APPEND_SLASH = False
 CORS_ALLOW_CREDENTIALS = True
 CORS_ALLOWED_ORIGINS = (
     "http://127.0.0.1:*",
-    "https://api.pxm.edialect.top:*",
-    "https://pxm.edialect.top:*",
+    "https://api.pxm.example.invalid:*",
+    "https://pxm.example.invalid:*",
     "https://localhost:*",
 )
 CORS_ALLOW_METHODS = (
@@ -210,6 +255,8 @@ CORS_ALLOW_HEADERS = (
     "x-csrftoken",
     "x-requested-with",
     "x-visitor-id",
+    "x-box-station",
+    "x-box-platform",
     "Pragma",
 )
 
@@ -220,11 +267,24 @@ CORS_EXPOSE_HEADERS = (
 
 CSRF_TRUSTED_ORIGINS = [
     "http://127.0.0.1:*",
-    "https://api.pxm.edialect.top",
-    "https://api.pxm.test.edialect.top",
-    "https://pxm.edialect.top:*",
+    "https://api.pxm.example.invalid",
+    "https://api.pxm.test.example.invalid",
+    "https://pxm.example.invalid:*",
     "https://localhost:*",
 ]
+
+# Managed user uploads never share public/static COS credentials.
+HINGHWA_MEDIA_PRIVATE_ROOT = env.str("HINGHWA_MEDIA_PRIVATE_ROOT", "")
+HINGHWA_MANAGED_MEDIA_ENABLED = env.bool("HINGHWA_MANAGED_MEDIA_ENABLED", False)
+HINGHWA_MEDIA_COS_BUCKET = env.str("HINGHWA_MEDIA_COS_BUCKET", "")
+HINGHWA_MEDIA_COS_PREFIX = env.str("HINGHWA_MEDIA_COS_PREFIX", "managed-media")
+HINGHWA_MEDIA_COS_REGION = env.str("HINGHWA_MEDIA_COS_REGION", "")
+HINGHWA_MEDIA_COS_SECRET_ID = env.str("HINGHWA_MEDIA_COS_SECRET_ID", "")
+HINGHWA_MEDIA_COS_SECRET_KEY = env.str("HINGHWA_MEDIA_COS_SECRET_KEY", "")
+HINGHWA_MEDIA_USER_QUOTA_BYTES = env.int(
+    "HINGHWA_MEDIA_USER_QUOTA_BYTES", 100 * 1024**2
+)
+HINGHWA_MEDIA_MAX_UPLOAD_BYTES = env.int("HINGHWA_MEDIA_MAX_UPLOAD_BYTES", 10 * 1024**2)
 
 # parameter of Tencent cos
 COS_SECRET_ID = env.str(
@@ -243,7 +303,15 @@ APP_SECRET = env.str("APP_SECRET", env.str("APP_SECRECT", "DEFAULT_APP_SECRET"))
 # Backward-compatible alias for old code paths and old local env files.
 APP_SECRECT = APP_SECRET
 WECHAT_BRIDGE_WEB_ENABLED = env.bool("WECHAT_BRIDGE_WEB_ENABLED", False)
+HINGHWA_ORIGINAL_LOGIN = env.bool("HINGHWA_ORIGINAL_LOGIN", False)
 WECHAT_BRIDGE_APP_ENABLED = env.bool("WECHAT_BRIDGE_APP_ENABLED", False)
+WECHAT_BRIDGE_MINI_VERSION = env.str("WECHAT_BRIDGE_MINI_VERSION", "release")
+if WECHAT_BRIDGE_MINI_VERSION not in ("release", "trial", "develop") or (
+    WECHAT_BRIDGE_MINI_VERSION != "release" and env.str("BOX_STATION_ENV", "") != "test"
+):
+    raise ImproperlyConfigured(
+        "Only a test station may open a trial or development mini program"
+    )
 
 # Web OAuth credentials are a different WeChat application identity. Never
 # silently reuse mini-program credentials for web authorization.
@@ -290,13 +358,33 @@ if ENVIRONMENT == "production":
         "EMAIL_HOST_USER": EMAIL_HOST_USER,
         "EMAIL_HOST_PASSWORD": EMAIL_HOST_PASSWORD,
         "DEFAULT_FROM_EMAIL": DEFAULT_FROM_EMAIL,
-        "COS_SECRET_ID": COS_SECRET_ID,
-        "COS_SECRET_KEY": COS_SECRET_KEY,
-        "COS_BUCKET": COS_BUCKET,
-        "COS_REGION": COS_REGION,
         "APP_ID": APP_ID,
         "APP_SECRET": APP_SECRET,
     }
+    if HINGHWA_MANAGED_MEDIA_ENABLED:
+        if HINGHWA_MEDIA_PRIVATE_ROOT:
+            if HINGHWA_MEDIA_COS_BUCKET or env.str("BOX_STATION_ENV", "") != "test":
+                raise ImproperlyConfigured(
+                    "Private volume requires an isolated test site and no managed COS bucket"
+                )
+        else:
+            required_secrets.update(
+                HINGHWA_MEDIA_COS_BUCKET=HINGHWA_MEDIA_COS_BUCKET,
+                HINGHWA_MEDIA_COS_REGION=HINGHWA_MEDIA_COS_REGION,
+                HINGHWA_MEDIA_COS_SECRET_ID=HINGHWA_MEDIA_COS_SECRET_ID,
+                HINGHWA_MEDIA_COS_SECRET_KEY=HINGHWA_MEDIA_COS_SECRET_KEY,
+            )
+            if HINGHWA_MEDIA_COS_BUCKET and HINGHWA_MEDIA_COS_BUCKET == COS_BUCKET:
+                raise ImproperlyConfigured(
+                    "Managed uploads require a separate private bucket"
+                )
+    else:
+        required_secrets.update(
+            COS_SECRET_ID=COS_SECRET_ID,
+            COS_SECRET_KEY=COS_SECRET_KEY,
+            COS_BUCKET=COS_BUCKET,
+            COS_REGION=COS_REGION,
+        )
     missing = [
         name for name, value in required_secrets.items() if _is_placeholder(value)
     ]
@@ -407,6 +495,21 @@ CACHES = {
         "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
         "LOCATION": "default_cache_table",
     },
+}
+# The shared file cache lives on a private, size-bounded ephemeral volume,
+# separate from all user uploads and static files. One pod may run many workers.
+RECORDING_LOCATION_KEY = env.str("RECORDING_LOCATION_KEY", "")
+CITY_TTS_INTERNAL_URL = env.str("CITY_TTS_INTERNAL_URL", "")
+CITY_TTS_SHARED_KEY = env.str("CITY_TTS_SHARED_KEY", "")
+CITY_TTS_CACHE_DIR = env.str("CITY_TTS_CACHE_DIR", "")
+CACHES["city_speech"] = {
+    "BACKEND": (
+        "django.core.cache.backends.filebased.FileBasedCache"
+        if CITY_TTS_CACHE_DIR
+        else "django.core.cache.backends.locmem.LocMemCache"
+    ),
+    "LOCATION": CITY_TTS_CACHE_DIR or "city-speech-previews",
+    "OPTIONS": {"MAX_ENTRIES": 240},
 }
 SIMPLEUI_LOGO = ""
 SIMPLEUI_HOME_INFO = False

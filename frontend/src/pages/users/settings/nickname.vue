@@ -66,6 +66,7 @@ import { CAPABILITIES, isCapabilityEnabled } from '@/services/capabilities';
 import { goBack, goLogin, ROUTES } from '@/services/navigation';
 import { resolveSessionUserId } from '@/services/session';
 import { changeUserInfo } from '@/services/user';
+import { visibleProfileName } from '@/pages/users/profileIdentity';
 
 const app = getApp();
 
@@ -98,7 +99,7 @@ export default {
   },
   computed: {
     currentNickname() {
-      return app.globalData.userInfo?.nickname || '';
+      return visibleProfileName(app.globalData.userInfo?.nickname);
     },
   },
   onShow() {
@@ -130,7 +131,8 @@ export default {
       this.saving = true;
       try {
         const userInfo = { ...app.globalData.userInfo, nickname };
-        await changeUserInfo(resolveSessionUserId(), userInfo);
+        const fields = userInfo.original_account === true ? { nickname } : userInfo;
+        await changeUserInfo(resolveSessionUserId(), fields);
         app.globalData.userInfo = userInfo;
         notifySuccess('修改成功');
         goBack(ROUTES.userInformation);

@@ -20,7 +20,7 @@ Entry，再分别关联 WALK、RUN。搜索相同写法时返回多条清楚标�
 
 ## 主要路径
 
-- `GET /entries/`：词条优先搜索；支持地区、录音有无、状态、IPA、罗马字等筛选。
+- `GET /entries/` 支持综合、字面、概念、读音和例句检索。用 `mode=sound&q=buai&sound_scope=cross_accent` 可直接查跨口音匹配。省略 `sound_scope` 则优先展示本音。词头按 `plan_romanization` 显示，保留原书标音和 `ipa_context` 区分单读与连读。来源简写读 `book_sources`。
 - `POST /recordings/`：最低提交音频、使用地区和大意；写法、音标可后补。
 - `POST /recording-entry-links/`：提出主要词条、句中词或竞争解释。
 - `POST /usage-attestations/`：提交地区使用补证。

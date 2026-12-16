@@ -1,9 +1,10 @@
 import { shallowMount } from '@vue/test-utils';
 import {
-  beforeEach, expect, it, vi,
+  afterEach, beforeEach, expect, it, vi,
 } from 'vitest';
 import BaseButton from '@/components/BaseButton.vue';
 import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
+import recordingAudio from '@/services/recordingMedia';
 import { playManaged } from '@/utils/audio';
 
 vi.mock('@/utils/audio', () => ({
@@ -11,6 +12,7 @@ vi.mock('@/utils/audio', () => ({
   playManaged: vi.fn(),
   stopManagedAudio: vi.fn(),
 }));
+vi.mock('@/services/recordingMedia', () => ({ default: vi.fn() }));
 
 function mountCard(audioUrl) {
   return shallowMount(EntryRecordingCard, {
@@ -24,6 +26,8 @@ function mountCard(audioUrl) {
 beforeEach(() => {
   vi.clearAllMocks();
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 it('keeps playback failure next to the recording and clears it when retrying', async () => {
   playManaged.mockReturnValue({ src: '/sample.mp3' });
@@ -65,4 +69,20 @@ it('preserves the primary play control and the single author-row detail link', (
   const actions = card.get('.recording-card__actions').element;
   expect(actions.nextElementSibling.getAttribute('role')).toBe('status');
   card.unmount();
+});
+
+it.each([true, false])('uses the controlled playback API when visibility=%s', async (visibility) => {
+  vi.stubGlobal('uni', { getStorageSync: vi.fn(() => 'fixture-token') });
+  const id = '7686022a-0f46-4ca0-be76-b5b580f97476';
+  const release = vi.fn();
+  recordingAudio.mockResolvedValue({ source: 'blob:controlled-audio', release });
+  playManaged.mockReturnValue({ src: 'blob:controlled-audio' });
+  const card = shallowMount(EntryRecordingCard, {
+    props: { recording: { id: 1, media_id: id, visibility, audio_url: 'https://fixture.invalid/original' } },
+  });
+  await card.vm.toggleAudio();
+  expect(recordingAudio).toHaveBeenCalledWith(id, { requireLogin: !visibility });
+  expect(playManaged).toHaveBeenCalledWith('blob:controlled-audio', expect.any(Object));
+  card.unmount();
+  expect(release).toHaveBeenCalledOnce();
 });

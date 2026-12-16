@@ -8,6 +8,7 @@ from django.contrib.auth.models import User
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
+from user.models import UserInfo
 
 from .models import (
     Concept,
@@ -580,7 +581,9 @@ class EntryFirstApiTests(TestCase):
             recorder=self.owner,
             original_gloss="old submission",
         )
-        curator = User.objects.create_user(username="duty", is_staff=True)
+        curator = User.objects.create_user(
+            username="duty", is_staff=True, is_superuser=True
+        )
         reviewer = APIClient()
         reviewer.force_authenticate(curator)
         detail = reviewer.get(f"/recordings/{recording.pk}/").data
@@ -927,6 +930,67 @@ class EntryFirstApiTests(TestCase):
         for path in retired:
             with self.subTest(path=path):
                 self.assertEqual(self.client.get(path).status_code, 404)
+
+    def test_listen_scope_uses_public_usage_dialect_without_membership(self):
+        putian = Dialect.objects.create(name="莆田", code="莆田", parent=self.group)
+        jiangkou = Dialect.objects.create(name="江口", code="江口", parent=putian)
+        sibling = Dialect.objects.create(name="仙游", code="仙游", parent=self.group)
+        outside = Dialect.objects.create(name="其他方言", code="其他")
+        circle = DialectCircle.objects.create(name="莆仙话圈", dialect=self.group)
+        UserInfo.objects.create(user=self.owner, primary_dialect=jiangkou)
+        records = [
+            Recording.objects.create(
+                usage_dialect=node,
+                recorder=self.owner,
+                visibility=public,
+                audio_url="https://example.test/voice.mp3",
+            )
+            for node, public in [
+                (jiangkou, True),
+                (sibling, True),
+                (outside, True),
+                (jiangkou, False),
+            ]
+        ]
+        for client in (self.client, APIClient()):
+            headers = {"HTTP_X_BOX_STATION": "pxm"}
+            result = client.get("/circles/", {"station_root": "true"}, **headers)
+            self.assertEqual([row["id"] for row in result.data["results"]], [circle.pk])
+            self.assertFalse(result.data["results"][0]["is_member"])
+            for route, params in [
+                ("/recordings/", {"public": "true"}),
+                (f"/circles/{circle.pk}/recordings/", {}),
+            ]:
+                response = client.get(route, params, **headers)
+                self.assertEqual(
+                    {row["id"] for row in response.data["results"]},
+                    {records[0].pk, records[1].pk},
+                )
+            params = {"dialect_id": sibling.pk, "dialect_scope": "subtree"}
+            narrowed = client.get(
+                "/recordings/", {**params, "public": "true"}, **headers
+            )
+            self.assertEqual(
+                [row["id"] for row in narrowed.data["results"]], [records[1].pk]
+            )
+            for kind in ("daily", "random"):
+                route = f"/recordings/{kind}/"
+                self.assertEqual(
+                    client.get(route, params, **headers).data["id"], records[1].pk
+                )
+                self.assertEqual(
+                    client.get(
+                        route, {"dialect_id": outside.pk}, **headers
+                    ).status_code,
+                    204,
+                )
+            general = client.get("/recordings/", {"public": "true"})
+            self.assertEqual(
+                {r["id"] for r in general.data["results"]}, {r.id for r in records[:3]}
+            )
+        self.owner.user_info.refresh_from_db()
+        self.assertEqual(self.owner.user_info.primary_dialect_id, jiangkou.pk)
+        self.assertFalse(circle.members.exists())
 
     def test_invalid_scope_and_boolean_use_standard_error_contract(self):
         response = self.client.get(

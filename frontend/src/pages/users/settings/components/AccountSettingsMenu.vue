@@ -59,6 +59,12 @@
           账户与安全
         </view>
         <t-cell
+          v-if="originalAccount"
+          :title="originalAccountLabel"
+          description="原账号密码请在正式站管理"
+        />
+        <t-cell
+          v-else
           title="登录用户名"
           :description="username"
         />
@@ -74,11 +80,12 @@
           @keydown.enter.space.prevent="$emit('email')"
         />
         <t-cell
-          :title="hasPassword ? '修改密码' : '设置密码'"
-          :description="hasPassword ? '更新登录密码' : '设置后可用用户名和密码登录'"
+          v-if="!originalAccount || hasPassword"
+          :title="passwordAction"
+          :description="passwordNote"
           arrow
           hover
-          :aria-label="hasPassword ? '修改密码，更新登录密码' : '设置密码，启用用户名登录'"
+          :aria-label="`${passwordAction}，${passwordNote}`"
           role="button"
           tabindex="0"
           @click="$emit('password')"
@@ -130,6 +137,7 @@
 <script>
 import TCell from '@tdesign/uniapp/cell/cell.vue';
 import BaseButton from '@/components/BaseButton.vue';
+import { ORIGINAL_ACCOUNT_LABEL } from '@/pages/users/profileIdentity';
 
 export default {
   name: 'AccountSettingsMenu',
@@ -137,6 +145,7 @@ export default {
   props: {
     themeLabel: { type: String, required: true },
     username: { type: String, default: '' },
+    originalAccount: { type: Boolean, default: false },
     hasPassword: { type: Boolean, default: true },
     email: { type: String, default: '' },
     showWechat: { type: Boolean, default: false },
@@ -144,6 +153,19 @@ export default {
     wechatBusy: { type: Boolean, default: false },
   },
   emits: ['theme', 'profile', 'email', 'password', 'wechat', 'logout'],
+  data() {
+    return { originalAccountLabel: ORIGINAL_ACCOUNT_LABEL };
+  },
+  computed: {
+    passwordAction() {
+      if (this.originalAccount) return '修改本站密码';
+      return this.hasPassword ? '修改密码' : '设置密码';
+    },
+    passwordNote() {
+      if (this.originalAccount) return '用于本站测试账号，与正式站密码独立';
+      return this.hasPassword ? '更新登录密码' : '设置后可用用户名和密码登录';
+    },
+  },
   methods: {
     activateActionFromKeyboard(event, action) {
       // #ifdef H5

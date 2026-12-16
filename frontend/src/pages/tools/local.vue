@@ -1,5 +1,5 @@
 <template>
-  <PageShell title="地方工具">
+  <PageShell :title="pageTitle">
     <view class="tools-wrap">
       <view
         v-if="tools.length && tool"
@@ -68,10 +68,16 @@
         v-else
         class="tools-panel"
       >
-        <text class="tools-title">
+        <text
+          v-if="tool !== 'kinship'"
+          class="tools-title"
+        >
           {{ material.title }}
         </text>
-        <MaterialSource :material="material" />
+        <MaterialSource
+          v-if="tool !== 'kinship'"
+          :material="material"
+        />
         <PinyinGuide
           v-if="tool === 'pinyin'"
           :sections="material.content.sections"
@@ -97,11 +103,14 @@
             @click="shareQuiz"
           />
         </template>
-        <KinshipCalculator
+        <KinshipPackView
           v-else
-          :key="`${dialect}:${material.version}`"
-          :content="material.content"
-          :version="material.version"
+          :key="`${dialect}:${material.version}:${initialConcept}`"
+          :material="material"
+          :dialect-name="currentDialect?.name || ''"
+          :initial-concept="initialConcept"
+          @result-change="kinshipResult = $event"
+          @suggest="suggestKinship"
         />
       </view>
     </view>
@@ -122,7 +131,7 @@ import BaseButton from '@/components/BaseButton.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import DialectSelector from '@/components/DialectSelector.vue';
 import EmptyState from '@/components/EmptyState.vue';
-import KinshipCalculator from '@/components/localtools/KinshipCalculator.vue';
+import KinshipPackView from '@/components/localtools/KinshipPackView.vue';
 import LocalQuiz from '@/components/localtools/LocalQuiz.vue';
 import MaterialSource from '@/components/localtools/MaterialSource.vue';
 import PinyinGuide from '@/components/localtools/PinyinGuide.vue';
@@ -134,8 +143,11 @@ import { listAllDialects } from '@/services/guantou';
 import {
   loadLocalMaterials, quizShareMessage, readLocalParam, resolveLocalDialect,
 } from '@/services/localTools';
-import { hasShareTarget, sharePage, showWechatShareMenu } from '@/services/pageShare';
+import {
+  hasShareTarget, sharePage, showWechatShareMenu, WECHAT_SHARE_IMAGE,
+} from '@/services/pageShare';
 import { openPage, ROUTES } from '@/services/navigation';
+import { publicPageShareMessage } from '@/services/contentShare';
 import { isWechatMiniProgram } from '@/services/platform';
 import { enabledLocalTools, loadProductProfile } from '@/services/productProfile';
 import { resolveSessionUserId } from '@/services/session';
@@ -148,7 +160,7 @@ export default {
     BaseLoading,
     DialectSelector,
     EmptyState,
-    KinshipCalculator,
+    KinshipPackView,
     LocalQuiz,
     MaterialSource,
     PageShell,
@@ -162,6 +174,8 @@ export default {
       selectedDialect: '',
       profileDialect: '',
       quizVersion: '',
+      routeConcept: '',
+      kinshipResult: null,
       loading: true,
       error: false,
       generation: 0,
@@ -183,6 +197,9 @@ export default {
     toolEnabled() {
       return this.tools.some(({ id }) => id === this.tool);
     },
+    pageTitle() {
+      return this.tools.find(({ id }) => id === this.tool)?.label || '地方工具';
+    },
     dialect() {
       return resolveLocalDialect({
         chosen: this.selectedDialect,
@@ -190,6 +207,9 @@ export default {
         profile: this.profileDialect,
         route: this.routeDialect,
       });
+    },
+    initialConcept() {
+      return this.tool === 'kinship' ? this.routeConcept : '';
     },
     material() {
       if (!this.toolEnabled) return null;
@@ -200,8 +220,16 @@ export default {
       return this.packs[this.tool];
     },
     shareMessage() {
-      return this.tool === 'quiz'
-        ? quizShareMessage(this.currentDialect?.qualified_code, this.material) : null;
+      if (this.tool === 'quiz') {
+        return quizShareMessage(this.currentDialect?.qualified_code, this.material);
+      }
+      if (this.tool === 'kinship') {
+        return publicPageShareMessage(ROUTES.localTools, { tool: 'kinship' }, this);
+      }
+      if (['pinyin', 'sounds'].includes(this.tool)) {
+        return publicPageShareMessage(ROUTES.localTools, { tool: this.tool }, this);
+      }
+      return null;
     },
     canShare() {
       return Boolean(this.shareMessage && hasShareTarget());
@@ -226,12 +254,14 @@ export default {
     const { generation } = this;
     this.routeDialect = readLocalParam(query.dialect);
     this.quizVersion = readLocalParam(query.quiz);
+    this.routeConcept = readLocalParam(query.concept);
     await loadProductProfile();
     if (generation !== this.generation) return;
     this.tool = ['pinyin', 'sounds', 'quiz', 'kinship'].includes(query.tool)
       ? query.tool : (this.tools[0]?.id || '');
     this.userId = resolveSessionUserId();
-    const requestedDialect = query.tool === 'pinyin' || (this.tool === 'sounds' && this.routeDialect);
+    const requestedDialect = query.tool === 'pinyin'
+      || (['sounds', 'kinship'].includes(this.tool) && this.routeDialect);
     if (this.userId && !this.quizVersion && !requestedDialect) {
       const cachedUser = getApp().globalData.userInfo;
       try {
@@ -252,11 +282,15 @@ export default {
     this.generation += 1;
   },
   onShareAppMessage() {
-    return this.shareMessage;
+    return this.shareMessage || publicPageShareMessage(ROUTES.home);
   },
   onShareTimeline() {
-    const message = this.shareMessage;
-    return message ? { title: message.title, query: message.path.split('?')[1] } : null;
+    const message = this.shareMessage || publicPageShareMessage(ROUTES.home);
+    return {
+      title: message.title,
+      query: message.path.split('?')[1] || '',
+      imageUrl: WECHAT_SHARE_IMAGE,
+    };
   },
   methods: {
     suggestKinship() {
@@ -271,6 +305,7 @@ export default {
     async refresh() {
       this.generation += 1;
       const request = this.generation;
+      this.kinshipResult = null;
       this.currentDialect = null;
       this.packs = {};
       this.quizUnavailable = false;

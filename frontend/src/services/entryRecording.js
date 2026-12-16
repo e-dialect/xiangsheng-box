@@ -16,8 +16,8 @@ export function lookupCharacterReadings(text) {
   return request.get('/entries/character-readings/', { text }, true, PAGE_LOAD_OPTIONS);
 }
 
-export function getEntry(id) {
-  return request.get(`/entries/${id}/`, {}, true, PAGE_LOAD_OPTIONS);
+export function getEntry(id, options = {}) {
+  return request.get(`/entries/${id}/`, options, true, PAGE_LOAD_OPTIONS);
 }
 
 export function listEntryBookmarks(params = {}) {
@@ -115,10 +115,20 @@ export function dialectLabel(dialect = {}) {
   return dialectCardLabel(dialect);
 }
 
+export const ENTRY_SEARCH_MODES = Object.freeze(['all', 'literal', 'concept', 'sound', 'example']);
+
+export function entrySearchMode(value) {
+  return ENTRY_SEARCH_MODES.includes(value) ? value : 'all';
+}
+
 export function buildEntrySearchParams(filters = {}) {
+  const mode = entrySearchMode(filters.searchMode);
   const params = {};
   const values = {
     search: filters.keyword,
+    mode: mode === 'all' ? '' : mode,
+    sound_scope: mode === 'sound' && filters.soundScope === 'cross_accent' ? 'cross_accent' : '',
+    include_concepts: filters.includeConcepts ? 1 : '',
     dialect_id: filters.dialectId,
     dialect_scope: filters.dialectMatch,
     writing_type: filters.writingType,

@@ -16,13 +16,14 @@
       class="box-stack"
     >
       <view class="box-cover">
-        <text class="box-kicker">
-          {{ productName }} · 听见一个地方
-        </text>
         <text class="box-title">
           录音详情
         </text>
-        <text>{{ dialectLabel(recording.usage_dialect) }} · 投稿账号 {{ recorderName }}</text>
+        <text>方言点（口音） · {{ dialectLabel(recording.usage_dialect) }}</text>
+        <text v-if="recordedPlaceLabel">
+          录制地点 · {{ recordedPlaceLabel }}
+        </text>
+        <text>投稿账号 · {{ recorderName }}</text>
         <text>{{ speakerRoleLabel }}</text>
       </view>
       <view class="box-panel">
@@ -59,6 +60,16 @@
         />
       </view>
       <view
+        v-if="showPrivateLocation"
+        class="box-panel"
+      >
+        <RecordingPrivateLocation
+          :key="`${recording.id}-${sessionUserId}`"
+          :recording-id="recording.id"
+          :owner-id="sessionUserId"
+        />
+      </view>
+      <view
         v-if="showModeration"
         class="box-panel box-stack"
       >
@@ -82,6 +93,11 @@
             label="修改录音大意"
             type="textarea"
             required
+          />
+          <RecordingReadingType
+            v-if="recording.recording_type === 'word'"
+            v-model="revision.reading_type"
+            :disabled="busy"
           />
           <BaseButton
             variant="ghost"
@@ -161,6 +177,7 @@
         v-if="!recording.media_id || recording.visibility"
         :key="id"
         :page-active="discussionActive"
+        :dialect-id="recording.usage_dialect?.id"
         :target-id="id"
         :anchor-comment-id="anchorCommentId"
         :anchor-root-id="anchorRootId"
@@ -180,7 +197,10 @@ import BaseButton from '@/components/BaseButton.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import UnavailableContent from '@/components/UnavailableContent.vue';
 import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
+import RecordingReadingType from '@/components/RecordingReadingType.vue';
+import { recordingReadingType } from '@/services/recordingReadingType';
 import RecordingContributorButton from '@/components/RecordingContributorButton.vue';
+import RecordingPrivateLocation from '@/components/RecordingPrivateLocation.vue';
 import CollectionPicker from '@/components/CollectionPicker.vue';
 import {
   getRecording, entryTitle, dialectLabel,
@@ -194,10 +214,11 @@ import {
 } from '@/services/navigation';
 import { returnFromUnavailable } from '@/services/authJourney';
 import { requireAuth } from '@/services/authGuard';
+import { recordingPlaceLabel } from '@/services/recordingLocation';
+import { resolveSessionUserId } from '@/services/session';
 import { chooseAudioFile, uploadFile } from '@/services/file';
 import { confirm, notify } from '@/services/feedback';
 import { stopAudio } from '@/utils/audio';
-import { currentProductName } from '@/services/productProfile';
 import {
   defaultContentShareMessage, qqContentShareMessage, recordingShareMessage, syncContentShareMenu,
 } from '@/services/contentShare';
@@ -209,6 +230,7 @@ import {
 export default {
   components: {
     RecordingSpeakerDeclaration,
+    RecordingReadingType,
     BaseField,
     BaseForm,
     DiscussionThread,
@@ -218,6 +240,7 @@ export default {
     UnavailableContent,
     EntryRecordingCard,
     RecordingContributorButton,
+    RecordingPrivateLocation,
     CollectionPicker,
   },
   data: () => ({
@@ -229,7 +252,9 @@ export default {
     loading: true,
     error: '',
     busy: false,
-    revision: { original_gloss: '', speaker_consent_source: '', speaker_label: '' },
+    revision: {
+      original_gloss: '', speaker_consent_source: '', speaker_label: '', reading_type: 'unknown',
+    },
     revisionRules: {
       original_gloss: [{ validator: (value) => Boolean(value?.trim()), message: '请填写录音大意' }],
       speaker_consent_source: [{ required: true, message: '请选择发声人及其同意方式' }],
@@ -240,11 +265,18 @@ export default {
       reason: [{ validator: (value) => (value?.trim().length || 0) >= 4, message: '请写下至少 4 个字的下架理由' }],
     },
     sessionToken: '',
+    sessionUserId: '',
     loadVersion: 0,
 
   }),
   computed: {
-    productName: currentProductName,
+    showPrivateLocation() {
+      return Boolean(this.discussionActive && this.sessionUserId && this.recording?.recorder?.id
+        && String(this.recording.recorder.id) === String(this.sessionUserId));
+    },
+    recordedPlaceLabel() {
+      return recordingPlaceLabel(this.recording?.recorded_place);
+    },
     speakerRoleLabel() {
       return {
         self: '发声人 · 投稿人本人',
@@ -293,6 +325,7 @@ export default {
   },
   onShow() {
     this.discussionActive = true;
+    this.sessionUserId = resolveSessionUserId();
     syncContentShareMenu(this, false);
     this.load();
   },
@@ -356,6 +389,7 @@ export default {
           original_gloss: recording.original_gloss || '',
           speaker_consent_source: recording.speaker_consent_source || '',
           speaker_label: recording.speaker_label || '',
+          reading_type: recordingReadingType(recording.reading_type),
         };
         this.replacement = null;
         this.takedown.reason = '';
@@ -377,6 +411,7 @@ export default {
         const file = await chooseAudioFile();
         if (file && this.sessionToken === uni.getStorageSync('token')) {
           this.replacement = file;
+          this.revision.reading_type = 'unknown';
           this.chooseDeclaration('');
         }
       } catch (error) {
@@ -415,7 +450,14 @@ export default {
           speaker_consent_source: this.revision.speaker_consent_source,
           speaker_label: this.revision.speaker_label,
         };
-        if (this.replacement) payload.audio_url = (await uploadFile(this.replacement.path)).url;
+        if (this.recording.recording_type === 'word'
+          && (this.revision.reading_type !== 'unknown' || recordingReadingType(this.recording.reading_type) !== 'unknown')) {
+          payload.reading_type = this.revision.reading_type;
+        }
+        if (this.replacement) {
+          const uploaded = await uploadFile(this.replacement.path, { formData: { purpose: 'recording' } });
+          payload.audio_url = uploaded.url;
+        }
         if (isCurrent()) await resubmitRecording(this.id, payload);
       }, 'revisionForm');
     },

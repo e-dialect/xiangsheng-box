@@ -1,5 +1,17 @@
 export const ROUTES = Object.freeze({
   home: '/pages/index',
+  translate: '/pages/tools/translate',
+  citySpeech: '/pages/tools/speech',
+  accents: '/pages/tools/accents',
+  heritage: '/pages/heritage/index',
+  heritageArticle: '/pages/heritage/article',
+  heritageMine: '/pages/heritage/mine',
+  rewards: '/pages/heritage/rewards',
+  media: '/pages/media/index',
+  concepts: '/pages/concepts/index',
+  conceptDetail: '/pages/concepts/details',
+  writtenForm: '/pages/concepts/word',
+  dialectAtlas: '/pages/concepts/atlas',
   search: '/pages/search',
   record: '/pages/recordings/create',
   recordingDetail: '/pages/recordings/details',
@@ -11,6 +23,9 @@ export const ROUTES = Object.freeze({
   login: '/pages/login/login',
   characterReadings: '/pages/tools/character-readings',
   localTools: '/pages/tools/local',
+  exams: '/pages/exams/index',
+  examCertificate: '/pages/exams/certificate',
+  examReport: '/pages/exams/report',
   circleList: '/pages/circles/index',
   circleDetail: '/pages/circles/details',
   userDetail: '/pages/users/details',
@@ -52,6 +67,13 @@ function queryString(params = {}) {
 
 export function pageUrl(path, params = {}) {
   return `${path}${queryString(params)}`;
+}
+
+export function registeredPagePaths(catalog) {
+  return [
+    ...catalog.pages.map(({ path }) => `/${path}`),
+    ...(catalog.subPackages || []).flatMap(({ root, pages }) => pages.map(({ path }) => `/${root}/${path}`)),
+  ];
 }
 
 // H5 history paths include the deployment mount; pages.json routes do not.

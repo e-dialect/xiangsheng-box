@@ -14,6 +14,9 @@ if (
     if (path === '/pages/words/details' && typeof id === 'string' && /^[1-9][0-9]{0,18}$/.test(id)) {
       return { path, legacyWord: id };
     }
+    if (path === '/pages/articles/details' && typeof id === 'string' && /^[1-9][0-9]{0,18}$/.test(id)) {
+      return { path, legacyArticle: id };
+    }
     if (path !== '/search') return { path };
     if (index !== undefined || (key !== undefined && keywords !== undefined && key !== keywords)) {
       return { path, legacySearchNeedsInput: '1' };

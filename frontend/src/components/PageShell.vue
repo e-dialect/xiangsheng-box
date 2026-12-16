@@ -34,7 +34,7 @@
           {{ title }}
         </text>
         <ProductBrand
-          v-if="profile.key !== 'general'"
+          v-if="profile.key !== 'general' && profile.name !== title"
           class="shell-brand"
         />
       </view>
@@ -61,8 +61,22 @@
         v-else
         class="shell-action-placeholder"
       >
+        <PublicShareButton
+          v-if="pageShare"
+          :message="pageShare"
+          :label="shareLabel"
+        />
         <ProductSwitch class="shell-action" />
       </view>
+    </view>
+    <view
+      v-if="pageShare && (actionText || refreshable)"
+      class="shell-secondary-action"
+    >
+      <PublicShareButton
+        :message="pageShare"
+        :label="shareLabel"
+      />
     </view>
     <slot name="before" />
     <PlatformScroll
@@ -70,6 +84,7 @@
       variant="page-shell"
       :refreshable="refreshable"
       :refreshing="refreshing"
+      :scroll-into-view="scrollIntoView"
       :container-class="contentClass"
       @refresh="$emit('refresh')"
       @scroll="onScroll"
@@ -99,15 +114,29 @@ import PlatformScroll from '@/components/PlatformScroll.vue';
 import ProductBrand from '@/components/ProductBrand.vue';
 import ProductSwitch from '@/components/ProductSwitch.vue';
 import { productProfile } from '@/services/productProfile';
+import { publicPageShareMessage } from '@/services/contentShare';
+import PublicShareButton from '@/components/PublicShareButton.vue';
+
+// Private routes and pages with their own object-specific controls do not
+// enter this list. A tool may share its public starting point, never input.
+const destinations = new Set([
+  ROUTES.concepts, ROUTES.conceptDetail, ROUTES.writtenForm, ROUTES.dialectAtlas,
+  ROUTES.entryDetail,
+  ROUTES.heritage, ROUTES.heritageArticle, ROUTES.collections,
+  ROUTES.circleList, ROUTES.circleDetail, ROUTES.characterReadings, ROUTES.userDetail,
+  ROUTES.translate, ROUTES.citySpeech, ROUTES.accents, ROUTES.exams, ROUTES.examReport,
+  ROUTES.examCertificate, ROUTES.localTools,
+]);
 
 export default {
   name: 'PageShell',
   components: {
-    BaseButton, FeedbackHost, PlatformScroll, ProductBrand, ProductSwitch,
+    BaseButton, FeedbackHost, PlatformScroll, ProductBrand, ProductSwitch, PublicShareButton,
   },
   props: {
     refreshable: { type: Boolean, default: false },
     refreshing: { type: Boolean, default: false },
+    scrollIntoView: { type: String, default: '' },
     title: {
       type: String,
       required: true,
@@ -141,12 +170,54 @@ export default {
   data() {
     return {
       profile: productProfile,
+      shareRoute: '',
+      linkId: '',
       resolvedTheme: resolveTheme(),
       accent: getAccentPreference(),
       outfitVars: {},
     };
   },
+  computed: {
+    pageShare() {
+      if (!this.shareRoute) return null;
+      const vm = this.$parent;
+      const route = this.shareRoute;
+      if (!vm || (route === ROUTES.collections && (vm.mine || vm.creating))
+        || (route === ROUTES.heritage && !['readings', 'articles', 'expressions'].includes(vm.section))
+        || (route === ROUTES.conceptDetail && !vm.concept)
+        || (route === ROUTES.localTools && !['sounds', 'pinyin', 'kinship'].includes(vm.tool))
+        || (route === ROUTES.examReport && !vm.result)
+        || (route === ROUTES.examCertificate && vm.certificate?.status !== 'valid')) {
+        return null;
+      }
+      const message = publicPageShareMessage(route, { id: this.linkId }, vm);
+      return message?.path?.split('?')[0] === route ? message : null;
+    },
+    shareLabel() {
+      if (this.shareRoute === ROUTES.entryDetail) {
+        return this.$parent?.selectedSense ? '分享此义' : '分享词条';
+      }
+      if ([ROUTES.concepts, ROUTES.localTools].includes(this.shareRoute)
+        && this.$parent?.kinshipResult?.code
+        && (this.$parent.showKinshipView || this.$parent.tool === 'kinship')) return '分享称谓';
+      if (this.shareRoute === ROUTES.exams
+        || (this.shareRoute === ROUTES.accents && this.$parent?.tab === 'quiz')) return '邀人测';
+      if (this.shareRoute === ROUTES.examCertificate) return '分享查验';
+      const tools = [ROUTES.translate, ROUTES.characterReadings, ROUTES.citySpeech];
+      if (tools.includes(this.shareRoute)) {
+        return '分享工具';
+      }
+      return '分享';
+    },
+  },
   mounted() {
+    const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
+    const current = pages[pages.length - 1];
+    const route = `/${String(current?.route || '').replace(/^\//u, '')}`;
+    if (destinations.has(route)) {
+      this.shareRoute = route;
+      this.linkId = current.options?.id || current.$page?.options?.id || '';
+    }
     uni.$on('theme-change', this.handleThemeChange);
     hydrateOutfitStyle();
     this.handleThemeChange();
@@ -256,7 +327,7 @@ export default {
   min-width: 0;
   max-width: 420rpx;
   text-align: center;
-  font-family: STSong, SimSun, serif;
+  font-family: 'Box Rare Han', STSong, SimSun, serif;
   font-size: 32rpx;
   font-weight: 900;
   letter-spacing: 1rpx;
@@ -272,9 +343,14 @@ export default {
   margin: 0;
   justify-self: end;
 }
-.shell-action-placeholder {
+.shell-action-placeholder, .shell-secondary-action {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+}
+.shell-secondary-action {
+  margin-inline: 24rpx;
 }
 
 .shell-content {

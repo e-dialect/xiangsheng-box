@@ -15,7 +15,7 @@
         权益说明
       </view>
       <view class="title">
-        乡声集盒会员
+        {{ membershipTitle }}
       </view>
       <view class="benefit-list">
         <view class="benefit-row">
@@ -81,6 +81,7 @@ import PageShell from '@/components/PageShell.vue';
 import ThemeJourneyIntro from '@/components/ThemeJourneyIntro.vue';
 import { notifySuccess } from '@/services/feedback';
 import { ROUTES } from '@/services/navigation';
+import { productProfile } from '@/services/productProfile';
 import { trackThemeGet } from '@/services/themeAnalytics';
 import {
   getMemberStatus,
@@ -96,6 +97,11 @@ export default {
       member: getMemberStatus(),
       footerLines: THEME_ACCESS_FOOTER,
     };
+  },
+  computed: {
+    membershipTitle() {
+      return productProfile.key === 'pxm' ? '会员装扮' : '乡声集盒会员';
+    },
   },
   onShow() {
     this.member = getMemberStatus();

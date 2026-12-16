@@ -49,18 +49,29 @@
                 {{ nickname || '未填写昵称' }}
               </view>
               <view class="handle">
-                乡声号 {{ username || '未设置' }}
-              </view>
-              <view class="bio">
-                {{ bioText }}
+                {{ originalAccount ? originalAccountLabel : `乡声号 ${username || '未设置'}` }}
               </view>
               <view class="meta-row">
-                <view
+                <t-cell
                   v-if="primaryDialect"
-                  class="dialect-badge"
-                >
-                  {{ locationText }}
-                </view>
+                  :title="`常用口音 · ${locationText}`"
+                  custom-style="padding: 0; background: transparent;"
+                  :bordered="false"
+                  :aria-label="`修改常用口音，当前${locationText}`"
+                  role="button"
+                  tabindex="0"
+                  arrow
+                  hover
+                  @click="choosePrimaryDialect"
+                  @keydown.enter.space.prevent="choosePrimaryDialect"
+                />
+                <BaseButton
+                  v-else-if="originalAccount"
+                  size="small"
+                  variant="ghost"
+                  text="选填主方言"
+                  @click="choosePrimaryDialect"
+                />
                 <view
                   v-else
                   class="meta"
@@ -71,7 +82,10 @@
             </view>
           </view>
 
-          <view class="social-stats">
+          <view
+            v-if="!showActivity"
+            class="social-stats"
+          >
             <view class="social-stat">
               <view class="number">
                 {{ recordingsCount }}
@@ -99,6 +113,12 @@
           </view>
 
           <view class="profile-actions">
+            <BaseButton
+              variant="ghost"
+              size="small"
+              text="我的文件"
+              @click="toFiles"
+            />
             <view class="action-slot">
               <BaseButton
                 variant="ghost"
@@ -121,53 +141,17 @@
             </view>
           </view>
 
-          <view
-            v-if="followedDialects.length"
-            class="dialect-follow"
-          >
-            <view class="section-kicker">
-              关注的方言
-            </view>
-            <view class="chip-row">
-              <view
-                v-for="dialect in followedDialects"
-                :key="dialect.id"
-                class="dialect-badge"
-              >
-                {{ dialectCardLabel(dialect) }}
-              </view>
-            </view>
-          </view>
-
-          <view class="works">
-            <view
-              class="contribution-stats"
-              aria-label="贡献概览"
-            >
-              <view
-                v-for="item in contributionMetrics"
-                :key="item.label"
-                class="contribution-stat"
-              >
-                <text class="number">
-                  {{ item.value }}
-                </text>
-                <text class="label">
-                  {{ item.label }}
-                </text>
-              </view>
-            </view>
-            <BaseButton
-              block
-              variant="ghost"
-              text="查看贡献履历"
-              @click="toContributionHistory"
-            />
-          </view>
+          <AccountActivity
+            v-if="showActivity"
+            :key="id"
+            :owner="id"
+            :entries="entriesCount"
+            :recordings="recordingsCount"
+          />
 
           <view class="archive-menu">
             <view class="section-kicker menu-kicker">
-              档案导航
+              收藏与关注
             </view>
             <t-cell
               title="我的集盒"
@@ -224,9 +208,69 @@
             />
           </view>
 
+          <view
+            v-if="followedDialects.length"
+            class="dialect-follow"
+          >
+            <view class="section-kicker">
+              关注的方言
+            </view>
+            <view class="chip-row">
+              <view
+                v-for="dialect in followedDialects"
+                :key="dialect.id"
+                class="dialect-badge"
+              >
+                {{ dialectCardLabel(dialect) }}
+              </view>
+            </view>
+          </view>
+
+          <view
+            v-if="!showActivity"
+            class="works"
+          >
+            <view
+              class="contribution-stats"
+              aria-label="贡献概览"
+            >
+              <view
+                v-for="item in contributionMetrics"
+                :key="item.label"
+                class="contribution-stat"
+              >
+                <text class="number">
+                  {{ item.value }}
+                </text>
+                <text class="label">
+                  {{ item.label }}
+                </text>
+              </view>
+            </view>
+            <BaseButton
+              block
+              variant="ghost"
+              text="查看贡献履历"
+              @click="toContributionHistory"
+            />
+          </view>
+
+          <view
+            v-else
+            class="activity-meta"
+          >
+            <text>{{ followingCount }} 关注 · {{ followerCount }} 粉丝</text>
+            <BaseButton
+              size="small"
+              variant="ghost"
+              text="查看贡献履历"
+              @click="toContributionHistory"
+            />
+          </view>
           <AccountSettingsMenu
             :theme-label="themeLabel"
             :username="username"
+            :original-account="originalAccount"
             :has-password="hasPassword"
             :email="email"
             :show-wechat="showWechatMenu"
@@ -245,7 +289,7 @@
               录音与授权
             </view>
             <view class="account-section__copy">
-              每段录音独立保存授权说明；设备位置不会随录音上传。你可以在录音时填写引用范围。
+              每段录音可填写引用授权。精确位置仅在你主动授权并提交时保存。
             </view>
             <BaseButton
               class="account-section__action"
@@ -271,7 +315,7 @@
             </view>
             <view class="account-section__copy">
               <template v-if="curationSummary">
-                当前有 {{ curatorPending }} 项待办。词条整理与地区整理按授权范围显示，不进入 Django 系统后台。
+                当前有 {{ curatorPending }} 项待办。
               </template>
               <template v-else>
                 熟悉本地方言写法、读音或资料来源？可申请词条整理或地区整理权限；授权范围和期限会公开记录。
@@ -291,7 +335,7 @@
         <view class="guest-profile immersive-shell">
           <view class="guest-profile__meta">
             <view class="guest-eyebrow">
-              还没有登录 · 也可以先逛
+              还没有登录
             </view>
             <view
               class="guest-mark"
@@ -301,21 +345,10 @@
             </view>
           </view>
           <view class="guest-title">
-            把自己的乡音带进来
+            {{ isHinghwa ? '找回我的记录' : '我的乡音' }}
           </view>
           <view class="guest-copy">
-            登录后，录音、收藏和贡献履历都会稳稳留在你的档案里。公开乡音无需登录，先听也完全可以。
-          </view>
-          <view class="guest-benefits">
-            <text>
-              录下乡音
-            </text>
-            <text>
-              收藏词条
-            </text>
-            <text>
-              查看履历
-            </text>
+            {{ isHinghwa ? '用原账号登录，查看录音、积分和赞过的文章。' : '登录后就能录乡音、收藏词条，查看自己的投稿。' }}
           </view>
           <BaseButton
             class="guest-action guest-primary login-button"
@@ -398,6 +431,8 @@ import {
   goCuratorApplication,
   goHome,
   goMails,
+  openPage,
+  ROUTES,
   goRecord,
   goSearch,
   goEntryBookmarks,
@@ -406,27 +441,34 @@ import {
   goUserInformation,
   goUserPassword,
 } from '@/services/navigation';
-import { resolveSessionUserId } from '@/services/session';
+import { readAppSession, resolveSessionUserId } from '@/services/session';
+import { productProfile } from '@/services/productProfile';
 import { getActiveTheme } from '@/services/themeCenter';
-import { dialectCardLabel } from '@/utils/dialectTree';
+import { dialectCardLabel, readingLocation } from '@/utils/dialectTree';
 import {
   bindingWechat as bindingWechatService,
   cancelBindingWechat as cancelBindingWechatService,
   clearUserInfo,
   getUserInfo,
 } from '@/services/user';
+import { ORIGINAL_ACCOUNT_LABEL, visibleProfileName } from './profileIdentity';
 import AccountSettingsMenu from './settings/components/AccountSettingsMenu.vue';
+import AccountActivity from './me/AccountActivity.vue';
 
 export default {
   components: {
-    AppShell, BaseButton, TCell, AccountSettingsMenu,
+    AppShell, BaseButton, TCell, AccountSettingsMenu, AccountActivity,
   },
   data() {
     return {
       id: '',
+      profileVersion: 0,
+      visible: true,
       avatar: '',
       nickname: '',
       username: '',
+      originalAccount: false,
+      originalAccountLabel: ORIGINAL_ACCOUNT_LABEL,
       primaryDialect: null,
       recordingsCount: 0,
       sensesCount: 0,
@@ -454,12 +496,18 @@ export default {
         || String(this.username || '').trim();
       return displayName.slice(0, 1) || '乡';
     },
-    locationText() {
-      return dialectCardLabel(this.primaryDialect);
+    isHinghwa() {
+      return productProfile.key === 'pxm';
     },
-    bioText() {
-      const dialect = this.locationText;
-      return `在「${dialect}」记录乡音`;
+    showActivity() {
+      return this.isHinghwa || this.originalAccount
+        || this.primaryDialect?.qualified_code?.startsWith('闽.莆仙');
+    },
+    locationText() {
+      return readingLocation(this.primaryDialect) || dialectCardLabel(this.primaryDialect);
+    },
+    sessionOwner() {
+      return String(readAppSession().id);
     },
     contributionMetrics() {
       return [
@@ -490,17 +538,40 @@ export default {
       return `进入工作台${this.curatorPending ? `（${this.curatorPending}）` : ''}`;
     },
   },
+  watch: {
+    sessionOwner() {
+      this.id = '';
+      this.avatar = '';
+      this.nickname = '';
+      this.username = '';
+      this.primaryDialect = null;
+      this.originalAccount = false;
+      this.followedDialects = [];
+      this.email = '';
+      this.unreadMailsCount = 0;
+      this.curationSummary = null;
+      this.loadError = '';
+      this.profileVersion += 1;
+      this.loggedIn = Boolean(this.sessionOwner);
+      this.loading = this.loggedIn;
+      if (this.visible && this.loggedIn) this.getInfo();
+    },
+  },
   beforeMount() {
-    this.getInfo();
+    if (!this.profileVersion) this.getInfo();
   },
   onShow() {
+    this.visible = true;
     this.themeLabel = getActiveTheme().name;
     this.canUseWechatAuth = isCapabilityEnabled(CAPABILITIES.WECHAT_AUTH);
-    this.loggedIn = Boolean(uni.getStorageSync('token'));
+    this.loggedIn = Boolean(readAppSession().id);
     if (this.loggedIn) this.getInfo();
   },
+  onHide() { this.visible = false; },
+  onUnload() { this.profileVersion += 1; },
   methods: {
     dialectCardLabel,
+    toFiles() { openPage(ROUTES.media); },
     toMailsPage() {
       goMails();
     },
@@ -515,6 +586,9 @@ export default {
     },
     toUserInfoPage() {
       goUserInformation();
+    },
+    choosePrimaryDialect() {
+      openPage(ROUTES.userInformation, { choose_dialect: 1 });
     },
     openLoginFromMine,
     toSearch() {
@@ -539,6 +613,10 @@ export default {
     },
     async getInfo() {
       const id = resolveSessionUserId();
+      this.profileVersion += 1;
+      const version = this.profileVersion;
+      const current = () => version === this.profileVersion
+        && String(readAppSession().id) === String(id);
       if (!id) {
         this.loading = false;
         if (!uni.getStorageSync('token')) this.loggedIn = false;
@@ -546,12 +624,16 @@ export default {
       }
       this.loading = true;
       this.loadError = '';
+      this.curationSummary = null;
       try {
         const userInfo = await getUserInfo(id, true);
+        if (!current()) return;
+        if (String(userInfo.user.id) !== String(id)) throw new Error('账户已更换，请重新查看');
         this.id = userInfo.user.id;
         this.avatar = userInfo.user.avatar;
-        this.username = userInfo.user.username || '';
-        this.nickname = userInfo.user.nickname || userInfo.user.username;
+        this.originalAccount = userInfo.user.original_account === true;
+        this.username = visibleProfileName(userInfo.user.username);
+        this.nickname = visibleProfileName(userInfo.user.nickname) || this.username;
         this.primaryDialect = userInfo.user.primary_dialect;
         this.recordingsCount = userInfo.contribution.recordings_total
           ?? userInfo.contribution.recordings ?? 0;
@@ -569,18 +651,19 @@ export default {
         this.email = userInfo.user.email || '';
         this.wechatBound = Boolean(userInfo.user.wechat);
         this.hasPassword = userInfo.user.has_password !== false;
-        await this.loadCurationSummary();
+        if (userInfo.user.can_curate !== false) this.loadCurationSummary(current);
       } catch (error) {
-        this.loadError = error?.message || '档案加载失败，请检查网络后重试';
+        if (current()) this.loadError = error?.message || '资料加载失败，请检查网络后重试';
       } finally {
-        this.loading = false;
+        if (current()) this.loading = false;
       }
     },
-    async loadCurationSummary() {
+    async loadCurationSummary(current) {
       try {
-        this.curationSummary = await getCurationSummary();
+        const summary = await getCurationSummary();
+        if (current()) this.curationSummary = summary;
       } catch (error) {
-        this.curationSummary = null;
+        if (current()) this.curationSummary = null;
       }
     },
     async exit() {
@@ -686,6 +769,21 @@ export default {
 .account-page {
   color: var(--dress-home-bg-color, var(--text-color));
   background: var(--dress-home-bg-background, transparent);
+  max-width: 680px;
+  margin-inline: auto;
+}
+
+.activity-meta {
+  margin-top: var(--space-3);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--muted-color);
+  font-size: var(--font-size-sm);
+}
+
+.name, .handle {
+  overflow-wrap: anywhere;
 }
 
 .state-card,
@@ -720,7 +818,6 @@ export default {
       var(--immersive-bg-soft-color) 58%,
       var(--immersive-bg-color)
     );
-  box-shadow: 0 24rpx 70rpx var(--immersive-veil-color);
   color: var(--on-immersive-color);
   box-sizing: border-box;
 }
@@ -734,7 +831,7 @@ export default {
 
 .guest-eyebrow {
   color: var(--immersive-accent-color);
-  font-size: 19rpx;
+  font-size: var(--font-size-sm);
   font-weight: 800;
   letter-spacing: 3rpx;
 }
@@ -766,23 +863,8 @@ export default {
 .guest-copy {
   margin-top: 16rpx;
   color: var(--on-immersive-muted-color);
-  font-size: 24rpx;
+  font-size: var(--font-size-base, 15px);
   line-height: 1.65;
-}
-
-.guest-benefits {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-1);
-  margin-top: 24rpx;
-  padding: 16rpx 18rpx;
-  border: 1rpx solid var(--immersive-border-color);
-  border-radius: var(--radius-md);
-  background: var(--immersive-surface-color);
-  color: var(--on-immersive-muted-color);
-  font-size: 20rpx;
-  letter-spacing: 1rpx;
 }
 
 .guest-action {
@@ -871,15 +953,10 @@ export default {
 }
 
 .handle,
-.bio,
 .meta {
   margin-top: var(--space-1);
   color: var(--muted-color);
   font-size: var(--font-size-sm);
-}
-
-.bio {
-  line-height: 1.5;
 }
 
 .meta-row {

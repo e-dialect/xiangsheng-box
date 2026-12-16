@@ -1,16 +1,22 @@
 import demjson3
 import requests
-from urllib.parse import urlparse
 from django.conf import settings
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
+from django.db.models import F
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views import View
 
 from user.forms import UserFormByWechat
 from user.models import UserInfo
+from user.preview_wechat import (
+    disable_imported_wechat,
+    enabled as preview_wechat_enabled,
+    imported_wechat_bound,
+    mini_program_identity,
+)
 from user.passwords import validate_password_policy
-from user.avatar import upload_avatar
+from user.avatar import is_trusted_avatar_url, upload_avatar
 from utils.exceptions.types.not_found import (
     NotBoundWechat,
     NotFoundException,
@@ -81,7 +87,7 @@ class WechatLogin(View):
         body = demjson3.decode(request.body)
         jscode = body["jscode"]
         openid = OpenId(jscode).get_openid()
-        info = UserInfo.objects.select_related("user").filter(wechat=openid).first()
+        info, _ = mini_program_identity(openid)
         if info is None:
             return JsonResponse(
                 {"msg": "当前微信未绑定账号", "reason": "wechat_unbound"}, status=404
@@ -102,8 +108,7 @@ class WechatRegister(View):
         jscode = body["jscode"]
         #   获取微信信息
         openid = OpenId(jscode).get_openid()
-        user_info = UserInfo.objects.filter(wechat=openid)
-        if user_info.exists():  # 微信号有记录了
+        if mini_program_identity(openid)[0] is not None:
             return JsonResponse({"msg": "该微信已绑定账户"}, status=409)
         if not user_form.is_valid():
             if user_form["username"].errors:
@@ -125,6 +130,13 @@ class WechatRegister(View):
             try:
                 with transaction.atomic():
                     user.save()
+                    # The insert acquires SQLite's writer lock before the alias recheck.
+                    if (
+                        preview_wechat_enabled()
+                        and mini_program_identity(openid)[0] is not None
+                    ):
+                        transaction.set_rollback(True)
+                        return JsonResponse({"msg": "该微信已绑定账户"}, status=409)
                     user_info = UserInfo(
                         user=user,
                         wechat=openid,
@@ -147,13 +159,21 @@ class WechatRegister(View):
 
 def bind_verified_wechat(user, openid, *, overwrite=False):
     """Return a conflict message or persist this verified OpenID on the owner."""
-    if UserInfo.objects.filter(wechat=openid).exclude(user=user).exists():
-        return "该微信已绑定其他账号"
     bindings = UserInfo.objects.filter(user=user)
-    if not overwrite:
-        bindings = bindings.filter(wechat__in=["", openid])
     try:
         with transaction.atomic():
+            if preview_wechat_enabled() and connection.vendor == "sqlite":
+                # Acquire the writer lock before reading the native and imported bindings.
+                bindings.update(wechat=F("wechat"))
+            info, imported = mini_program_identity(openid)
+            if info is not None and info.pk != user.pk:
+                return "该微信已绑定其他账号"
+            if imported:
+                return None
+            if imported_wechat_bound(user.user_info):
+                return "请先解绑原有微信"
+            if not overwrite:
+                bindings = bindings.filter(wechat__in=["", openid])
             updated = bindings.update(wechat=openid)
     except IntegrityError:
         return "该微信已绑定其他账号"
@@ -186,14 +206,20 @@ class BindWechat(View):
     # US0305 取消绑定微信
     def delete(self, request, id) -> JsonResponse:
         user = check_request_user(request, id)
-        if not len(user.user_info.wechat):
-            raise NotBoundWechat(user.user_info.nickname)
+        if user.pk != id or not user.is_active:
+            raise ForbiddenException
+        info = user.user_info
+        if not info.wechat and not imported_wechat_bound(info):
+            raise NotBoundWechat(info.nickname)
         if not len(user.email) and not getattr(
             settings, "WECHAT_BIND_DEMO_MODE", False
         ):
             return JsonResponse({"msg": "未绑定邮箱，无法解绑微信"}, status=403)
-        user.user_info.wechat = ""
-        user.user_info.save()
+        with transaction.atomic():
+            disable_imported_wechat(info)
+            if info.wechat:
+                info.wechat = ""
+                info.save(update_fields=["wechat"])
         return JsonResponse({}, status=200)
 
 
@@ -208,8 +234,8 @@ class WechatManage(View):
         jscode = body["jscode"]
         openid = OpenId(jscode).get_openid()
         #   基于jscode获取的用户
-        user_info = UserInfo.objects.filter(wechat=openid)
-        if user_info[0].user != user:
+        info, _ = mini_program_identity(openid)
+        if info is None or info.user_id != user.id:
             raise ForbiddenException
         validate_password_policy(body["newpassword"])
         user.set_password(body["newpassword"])
@@ -299,22 +325,15 @@ class WechatWebLogin(View):
         if not user_info.exists():
             raise NotFoundException("当前微信未绑定账号")
         user = user_info[0].user
+        if not user.is_active:
+            return JsonResponse({"msg": "此账号无法登录"}, status=403)
         user.last_login = timezone.now()
-        user.save()
+        user.save(update_fields=["last_login"])
         return JsonResponse({"token": generate_token(user), "id": user.id}, status=200)
 
 
 class WechatWebRegister(View):
     """Web/H5 WeChat OAuth registration with one-click"""
-
-    @staticmethod
-    def _is_valid_url(url: str) -> bool:
-        """Check if a string is a valid HTTP/HTTPS URL"""
-        try:
-            result = urlparse(url)
-            return all([result.scheme in ["http", "https"], result.netloc])
-        except Exception:
-            return False
 
     def post(self, request):
         body = demjson3.decode(request.body)
@@ -354,30 +373,25 @@ class WechatWebRegister(View):
         if not user.email:
             user.email = ""
 
-        # Save user first
-        user.save()
-
-        # Create user info with WeChat data
         nickname = (
             body.get("nickname") or wechat_user_info.get("nickname") or user.username
         )
-        avatar = body.get("avatar") or wechat_user_info.get("headimgurl") or ""
-
-        user_info = UserInfo.objects.create(user=user, nickname=nickname)
-        user_info.wechat = openid
-
-        if avatar:
-            # Validate if avatar is a URL
-            if self._is_valid_url(avatar):
-                user_info.avatar = avatar
-            else:
-                # Assume it's base64 encoded image data
-                user_info.avatar = upload_avatar(user.id, avatar, suffix="png")
-
-        if "telephone" in body:
-            user_info.telephone = body["telephone"]
-
-        user_info.save()
+        with transaction.atomic():
+            user.save()
+            supplied_avatar = body.get("avatar")
+            provider_avatar = wechat_user_info.get("headimgurl")
+            avatar = ""
+            if supplied_avatar:
+                avatar = upload_avatar(user.id, supplied_avatar)
+            elif is_trusted_avatar_url(provider_avatar):
+                avatar = provider_avatar
+            UserInfo.objects.create(
+                user=user,
+                nickname=nickname,
+                wechat=openid,
+                avatar=avatar,
+                telephone=body.get("telephone", ""),
+            )
         return JsonResponse({"id": user.id, "token": generate_token(user)}, status=200)
 
 

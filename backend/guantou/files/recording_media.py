@@ -14,35 +14,48 @@ from rest_framework.exceptions import ValidationError
 from guantou.models import Recording, RecordingMedia
 from guantou.v2_permissions import can_curate_recording
 
+from .asset_views import deliver_asset
+from .assets import pending, scope_allows
+from .models import MediaAsset
+
 
 def media_url(asset_id):
     base = settings.PUBLIC_BACKEND_URL.rstrip("/")
     return base + reverse("recording-media", args=[asset_id])
 
 
-def submission_asset(url, owner):
+def recording_url_id(url):
+    if not isinstance(url, str):
+        return None
     try:
-        if not isinstance(url, str):
-            raise ValueError
         asset_id = UUID(url.rstrip("/").rsplit("/", 1)[-1])
-        if url == media_url(asset_id):
-            asset = (
-                RecordingMedia.objects.select_for_update()
-                .defer("content")
-                .get(
-                    id=asset_id,
-                    owner=owner,
-                )
+    except ValueError:
+        return None
+    return asset_id if url == media_url(asset_id) else None
+
+
+def submission_asset(url, owner):
+    asset_id = recording_url_id(url)
+    if asset_id:
+        asset = (
+            RecordingMedia.objects.select_for_update()
+            .defer("content")
+            .filter(pk=asset_id, owner=owner)
+            .first()
+        )
+        if asset and not Recording.objects.filter(media_id=asset_id).exists():
+            managed = (
+                MediaAsset.objects.select_for_update()
+                .filter(recording_media_id=asset_id)
+                .first()
             )
-            if not Recording.objects.filter(media_id=asset_id).exists():
+            if managed is None or pending(managed):
                 return asset
-    except (ValueError, RecordingMedia.DoesNotExist):
-        pass
     raise ValidationError({"audio_url": "请选择本人新上传、尚未投稿的录音"})
 
 
 @never_cache
-@vary_on_headers("Authorization")
+@vary_on_headers("Authorization", "Cookie")
 @api_view(["GET", "HEAD"])
 @permission_classes([AllowAny])
 def recording_media(request, asset_id):
@@ -54,12 +67,37 @@ def recording_media(request, asset_id):
         .select_related("usage_dialect")
         .first()
     )
+    managed = (
+        MediaAsset.objects.select_related("object")
+        .filter(recording_media_id=asset_id)
+        .first()
+    )
     if recording is None:
-        allowed = request.user.is_authenticated and asset.owner_id == request.user.id
+        allowed = (
+            request.user.is_authenticated
+            and request.user.is_active
+            and asset.owner_id == request.user.id
+        )
+        if managed is not None:
+            allowed = allowed and (
+                pending(managed) or managed.state == MediaAsset.State.RETAINED
+            )
     else:
-        allowed = recording.visibility or can_curate_recording(request.user, recording)
+        if not scope_allows(request, recording.usage_dialect_id):
+            raise Http404
+        allowed = recording.visibility or (
+            request.user.is_authenticated
+            and request.user.is_active
+            and can_curate_recording(request.user, recording)
+        )
     if not allowed:
         raise Http404
-    response = HttpResponse(asset.content, content_type="audio/mpeg")
+    if managed is not None:
+        if managed.state in {MediaAsset.State.QUARANTINED, MediaAsset.State.PURGED}:
+            raise Http404
+        return deliver_asset(request, managed)
+    response = HttpResponse(
+        asset.content if request.method != "HEAD" else b"", content_type="audio/mpeg"
+    )
     response["X-Content-Type-Options"] = "nosniff"
     return response

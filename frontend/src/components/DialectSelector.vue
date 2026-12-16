@@ -24,17 +24,44 @@
         />
       </view>
 
+      <view
+        v-if="hasHinghwaDialects"
+        class="dialect-selector__modes"
+        role="group"
+        aria-label="选择查找方式"
+      >
+        <BaseButton
+          v-for="item in modes"
+          :key="item.key"
+          size="small"
+          block
+          :variant="mode === item.key ? 'primary' : 'ghost'"
+          :aria-pressed="mode === item.key"
+          :text="item.label"
+          @click="showMode(item.key)"
+        />
+      </view>
+
       <BaseField
+        v-if="mode === 'tree'"
         v-model="query"
         class="dialect-selector__search"
         name="dialect_search"
         label="搜索地区或方言"
         clearable
-        placeholder="例如：莆仙、莆田、城里"
+        placeholder="输入地区或口音名称"
+      />
+      <BaseField
+        v-else-if="mode === 'place' && accentCatalog && !selectedAccentPlace"
+        v-model="placeQuery"
+        name="accent_place_search"
+        label="搜索市、区县或乡镇"
+        clearable
+        placeholder="输入地区或口音名称"
       />
 
       <view
-        v-if="!query && (resolvedDefaultDialect || recentDialects.length)"
+        v-if="mode === 'tree' && !query && (resolvedDefaultDialect || recentDialects.length)"
         class="dialect-selector__shortcuts"
       >
         <view class="dialect-selector__section-label">
@@ -60,10 +87,170 @@
       </view>
 
       <scroll-view
+        :key="bodyKey"
         scroll-y
         class="dialect-selector__body"
       >
-        <template v-if="query">
+        <BaseLoading
+          v-if="mode !== 'tree' && accentLoading"
+          text="正在读取莆仙口音资料"
+        />
+        <EmptyState
+          v-else-if="mode !== 'tree' && !accentCatalog"
+          title="暂时读不到莆仙口音资料"
+          description="仍可在全部方言里逐级选择。"
+          action-text="重试"
+          @action="loadAccentData"
+        />
+        <template v-else-if="mode === 'place'">
+          <view class="dialect-selector__panel">
+            <BaseButton
+              v-if="selectedAccentPlace || (!placeKeyword && placePrefecture)"
+              class="dialect-selector__back"
+              size="small"
+              variant="ghost"
+              :text="selectedAccentPlace ? '返回地点列表' : '返回上一级'"
+              @click="goBackFromPlace"
+            />
+            <AccentPlaceChoices
+              v-if="selectedAccentPlace"
+              :place="selectedAccentPlace"
+              :dialects="dialects"
+              :value="value"
+              @select="selectAccentCode"
+            />
+            <template v-else>
+              <view class="dialect-selector__context">
+                {{ placeHeading }}
+              </view>
+              <BaseButton
+                v-for="region in placeRegions"
+                :key="region"
+                variant="ghost"
+                block
+                :text="region"
+                @click="openPlaceRegion(region)"
+              />
+              <view
+                v-for="place in placeResults"
+                :key="place.code"
+                class="dialect-selector__result"
+              >
+                <view class="dialect-selector__result-copy">
+                  <view class="dialect-selector__node-name">
+                    {{ place.name }}
+                  </view>
+                  <view class="dialect-selector__path">
+                    {{ place.full_name }}
+                  </view>
+                </view>
+                <BaseButton
+                  size="small"
+                  variant="ghost"
+                  text="查看"
+                  :aria-label="`查看${place.full_name}的推荐口音`"
+                  @click="selectedAccentPlaceCode = place.code"
+                />
+              </view>
+              <view
+                v-if="!placeRegions.length && !placeResults.length"
+                class="dialect-selector__empty"
+              >
+                没有找到可选的乡镇
+              </view>
+            </template>
+          </view>
+        </template>
+
+        <template v-else-if="mode === 'accent'">
+          <view class="dialect-selector__panel">
+            <BaseButton
+              v-if="currentAccentBranch"
+              class="dialect-selector__back"
+              size="small"
+              variant="ghost"
+              text="返回上一级"
+              @click="accentBranchPath = accentBranchPath.slice(0, -1)"
+            />
+            <view class="dialect-selector__context">
+              {{ accentHeading }}
+            </view>
+            <view
+              v-if="hasAccentFeatures"
+              class="dialect-selector__features"
+            >
+              <text
+                v-if="currentAccentBranch.hint"
+                class="dialect-selector__path"
+              >
+                {{ currentAccentBranch.hint }}
+              </text>
+              <text
+                v-for="feature in currentAccentBranch.features"
+                :key="feature"
+                class="dialect-selector__path"
+              >
+                {{ feature }}
+              </text>
+            </view>
+            <BaseButton
+              v-if="currentAccentDialect"
+              class="dialect-selector__back"
+              size="small"
+              variant="ghost"
+              :text="`选择 ${nodeName(currentAccentDialect)}`"
+              @click="selectAccentCode(currentAccentDialect.qualified_code)"
+            />
+            <BaseButton
+              v-if="representativeDialect"
+              class="dialect-selector__back"
+              size="small"
+              variant="ghost"
+              :text="`采用代表口音 · ${nodeName(representativeDialect)}`"
+              @click="selectAccentCode(representativeDialect.qualified_code)"
+            />
+            <BaseButton
+              v-for="branch in accentBranches"
+              :key="branch.key"
+              block
+              variant="ghost"
+              :text="branch.label"
+              @click="accentBranchPath = [...accentBranchPath, branch]"
+            />
+            <view
+              v-for="entry in accentEntries"
+              :key="entry.code"
+              class="dialect-selector__result"
+            >
+              <view class="dialect-selector__result-copy">
+                <view class="dialect-selector__node-name">
+                  {{ entry.label }}
+                </view>
+                <view
+                  v-if="entry.detail"
+                  class="dialect-selector__path"
+                >
+                  {{ entry.detail }}
+                </view>
+              </view>
+              <BaseButton
+                size="small"
+                :variant="isSelected(entry.dialect) ? 'primary' : 'ghost'"
+                :text="isSelected(entry.dialect) ? '已选' : '选这个口音'"
+                :aria-label="`选择${entry.label}`"
+                @click="selectAccentCode(entry.code)"
+              />
+            </view>
+            <view
+              v-if="!hasAccentChoices"
+              class="dialect-selector__empty"
+            >
+              暂时没有可选口音
+            </view>
+          </view>
+        </template>
+
+        <template v-else-if="query">
           <view class="dialect-selector__section-label">
             搜索结果
           </view>
@@ -74,7 +261,10 @@
           >
             <view
               class="dialect-selector__result-copy"
+              role="button"
+              tabindex="0"
               @tap="inspectSearchResult(dialect)"
+              @keydown.enter.space.prevent="inspectSearchResult(dialect)"
             >
               <view class="dialect-selector__node-name">
                 {{ nodeName(dialect) }}
@@ -86,7 +276,7 @@
             <BaseButton
               size="small"
               :variant="isSelected(dialect) ? 'primary' : 'ghost'"
-              :text="isSelected(dialect) ? '已选' : '就选这里'"
+              :text="searchItemAction(dialect)"
               @click="selectNode(dialect)"
             />
           </view>
@@ -174,7 +364,7 @@
                 {{ nodeName(dialect) }}
               </view>
               <view class="dialect-selector__node-note">
-                {{ dialect.children?.length ? `${dialect.children.length} 个可选细分` : '可直接选择' }}
+                {{ nodeNote(dialect) }}
               </view>
             </view>
             <text class="dialect-selector__node-action">
@@ -194,18 +384,31 @@
 </template>
 
 <script>
+import AccentPlaceChoices from '@/components/AccentPlaceChoices.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';
+import BaseLoading from '@/components/BaseLoading.vue';
+import EmptyState from '@/components/EmptyState.vue';
 import {
   buildDialectTree,
+  canonicalDialectCode,
+  dialectAccentNote,
   dialectBreadcrumb,
   dialectCardLabel,
+  findDialectByCode,
   findDialectPath,
   naturalDialectName,
 } from '@/utils/dialectTree';
+import { loadAccentCatalog } from '@/services/accentCatalog';
+import { readAppSession } from '@/services/session';
 
 const MAX_RECENT = 4;
 const RECENT_KEY = 'dialect-selector:recent';
+const MODES = [
+  { key: 'tree', label: '全部方言' },
+  { key: 'place', label: '按乡镇找' },
+  { key: 'accent', label: '按口音找' },
+];
 
 function flatten(nodes = []) {
   return nodes.flatMap((node) => [node, ...flatten(node.children || [])]);
@@ -213,7 +416,9 @@ function flatten(nodes = []) {
 
 export default {
   name: 'DialectSelector',
-  components: { BaseButton, BaseField },
+  components: {
+    AccentPlaceChoices, BaseButton, BaseField, BaseLoading, EmptyState,
+  },
   props: {
     visible: { type: Boolean, default: false },
     value: { type: [Number, String], default: '' },
@@ -221,6 +426,11 @@ export default {
     defaultDialect: { type: Object, default: null },
     title: { type: String, default: '选择地区范围' },
     ownerScope: { type: [Number, String], default: 'guest' },
+    initialMode: {
+      type: String,
+      default: 'tree',
+      validator: (value) => MODES.some(({ key }) => value === key),
+    },
   },
   emits: ['change', 'close', 'update:visible'],
   data() {
@@ -228,7 +438,15 @@ export default {
       cursorId: null,
       query: '',
       recentIds: [],
-      profileDefaultDialect: null,
+      modes: MODES,
+      mode: 'tree',
+      accentCatalog: null,
+      accentLoading: false,
+      placeQuery: '',
+      placePrefecture: '',
+      placeCounty: '',
+      selectedAccentPlaceCode: '',
+      accentBranchPath: [],
     };
   },
   computed: {
@@ -237,6 +455,98 @@ export default {
     },
     flatDialects() {
       return flatten(this.tree);
+    },
+    allowedByCode() {
+      return new Map(this.dialects.map((dialect) => [dialect.qualified_code, dialect]));
+    },
+    hasHinghwaDialects() {
+      return this.dialects.some(({ qualified_code: code }) => (
+        code === '闽.莆仙' || code?.startsWith('闽.莆仙.')
+      ));
+    },
+    bodyKey() {
+      if (this.mode === 'accent') return `accent:${this.currentAccentBranch?.key || 'root'}`;
+      if (this.mode !== 'place') return 'tree';
+      return `place:${this.selectedAccentPlaceCode || (this.placeKeyword && 'search')
+        || this.placeCounty || this.placePrefecture || 'root'}`;
+    },
+    accentPlaces() {
+      return (this.accentCatalog?.places || []).filter((place) => {
+        if (place.level !== 'town') return false;
+        return place.sub_areas?.length
+          ? place.sub_areas.some(({ dialect_leaf: code }) => this.allowedByCode.has(code))
+          : this.allowedByCode.has(place.default_dialect);
+      });
+    },
+    placeKeyword() {
+      return this.placeQuery.trim();
+    },
+    selectedAccentPlace() {
+      return this.accentPlaces.find(({ code }) => code === this.selectedAccentPlaceCode) || null;
+    },
+    placeRegions() {
+      if (this.placeKeyword || this.placeCounty) return [];
+      const names = this.placePrefecture
+        ? this.accentPlaces.filter(({ prefecture }) => prefecture === this.placePrefecture)
+          .map(({ county }) => county)
+        : this.accentPlaces.map(({ prefecture }) => prefecture);
+      return [...new Set(names.filter(Boolean))];
+    },
+    placeResults() {
+      if (this.placeKeyword) {
+        return this.accentPlaces.filter(({ full_name: name }) => name.includes(this.placeKeyword));
+      }
+      if (!this.placeCounty) return [];
+      return this.accentPlaces.filter(({ prefecture, county }) => (
+        prefecture === this.placePrefecture && county === this.placeCounty
+      ));
+    },
+    placeHeading() {
+      if (this.placeKeyword) return '匹配的乡镇或街道';
+      if (this.placeCounty) return `${this.placePrefecture} › ${this.placeCounty}`;
+      return this.placePrefecture || '先选地市';
+    },
+    currentAccentBranch() {
+      return this.accentBranchPath[this.accentBranchPath.length - 1] || null;
+    },
+    accentHeading() {
+      return this.accentBranchPath.map(({ label }) => label).join(' › ') || '莆仙口音分区';
+    },
+    accentBranches() {
+      return this.currentAccentBranch?.children || this.accentCatalog?.branches || [];
+    },
+    hasAccentFeatures() {
+      return Boolean(this.currentAccentBranch?.features?.length || this.currentAccentBranch?.hint);
+    },
+    hasAccentChoices() {
+      return Boolean(this.accentBranches.length || this.accentEntries.length
+        || this.currentAccentDialect || this.representativeDialect);
+    },
+    accentEntries() {
+      if (!this.currentAccentBranch) return [];
+      return (this.accentCatalog?.dialects || []).flatMap((entry) => {
+        const dialect = this.allowedByCode.get(entry.code);
+        if (!dialect || entry.slice_key !== this.currentAccentBranch.key) return [];
+        const details = (entry.features || []).filter((feature) => (
+          !this.currentAccentBranch.features?.includes(feature)
+        ));
+        return [{
+          ...entry,
+          dialect,
+          detail: entry.is_unsplit ? entry.hint : details.join(' · '),
+        }];
+      });
+    },
+    currentAccentDialect() {
+      const code = this.currentAccentBranch?.dialect_code;
+      if (this.accentEntries.some((entry) => entry.code === code)) return null;
+      return this.allowedByCode.get(code);
+    },
+    representativeDialect() {
+      const code = this.currentAccentBranch?.default_dialect;
+      if (code === this.currentAccentDialect?.qualified_code
+        || this.accentEntries.some((entry) => entry.code === code)) return null;
+      return this.allowedByCode.get(code);
     },
     cursorPath() {
       return findDialectPath(this.tree, this.cursorId);
@@ -248,8 +558,13 @@ export default {
       return this.currentNode?.children || this.tree;
     },
     resolvedDefaultDialect() {
-      const requested = this.defaultDialect || this.profileDefaultDialect;
-      return this.flatDialects.find((item) => String(item.id) === String(requested?.id)) || null;
+      const requested = this.defaultDialect || readAppSession().user?.primary_dialect;
+      const requestedCode = canonicalDialectCode(requested?.qualified_code);
+      return this.flatDialects.find((item) => {
+        const code = canonicalDialectCode(item.qualified_code);
+        return String(item.id) === String(requested?.id)
+          && (!requestedCode || !code || code === requestedCode);
+      }) || null;
     },
     recentDialects() {
       return this.recentIds
@@ -260,23 +575,26 @@ export default {
     searchResults() {
       const keyword = String(this.query || '').trim().toLowerCase();
       if (!keyword) return [];
-      return this.flatDialects.filter((dialect) => [
+      const linkedDialect = findDialectByCode(this.flatDialects, keyword);
+      const matches = this.flatDialects.filter((dialect) => [
+        linkedDialect === dialect ? keyword : '',
         dialect.name,
         dialectBreadcrumb(dialect, this.dialects),
         dialect.qualified_code,
         dialect.code,
-      ].filter(Boolean).join(' ').toLowerCase().includes(keyword)).slice(0, 30);
+      ].filter(Boolean).join(' ').toLowerCase().includes(keyword));
+      const exact = (dialect) => dialect === linkedDialect
+        || this.nodeName(dialect).toLowerCase() === keyword;
+      return [...matches.filter(exact), ...matches.filter((item) => !exact(item))].slice(0, 30);
     },
   },
   watch: {
-    flatDialects() {
-      if (this.visible) this.refreshProfileDefault();
-    },
-    defaultDialect() {
-      if (this.visible) this.refreshProfileDefault();
+    hasHinghwaDialects(value) {
+      if (!value) this.mode = 'tree';
+      else if (this.visible) this.showMode(this.initialMode);
     },
     ownerScope() {
-      if (this.visible) this.refreshShortcuts();
+      if (this.visible) this.loadRecent();
     },
     value(next) {
       if (!this.visible) return;
@@ -288,22 +606,46 @@ export default {
       handler(next) {
         if (!next) return;
         this.query = '';
-        this.refreshShortcuts();
+        this.showMode(this.hasHinghwaDialects ? this.initialMode : 'tree');
+        this.placeQuery = '';
+        this.placePrefecture = '';
+        this.placeCounty = '';
+        this.selectedAccentPlaceCode = '';
+        this.accentBranchPath = [];
+        this.loadRecent();
         const path = findDialectPath(this.tree, this.value);
         this.cursorId = path[path.length - 1]?.id || null;
       },
     },
   },
   methods: {
-    refreshShortcuts() {
-      this.loadRecent();
-      this.refreshProfileDefault();
+    showMode(mode) {
+      this.mode = mode;
+      if (mode !== 'tree' && !this.accentCatalog) this.loadAccentData();
     },
-    refreshProfileDefault() {
-      // Global profile data is not reactive. Refresh when opening or changing identity.
-      this.profileDefaultDialect = typeof getApp === 'function'
-        ? getApp()?.globalData?.userInfo?.primary_dialect || null
-        : null;
+    async loadAccentData() {
+      if (this.accentLoading) return;
+      this.accentLoading = true;
+      try {
+        this.accentCatalog = await loadAccentCatalog();
+      } catch {
+        // The existing dialect tree remains available when the accent catalog cannot load.
+        this.accentCatalog = null;
+      } finally {
+        this.accentLoading = false;
+      }
+    },
+    openPlaceRegion(name) {
+      if (this.placePrefecture) this.placeCounty = name;
+      else this.placePrefecture = name;
+    },
+    goBackFromPlace() {
+      if (this.selectedAccentPlaceCode) this.selectedAccentPlaceCode = '';
+      else if (this.placeCounty) this.placeCounty = '';
+      else this.placePrefecture = '';
+    },
+    selectAccentCode(code) {
+      this.selectNode(this.allowedByCode.get(code));
     },
     storageKey() {
       return `${RECENT_KEY}:${this.ownerScope || 'guest'}`;
@@ -336,6 +678,11 @@ export default {
     nodeName(dialect) {
       return naturalDialectName(dialect?.name);
     },
+    nodeNote(dialect) {
+      const accent = dialectAccentNote(dialect);
+      if (accent) return accent;
+      return dialect.children?.length ? `${dialect.children.length} 个可选细分` : '可直接选择';
+    },
     isSelected(dialect) {
       return String(dialect?.id) === String(this.value);
     },
@@ -348,7 +695,13 @@ export default {
     },
     inspectSearchResult(dialect) {
       this.query = '';
-      this.cursorId = dialect.id;
+      this.openNode(dialect);
+    },
+    searchItemAction(dialect) {
+      if (this.isSelected(dialect)) return '已选';
+      const name = this.nodeName(dialect);
+      if (this.searchResults.length > 1 && name.length <= 4) return `选${name}`;
+      return '就选这里';
     },
     goToLevel(index) {
       this.cursorId = index < 0 ? null : this.cursorPath[index]?.id || null;
@@ -400,6 +753,37 @@ export default {
 .dialect-selector__title {
   font-size: 34rpx;
   font-weight: 800;
+}
+
+.dialect-selector__modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8rpx;
+  margin-bottom: var(--space-2);
+}
+
+.dialect-selector__panel {
+  display: grid;
+  gap: 12rpx;
+  padding: 4rpx 2rpx 18rpx;
+}
+
+.dialect-selector__back {
+  justify-self: start;
+}
+
+.dialect-selector__context {
+  margin: 4rpx 0;
+  font-size: 27rpx;
+  font-weight: 700;
+}
+
+.dialect-selector__features {
+  display: grid;
+  gap: 8rpx;
+  padding: 16rpx;
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle-color);
 }
 
 .dialect-selector__hint,

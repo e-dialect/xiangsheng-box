@@ -39,9 +39,6 @@
       <view class="app-shell__content">
         <slot />
       </view>
-      <view class="app-shell__footer">
-        把乡音录下来，让每个词条都有来处。
-      </view>
     </PlatformScroll>
     <view
       v-else
@@ -196,14 +193,6 @@ export default {
     var(--page-color) 112rpx
   );
 }
-.app-shell__footer {
-  padding: 24rpx 30rpx calc(148rpx + env(safe-area-inset-bottom));
-  color: var(--muted-color);
-  text-align: center;
-  font-family: STSong, SimSun, serif;
-  font-size: 21rpx;
-  letter-spacing: 2rpx;
-}
 
 /* #ifdef H5 */
 .app-shell {
@@ -230,8 +219,7 @@ export default {
     border-inline: 1rpx solid var(--border-color);
   }
 
-  .app-shell__content,
-  .app-shell__footer {
+  .app-shell__content {
     width: 100%;
     max-width: 880px;
     margin-inline: auto;
@@ -278,10 +266,6 @@ export default {
     min-height: calc(100dvh - 64px - env(safe-area-inset-top));
   }
 
-  .app-shell__footer {
-    padding: 12px 24px calc(72px + env(safe-area-inset-bottom));
-    font-size: 12px;
-  }
 }
 /* #endif */
 </style>

@@ -55,6 +55,7 @@ describe('anonymous H5 shares', () => {
     expect(window.fetch).not.toHaveBeenCalled();
 
     const clipboard = uni.setClipboardData.mock.calls[0][0];
+    expect(clipboard.showToast).toBe(false);
     expect(new URL(clipboard.data).searchParams.get('key')).toBe(title);
     clipboard.success();
     await sharePage({ title, path }, '已复制');

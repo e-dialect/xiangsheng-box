@@ -37,6 +37,7 @@ function mountPage() {
 describe('not-found recovery page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
     window.history.replaceState(null, '', '/pages/error/not-found');
   });
 
@@ -55,9 +56,8 @@ describe('not-found recovery page', () => {
   });
 
   it.each([
-    ['/articles/175', {}, '暂未接入旧版文章'],
-    ['/pages/articles/details', {}, '暂未接入旧版文章'],
-    ['/music', {}, '暂未接入旧版音乐'],
+    ['/pages/articles/details', {}, '旧文章链接缺少可识别的编号'],
+    ['/music', {}, '音乐栏目已下线'],
     ['/search', { legacySearchNeedsInput: '1' }, '关键词需要重新选择'],
   ])('offers a search or home action for the legacy PXM path %s', async (path, query, message) => {
     loadProductProfile.mockResolvedValue({ key: 'pxm' });
@@ -75,6 +75,23 @@ describe('not-found recovery page', () => {
     await flushPromises();
     expect(wrapper.text()).toContain('这条路没有找到页面');
     expect(wrapper.findAll('button')).toHaveLength(1);
+  });
+
+  it.each([
+    ['/articles', '/pages/heritage/index'],
+    ['/tools/characters', '/pages/heritage/index?section=readings'],
+    ['/tools/Relative', '/pages/tools/local?tool=kinship'],
+    ['/PuxianExam', '/pages/exams/index?legacy=1'],
+    ['/Quiz', '/pages/exams/index?legacy=1'],
+    ['/users/certificate/PLPT0123456789ABCDEF0123', '/pages/exams/certificate?id=PLPT0123456789ABCDEF0123&legacy=1'],
+  ])('maps old exam path %s to the supported page', async (path, expected) => {
+    loadProductProfile.mockResolvedValue({ key: 'pxm' });
+    const replace = vi.fn();
+    const wrapper = mountPage();
+    vi.stubGlobal('window', { location: { replace }, history: { state: null } });
+    wrapper.vm.$options.onLoad.call(wrapper.vm, { path });
+    await flushPromises();
+    expect(replace).toHaveBeenCalledWith(expect.stringContaining(expected));
   });
 
   it('uses only an unreplaced H5 history path as the attempted route', () => {

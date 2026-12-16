@@ -1,5 +1,8 @@
 <template>
-  <PageShell title="词条详情">
+  <PageShell
+    :title="detailTitle"
+    :scroll-into-view="senseAnchor"
+  >
     <BaseLoading
       v-if="loading"
       text="正在读取词条…"
@@ -14,32 +17,111 @@
     <view
       v-else-if="entry"
       class="entry-detail"
+      :class="{ 'entry-detail--regional': regionalReading }"
     >
       <view
         class="entry-hero"
         data-detail-section="meaning"
       >
-        <view class="entry-hero__eyebrow">
-          词条释义 · {{ statusLabel(entry.status) }}
+        <view
+          v-if="entry.status !== 'reviewed'"
+          class="entry-hero__eyebrow"
+        >
+          {{ statusLabel(entry.status) }}
         </view>
         <DialectLabel
+          v-if="!regionalReading"
           :dialect="entry.usage_dialect"
           mode="detail"
         />
-        <view class="entry-hero__title">
+        <ReadingHeadword
+          v-if="regionalReading"
+          :writing="entryTitle(entry)"
+          :entry="entry"
+          :variant="heroReading"
+          hide-source
+        />
+        <view
+          v-else
+          class="entry-hero__title"
+        >
           {{ entryTitle(entry) }}
         </view>
         <view class="entry-hero__summary">
-          <view>{{ entry.summary || '大意待补充' }}</view>
-          <BaseButton
-            v-if="shareMessage"
-            class="entry-hero__share"
-            size="small"
-            variant="ghost"
-            :open-type="shareType"
-            :text="shareType || canSystemShare ? '分享词条' : '复制词条链接'"
-            @click="shareEntry"
+          <text
+            v-if="missingAccent"
+            class="entry-hero__source-line"
+          >
+            {{ missingAccentNotice }}
+          </text>
+          <view
+            v-if="heroSummary"
+            class="entry-hero__meaning"
+          >
+            <ReaderText
+              class="entry-hero__gloss"
+              :text="heroSummary"
+              :tokens="heroTokens"
+              :entry-id="entry.id"
+              @lookup="rememberReaderPlace"
+            />
+          </view>
+          <view v-else-if="!regionalReading">
+            {{ entry.summary || '大意待补充' }}
+          </view>
+          <AccentRecordings
+            v-if="heroRecordings.length"
+            ref="heroPlayer"
+            :key="heroRecordingLabel"
+            compact
+            :recordings="heroRecordings"
+            :label="heroRecordingLabel"
           />
+          <CitySpeechExample
+            v-else-if="regionalReading && heroReading && !recordingsError"
+            ref="heroPlayer"
+            :has-public-recording="hasAccentRecording(heroReading)"
+            :variant="heroReading"
+            :writing="entry.display_writing || ''"
+          />
+          <view
+            v-if="heroConcept || canChooseReading"
+            class="entry-hero__tools"
+          >
+            <BaseButton
+              v-if="heroConcept"
+              class="entry-hero__compare"
+              size="small"
+              variant="ghost"
+              text="各地说法"
+              :aria-label="`查看「${heroConcept.label}」的各地说法`"
+              @click="compareConcept"
+            />
+            <BaseButton
+              v-if="canChooseReading"
+              class="entry-hero__switch"
+              size="small"
+              variant="ghost"
+              :text="readingToggleLabel"
+              :aria-expanded="showReadings ? 'true' : 'false'"
+              @click="showReadings = !showReadings"
+            />
+          </view>
+          <view
+            v-if="showReadings && canChooseReading"
+            class="entry-hero__options"
+            aria-label="选择词条读音"
+          >
+            <BaseButton
+              v-for="choice in readingOptions"
+              :key="choice.id"
+              :text="choice.label"
+              :variant="choice.id === heroReading?.id ? 'primary' : 'ghost'"
+              :aria-pressed="String(choice.id === heroReading?.id)"
+              size="small"
+              @click="chooseReading(choice.id)"
+            />
+          </view>
         </view>
       </view>
 
@@ -47,27 +129,21 @@
         class="detail-section detail-section--recordings"
         data-detail-section="recordings"
       >
-        <view class="detail-section__heading">
-          <view>
-            <view class="detail-section__eyebrow">
-              真实乡音
-            </view>
-            <view class="detail-section__title">
-              关联录音
-            </view>
-            <view class="detail-section__copy">
-              同一词条可有多个地区读音和多段录音。
-            </view>
-          </view>
-          <view class="recording-count">
-            {{ entry.recording_count }} 段
-          </view>
-        </view>
         <view
-          v-if="entry.needs_audio"
-          class="needs-audio"
+          v-if="!regionalReading || availableRecordings.length"
+          class="detail-section__heading"
         >
-          还没有录音，但它仍是一条有效词条。你可以补上第一段乡音。
+          <view class="detail-section__title">
+            真人录音
+          </view>
+          <BaseButton
+            v-if="regionalReading && availableRecordings.length"
+            size="small"
+            variant="ghost"
+            :text="recordingsOpen ? '收起录音' : '查看录音（' + availableRecordings.length + '）'"
+            :aria-expanded="String(recordingsOpen)"
+            @click="toggleRecordingList"
+          />
         </view>
         <BaseLoading
           v-if="recordingsLoading && !recordingPage"
@@ -79,18 +155,30 @@
           action-text="重新读取乡音"
           @action="loadRecordings(1)"
         />
+        <view
+          v-else-if="!availableRecordings.length && regionalReading"
+          class="entry-detail__first-recording"
+        >
+          <text>暂无真人录音</text>
+          <BaseButton
+            size="small"
+            variant="ghost"
+            text="补第一段录音"
+            @click="continueChain()"
+          />
+        </view>
         <EmptyState
-          v-else-if="!recordings.length"
+          v-else-if="!availableRecordings.length"
           title="还没有可听的录音"
           action-text="补第一段录音"
           @action="continueChain()"
         />
         <view
-          v-else
+          v-else-if="displayedRecordings.length && (!regionalReading || recordingsOpen)"
           class="recording-list"
         >
           <EntryRecordingCard
-            v-for="recording in recordings"
+            v-for="recording in displayedRecordings"
             ref="recordingCards"
             :key="recording.id"
             :recording="recording"
@@ -99,6 +187,10 @@
             @continue="continueChain(recording.usage_dialect?.id)"
           />
         </view>
+        <BaseLoading
+          v-if="accentRecordingLoad?.pending"
+          text="正在查找所选口音的录音"
+        />
         <view
           v-if="recordingPage && recordingsError"
           class="detail-section__pending"
@@ -107,7 +199,7 @@
           {{ recordingsError }}
         </view>
         <BaseButton
-          v-if="hasMoreRecordings"
+          v-if="hasMoreRecordings && (!regionalReading || recordingsOpen)"
           data-testid="load-more-recordings"
           :text="recordingsError ? '重试加载更多乡音' : '听更多乡音'"
           :loading="recordingsLoading"
@@ -118,41 +210,84 @@
       </view>
 
       <view
-        v-if="entry.senses?.length || entry.writings?.length"
-        class="detail-section"
+        v-if="visibleSenses.length || showWritings"
+        class="detail-section detail-section--senses"
       >
         <view
-          v-if="entry.senses?.length"
+          v-if="visibleSenses.length"
           class="meaning-block"
         >
-          <view class="detail-section__label">
-            分义与用法
+          <view
+            v-if="!singleRegionalSense"
+            class="detail-section__label"
+          >
+            词义与用法
+            <text
+              v-if="canPickSense"
+              class="sense-pick-note"
+            >
+              {{ selectedSense ? '再点已选序号可取消' : '点序号选择分享的词义' }}
+            </text>
           </view>
           <view
-            v-for="sense in entry.senses"
+            v-for="sense in visibleSenses"
+            :id="`entry-sense-${sense.id}`"
             :key="sense.id"
             class="sense-row"
+            :class="{
+              'sense-row--highlight': sense.id === anchorSenseId,
+              'sense-row--single': singleRegionalSense,
+            }"
           >
-            <text class="sense-row__number">
+            <BaseButton
+              v-if="canPickSense && sense.status === 'reviewed'"
+              class="sense-row__choice"
+              shape="circle"
+              size="small"
+              :variant="sense.id === selectedSense?.id ? 'primary' : 'ghost'"
+              :aria-pressed="sense.id === selectedSense?.id ? 'true' : 'false'"
+              :aria-label="`选择第 ${sense.sense_number} 条释义用于分享`"
+              :text="String(sense.sense_number)"
+              @click="pickSense(sense.id)"
+            />
+            <text
+              v-else-if="!singleRegionalSense"
+              class="sense-row__number"
+            >
               {{ sense.sense_number }}
             </text>
             <view>
-              <view class="sense-row__gloss">
-                {{ sense.gloss }}
-              </view>
+              <ReaderText
+                v-if="showSenseGloss(sense)"
+                class="sense-row__gloss"
+                :text="readerSenses[sense.id]?.gloss?.text || sense.gloss"
+                :tokens="readerSenses[sense.id]?.gloss?.tokens"
+                :entry-id="entry.id"
+                @lookup="rememberReaderPlace"
+              />
               <view
                 v-if="sense.usage_note"
                 class="sense-row__note"
               >
                 {{ sense.usage_note }}
               </view>
-              <SenseExamples :examples="Array.isArray(sense.examples) ? sense.examples : []" />
-              <SenseConcepts :concepts="Array.isArray(sense.concepts) ? sense.concepts : []" />
+              <SenseExamples
+                :examples="readerExamples(sense)"
+                :compact="canFoldExampleSources(sense)"
+                :headword="entry.display_writing || ''"
+                :entry-id="entry.id"
+                @lookup="rememberReaderPlace"
+              />
+              <SenseConcepts
+                v-if="!regionalReading || (sense.concepts?.length && !heroConcept)"
+                :concepts="senseConcepts(sense.concepts, entry.book_sources)"
+                @lookup="rememberReaderPlace"
+              />
             </view>
           </view>
         </view>
         <view
-          v-if="entry.writings?.length"
+          v-if="showWritings"
           class="writing-block"
         >
           <view class="detail-section__label">
@@ -174,120 +309,187 @@
         class="detail-section"
         data-detail-section="pronunciation"
       >
-        <view class="detail-section__heading">
-          <view>
-            <view class="detail-section__eyebrow">
-              地方读法
-            </view>
-            <view class="detail-section__title">
-              地区与读音
-            </view>
+        <view
+          v-if="compactReading"
+          class="reading-brief"
+        >
+          <view
+            v-if="connectedIpa && !readingDetailsOpen"
+            class="reading-brief__form"
+          >
+            <text class="reading-brief__label">
+              实际连读（IPA）
+            </text>
+            <text>{{ connectedIpa }}</text>
           </view>
-          <DialectLabel
-            :dialect="entry.usage_dialect"
-            mode="detail"
+          <text
+            v-if="heroReading.status === 'disputed' && !readingDetailsOpen"
+            class="pronunciation-row__status"
+          >
+            读音有分歧
+          </text>
+          <BaseButton
+            size="small"
+            variant="ghost"
+            :text="readingDetailsOpen ? '收起读音细节' : '读音细节'"
+            :aria-expanded="String(readingDetailsOpen)"
+            @click="readingDetailsOpen = !readingDetailsOpen"
           />
         </view>
         <view
-          v-if="entry.pronunciation_variants?.length"
+          v-if="!compactReading || readingDetailsOpen"
+          class="detail-section__heading"
+        >
+          <view
+            v-if="!compactReading"
+            class="detail-section__title"
+          >
+            {{ pronunciationHeading }}
+          </view>
+          <DialectLabel
+            v-if="!regionalReading"
+            :dialect="entry.usage_dialect"
+            mode="detail"
+          />
+          <BaseButton
+            v-if="canCompareAccents"
+            size="small"
+            variant="ghost"
+            text="比较地区口音"
+            @click="openAccents"
+          />
+        </view>
+        <view
+          v-if="orderedVariants.length && (!compactReading || readingDetailsOpen)"
           class="pronunciation-list"
         >
           <view
-            v-for="variant in entry.pronunciation_variants"
+            v-for="variant in orderedVariants"
             :key="variant.id"
             class="pronunciation-row"
           >
             <view class="pronunciation-row__dialect">
+              <text v-if="regionalReading">
+                {{ variantLocation(variant.dialect || entry.usage_dialect, true) }}
+              </text>
               <DialectLabel
+                v-else
                 :dialect="variant.dialect"
                 mode="detail"
               />
+              <text
+                v-if="variant.status === 'disputed'"
+                class="pronunciation-row__status"
+              >
+                读音有分歧
+              </text>
+              <text
+                v-else-if="regionalReading && variant !== heroReading
+                  && variant.plan_note?.startsWith('跨书异注')"
+                class="pronunciation-row__status"
+              >
+                两书注音有异
+              </text>
             </view>
-            <PronunciationForms :variant="variant" />
-            <BaseButton
-              v-if="pinyinToolEnabled && variant.dialect?.qualified_code"
-              size="small"
-              variant="ghost"
-              text="查看拼音方案"
-              @click="openPinyinGuide(variant.dialect.qualified_code)"
-            />
+            <view class="pronunciation-row__forms">
+              <PronunciationForms
+                :fold-evidence="regionalReading"
+                :variant="variant"
+                :writing="entry.display_writing || ''"
+              />
+              <CitySpeechExample
+                v-if="!regionalReading || variant.id !== heroReading?.id"
+                ref="regionalPlayers"
+                :has-public-recording="hasAccentRecording(variant)"
+                :variant="variant"
+                :writing="entry.display_writing || ''"
+              />
+              <BaseButton
+                v-if="pinyinToolEnabled && variant.dialect?.qualified_code"
+                size="small"
+                variant="ghost"
+                text="查看拼音方案"
+                @click="openPinyinGuide(variant.dialect.qualified_code)"
+              />
+            </view>
           </view>
         </view>
         <view
-          v-else
+          v-else-if="!orderedVariants.length"
           class="detail-section__pending"
         >
-          这个地区的读音还没整理出来，可以先听上面的乡音。
+          这个地区的读音待补充。
         </view>
       </view>
 
       <view
+        id="entry-evidence"
         class="detail-section detail-section--evidence"
         data-detail-section="evidence"
       >
-        <view class="evidence-heading">
-          <view>
-            <view class="detail-section__eyebrow">
-              资料可信度
-            </view>
-            <view class="detail-section__title">
-              整理状态与证据
-            </view>
-          </view>
-          <view class="status-badge">
-            {{ statusLabel(entry.status) }}
-          </view>
-        </view>
-        <view
-          v-if="entry.identity_note"
-          class="entry-identity"
-        >
-          <text class="entry-identity__label">
-            辨识说明
-          </text>
-          <text>
-            {{ entry.identity_note }}
-          </text>
-        </view>
-        <view class="evidence-metrics">
-          <view class="evidence-metric">
-            <text class="evidence-metric__value">
-              {{ entry.recording_count }}
-            </text>
-            <text>
-              录音
-            </text>
-          </view>
-          <view class="evidence-metric">
-            <text class="evidence-metric__value">
-              {{ entry.attestation_count }}
-            </text>
-            <text>
-              地区确认
-            </text>
-          </view>
-          <view class="evidence-metric">
-            <text class="evidence-metric__value">
-              {{ entry.evidence_count }}
-            </text>
-            <text>
-              文字证据
-            </text>
-          </view>
-        </view>
-        <view class="evidence-note">
-          状态表示目前的整理进度；新录音和地区确认会继续补充这个词条。
-        </view>
         <BaseButton
+          class="entry-hero__source-toggle"
+          size="small"
           variant="ghost"
-          :text="`来源与依据（${entry.evidence_count || 0}）· 整理记录`"
-          @click="openReview"
+          :text="bookSourcesOpen ? '收起依据' : '查依据'"
+          :aria-expanded="String(bookSourcesOpen)"
+          @click="bookSourcesOpen = !bookSourcesOpen"
         />
+        <view
+          v-if="bookSourcesOpen"
+          class="entry-evidence"
+        >
+          <SourceCitations
+            v-if="heroSources.length"
+            :sources="heroSources"
+            :reader-sources="readerSources"
+            :entry-id="entry.id"
+            @lookup="rememberReaderPlace"
+          />
+          <text
+            v-else-if="bookSourcesLine"
+            class="entry-hero__source-line"
+          >
+            {{ bookSourcesLine }}
+          </text>
+          <text class="status-badge">
+            {{ statusLabel(entry.status) }}
+          </text>
+          <view v-if="entry.identity_note">
+            <text class="entry-identity__label">
+              辨识说明
+            </text>
+            {{ entry.identity_note }}
+          </view>
+          <text class="entry-evidence__counts">
+            {{ entry.recording_count || 0 }} 段录音 ·
+            {{ entry.attestation_count || 0 }} 次地区确认 ·
+            {{ entry.evidence_count || 0 }} 条文字证据
+          </text>
+          <BaseButton
+            size="small"
+            variant="ghost"
+            text="查看整理记录"
+            @click="openReview"
+          />
+        </view>
       </view>
+      <EntryLexicon
+        :key="`lexicon-${entry.id}`"
+        :entry-id="entry.id"
+        :reader-sources="readerSources"
+        :shown-senses="regionalReading && !heroConcept ? visibleSenses : []"
+        :hero-concept="heroConcept"
+        :hero-sense-number="heroConcept ? entry.senses[0].sense_number : null"
+        :shown-source-ids="shownSourceIds"
+        :show-sources="bookSourcesOpen"
+        @lookup="rememberReaderPlace"
+      />
 
       <DiscussionThread
         :key="entry.id"
         :page-active="discussionActive"
+        :dialect-id="entry.usage_dialect?.id"
         target-type="entry"
         :target-id="entry.id"
         :anchor-comment-id="anchorCommentId"
@@ -297,18 +499,32 @@
         class="detail-actions"
         data-detail-section="actions"
       >
-        <view>
-          <view class="detail-section__eyebrow">
-            参与共建
-          </view>
-          <view class="detail-section__title">
-            把你听到的说法补进来
-          </view>
-          <view class="detail-section__copy">
-            收藏方便以后再找，也可以录下你所在地区的读法。
-          </view>
+        <view class="detail-section__title">
+          收藏与投稿
         </view>
         <view class="detail-actions__buttons">
+          <BaseButton
+            v-if="shareMessage?.imageUrl"
+            class="entry-hero__preview"
+            size="small"
+            variant="ghost"
+            text="看词卡"
+            @click="previewCard"
+          />
+          <BaseButton
+            v-if="qqShare"
+            class="entry-hero__share"
+            size="small"
+            variant="ghost"
+            :open-type="shareType"
+            :text="selectedSense ? '分享此义' : '分享词条'"
+          />
+          <BaseButton
+            v-if="canCorrect"
+            text="补充或纠正这个词条"
+            variant="ghost"
+            @click="correctEntry"
+          />
           <CollectionPicker :entry-id="entry.id" />
           <BaseButton
             block
@@ -335,8 +551,23 @@ import entryStatusLabel from '@/utils/entryStatusLabel';
 import { productProfile } from '@/services/productProfile';
 import { observeSharedOpen } from '@/services/shareObservation';
 import PronunciationForms from '@/components/PronunciationForms.vue';
+import AccentRecordings from '@/components/lexicon/AccentRecordings.vue';
+import ReadingHeadword from '@/components/lexicon/ReadingHeadword.vue';
+import SourceCitations from '@/components/lexicon/SourceCitations.vue';
+import {
+  accentRank, orderByAccent, preferredReadings, primaryAccent, refreshReadingAccent,
+} from '@/utils/readingPreference';
+import {
+  entryReadingOptions, groupCitations, senseConcepts,
+} from '@/components/lexicon/entryPresentation';
+import { hanCharacters, readingText, schemeSpelling } from '@/utils/pronunciationAlignment';
+import { isHinghwaDialect, readingLocation } from '@/utils/dialectTree';
+import { bookSourceLine, briefBookGloss, publicConceptNote } from '@/utils/lexiconPresentation';
+import CitySpeechExample from '@/components/CitySpeechExample.vue';
 import SenseConcepts from '@/components/SenseConcepts.vue';
 import SenseExamples from '@/components/SenseExamples.vue';
+import EntryLexicon from '@/components/lexicon/EntryLexicon.vue';
+import ReaderText from '@/components/lexicon/ReaderText.vue';
 import DiscussionThread from '@/components/DiscussionThread.vue';
 import CollectionPicker from '@/components/CollectionPicker.vue';
 import BaseButton from '@/components/BaseButton.vue';
@@ -358,21 +589,32 @@ import {
   unbookmarkEntry,
 } from '@/services/entryRecording';
 import { notify, notifySuccess } from '@/services/feedback';
+import { getLexiconReader, indexReaderItems, openConcept } from '@/services/lexicon';
 import { goRecord, openPage, ROUTES } from '@/services/navigation';
-import { CAPABILITIES, ensureCapability } from '@/services/capabilities';
+import { CAPABILITIES, ensureCapability, stationActionEnabled } from '@/services/capabilities';
 import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
 import {
   defaultContentShareMessage, entryShareMessage, qqContentShareMessage, syncContentShareMenu,
 } from '@/services/contentShare';
 import { canUseNativeMiniProgramShare, isQQMiniProgram } from '@/services/platform';
-import {
-  canUseSystemShare, hasShareTarget, sharePage, WECHAT_SHARE_IMAGE,
-} from '@/services/pageShare';
+import { hasShareTarget, WECHAT_SHARE_IMAGE } from '@/services/pageShare';
+
+function normalizedMeaning(value) {
+  return typeof value === 'string'
+    ? value.normalize('NFKC').toLowerCase().replace(/[\s，,。．.!！?？；;：:、·]/gu, '')
+    : '';
+}
 
 export default {
   components: {
+    AccentRecordings,
     SenseExamples,
+    EntryLexicon,
+    ReaderText,
     PronunciationForms,
+    ReadingHeadword,
+    SourceCitations,
+    CitySpeechExample,
     SenseConcepts,
     DiscussionThread,
     CollectionPicker,
@@ -387,10 +629,24 @@ export default {
   data() {
     return {
       id: null,
+      selectedReading: 0,
+      showReadings: false,
+      readingDetailsOpen: false,
       anchorCommentId: null,
       anchorRootId: null,
+      anchorSenseId: null,
+      senseAnchor: '',
       entry: null,
+      readerEntryId: null,
+      readerSenses: {},
+      readerSources: {},
+      readerLookupPending: false,
       recordings: [],
+      accentRecordingLoad: null,
+      accentRecordingAttempt: 0,
+      recordingsOpen: false,
+      basisRequested: false,
+      bookSourcesOpen: false,
       recordingPage: 0,
       hasMoreRecordings: false,
       recordingsLoading: false,
@@ -405,33 +661,212 @@ export default {
     };
   },
   computed: {
+    regionalReading() {
+      return productProfile.key === 'pxm'
+        || Boolean(this.entry?.pronunciation_variants?.some((row) => row.plan_version));
+    },
+    orderedVariants() {
+      if (!this.regionalReading) return this.entry?.pronunciation_variants || [];
+      return preferredReadings(this.entry, this.selectedReading, 0, this.readingAccent);
+    },
+    readingAccent: primaryAccent,
+    readingAccentLabel() { return readingLocation(this.readingAccent); },
+    canCompareAccents() {
+      return productProfile.key === 'pxm' || isHinghwaDialect(this.entry?.usage_dialect)
+        || this.orderedVariants.some(({ dialect }) => isHinghwaDialect(dialect));
+    },
+    missingAccent() {
+      return this.canCompareAccents && isHinghwaDialect(this.readingAccent)
+        && !this.orderedVariants.some(({ id, dialect }) => (
+          id === this.selectedReading || accentRank(dialect, this.readingAccent)
+        ));
+    },
+    missingAccentNotice() {
+      const region = this.heroReading && readingLocation(this.heroReading.dialect, true);
+      return region ? `${this.readingAccentLabel}暂无读音资料，这里显示${region}的读法。`
+        : `${this.readingAccentLabel}暂无读音资料。`;
+    },
+    heroReading() { return this.orderedVariants[0]; },
+    pronunciationHeading() {
+      if (!this.regionalReading) return '各地读音';
+      const regions = new Set(this.orderedVariants.map(({ dialect }) => (
+        readingLocation(dialect || this.entry.usage_dialect, true)
+      )).filter(Boolean));
+      return regions.size > 1 ? '各地读音' : '读音';
+    },
+    compactReading() {
+      if (!this.regionalReading || this.entry.planView === false
+        || this.orderedVariants.length !== 1) return false;
+      const spelling = schemeSpelling(this.heroReading.plan_romanization);
+      const characters = hanCharacters(entryTitle(this.entry));
+      return spelling.complete
+        && (!characters.length || spelling.text.split(' ').length === characters.length);
+    },
+    connectedIpa() {
+      return this.heroReading?.ipa_context === 'connected' ? readingText(this.heroReading.ipa) : '';
+    },
+    recordingAccent() {
+      if (!this.canCompareAccents) return null;
+      const requested = this.selectedReading && this.heroReading?.dialect;
+      if (isHinghwaDialect(requested)) return requested;
+      return isHinghwaDialect(this.readingAccent) ? this.readingAccent : null;
+    },
+    recordingAccentLabel() { return readingLocation(this.recordingAccent); },
+    scopedRecordingDialect() {
+      return this.hasMoreRecordings ? this.recordingAccent?.id || null : null;
+    },
+    availableRecordings() {
+      const scoped = this.accentRecordingLoad?.rows || [];
+      const existing = new Set(this.recordings.map(({ id }) => id));
+      return [...this.recordings, ...scoped.filter(({ id }) => !existing.has(id))];
+    },
+    displayedRecordings() {
+      return orderByAccent(
+        this.availableRecordings,
+        this.recordingAccent,
+        (row) => row.usage_dialect,
+      );
+    },
+    heroRecordings() {
+      if (!this.regionalReading) return [];
+      const place = this.heroReading?.dialect || this.recordingAccent || this.entry?.usage_dialect;
+      if (!place) return [];
+      return this.displayedRecordings.filter((row) => row.visibility && row.status === 'published'
+        && accentRank(row.usage_dialect, place) === 3);
+    },
+    heroRecordingLabel() {
+      return readingLocation(this.heroRecordings[0]?.usage_dialect, true);
+    },
+    readingOptions() {
+      if (!this.regionalReading || !this.orderedVariants.length) return [];
+      return entryReadingOptions(this.orderedVariants, this.entry.usage_dialect);
+    },
+    canChooseReading() { return this.readingOptions.length > 1; },
+    readingToggleLabel() {
+      if (this.showReadings) return '收起读音';
+      return '换个读音';
+    },
+    detailTitle() {
+      return this.selectedSense && this.canPickSense
+        ? `${entryTitle(this.entry)} · 第 ${this.selectedSense.sense_number} 义` : '词条详情';
+    },
+    heroSummary() {
+      if (this.selectedSense) {
+        return briefBookGloss(this.selectedSense.gloss, this.entry.book_sources);
+      }
+      if (!this.regionalReading) return '';
+      const summary = briefBookGloss(this.entry?.summary, this.entry?.book_sources);
+      if (summary) return summary;
+      const senses = this.entry?.senses || [];
+      if (senses.length !== 1) return '';
+      return this.readerSenses[senses[0].id]?.gloss?.text || senses[0].gloss || '';
+    },
+    singleRegionalSense() {
+      return this.regionalReading && this.entry?.senses?.length === 1;
+    },
+    heroTokens() {
+      if (this.selectedSense) {
+        const current = this.readerSenses[this.selectedSense.id]?.gloss;
+        return current?.text === this.heroSummary ? current.tokens : [];
+      }
+      if (!this.singleRegionalSense) return [];
+      const gloss = this.readerSenses[this.entry.senses[0].id]?.gloss;
+      return gloss?.text === this.heroSummary ? gloss.tokens : [];
+    },
+    heroConcept() {
+      if (!this.singleRegionalSense || !this.heroSummary) return null;
+      const links = senseConcepts(this.entry.senses[0].concepts, this.entry.book_sources);
+      if (links?.length !== 1 || links[0].relation_type !== 'exact') return null;
+      const [link] = links;
+      if (!link.id || normalizedMeaning(link.label) !== normalizedMeaning(this.heroSummary)) {
+        return null;
+      }
+      return !publicConceptNote(link.note) ? link : null;
+    },
+    heroSources() {
+      return groupCitations(this.entry?.senses || [], this.senseSources);
+    },
+    shownSourceIds() {
+      return this.heroSources.map((source) => source.id);
+    },
+    visibleSenses() {
+      const senses = this.entry?.senses || [];
+      if (senses.length > 1 || !this.regionalReading || !this.heroSummary) return senses;
+      return senses.filter((sense) => {
+        if (!this.isRepeatedHeroSense(sense)) return true;
+        return Boolean(sense.usage_note || this.readerExamples(sense).length
+          || (sense.concepts?.length && !this.heroConcept));
+      });
+    },
+    bookSourcesLine() { return bookSourceLine(this.entry?.book_sources); },
+    showWritings() {
+      const forms = this.entry?.writings || [];
+      const only = forms[0]?.writing;
+      return forms.length && (!this.regionalReading || forms.length > 1
+        || only?.text !== this.entry?.display_writing || only?.form_type !== 'uncertain');
+    },
+    canCorrect() {
+      return productProfile.key === 'pxm' && stationActionEnabled('correction');
+    },
     pinyinToolEnabled() {
       return productProfile.enabled_tools.includes('pinyin');
     },
     shareType() {
       return canUseNativeMiniProgramShare() ? 'share' : '';
     },
-    canSystemShare: canUseSystemShare,
+    selectedSense() {
+      return this.entry?.senses?.find((item) => (
+        item.id === this.anchorSenseId && item.status === 'reviewed'
+      ));
+    },
+    canPickSense() {
+      return this.shareMessage && this.visibleSenses.length > 1
+        && this.visibleSenses.some((item) => item.status === 'reviewed');
+    },
+    qqShare() { return Boolean(isQQMiniProgram() && this.shareMessage); },
     shareMessage() {
       if (!hasShareTarget() || this.loading || this.errorMessage) return null;
-      return entryShareMessage(this.entry);
+      const current = this.regionalReading ? this.heroReading : null;
+      const basis = this.bookSourcesOpen && Boolean(this.bookSourcesLine);
+      const reading = this.selectedReading || current?.id;
+      const message = entryShareMessage(
+        this.entry,
+        reading,
+        basis,
+        this.selectedSense?.id,
+      );
+      return message;
     },
   },
   watch: {
+    scopedRecordingDialect(id) {
+      this.loadAccentRecordings(id);
+    },
     shareMessage(message) {
       syncContentShareMenu(this, Boolean(message));
     },
   },
   onLoad(options = {}) {
     this.id = Number(options.id) || null;
+    this.basisRequested = options.basis === '1';
+    this.bookSourcesOpen = this.basisRequested;
+    if (/^[1-9][0-9]*$/.test(options.reading || '')) this.selectedReading = Number(options.reading);
     this.anchorCommentId = Number(options.comment) || null;
     this.anchorRootId = Number(options.root) || this.anchorCommentId;
+    const senseId = Number(options.sense);
+    if (Number.isSafeInteger(senseId) && senseId > 0) this.anchorSenseId = senseId;
     this.load();
   },
   onShow() {
+    refreshReadingAccent();
     this.discussionActive = true;
     this.unsubscribeBookmarks?.();
     this.unsubscribeBookmarks = subscribeEntryBookmarks(this.bookmarksChanged);
+    if (this.readerLookupPending) {
+      this.readerLookupPending = false;
+      syncContentShareMenu(this, Boolean(this.shareMessage));
+      return;
+    }
     syncContentShareMenu(this, false);
     // 先完成页面激活，再刷新详情，避免提前卸载 Uni H5 的尺寸监听节点。
     if (this.id && this.entry) this.$nextTick(this.load);
@@ -441,18 +876,20 @@ export default {
     this.unsubscribeBookmarks?.();
     this.stopRecordingPlayback();
     this.loadVersion += 1;
+    this.accentRecordingLoad = null;
+    this.readerEntryId = null;
   },
   // #ifdef MP-WEIXIN || MP-QQ
   onShareAppMessage() {
     if (isQQMiniProgram()) return qqContentShareMessage(this.shareMessage, 'entry');
     const { title, path } = this.shareMessage || defaultContentShareMessage();
-    return { title, path, imageUrl: WECHAT_SHARE_IMAGE };
+    return { title, path, imageUrl: this.shareMessage?.imageUrl || WECHAT_SHARE_IMAGE };
   },
   // #endif
   // #ifdef MP-WEIXIN
   onShareTimeline() {
     const { title, query = 'id=' } = this.shareMessage || defaultContentShareMessage();
-    return { title, query, imageUrl: WECHAT_SHARE_IMAGE };
+    return { title, query, imageUrl: this.shareMessage?.imageUrl || WECHAT_SHARE_IMAGE };
   },
   // #endif
   onHide() {
@@ -461,16 +898,94 @@ export default {
     this.stopRecordingPlayback();
   },
   methods: {
+    openAccents() {
+      const shown = this.missingAccent ? this.readingAccent : this.heroReading?.dialect;
+      openPage(ROUTES.accents, { left: shown?.qualified_code });
+    },
+    toggleRecordingList() {
+      if (this.recordingsOpen) this.stopRecordingPlayback();
+      this.recordingsOpen = !this.recordingsOpen;
+    },
+    variantLocation: readingLocation,
+    senseConcepts,
+    chooseReading(id) {
+      if (!this.readingOptions.some((option) => option.id === id)) return;
+      this.stopRecordingPlayback();
+      this.selectedReading = id;
+      this.showReadings = false;
+      this.recordingsOpen = false;
+    },
+    compareConcept() {
+      if (!this.heroConcept) return;
+      this.rememberReaderPlace();
+      openConcept(this.heroConcept.id, this.heroConcept.code);
+    },
+    correctEntry() {
+      openPage(ROUTES.heritage, { entry_id: this.entry.id, section: 'correct' });
+    },
     stopRecordingPlayback() {
-      [this.$refs.recordingCards].flat().forEach((card) => {
-        card?.stopPlayback();
-      });
+      [this.$refs.heroPlayer, this.$refs.regionalPlayers, this.$refs.recordingCards]
+        .flat().forEach((player) => {
+          player?.stopPlayback?.();
+        });
+    },
+    hasAccentRecording(variant) {
+      const place = variant.dialect?.id;
+      return (this.recordingsLoading && !this.recordingPage)
+        || this.availableRecordings.some((recording) => recording.usage_dialect?.id === place
+          && recording.visibility && recording.status === 'published');
     },
     entryTitle,
-    shareEntry() {
-      // #ifdef H5 || APP-PLUS
-      return sharePage(this.shareMessage, '词条链接已复制');
-      // #endif
+    readerExamples(sense) {
+      const examples = this.readerSenses[sense.id]?.examples ?? sense.examples;
+      return Array.isArray(examples) ? examples : [];
+    },
+    canFoldExampleSources(sense) {
+      if (!this.heroSources.length) return false;
+      return this.readerExamples(sense).every((example) => (
+        example?.source?.id && this.heroSources.some((item) => (
+          item.id === example.source.id && this.readerSources[item.id]?.original_text
+        ))
+      ));
+    },
+    isRepeatedHeroSense(sense) {
+      const gloss = this.readerSenses[sense.id]?.gloss?.text || sense.gloss;
+      const summary = normalizedMeaning(this.heroSummary);
+      return Boolean(summary && normalizedMeaning(gloss) === summary);
+    },
+    showSenseGloss(sense) {
+      return !this.singleRegionalSense || !this.heroSummary || !this.isRepeatedHeroSense(sense);
+    },
+    senseSources(sense) {
+      const sources = this.readerSenses[sense.id]?.sources || sense.sources;
+      return Array.isArray(sources) ? sources : [];
+    },
+    rememberReaderPlace() {
+      this.readerLookupPending = true;
+    },
+    async loadReader(entryId, page = 1) {
+      if (page === 1) {
+        if (this.readerEntryId === entryId) return;
+        this.readerEntryId = entryId;
+        this.readerSenses = {};
+        this.readerSources = {};
+      }
+      try {
+        const reader = await getLexiconReader({ entry_id: entryId, page });
+        if (this.readerEntryId !== entryId || this.id !== entryId) return;
+        this.readerSenses = { ...this.readerSenses, ...indexReaderItems(reader.senses) };
+        this.readerSources = { ...this.readerSources, ...indexReaderItems(reader.sources) };
+        if (reader.next) this.loadReader(entryId, page + 1);
+      } catch {
+        if (page === 1 && this.readerEntryId === entryId) this.readerEntryId = null;
+      }
+    },
+    pickSense(id) {
+      this.anchorSenseId = this.anchorSenseId === id ? null : id;
+    },
+    previewCard() {
+      const current = this.shareMessage?.imageUrl;
+      if (current) uni.previewImage({ current, urls: [current] });
     },
     openReview() {
       openPage(ROUTES.entryReview, { entry_id: this.id });
@@ -494,18 +1009,21 @@ export default {
       }
       this.loadVersion += 1;
       const version = this.loadVersion;
+      this.readingDetailsOpen = false;
       this.loading = true;
       this.errorMessage = '';
       this.recordings = [];
+      this.accentRecordingLoad = null;
       this.recordingPage = 0;
       this.recordingsLoading = false;
       this.recordingsError = '';
       this.hasMoreRecordings = false;
       const recordings = this.loadRecordings(1);
       try {
-        const entry = await getEntry(this.id);
+        const entry = await getEntry(this.id, { include_writing_index: 1 });
         if (version !== this.loadVersion) return;
         this.entry = entry;
+        if (entry.senses?.length || entry.evidence_count) this.loadReader(entry.id);
         observeSharedOpen(entryShareMessage(entry)?.path);
         await this.resumeBookmark();
       } catch (error) {
@@ -515,11 +1033,44 @@ export default {
       } finally {
         if (version === this.loadVersion) this.loading = false;
       }
+      if (this.basisRequested && version === this.loadVersion && !this.errorMessage) {
+        this.basisRequested = false;
+        this.$nextTick(() => { this.senseAnchor = 'entry-evidence'; });
+      }
       await recordings;
+      // A resolved meaning is already shown under the headword. Keep the
+      // writing and accent visible when a recipient opens a shared link.
+      if (version === this.loadVersion && !this.senseAnchor && !this.errorMessage
+        && !this.selectedSense && this.visibleSenses.some((s) => s.id === this.anchorSenseId)) {
+        this.senseAnchor = `entry-sense-${this.anchorSenseId}`;
+      }
     },
     loadMoreRecordings() {
       if (this.loading || !this.hasMoreRecordings) return undefined;
       return this.loadRecordings(this.recordingPage + 1);
+    },
+    async loadAccentRecordings(dialectId) {
+      this.accentRecordingLoad = null;
+      if (!dialectId || !this.id) return;
+      this.accentRecordingAttempt += 1;
+      const attempt = this.accentRecordingAttempt;
+      this.accentRecordingLoad = { attempt, pending: true, rows: [] };
+      try {
+        const response = await listRecordings({
+          entry_id: this.id,
+          dialect_id: dialectId,
+          dialect_scope: 'subtree',
+          page: 1,
+          page_size: 50,
+        });
+        if (this.accentRecordingLoad?.attempt === attempt) {
+          this.accentRecordingLoad.rows = pageResults(response);
+        }
+      } catch {
+        // The ordinary recording list remains available when the scoped lookup fails.
+      } finally {
+        if (this.accentRecordingLoad?.attempt === attempt) this.accentRecordingLoad.pending = false;
+      }
     },
     async loadRecordings(page) {
       if (this.recordingsLoading) return;
@@ -647,7 +1198,128 @@ export default {
 
 .entry-detail {
   overflow-wrap: anywhere;
+  width: 100%;
+  max-width: 46rem;
+  margin-inline: auto;
 }
+
+.reading-brief {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.reading-brief__form {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.reading-brief__label {
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-sm);
+}
+
+.entry-detail__first-recording {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text-secondary-color);
+}
+.entry-detail--regional {
+  gap: var(--space-3);
+}
+.entry-detail--regional .entry-hero {
+  padding: var(--space-4);
+  border-inline-start: 4px solid var(--accent-color);
+}
+.entry-detail--regional .entry-hero__summary {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  font-size: var(--font-size-base);
+}
+.entry-detail--regional .entry-hero__meaning {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.entry-detail--regional .entry-hero__gloss {
+  color: var(--text-color);
+  font-size: var(--font-size-lg);
+  font-weight: 700;
+  line-height: 1.5;
+}
+.entry-detail--regional .entry-hero__tools {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.entry-detail--regional .entry-hero__tools :deep(.base-button) {
+  margin: 0;
+  --td-button-border-width: 0px;
+  --td-button-primary-outline-border-color: transparent;
+  --td-button-primary-outline-active-border-color: transparent;
+  --td-button-border-radius: var(--radius-sm);
+  padding-inline: 6px;
+  font-size: 14px;
+  min-height: 36px;
+  background: transparent;
+}
+.entry-detail--regional .entry-hero__tools :deep(.entry-hero__compare) {
+  margin-right: auto;
+}
+.entry-hero__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.entry-hero__options :deep(.base-button) {
+  margin: 0;
+  height: auto;
+  min-height: 38px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: 6px;
+}
+.entry-detail--regional .sense-row--single {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+.sense-row--single :deep(.sense-examples) {
+  margin-top: 0;
+}
+.sense-row--single :deep(.sense-examples__item) {
+  border-inline-start-color: var(--accent-color);
+}
+.entry-hero__source-line {
+  padding: var(--space-2);
+  border-inline-start: 2px solid var(--border-color);
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-sm);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.entry-detail--regional .entry-hero__share { margin-top: 0; }
+.entry-detail--regional .meaning-block:first-child,
+.entry-detail--regional .writing-block:first-child {
+  border: none;
+  padding-top: 0;
+  margin-top: 0;
+}
+.entry-detail--regional .detail-section--recordings { padding-block: 12px; }
+.entry-detail--regional .entry-hero { order: -2; }
+.entry-detail--regional .detail-section--senses { order: -1; }
 
 /* #ifdef H5 */
 .recording-list {
@@ -669,25 +1341,19 @@ export default {
   border-color: transparent;
 }
 
-.detail-section__heading,
-.evidence-heading {
+.detail-section__heading {
   display: flex;
   justify-content: space-between;
   gap: 16rpx;
   flex-wrap: wrap;
 }
 
-.detail-section__copy,
-.sense-row__note,
-.sense-row__concepts,
-.pronunciation-row__ipa,
-.evidence-note {
+.sense-row__note {
   color: var(--muted-color);
   font-size: 22rpx;
 }
 
 .entry-hero__eyebrow,
-.detail-section__eyebrow,
 .detail-section__label {
   color: var(--accent-color);
   font-size: 21rpx;
@@ -697,7 +1363,7 @@ export default {
 
 .entry-hero__title {
   margin-top: 12rpx;
-  font-family: STSong, SimSun, serif;
+  font-family: 'Box Rare Han', STSong, SimSun, serif;
   font-size: 54rpx;
   font-weight: 900;
   overflow-wrap: anywhere;
@@ -721,18 +1387,9 @@ export default {
   border-top: 1rpx solid var(--border-color);
 }
 
-.needs-audio {
-  margin-top: 20rpx;
-  padding: 20rpx;
-  border-radius: var(--radius-md);
-  background: var(--surface-subtle-color);
-  color: var(--text-secondary-color);
-  line-height: 1.6;
-}
-
 .detail-section__title {
   margin-top: 6rpx;
-  font-family: STSong, SimSun, serif;
+  font-family: 'Box Rare Han', STSong, SimSun, serif;
   font-size: var(--font-size-lg);
   font-weight: 800;
 }
@@ -750,10 +1407,28 @@ export default {
   border-top: 1rpx solid var(--border-color);
 }
 
+.sense-pick-note {
+  margin-inline-start: var(--space-2);
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+}
+.sense-row__choice {
+  flex: 0 0 auto;
+  margin: 0;
+  align-self: flex-start;
+}
 .sense-row__number {
   flex: 0 0 auto;
   color: var(--accent-color);
   font-weight: 900;
+}
+
+.sense-row--highlight {
+  padding: 16rpx;
+  border: 1rpx solid var(--accent-color);
+  border-radius: var(--radius-md);
+  background: var(--accent-subtle-color);
 }
 
 .sense-row__gloss {
@@ -784,10 +1459,22 @@ export default {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
 }
+.pronunciation-row__forms,
+.pronunciation-row__dialect {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.pronunciation-row__forms > .pronunciation-forms {
+  width: 100%;
+}
+.pronunciation-row__status {
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-sm);
+}
 
-.detail-section__pending,
-.entry-identity,
-.evidence-note {
+.detail-section__pending {
   margin-top: 22rpx;
   padding: 20rpx;
   border-radius: var(--radius-md);
@@ -796,7 +1483,6 @@ export default {
   line-height: 1.6;
 }
 
-.recording-count,
 .status-badge {
   align-self: flex-start;
   padding: 7rpx 14rpx;
@@ -816,56 +1502,22 @@ export default {
   background: var(--surface-subtle-color);
 }
 
-.evidence-heading {
-  align-items: flex-start;
-}
-
-.entry-identity {
-  display: grid;
-  gap: 8rpx;
-}
-
 .entry-identity__label {
   color: var(--accent-color);
   font-size: 22rpx;
   font-weight: 800;
 }
 
-.evidence-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12rpx;
-  margin-top: 22rpx;
-}
-
-.evidence-metric {
-  display: grid;
-  justify-items: center;
-  gap: 4rpx;
-  padding: 18rpx 8rpx;
-  border-radius: var(--radius-md);
-  background: var(--surface-subtle-color);
-  color: var(--muted-color);
-  font-size: 20rpx;
-  text-align: center;
-}
-
-.evidence-metric__value {
-  color: var(--text-color);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: var(--font-size-lg);
-  font-weight: 800;
-}
-
 .detail-actions {
   display: grid;
   gap: 24rpx;
-  border-color: var(--accent-color);
+  border-color: var(--border-color);
 }
 
 .detail-actions__buttons {
   display: grid;
   gap: 14rpx;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
 }
 .sense-row > view,
 .pronunciation-row > view,
@@ -873,4 +1525,20 @@ export default {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+@media (max-width: 560px) {
+  .pronunciation-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.detail-section--evidence { padding-block: 8px; }
+.entry-evidence {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding-block: 10px;
+}
+.entry-evidence__counts { color: var(--text-secondary-color); font-size: 14px; }
+.entry-detail--regional .entry-hero { background: var(--surface-color); }
+.entry-hero :deep(.accent-recordings--inline) { justify-self: start; }
+.detail-section--evidence .base-button { margin: 0; }
 </style>

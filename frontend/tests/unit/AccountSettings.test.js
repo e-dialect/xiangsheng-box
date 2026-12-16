@@ -139,7 +139,7 @@ import request from '@/utils/request';
 import confirmDialog from '@/components/ConfirmDialog';
 
 const accountProfile = {
-  id: 7, nickname: '采集者', username: 'collector', telephone: '13900000001',
+  id: 7, nickname: '采集者', username: 'collector', telephone: '13' + '1'.repeat(9),
 };
 const app = {
   globalData: {
@@ -648,7 +648,7 @@ describe('mine page logout', () => {
 
   it('shows the actual username, recovery email, password state and WeChat status', async () => {
     getUserInfo.mockResolvedValueOnce({
-      user: { id: 7, username: 'wx_collector', email: 'c@example.com', has_password: false, wechat: true },
+      user: { id: 7, username: 'wx_collector', email: 'c@example.invalid', has_password: false, wechat: true },
       contribution: {},
     });
     const wrapper = mountForm(MePage);
@@ -656,12 +656,38 @@ describe('mine page logout', () => {
     const settings = wrapper.get('.account-settings');
     const cells = settings.findAllComponents({ name: 'TCell' });
     expect(cells.find((cell) => cell.props('title') === '登录用户名').props('description')).toBe('wx_collector');
-    expect(cells.find((cell) => cell.props('title') === '邮箱').props('description')).toContain('c@example.com');
+    expect(cells.find((cell) => cell.props('title') === '邮箱').props('description')).toContain('c@example.invalid');
     expect(settings.text()).toContain('设置密码');
     expect(settings.text()).toContain('已绑定');
     await wrapper.setData({ hasPassword: true, wechatBound: false });
     expect(settings.text()).toContain('修改密码');
     expect(settings.text()).toContain('未绑定，可在微信小程序中绑定');
+  });
+
+  it('offers original accounts an optional dialect without exposing the internal login name', async () => {
+    const username = `preview_wx_${'a'.repeat(32)}`;
+    getUserInfo.mockResolvedValueOnce({
+      user: { id: 7, username, original_account: true, has_password: false },
+      contribution: {},
+    });
+    uni.navigateTo = vi.fn();
+    const wrapper = mountForm(MePage);
+    await flushPromises();
+    expect(wrapper.text()).toContain('兴化语记原账号');
+    const settings = wrapper.get('.account-settings');
+    expect(settings.findAllComponents({ name: 'TCell' })
+      .find((cell) => cell.props('title') === '兴化语记原账号').props('description'))
+      .toBe('原账号密码请在正式站管理');
+    expect(wrapper.text()).not.toContain(username);
+    expect(wrapper.text()).not.toContain('设置密码');
+    const choose = wrapper.findAllComponents({ name: 'BaseButton' })
+      .find((button) => button.props('text') === '选填主方言');
+    choose.vm.$emit('click');
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/users/settings/information?choose_dialect=1' });
+    await wrapper.setData({ primaryDialect: { id: 3, name: '四川话' }, hasPassword: true });
+    expect(wrapper.text()).toContain('四川话');
+    expect(wrapper.text()).toContain('修改本站密码');
+    expect(wrapper.text()).not.toContain('选填主方言');
   });
 
   it('asks before binding WeChat when mini-program auth is available', async () => {
@@ -696,7 +722,7 @@ describe('mine page logout', () => {
         id: 7,
         nickname: '采集者',
         username: 'collector',
-        email: 'c@example.com',
+        email: 'c@example.invalid',
         wechat: true,
       },
       contribution: { recordings_total: 0, senses_total: 0, entries_total: 0 },

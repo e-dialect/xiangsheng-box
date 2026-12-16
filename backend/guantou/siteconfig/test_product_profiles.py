@@ -10,8 +10,8 @@ from .models import ProductProfile, ProductProfileRevision, SiteSettings
 from .product_profiles import publish_revision
 
 URL = "/site-settings/product-profile"
-BOX = "https://box.test.edialect.top"
-PXM = "https://pxm.test.edialect.top"
+BOX = "https://box.test.example.invalid"
+PXM = "https://pxm.test.example.invalid"
 
 
 @override_settings(BOX_PRODUCT_PROFILE_ORIGINS=None)
@@ -20,14 +20,14 @@ class ProductProfileTests(TestCase):
         return self.client.get(URL, HTTP_ORIGIN=origin, **kwargs).json()
 
     def test_exact_origins_helper_matches_both_known_hosts(self):
-        response = self.client.get(URL, secure=True, HTTP_HOST="box.test.edialect.top")
+        response = self.client.get(URL, secure=True, HTTP_HOST="box.test.example.invalid")
         self.assertEqual(response.json()["profile"]["name"], "乡声集盒内测版")
         self.assertEqual(response.json()["profile"]["default_dialect"], "")
         self.assertIn("no-store", response.headers["Cache-Control"])
         self.assertIn("Origin", response.headers["Vary"])
-        pxm = self.read(PXM, HTTP_HOST="api.test.edialect.top")
-        self.assertEqual(pxm["profile"]["name"], "兴化语记 2.0 内测版")
-        self.assertEqual(pxm["profile"]["credit"], "powered by 乡声集盒")
+        pxm = self.read(PXM, HTTP_HOST="api.test.example.invalid")
+        self.assertEqual(pxm["profile"]["name"], "兴化语记")
+        self.assertEqual(pxm["profile"]["credit"], "由乡声集盒提供技术支持")
         self.assertEqual(pxm["profile"]["default_dialect"], "闽.莆仙")
         self.assertEqual(
             pxm["switch_targets"],
@@ -40,7 +40,7 @@ class ProductProfileTests(TestCase):
             f"{URL}?profile=pxm",
             secure=True,
             HTTP_HOST="preview.example.test",
-            HTTP_X_FORWARDED_HOST="pxm.test.edialect.top",
+            HTTP_X_FORWARDED_HOST="pxm.test.example.invalid",
         )
         self.assertEqual(response.json()["profile"]["key"], "general")
         self.assertEqual(response.json()["switch_targets"], [])
@@ -53,15 +53,15 @@ class ProductProfileTests(TestCase):
     def test_wechat_binding_and_neutral_third_station(self):
         third = ProductProfile.objects.create(key="sample")
         draft = ProductProfileRevision.objects.create(profile=third, name="第三站")
-        origins = {BOX: "box", PXM: "pxm", "https://sample.test.edialect.top": "sample"}
+        origins = {BOX: "box", PXM: "pxm", "https://sample.test.example.invalid": "sample"}
         with override_settings(BOX_PRODUCT_PROFILE_ORIGINS=origins):
             self.assertEqual(
-                self.read("https://sample.test.edialect.top")["profile"]["key"],
+                self.read("https://sample.test.example.invalid")["profile"]["key"],
                 "general",
             )
             self.assertTrue(publish_revision(draft))
             self.assertEqual(
-                self.read("https://sample.test.edialect.top")["profile"]["name"],
+                self.read("https://sample.test.example.invalid")["profile"]["name"],
                 "第三站",
             )
             self.assertEqual(len(self.read(PXM)["switch_targets"]), 2)

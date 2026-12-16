@@ -32,11 +32,6 @@ const secondCircle = { ...circle, id: 665, name: '莆仙分页保留圈' };
       unexpectedRequests.push(route.request().url());
       await route.abort();
     });
-    // Uni H5 production builds inject this unrelated SDK; keep it local and inert.
-    await page.route('https://cn-shanghai-aliyun-cloudauth.oss-cn-shanghai.aliyuncs.com/web_sdk_js/jsvm_all.js', (route) => route.fulfill({
-      contentType: 'application/javascript',
-      body: '/* CloudAuth is not used by the circle membership fixture. */',
-    }));
     await installVisualFixture(page, { persona: 'member', theme });
     await page.route(/\/circles\/(?:\?.*)?$/, async (route) => {
       const params = new URL(route.request().url()).searchParams;
@@ -69,56 +64,65 @@ const secondCircle = { ...circle, id: 665, name: '莆仙分页保留圈' };
 
     await openVisualRoute(page, '/pages/circles/index', { persona: 'member' });
     const directory = page.locator('.page-shell:visible');
-    const search = directory.getByRole('textbox');
+    const search = directory.getByRole('searchbox', { name: '搜索地区或方言' });
     await search.fill('莆仙');
     await directory.getByRole('button', { name: '搜索', exact: true }).click();
+    await expect(directory.getByText('搜索结果', { exact: true })).toBeVisible();
     await directory.getByRole('button', { name: '查看更多地区' }).click();
     await expect(directory.locator('.circle-card')).toHaveCount(2);
     expect(listQueries.slice(-2)).toEqual([
       { search: '莆仙', page: '1' }, { search: '莆仙', page: '2' },
     ]);
     const requestsBeforeReturn = listQueries.length;
-    const card = directory.locator('.circle-card').filter({ hasText: circle.name });
+    const card = directory.getByRole('button', { name: `查看圈子：${circle.name}`, exact: true });
     const assertDirectory = async (joined) => {
       await expect(page).toHaveURL(/\/pages\/circles\/index$/);
       await expect(search).toHaveValue('莆仙');
       await expect(directory.locator('.circle-card')).toHaveCount(2);
       await expect(card).toContainText(`${joined ? 4 : 3} 位成员`);
-      await expect(card.getByRole('button', { name: joined ? '退出圈子' : '加入圈子', exact: true })).toBeVisible();
+      await expect(card).toBeVisible();
       await expect(card.locator('.circle-card__membership')).toHaveCount(joined ? 1 : 0);
       expect(listQueries).toHaveLength(requestsBeforeReturn);
     };
-    const returnToDirectory = () => page.getByRole('button', { name: '返回', exact: true }).click();
+    const currentPage = page.locator('.page-shell:visible').last();
+    const openMembers = async (joined) => {
+      await card.click();
+      await currentPage.getByRole('button', { name: joined ? '成员设置' : '成员与加入' }).click();
+      await expect(page).toHaveURL(/view=membership/);
+    };
+    const backToDirectory = async (joined) => {
+      await currentPage.getByRole('button', { name: '返回', exact: true }).click();
+      await expect(page).not.toHaveURL(/view=membership/);
+      await expect(currentPage.getByRole('button', { name: joined ? '成员设置' : '成员与加入' })).toBeVisible();
+      await expect(currentPage.locator('.circle-hero__stats')).toContainText(`${joined ? 4 : 3} 位成员`);
+      await currentPage.getByRole('button', { name: '返回', exact: true }).click();
+      await assertDirectory(joined);
+    };
+    const changeMembership = async (join) => {
+      await openMembers(!join);
+      await currentPage.getByRole('button', { name: join ? '加入这个圈子' : '退出这个圈子' }).click();
+      await expect(currentPage.locator('.circle-hero__stats')).toContainText(`${join ? 4 : 3} 位成员`);
+      await backToDirectory(join);
+    };
 
-    await card.getByRole('button', { name: '查看圈子' }).click();
-    await page.getByRole('button', { name: '加入这个圈子' }).click();
-    await expect(page.locator('.circle-hero__stats')).toContainText('4 位成员');
-    await returnToDirectory();
-    await assertDirectory(true);
+    await changeMembership(true);
     await card.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`joined-return-${theme}.png`) });
 
-    // The directory action must DELETE, never repeat POST against stale membership.
-    await card.getByRole('button', { name: '退出圈子', exact: true }).click();
-    await assertDirectory(false);
+    // Reopening the directory card must lead to DELETE, not a second POST.
+    await changeMembership(false);
     expect(mutations).toEqual(['POST', 'DELETE']);
-    await card.getByRole('button', { name: '加入圈子', exact: true }).click();
-    await assertDirectory(true);
-    await card.getByRole('button', { name: '查看圈子' }).click();
-    await page.getByRole('button', { name: '退出这个圈子' }).click();
-    await expect(page.locator('.circle-hero__stats')).toContainText('3 位成员');
-    await returnToDirectory();
-    await assertDirectory(false);
+    await changeMembership(true);
+    await changeMembership(false);
     await card.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`left-return-${theme}.png`) });
 
     failNext = true;
-    await card.getByRole('button', { name: '查看圈子' }).click();
+    await openMembers(false);
     await page.getByRole('button', { name: '加入这个圈子' }).click();
     await expect(page.getByText('测试操作失败，请重试', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '加入这个圈子' })).toBeEnabled();
-    await returnToDirectory();
-    await assertDirectory(false);
+    await backToDirectory(false);
     expect(mutations).toEqual(['POST', 'DELETE', 'POST', 'DELETE', 'POST']);
     expect(pageErrors).toEqual([]);
     expect(unexpectedRequests).toEqual([]);

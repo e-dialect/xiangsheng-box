@@ -1,32 +1,11 @@
 <template>
   <PageShell
-    :title="mine ? '我的集盒' : '主题集盒'"
+    :title="pageTitle"
     :refreshable="!mine"
     :refreshing="refreshing"
     @refresh="refresh"
   >
     <view class="box-stack">
-      <view class="box-cover">
-        <text class="box-kicker">
-          乡声集盒 · 一盒一段风土
-        </text><text class="box-title">
-          把散落的乡音，收在一起
-        </text>
-        <text class="box-note">
-          从一个词出发，听见不同地方的说法。
-        </text>
-        <view class="box-actions">
-          <BaseButton
-            :variant="mine ? 'ghost' : 'primary'"
-            text="逛集盒"
-            @click="switchMode(false)"
-          /><BaseButton
-            :variant="mine ? 'primary' : 'ghost'"
-            text="我的集盒"
-            @click="switchMode(true)"
-          />
-        </view>
-      </view>
       <view
         v-if="!mine"
         class="box-panel box-search"
@@ -34,7 +13,8 @@
         <BaseField
           :model-value="searchInput"
           name="collection-search"
-          label="找主题集盒"
+          aria-role="searchbox"
+          aria-label="找主题集盒"
           placeholder="例如：拜年、称呼"
           confirm-type="search"
           clearable
@@ -42,12 +22,37 @@
           @confirm="searchCollections"
         />
         <BaseButton
-          text="查找集盒"
+          text="查找"
           @click="searchCollections"
         />
       </view>
+      <view
+        v-if="!creating"
+        class="box-actions box-list-actions"
+      >
+        <BaseButton
+          v-if="mine"
+          size="small"
+          text="创建集盒"
+          @click="openMode(true, 'create')"
+        />
+        <BaseButton
+          v-else
+          size="small"
+          variant="ghost"
+          text="我的集盒"
+          @click="openMode(true)"
+        />
+        <BaseButton
+          v-if="isHinghwa && !mine"
+          size="small"
+          variant="ghost"
+          text="官方集盒"
+          @click="openLexiconTopics()"
+        />
+      </view>
       <BaseForm
-        v-if="mine"
+        v-if="creating"
         ref="form"
         class="box-panel"
         :data="form"
@@ -65,65 +70,79 @@
           @click="create"
         />
       </BaseForm>
-      <text
-        v-if="refreshError"
-        class="box-note"
-        role="status"
-        aria-live="polite"
-      >
-        {{ refreshError }}
-      </text>
-      <BaseLoading
-        v-if="loading && !boxes.length"
-        text="正在打开集盒…"
-      />
-      <EmptyState
-        v-else-if="error"
-        :title="error"
-        action-text="重试"
-        @action="load"
-      />
-      <template v-else>
-        <EmptyState
-          v-if="!boxes.length"
-          :title="emptyTitle"
-          :action-text="!mine && searchTerm ? '查看全部集盒' : ''"
-          @action="clearSearch"
-        />
-        <view
-          v-for="box in boxes"
-          :key="box.id"
-          class="box-panel"
-        >
-          <text class="box-kicker">
-            {{ box.is_public ? '公开集盒' : '私人珍藏' }}
-          </text>
-          <text class="box-heading">
-            {{ box.title }}
-          </text><text class="box-note">
-            {{ box.description || '等待你收进第一段乡音' }}
-          </text>
-          <BaseButton
-            variant="ghost"
-            text="打开盒子"
-            @click="goCollectionDetail(box.id)"
-          />
-        </view>
+      <template v-if="!creating">
         <text
-          v-if="loadMoreError"
+          v-if="refreshError"
           class="box-note"
           role="status"
           aria-live="polite"
         >
-          {{ loadMoreError }}
+          {{ refreshError }}
         </text>
-        <BaseButton
-          v-if="next"
-          variant="ghost"
-          :text="loadMoreError ? '重试加载更多' : '更多集盒'"
-          :loading="loading"
-          @click="load('append')"
+        <BaseLoading
+          v-if="loading && !boxes.length"
+          text="正在打开集盒…"
         />
+        <EmptyState
+          v-else-if="error"
+          :title="error"
+          action-text="重试"
+          @action="load"
+        />
+        <template v-else>
+          <EmptyState
+            v-if="!boxes.length"
+            :title="emptyTitle"
+            :action-text="!mine && searchTerm ? '查看全部集盒' : ''"
+            @action="clearSearch"
+          />
+          <view
+            v-for="box in boxes"
+            :key="box.id"
+            class="box-panel box-list-row"
+            role="button"
+            tabindex="0"
+            :aria-label="`查看集盒：${box.title}`"
+            @tap="goCollectionDetail(box.id)"
+            @keydown.enter="goCollectionDetail(box.id)"
+          >
+            <view>
+              <text class="box-heading">
+                {{ box.title }}
+              </text>
+              <view
+                v-if="box.description"
+                class="box-note"
+              >
+                {{ box.description }}
+              </view>
+              <text
+                v-if="mine"
+                class="box-note"
+              >
+                {{ box.is_public ? '公开' : '仅自己可见' }}
+              </text>
+            </view>
+            <text aria-hidden="true">
+              ›
+            </text>
+          </view>
+          <text
+            v-if="loadMoreError"
+            class="box-note"
+            role="status"
+            aria-live="polite"
+          >
+            {{ loadMoreError }}
+          </text>
+          <BaseButton
+            v-if="next"
+            variant="ghost"
+            :text="loadMoreError ? '重试加载更多' : '更多集盒'"
+            :loading="loading"
+            @click="load('append')"
+          />
+        </template>
       </template>
     </view>
   </PageShell>
@@ -137,9 +156,11 @@ import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import { listCollections, createCollection } from '@/services/collections';
 import { pageResults } from '@/services/entryRecording';
-import { goCollectionDetail } from '@/services/navigation';
+import { goCollectionDetail, goCollections } from '@/services/navigation';
 import { requireAuth } from '@/services/authGuard';
 import { notify } from '@/services/feedback';
+import { openLexiconTopics } from '@/services/lexicon';
+import { productProfile } from '@/services/productProfile';
 
 export default {
   components: {
@@ -152,6 +173,7 @@ export default {
   },
   data: () => ({
     mine: false,
+    creating: false,
     boxes: [],
     next: null,
     page: 1,
@@ -175,6 +197,12 @@ export default {
     },
   }),
   computed: {
+    isHinghwa() { return productProfile.key === 'pxm'; },
+    pageTitle() {
+      if (this.creating) return '创建集盒';
+      if (this.mine) return '我的集盒';
+      return this.isHinghwa ? '自定义集盒' : '主题集盒';
+    },
     emptyTitle() {
       if (this.mine) return '还没有自己的集盒';
       return this.searchTerm ? '没有找到相关集盒' : '还没有公开集盒';
@@ -182,17 +210,19 @@ export default {
   },
   onLoad(options = {}) {
     this.mine = options.mine === 'true';
+    this.creating = this.mine && options.mode === 'create';
   },
   onShow() {
-    if (!this.mine || requireAuth('manage_collection')) this.load();
+    if (this.mine && !requireAuth('manage_collection')) return;
+    if (!this.creating) this.load();
   },
   onUnload() { this.loadRequest += 1; },
   methods: {
+    openLexiconTopics,
     goCollectionDetail,
-    switchMode(mine) {
+    openMode(mine, mode) {
       if (mine && !requireAuth('manage_collection')) return;
-      this.mine = mine;
-      this.load();
+      goCollections({ mine: mine ? 'true' : '', mode });
     },
     updateSearchInput(value) {
       this.searchInput = value;
@@ -268,15 +298,20 @@ export default {
 </script>
 <style src="@/styles/collections.scss" lang="scss"></style>
 <style scoped lang="scss">
-.box-search {
+.box-search,
+.box-list-row {
   display: grid;
-  align-items: end;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   gap: var(--space-2);
 }
 
-@media (min-width: 640px) {
-  .box-search {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
+.box-list-row {
+  cursor: pointer;
+}
+
+.box-list-row:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
 }
 </style>

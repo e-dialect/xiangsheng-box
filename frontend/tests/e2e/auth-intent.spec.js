@@ -276,7 +276,7 @@ test('a guest registers, selects a dialect, bookmarks once and returns to the fi
   await form.locator('input').nth(1).fill('samplepass123');
   await form.locator('input').nth(2).fill('samplepass123');
   await page.getByText('继续验证邮箱', { exact: true }).click();
-  await form.locator('input').nth(0).fill('test@example.org');
+  await form.locator('input').nth(0).fill('test@example.invalid');
   await form.locator('input').nth(1).fill('123456');
   await page.getByText('创建账户并继续', { exact: true }).click();
   await expect(page).toHaveURL(/onboarding/);

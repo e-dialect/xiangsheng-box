@@ -84,9 +84,9 @@ describe('email settings form', () => {
       getStorageSync: vi.fn((key) => ({ token: 'token', id: 7 }[key] || '')),
       showToast: vi.fn(),
     };
-    request.get.mockResolvedValue({ user: { email: 'old@example.com' } });
+    request.get.mockResolvedValue({ user: { email: 'old@example.invalid' } });
     request.post.mockResolvedValue({});
-    request.put.mockResolvedValue({ user: { email: 'new@example.com' } });
+    request.put.mockResolvedValue({ user: { email: 'new@example.invalid' } });
   });
 
   afterEach(() => {
@@ -115,7 +115,7 @@ describe('email settings form', () => {
     expect(wrapper.vm.emailError).toBe('请输入新邮箱');
     expect(request.post).not.toHaveBeenCalled();
 
-    wrapper.vm.newEmail = 'OLD@example.com';
+    wrapper.vm.newEmail = 'OLD@example.invalid';
     await wrapper.vm.sendCode();
     expect(wrapper.vm.emailError).toBe('请填写与当前邮箱不同的地址');
     expect(request.post).not.toHaveBeenCalled();
@@ -124,18 +124,18 @@ describe('email settings form', () => {
   it('sends the bind-purpose payload and starts a resend countdown', async () => {
     vi.useFakeTimers();
     const wrapper = await showPage();
-    wrapper.vm.newEmail = 'new@example.com';
+    wrapper.vm.newEmail = 'new@example.invalid';
     request.post.mockResolvedValueOnce({ retry_after: 60 });
     await wrapper.vm.sendCode();
     await flushPromises();
     expect(request.post).toHaveBeenCalledWith(
       '/users/email-code',
-      { email: 'new@example.com', purpose: 'bind' },
+      { email: 'new@example.invalid', purpose: 'bind' },
       true,
     );
     expect(notify).toHaveBeenCalledWith({ title: '验证码已发送' });
     expect(wrapper.vm.countdown).toBe(60);
-    expect(wrapper.vm.newEmail).toBe('new@example.com');
+    expect(wrapper.vm.newEmail).toBe('new@example.invalid');
     expect(wrapper.vm.demoCode).toBe('');
 
     await wrapper.vm.sendCode();
@@ -148,7 +148,7 @@ describe('email settings form', () => {
 
   it('shows a demo code when the bind endpoint is in demo mode', async () => {
     const wrapper = await showPage();
-    wrapper.vm.newEmail = 'new@example.com';
+    wrapper.vm.newEmail = 'new@example.invalid';
     request.post.mockResolvedValueOnce({ retry_after: 60, demo_code: '654321' });
     await wrapper.vm.sendCode();
     await flushPromises();
@@ -158,7 +158,7 @@ describe('email settings form', () => {
 
   it('maps an occupied mailbox onto the email field and keeps the draft', async () => {
     const wrapper = await showPage();
-    wrapper.vm.newEmail = 'taken@example.com';
+    wrapper.vm.newEmail = 'taken@example.invalid';
     request.post.mockRejectedValueOnce({
       statusCode: 409,
       message: '该邮箱已被绑定',
@@ -167,14 +167,14 @@ describe('email settings form', () => {
     await wrapper.vm.sendCode();
     await flushPromises();
     expect(wrapper.vm.emailError).toBe('该邮箱已被绑定');
-    expect(wrapper.vm.newEmail).toBe('taken@example.com');
+    expect(wrapper.vm.newEmail).toBe('taken@example.invalid');
     expect(notify).toHaveBeenCalledWith({ title: '该邮箱已被绑定' });
   });
 
   it('throttles resend after a 429 without clearing the email', async () => {
     vi.useFakeTimers();
     const wrapper = await showPage();
-    wrapper.vm.newEmail = 'new@example.com';
+    wrapper.vm.newEmail = 'new@example.invalid';
     request.post.mockRejectedValueOnce({
       statusCode: 429,
       message: '验证码发送过于频繁',
@@ -183,7 +183,7 @@ describe('email settings form', () => {
     await wrapper.vm.sendCode();
     await flushPromises();
     expect(wrapper.vm.countdown).toBe(60);
-    expect(wrapper.vm.newEmail).toBe('new@example.com');
+    expect(wrapper.vm.newEmail).toBe('new@example.invalid');
     wrapper.vm.clearCountdown();
   });
 
@@ -193,13 +193,13 @@ describe('email settings form', () => {
     expect(wrapper.vm.emailError).toBe('请输入新邮箱');
     expect(request.put).not.toHaveBeenCalled();
 
-    wrapper.vm.newEmail = 'new@example.com';
+    wrapper.vm.newEmail = 'new@example.invalid';
     wrapper.vm.code = '123456';
     await wrapper.vm.setNewEmail();
     await flushPromises();
     expect(request.put).toHaveBeenCalledWith(
       '/users/7/email',
-      { email: 'new@example.com', code: '123456' },
+      { email: 'new@example.invalid', code: '123456' },
       true,
     );
     expect(notifySuccess).toHaveBeenCalledWith('修改成功');
@@ -208,7 +208,7 @@ describe('email settings form', () => {
 
   it('maps code errors and keeps recoverable input after a failed save', async () => {
     const wrapper = await showPage();
-    wrapper.vm.newEmail = 'new@example.com';
+    wrapper.vm.newEmail = 'new@example.invalid';
     wrapper.vm.code = '123456';
     request.put.mockRejectedValueOnce({
       message: '验证码错误',
@@ -217,7 +217,7 @@ describe('email settings form', () => {
     await wrapper.vm.setNewEmail();
     await flushPromises();
     expect(wrapper.vm.codeError).toBe('验证码错误');
-    expect(wrapper.vm.newEmail).toBe('new@example.com');
+    expect(wrapper.vm.newEmail).toBe('new@example.invalid');
     expect(wrapper.vm.code).toBe('123456');
     expect(notify).toHaveBeenCalledWith({ title: '验证码错误' });
     expect(goBack).not.toHaveBeenCalled();
@@ -229,7 +229,7 @@ describe('email settings form', () => {
       finishRequest = settle;
     }));
     const wrapper = await showPage();
-    wrapper.vm.newEmail = 'new@example.com';
+    wrapper.vm.newEmail = 'new@example.invalid';
     wrapper.vm.code = '123456';
     const first = wrapper.vm.setNewEmail();
     await Promise.resolve();
@@ -260,6 +260,6 @@ describe('email settings form', () => {
     const wrapper = await showPage();
     expect(goLogin).not.toHaveBeenCalled();
     expect(request.get).toHaveBeenCalledWith('/users/7', null, true, { loading: false });
-    expect(wrapper.vm.oldEmail).toBe('old@example.com');
+    expect(wrapper.vm.oldEmail).toBe('old@example.invalid');
   });
 });

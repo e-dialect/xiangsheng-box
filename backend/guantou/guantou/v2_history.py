@@ -28,11 +28,11 @@ class CurationHistoryPermission(permissions.BasePermission):
             return False
         if request.method in permissions.SAFE_METHODS:
             return True
-        return user.is_staff or active_curator_grants(user).exists()
+        return user.is_superuser or active_curator_grants(user).exists()
 
 
 def history_for_user(queryset, user, visible_entries, visible_recordings):
-    if user.is_staff:
+    if user.is_superuser:
         return queryset
     # Compare text on both sides: PostgreSQL JSON values cannot be compared
     # directly with an integer subquery. Text also fails closed for malformed IDs.

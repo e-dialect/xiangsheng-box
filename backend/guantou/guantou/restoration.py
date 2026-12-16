@@ -1,6 +1,12 @@
 """Entry-first collections and lightweight Recording interactions (no legacy writes)."""
 
+from collections import Counter
+from heapq import nlargest
+
+from siteconfig.stations import scoped, require_action
 from django.db import transaction
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from django.db.models import Q, Count, Prefetch
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -21,8 +27,10 @@ from .models import (
     RecordingComment,
     RecordingCommentLike,
     DailyRecordingSelection,
+    UsageAttestation,
 )
 from .v2_views import (
+    selected_dialect_ids,
     visible_entries_for_user,
     visible_recordings_for_user,
     entry_api_queryset,
@@ -105,10 +113,21 @@ class CollectionViewSet(viewsets.ModelViewSet):
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
 
     def get_queryset(self):
-        public = Collection.objects.filter(is_public=True)
+        collections = Collection.objects.all()
+        if getattr(self.request, "station_scope_ids", None) is not None:
+            collections = collections.filter(
+                Q(sections__entry__in=visible_entries_for_user(None))
+                | Q(recording_items__recording__in=visible_recordings_for_user(None))
+                | Q(
+                    owner_id=self.request.user.pk,
+                    sections__isnull=True,
+                    recording_items__isnull=True,
+                )
+            ).distinct()
+        public = collections.filter(is_public=True)
         if self.request.query_params.get("mine") == "true":
             return (
-                Collection.objects.filter(owner=self.request.user)
+                collections.filter(owner=self.request.user)
                 if self.request.user.is_authenticated
                 else Collection.objects.none()
             )
@@ -120,7 +139,7 @@ class CollectionViewSet(viewsets.ModelViewSet):
                 )
             return public
         return (
-            Collection.objects.filter(Q(is_public=True) | Q(owner=self.request.user))
+            collections.filter(Q(is_public=True) | Q(owner=self.request.user))
             if self.request.user.is_authenticated
             else public
         )
@@ -427,7 +446,10 @@ def recording_like(view, request, pk):
 
 
 def discover_recording(view, request, daily=False):
-    candidates = Recording.objects.filter(visibility=True).order_by("id")
+    candidates = scoped(Recording.objects.filter(visibility=True)).order_by("id")
+    ids = selected_dialect_ids(request)
+    if ids is not None:
+        candidates = candidates.filter(usage_dialect_id__in=ids)
     if daily:
         today = timezone.localdate()
         selection = DailyRecordingSelection.objects.filter(date=today).first()
@@ -439,6 +461,11 @@ def discover_recording(view, request, daily=False):
             if not count:
                 return Response(None, status=204)
             recording = candidates[today.toordinal() % count]
+            if (
+                ids is not None
+                or getattr(request, "station_scope_ids", None) is not None
+            ):
+                return Response(recording_data(recording, request))
             if selection:
                 DailyRecordingSelection.objects.filter(pk=selection.pk).update(
                     recording=recording
@@ -510,7 +537,7 @@ class CommentSerializer(serializers.ModelSerializer):
 
     def get_editable(self, obj):
         user = self.context["request"].user
-        return user.is_authenticated and (user.id == obj.author_id or user.is_staff)
+        return user.is_authenticated and (user.id == obj.author_id or user.is_superuser)
 
     class Meta:
         model = RecordingComment
@@ -533,6 +560,7 @@ class CommentSerializer(serializers.ModelSerializer):
         ]
 
 
+@method_decorator(never_cache, name="dispatch")
 class RecordingCommentViewSet(viewsets.GenericViewSet):
     target_type = "recording"
 
@@ -596,7 +624,8 @@ class RecordingCommentViewSet(viewsets.GenericViewSet):
         values = serializers.IntegerField(min_value=1).run_validation(
             request.query_params.get(f"{self.target_type}_id")
         )
-        get_object_or_404(self.visible_targets(), pk=values)
+        target = get_object_or_404(self.visible_targets(), pk=values)
+        require_action(request, "comment_read", target.usage_dialect_id)
         rows = self.get_queryset().filter(**{f"{self.target_type}_id": values})
         parent_id = request.query_params.get("parent_id")
         if parent_id:
@@ -624,6 +653,7 @@ class RecordingCommentViewSet(viewsets.GenericViewSet):
         if target_key not in data or other_key in data:
             raise ValidationError("评论必须且只能属于当前接口的一种内容")
         recording = get_object_or_404(self.visible_targets(), pk=data[target_key])
+        require_action(request, "comment_write", recording.usage_dialect_id)
         if not recording.visibility:
             raise PermissionDenied("内容未公开，不能新增评论")
         parent = None
@@ -687,7 +717,7 @@ class RecordingCommentViewSet(viewsets.GenericViewSet):
 
     def destroy(self, request, pk=None):
         comment = self.get_object()
-        if not (comment.author_id == request.user.id or request.user.is_staff):
+        if not (comment.author_id == request.user.id or request.user.is_superuser):
             raise PermissionDenied()
         comment.hidden = True
         comment.save(update_fields=["hidden"])
@@ -701,6 +731,9 @@ class RecordingCommentViewSet(viewsets.GenericViewSet):
     @transaction.atomic
     def like(self, request, pk=None):
         comment = self.get_object()
+        require_action(
+            request, "comment_read", getattr(comment, self.target_type).usage_dialect_id
+        )
         if request.method == "PUT":
             _, created = RecordingCommentLike.objects.get_or_create(
                 comment=comment, user=request.user
@@ -723,6 +756,38 @@ class EntryCommentViewSet(RecordingCommentViewSet):
     target_type = "entry"
 
 
+def popular_entries(rows, limit):
+    visible = visible_entries_for_user(None)
+    likes = (
+        active_links(None)
+        .filter(recording__likes__isnull=False)
+        .order_by()
+        .values("entry_id")
+        .annotate(total=Count("recording__likes", distinct=True))
+        .values_list("entry_id", "total")
+    )
+    attestations = (
+        scoped(UsageAttestation.objects.filter(active=True), "dialect_id")
+        .filter(entry__in=visible)
+        .order_by()
+        .values("entry_id")
+        .annotate(total=Count("pk"))
+        .values_list("entry_id", "total")
+    )
+    # Only hydrate evidence, pronunciations and senses after taking the top page.
+    scores = Counter(dict(likes))
+    scores.update(dict(attestations))
+    ranked = nlargest(limit, scores, key=lambda pk: (scores[pk], pk))
+    if len(ranked) < limit:
+        ranked.extend(
+            visible.exclude(pk__in=ranked)
+            .order_by("-pk")
+            .values_list("pk", flat=True)[: limit - len(ranked)]
+        )
+    entries = {entry.pk: entry for entry in rows.filter(pk__in=ranked)}
+    return [entries[pk] for pk in ranked if pk in entries]
+
+
 def entry_suggestions(view, request, popular=False):
     # Public only: suggestions and aggregate ranks must not disclose private terms.
     rows = entry_api_queryset(None)
@@ -735,22 +800,7 @@ def entry_suggestions(view, request, popular=False):
             | Q(entry_writings__writing__text__icontains=term)
         ).distinct()
     else:
-        rows = rows.annotate(
-            popularity=Count(
-                "recording_links__recording__likes",
-                filter=Q(
-                    recording_links__is_current=True,
-                    recording_links__recording__visibility=True,
-                )
-                & ~Q(recording_links__status="rejected"),
-                distinct=True,
-            )
-            + Count(
-                "usage_attestations",
-                filter=Q(usage_attestations__active=True),
-                distinct=True,
-            )
-        ).order_by("-popularity", "-id")
+        rows = popular_entries(rows, limit=8)
     return Response(
         EntryCardSerializer(rows[:8], many=True, context={"request": request}).data
     )

@@ -872,11 +872,17 @@ paths:
       operationId: listEntries
       summary: 按词条优先查询
       description: >-
-        IPA 与罗马字筛选需由同一条读音满足；带 dialect_id 时该读音须位于指定 exact/subtree 范围。
+        IPA 与罗马字筛选需由同一条读音满足。带 dialect_id 时该读音须位于指定 exact/subtree 范围。
         仅按地区查询时可通过词条自身地区、读音、有效使用证明或当前、未被否决且可见的录音关联命中。
+        读音检索默认将本音排在兼容口音之前。sound_scope=cross_accent 只用于 mode=sound，
+        只显示没有更直接匹配的跨口音结果。不会改写原口音和原词条。
       security: []
       parameters:
         - { name: search, in: query, schema: { type: string } }
+        - { name: q, in: query, description: 同 search，非空时优先, schema: { type: string, maxLength: 120 } }
+        - { name: mode, in: query, schema: { type: string, enum: [all, literal, concept, sound, example], default: all } }
+        - { name: sound_scope, in: query, schema: { type: string, enum: [all, cross_accent], default: all } }
+        - { name: include_concepts, in: query, description: 同时返回相关的公开概念, schema: { type: integer, enum: [0, 1] } }
         - { name: dialect_id, in: query, schema: { type: integer } }
         - { name: dialect_scope, in: query, schema: { type: string, enum: [exact, subtree] } }
         - { name: has_recording, in: query, schema: { type: boolean } }
@@ -1861,6 +1867,26 @@ components:
         visibility: { type: boolean }
         recording_count: { type: integer, readOnly: true }
         needs_audio: { type: boolean, readOnly: true }
+        book_sources:
+          type: array
+          readOnly: true
+          description: 已公开的书名和简短出处，不含内部版次和转录内容
+          items:
+            type: object
+            properties:
+              title: { type: string }
+              locator: { type: string }
+        reading_match:
+          type: object
+          readOnly: true
+          properties:
+            kind: { type: string, enum: [original, plan, untoned, cross_accent] }
+            variant_id: { type: integer }
+            dialect_id: { type: integer }
+            dialect_name: { type: string }
+            ipa: { type: string }
+            plan_romanization: { type: string }
+            plan_version: { type: string }
         is_bookmarked: { type: boolean, readOnly: true }
         senses: { type: array, items: { $ref: "#/components/schemas/EntrySenseV2" }, readOnly: true }
         pronunciation_variants: { type: array, items: { $ref: "#/components/schemas/PronunciationVariantV2" }, readOnly: true }
@@ -1882,6 +1908,10 @@ components:
         entry: { type: integer }
         dialect: { $ref: "#/components/schemas/DialectRef" }
         ipa: { type: string }
+        ipa_context: { type: string, readOnly: true, enum: [original, citation, connected] }
+        plan_romanization: { type: string, readOnly: true, description: 地方方案拼音，缺调时保留可核对的部分 }
+        plan_note: { type: string, readOnly: true }
+        plan_version: { type: string, readOnly: true }
         base_romanization: { type: string }
         surface_romanization: { type: string }
         reading_type: { type: string }

@@ -88,6 +88,65 @@ function mountNativeCapture() {
 }
 
 describe('AudioCapture', () => {
+  it('shows untimed uploads without a zero duration and keeps late metadata while playing', async () => {
+    const wrapper = mountCapture({ path: 'blob:first' });
+    expect(wrapper.vm.subtitleText).toBe('点击播放检查一下');
+    wrapper.vm.togglePlayback();
+    expect(wrapper.vm.subtitleText).toBe('正在试听录音');
+    const { onTimeUpdate } = playManaged.mock.calls.at(-1)[1];
+    onTimeUpdate({ currentTime: 0.2, duration: 0.48 });
+    expect(wrapper.vm.subtitleText).toBe('0.2 秒 / 0.5 秒');
+    await wrapper.setProps({ audio: { path: 'blob:first', durationMs: 480 } });
+    expect(wrapper.vm.playing).toBe(true);
+    await wrapper.setProps({ audio: { path: 'blob:next' } });
+    expect(wrapper.vm.subtitleText).toBe('点击播放检查一下');
+    await wrapper.setProps({ audio: { path: 'blob:next', durationMs: 45 } });
+    expect(wrapper.vm.subtitleText).toBe('不足 0.1 秒 · 点击播放检查一下');
+    await wrapper.setProps({ audio: { path: 'blob:next', durationMs: 980 } });
+    expect(wrapper.vm.subtitleText).toBe('不足 1 秒 · 点击播放检查一下');
+  });
+
+  it('sets a five-second native recording limit and notifies at the automatic stop', async () => {
+    vi.useFakeTimers();
+    const { wrapper, recorder, stop } = mountNativeCapture();
+    try {
+      await wrapper.setProps({ maxSeconds: 5, ephemeral: true });
+      await wrapper.vm.startRecord();
+      expect(recorder.start).toHaveBeenCalledWith({ duration: 5000, format: 'mp3' });
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(recorder.stop).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(recorder.stop).toHaveBeenCalledOnce();
+      expect(notify).toHaveBeenLastCalledWith({
+        title: '已到 5 秒，录音结束', icon: 'none',
+      });
+      stop();
+      expect(wrapper.emitted('change')[0][0]).not.toHaveProperty('blob');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops cancelled native recordings and unlinks only the owned temporary clip', async () => {
+    const { wrapper, stop } = mountNativeCapture();
+    const unlink = vi.fn();
+    uni.getFileSystemManager = () => ({ unlink });
+    try {
+      await wrapper.setProps({ ephemeral: true, maxSeconds: 5 });
+      await wrapper.vm.startRecord();
+      wrapper.vm.stopActiveSession();
+      stop();
+      expect(wrapper.emitted('change')).toBeUndefined();
+      expect(unlink).toHaveBeenCalledWith(expect.objectContaining({
+        filePath: 'wxfile://record.mp3',
+      }));
+      wrapper.vm.releaseTemporary({ path: 'wxfile://user-file.mp3', origin: 'upload' });
+      expect(unlink).toHaveBeenCalledOnce();
+    } finally {
+      delete uni.getFileSystemManager;
+    }
+  });
+
   it('waits for native stop before accepting a fresh recording and ignores duplicate stop', async () => {
     const { wrapper, recorder, stop } = mountNativeCapture();
     await wrapper.vm.startRecord();

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { installVisualFixture } from './helpers/visualReviewFixture';
 
 const enabledCapabilities = {
   listen_feed: true,
@@ -21,7 +22,8 @@ const viewports = [
   },
 ];
 
-async function routeStableShellData(page) {
+async function routeStableShellData(page, theme = 'light') {
+  await installVisualFixture(page, { theme });
   await page.route('**/site-settings/capabilities', (route) => route.fulfill({
     json: { capabilities: enabledCapabilities },
   }));
@@ -89,7 +91,7 @@ viewports.forEach((viewport) => {
         localStorage.setItem('ui_theme', theme);
       }, viewport.theme);
     }
-    await routeStableShellData(page);
+    await routeStableShellData(page, viewport.theme);
 
     await page.goto('/');
     await expect(page.locator('[data-feed-state="empty"]')).toBeVisible();
@@ -175,37 +177,43 @@ test('landscape keeps home sections reachable above a stable feed and tab bar', 
         credit: 'powered by 乡声集盒',
         home_sections: sections,
         enabled_tools: ['pinyin'],
+        local_tools_dialect: '闽.莆仙',
         featured: [],
       },
       switch_targets: [{
-        key: 'box', name: '乡声集盒内测版', origin: 'https://box.test.edialect.top',
+        key: 'box', name: '乡声集盒内测版', origin: 'https://box.test.example.invalid',
       }],
     },
   }));
 
   await page.goto('/');
   await expect(page.getByRole('button', { name: '切换到乡声集盒内测版' })).toBeVisible();
-  const toggle = page.getByRole('button', { name: '首页栏目' });
-  const tool = page.getByRole('button', { name: '拼音方案' });
+  const tools = page.getByRole('button', { name: '更多工具', exact: true });
   const tabBar = page.locator('.home-tab-bar');
   const feed = page.locator('.recording-feed');
   await expect(feed).toBeVisible();
   const before = await feed.boundingBox();
-  expect(before.height).toBeGreaterThanOrEqual(250);
-  await expect(tool).toBeHidden();
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(tool).toBeVisible();
+  expect(before.height, 'landscape listening area before opening the tools').toBeGreaterThanOrEqual(250);
   await expect(tabBar).toBeInViewport({ ratio: 1 });
-  expect((await feed.boundingBox()).height).toBe(before.height);
-  await tool.click();
-  await expect(page).toHaveURL(/\/pages\/tools\/local\?tool=pinyin$/);
+  await expect(page.getByRole('button', { name: '拼音方案', exact: true })).toHaveCount(0);
+
+  await tools.click();
+  await expect(page).toHaveURL(/\/pages\/heritage\/index\?section=tools$/);
+  const readSounds = page.getByRole('button', { name: '听音与读音', exact: true });
+  await expect(readSounds).toHaveAttribute('aria-expanded', 'false');
+  await readSounds.click();
+  await expect(readSounds).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('button', { name: '拼音方案', exact: true }).click();
+  await expect(page).toHaveURL((url) => url.pathname === '/pages/tools/local'
+    && url.searchParams.get('tool') === 'pinyin'
+    && decodeURIComponent(url.searchParams.get('dialect') || '') === '闽.莆仙');
+  await expect(page.getByText('莆仙话拼音 · 莆田城里入门', { exact: true })).toBeVisible();
 
   sections = ['entries', 'recordings', 'collections'];
   await page.goto('/');
   await expect(page.getByRole('button', { name: '切换到乡声集盒内测版' })).toBeVisible();
-  await expect(toggle).toBeHidden();
+  await expect(tools).toBeVisible();
   await expect(tabBar).toBeInViewport({ ratio: 1 });
   await expect(feed).toBeVisible();
-  expect((await feed.boundingBox()).height).toBeGreaterThanOrEqual(250);
+  expect((await feed.boundingBox()).height, 'landscape listening area after returning home').toBeGreaterThanOrEqual(250);
 });

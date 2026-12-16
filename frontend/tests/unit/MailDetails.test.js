@@ -1,15 +1,22 @@
-import { flushPromises, mount } from '@vue/test-utils';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import {
-  beforeEach, describe, expect, it, vi,
+  afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { getMailDetails } from '@/services/mail';
+import { hydrateAppSessionFromStorage } from '@/services/session';
+import { requireAuth } from '@/services/authGuard';
+
+vi.mock('@/services/authGuard', () => ({ requireAuth: vi.fn() }));
+vi.mock('@/services/contentShare', () => ({ syncContentShareMenu: vi.fn() }));
+enableAutoUnmount(afterEach);
+let owner;
 
 vi.mock('@/services/mail', () => ({
   getMailDetails: vi.fn(),
 }));
 
 vi.mock('@/services/navigation', () => ({
-  ROUTES: { home: '/' },
+  ROUTES: { home: '/', mails: '/pages/mails/index' },
   goBack: vi.fn(),
   goMailSend: vi.fn(),
   openPage: vi.fn(),
@@ -50,13 +57,16 @@ function mountPage(options) {
     },
   });
   wrapper.vm.$options.onLoad.call(wrapper.vm, options);
+  MailDetailsPage.onShow.call(wrapper.vm);
   return wrapper;
 }
 
 describe('mail details page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    globalThis.uni = {};
+    owner = '1';
+    globalThis.uni = { getStorageSync: (key) => (key === 'id' ? owner : 'opaque-test-token') };
+    hydrateAppSessionFromStorage();
   });
 
   it('retries with the original route id after the first request fails', async () => {
@@ -88,7 +98,7 @@ describe('mail details page', () => {
     wrapper.vm.reply();
 
     expect(openPage).toHaveBeenCalledWith('/pages/entries/details?id=1');
-    expect(goMailSend).toHaveBeenCalledWith(2, { title: '回复：你的词条获补证' });
+    expect(goMailSend).toHaveBeenCalledWith(2, { title: '回复消息' });
   });
 
   it('does not show a reply action for a system message', async () => {
@@ -103,5 +113,56 @@ describe('mail details page', () => {
 
     expect(wrapper.vm.canReply).toBe(false);
     expect(wrapper.text()).not.toContain('回复这则消息');
+  });
+  it('identifies the recipient in sent mail and offers no self-reply', async () => {
+    owner = '2';
+    getMailDetails.mockResolvedValueOnce(mailResponse(22));
+    const wrapper = mountPage({ id: '22' });
+    await flushPromises();
+    expect(wrapper.text()).toContain('发给');
+    expect(wrapper.text()).toContain('演示用户');
+    expect(wrapper.text()).toContain('已发送');
+    expect(wrapper.vm.canReply).toBe(false);
+  });
+
+  it('clears the message on an account change and discards the pending body', async () => {
+    let finish;
+    getMailDetails.mockReturnValueOnce(new Promise((done) => { finish = done; }));
+    const wrapper = mountPage({ id: '12' });
+    owner = '3';
+    hydrateAppSessionFromStorage();
+    finish(mailResponse(12));
+    await flushPromises();
+    expect(wrapper.vm.email).toBeNull();
+    expect(wrapper.text()).toContain('当前账号无法查看');
+    expect(wrapper.text()).not.toContain('同乡小李');
+    wrapper.vm.openTarget();
+    wrapper.vm.reply();
+    expect(openPage).not.toHaveBeenCalled();
+    expect(goMailSend).not.toHaveBeenCalled();
+    expect(getMailDetails).toHaveBeenCalledTimes(1);
+    wrapper.vm.openInbox();
+    expect(openPage).toHaveBeenCalledWith('/pages/mails/index', {}, { replace: true });
+  });
+
+  it('shows the same private state for inaccessible mail and nonparticipants', async () => {
+    getMailDetails.mockRejectedValueOnce({ statusCode: 401 });
+    const wrapper = mountPage({ id: '12' });
+    await flushPromises();
+    expect(wrapper.text()).toContain('当前账号无法查看');
+    owner = '3';
+    getMailDetails.mockResolvedValueOnce(mailResponse(12));
+    const other = mountPage({ id: '12' });
+    await flushPromises();
+    expect(other.text()).toContain('当前账号无法查看');
+    expect(other.vm.email).toBeNull();
+  });
+
+  it('resumes the numeric detail after login and does not load it as a guest', () => {
+    owner = '';
+    const wrapper = mountPage({ id: '12' });
+    wrapper.vm.signIn();
+    expect(requireAuth).toHaveBeenCalledWith('resume_page', { section: 'mailDetail', mailId: 12 });
+    expect(getMailDetails).not.toHaveBeenCalled();
   });
 });

@@ -105,7 +105,9 @@ describe('personal contribution and bookmark archives', () => {
     expect(wrapper.vm.metrics.map((item) => item.label)).toEqual([
       '录音', '补证', '修订', '地区足迹',
     ]);
-    expect(wrapper.text()).toContain('你参与记录过的乡音');
+    expect(wrapper.text()).toContain('最近参与');
+    expect(wrapper.text()).toContain('查看录音投稿状态');
+    expect(wrapper.text()).toContain('查看录音详情');
     expect(wrapper.text()).toContain('表示雨忽然下得很大、来得很急的一个很长的说法');
     expect(wrapper.text()).not.toContain('积分');
     expect(wrapper.text()).not.toContain('权威等级');
@@ -277,7 +279,9 @@ describe('personal contribution and bookmark archives', () => {
     const wrapper = mountPage(BookmarksPage);
     await wrapper.vm.load();
     let resolve;
-    archive.listEntryBookmarks.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    archive.listEntryBookmarks.mockImplementationOnce(() => new Promise((done) => {
+      resolve = done;
+    }));
     const removal = wrapper.vm.remove(entry.id);
     await Promise.resolve();
     await wrapper.vm.load(false, true);
@@ -290,5 +294,4 @@ describe('personal contribution and bookmark archives', () => {
     expect(wrapper.vm.entries.map((item) => item.id)).toEqual([22]);
     expect(wrapper.vm.refreshRequired).toBe(false);
   });
-
 });

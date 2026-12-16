@@ -1,5 +1,8 @@
+// Search terms and source labels in this fixture are invented.
+import { flushPromises, shallowMount } from '@vue/test-utils';
+import { hydrateAppSessionFromStorage } from '@/services/session';
 import {
-  beforeEach, describe, expect, it, vi,
+  afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 
 vi.mock('@/utils/request', () => ({
@@ -102,7 +105,9 @@ describe('entry-first search page orchestration', () => {
     request.get.mockResolvedValue({ count: 0, results: [] });
     page.filters.keyword = '行';
     await page.search();
-    Object.assign(page.filters, { keyword: '草稿', status: 'draft', dialectMatch: 'exact', dialectId: 4 });
+    Object.assign(page.filters, {
+      keyword: '草稿', status: 'draft', dialectMatch: 'exact', dialectId: 4,
+    });
     await page.search({ regionOnly: true });
     expect(page.appliedFilters).toMatchObject({ keyword: '行', dialectId: 4, dialectMatch: 'subtree' });
     expect(page.appliedFilters.status).not.toBe('draft');
@@ -148,6 +153,7 @@ describe('entry-first search page orchestration', () => {
 
     expect(callsBeforeCatalog).toBe(1);
     expect(page.search).toHaveBeenCalledOnce();
+    expect(request.get.mock.calls.some(([path]) => path === '/entries/popular/')).toBe(false);
   });
 
   it('applies the local browse default without changing an explicitly selected or cleared region', async () => {
@@ -156,7 +162,7 @@ describe('entry-first search page orchestration', () => {
       { id: 23, name: '城里', qualified_code: '闽.莆仙.莆田.城里' },
     ];
     listAllDialects.mockResolvedValue(dialects);
-    Object.assign(productProfile, fallbackProductProfile('pxm.test.edialect.top'));
+    Object.assign(productProfile, fallbackProductProfile('pxm.test.example.invalid'));
     try {
       const local = pageContext();
       await local.initializeSiteScope({});
@@ -189,13 +195,13 @@ describe('entry-first search page orchestration', () => {
   it.each(['', '23'])('preserves the source region "%s" when switching to a local site before the catalog loads', async (dialectId) => {
     const source = pageContext();
     Object.assign(source.filters, { keyword: '红团', dialectId, dialectMatch: 'exact' });
-    const target = { key: 'pxm', name: '兴化语记', origin: 'https://pxm.test.edialect.top' };
+    const target = { key: 'pxm', name: '兴化语记', origin: 'https://pxm.test.example.invalid' };
     const params = SearchPage.computed.productSwitchParams.call(source);
     const url = productSwitchUrl(target, { pathname: '/pages/search' }, '/', params);
     const query = Object.fromEntries(new URL(url).searchParams);
     expect(query.keywords).toBe('红团');
     expect(dialectId ? query.dialect_id : query.dialect).toBe(dialectId || 'all');
-    Object.assign(productProfile, fallbackProductProfile('pxm.test.edialect.top'));
+    Object.assign(productProfile, fallbackProductProfile('pxm.test.example.invalid'));
     try {
       listAllDialects.mockResolvedValue([{ id: 20, qualified_code: '闽.莆仙' }]);
       const destination = pageContext();
@@ -408,7 +414,7 @@ describe('entry-first search page orchestration', () => {
 
   it('keeps the shared district in the first query when the local station catalog is offline', async () => {
     const recipient = pageContext();
-    Object.assign(productProfile, fallbackProductProfile('pxm.test.edialect.top'));
+    Object.assign(productProfile, fallbackProductProfile('pxm.test.example.invalid'));
     listAllDialects.mockRejectedValueOnce(new Error('offline'));
     request.get.mockResolvedValue({ results: [] });
     try {
@@ -577,15 +583,15 @@ describe('entry-first search page orchestration', () => {
 
     page.filters.keyword = '月';
     const firstRequest = page.search();
-    page.filters.keyword = '月亮';
+    page.filters.keyword = '义甲';
     const secondRequest = page.search();
-    second.resolve({ results: [{ id: 2, display_writing: '月亮' }], count: 1 });
+    second.resolve({ results: [{ id: 2, display_writing: '义甲' }], count: 1 });
     await secondRequest;
     first.resolve({ results: [{ id: 1, display_writing: '月' }], count: 1 });
     await firstRequest;
 
     expect(page.entries).toHaveLength(1);
-    expect(page.entries[0].display_writing).toBe('月亮');
+    expect(page.entries[0].display_writing).toBe('义甲');
   });
 
   it('starts a suggested search without changing filter semantics', () => {
@@ -662,5 +668,552 @@ describe('entry-first search page orchestration', () => {
     expect(page.entries.map((entry) => entry.id)).toEqual([3]);
     expect(page.next).toBeNull();
     expect(page.loadingMore).toBe(false);
+  });
+});
+
+describe('search modes and concept navigation', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listAllDialects.mockResolvedValue([]);
+  });
+
+  it('restores an example search from a shared path without reinterpreting the phrase', async () => {
+    const page = pageContext();
+    request.get.mockResolvedValue({ count: 0, results: [] });
+    await SearchPage.onLoad.call(page, { key: '这个词怎么读', mode: 'example' });
+
+    const [, params] = request.get.mock.calls.find(([path]) => path === '/entries/');
+    expect(page.searchMode).toBe('example');
+    expect(params).toMatchObject({ search: '这个词怎么读', mode: 'example' });
+    expect(params).not.toHaveProperty('include_concepts');
+    expect(page.appliedFilters.searchMode).toBe('example');
+  });
+
+  it('restores cross-accent results, and clears this scope on a new mode', async () => {
+    const page = pageContext();
+    request.get.mockResolvedValue({ count: 1, results: [{ id: 3 }] });
+    await SearchPage.onLoad.call(page, { key: 'fimo', mode: 'sound', sound_scope: 'cross_accent' });
+    const [, params] = request.get.mock.calls.find(([path]) => path === '/entries/');
+    expect(params).toMatchObject({ search: 'fimo', mode: 'sound', sound_scope: 'cross_accent' });
+    expect(SearchPage.computed.submittedMode.call(page)).toEqual({
+      mode: 'sound', sound_scope: 'cross_accent',
+    });
+    await page.toggleSoundScope();
+    expect(SearchPage.computed.submittedMode.call(page)).toEqual({ mode: 'sound' });
+    await page.toggleSoundScope();
+    await page.selectMode('literal');
+    expect(page.filters.soundScope).toBe('');
+    expect(page.requestParams(1)).not.toHaveProperty('sound_scope');
+  });
+
+  it('updates concept cards in the same response and clears them in literal mode', async () => {
+    const page = pageContext();
+    page.filters.keyword = '月球';
+    page.filters.dialectId = '3';
+    request.get.mockResolvedValueOnce({
+      count: 0,
+      results: [],
+      concepts: [{ id: 17, code: 'moon', label: '义甲' }],
+    });
+    await page.selectMode('concept');
+
+    expect(request.get).toHaveBeenCalledWith('/entries/', expect.objectContaining({
+      search: '月球', mode: 'concept', dialect_id: '3', include_concepts: 1,
+    }), true, { loading: false });
+    expect(page.concepts).toEqual([{ id: 17, code: 'moon', label: '义甲' }]);
+    expect(page.entries).toEqual([]);
+
+    request.get.mockResolvedValueOnce({ count: 1, results: [{ id: 18 }] });
+    await page.selectMode('literal');
+    expect(page.concepts).toEqual([]);
+    expect(page.appliedFilters.searchMode).toBe('literal');
+  });
+
+  it('keeps a legacy all-mode route and omits the default mode from the request', async () => {
+    const page = pageContext();
+    request.get.mockResolvedValue({ count: 0, results: [] });
+    await SearchPage.onLoad.call(page, { key: '行', mode: 'unknown' });
+
+    const [, params] = request.get.mock.calls.find(([path]) => path === '/entries/');
+    expect(page.searchMode).toBe('all');
+    expect(params).not.toHaveProperty('mode');
+    expect(params).toMatchObject({ search: '行', include_concepts: 1 });
+  });
+});
+
+describe('pronunciation match presentation', () => {
+  it('shows planned spelling for versioned readings and keeps other dialects unchanged', () => {
+    const page = pageContext();
+    const match = {
+      plan_version: 'plan-v1',
+      plan_romanization: 'bue5',
+      base_romanization: 'fimo533',
+      surface_romanization: 'fimo21',
+      ipa: 'pua5',
+    };
+    expect(page.readingMatchLabel({ ...match, kind: 'cross_accent' })).toBe('跨口音匹配');
+    expect(page.readingMatchLabel({ ...match, kind: 'original' })).toBe('原书检索命中');
+    expect(page.readingSpelling(match)).toBe('乡音社本调拼音 bue5');
+    expect(page.readingSpelling({ ...match, plan_romanization: '' })).toBe('方案拼音待核');
+    expect(page.readingSpelling({ ...match, plan_version: '' })).toBe('fimo533 · fimo21');
+    expect(page.readingMatchLabel({ kind: 'original' })).toBe('');
+    Object.assign(productProfile, fallbackProductProfile('pxm.test.example.invalid'));
+    try {
+      expect(page.readingSpelling({ ...match, plan_version: '', plan_romanization: '' })).toBe('方案拼音待核');
+      expect(page.readingSpelling({ ...match, plan_romanization: 'guai21 niao13' })).toBe('方案拼音待核');
+      expect(page.readingSpelling({ ...match, plan_romanization: 'guai2niao2' })).toBe('乡音社本调拼音 ga2 na2');
+    } finally {
+      Object.assign(productProfile, fallbackProductProfile());
+    }
+  });
+});
+
+describe('search controls and reading cards', () => {
+  const station = { id: 20, name: '莆仙方言', qualified_code: '闽.莆仙' };
+  const city = { id: 23, name: '城里', qualified_code: '闽.莆仙.莆田.城里' };
+  const town = { id: 24, name: '城关', qualified_code: '闽.莆仙.仙游.城关' };
+
+  function mountSearch(data = {}) {
+    return shallowMount(SearchPage, {
+      global: {
+        stubs: {
+          AppShell: { template: '<main><slot /></main>' },
+          BaseButton: {
+            props: ['text'],
+            emits: ['click'],
+            template: '<button @click="$emit(\'click\')">{{ text }}</button>',
+          },
+          ReadingHeadword: false,
+        },
+      },
+      data: () => data,
+    });
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal('getApp', () => ({ globalData: {} }));
+    Object.assign(productProfile, fallbackProductProfile('pxm.test.example.invalid'));
+  });
+
+  afterEach(() => {
+    Object.assign(productProfile, fallbackProductProfile());
+    vi.unstubAllGlobals();
+  });
+
+  it('opens the requested meaning immediately and groups alternatives before pages of mentions', async () => {
+    const navigateTo = vi.fn();
+    vi.stubGlobal('uni', { navigateTo });
+    const moon = { id: 77, code: 'fixture-term', label: '义甲', aliases: ['月球'] };
+    const wrapper = mountSearch({
+      entries: ['词甲', '丑甲', '词甲', '乌暗暝'].map((writing, i) => ({
+        id: i + 1, display_writing: writing, in_writing_index: true, concepts: i < 3 ? [moon] : [],
+      })),
+      appliedFilters: { keyword: '月球', searchMode: 'all' },
+      searched: true,
+      concepts: [moon],
+    });
+    expect(wrapper.vm.directMeaning.examples).toBe('词甲、丑甲');
+    expect(wrapper.vm.relatedSayings).toEqual([]);
+    await wrapper.get('[aria-label="查看义甲的各地说法和地图"]').trigger('click');
+    expect(navigateTo).toHaveBeenCalledWith({ url: '/pages/concepts/details?code=fixture-term' });
+    await wrapper.setData({ appliedFilters: { keyword: '义甲', searchMode: 'literal' } });
+    expect(wrapper.vm.directMeaning).toBeNull();
+    wrapper.unmount();
+  });
+
+  it('starts with working examples and discloses tools and filters separately', async () => {
+    const filters = { ...SearchPage.data().filters, dialectId: station.id };
+    const wrapper = mountSearch({ filters, dialects: [station, city] });
+    const button = (label) => wrapper.findAll('button').find((item) => item.text() === label);
+    expect(button('搜索范围：莆仙话')).toBeDefined();
+    ['按主题找', '按读音找'].forEach((label) => {
+      expect(button(label)).toBeDefined();
+    });
+    expect(wrapper.find('.entry-search__example').exists()).toBe(false);
+    expect(wrapper.find('#entry-search-tools').exists()).toBe(false);
+    expect(wrapper.find('#entry-search-filters').exists()).toBe(false);
+
+    const tools = button('更多查找');
+    expect(tools.attributes('aria-expanded')).toBe('false');
+    await tools.trigger('click');
+    expect(tools.attributes('aria-expanded')).toBe('true');
+    expect(wrapper.get('#entry-search-tools').text()).toContain('逐字查音');
+    expect(wrapper.get('#entry-search-tools').text()).toContain('官方集盒');
+
+    await button('筛选').trigger('click');
+    expect(wrapper.find('#entry-search-tools').exists()).toBe(false);
+    expect(wrapper.find('#entry-search-filters').exists()).toBe(true);
+    expect(wrapper.find('#entry-search-expert-filters').exists()).toBe(false);
+    await button('更多筛选条件').trigger('click');
+    expect(wrapper.get('#entry-search-expert-filters').text()).toContain('整理状态');
+    await button('不限地区').trigger('click');
+    expect(wrapper.vm.filters.dialectId).toBe('');
+    expect(wrapper.get('.entry-search__region').text()).toBe('不限地区');
+
+    await button('使用本站默认').trigger('click');
+    expect(wrapper.vm.filters.dialectId).toBe(station.id);
+    expect(wrapper.get('.entry-search__region').text()).toBe('搜索范围：莆仙话');
+    wrapper.unmount();
+  });
+
+  it('shows applied filters when the panel is closed', async () => {
+    const filters = { ...SearchPage.data().filters, dialectId: city.id, hasRecording: true };
+    const wrapper = mountSearch({ filters, appliedFilters: filters, dialects: [station, city] });
+    expect(wrapper.get('.entry-search__active').text()).toContain('莆田 · 城里、有录音');
+    expect(wrapper.find('#entry-search-filters').exists()).toBe(false);
+    const search = vi.spyOn(wrapper.vm, 'search').mockImplementation(() => {});
+    await wrapper.findAll('button').find((item) => item.text() === '清空筛选').trigger('click');
+    expect(wrapper.vm.filters).toMatchObject({ dialectId: '', hasRecording: '' });
+    expect(search).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+
+  it('renders the matched spelling and locality once while keeping alternate tones in the entry', () => {
+    const dialect = city;
+    const variant = {
+      id: 7, dialect, plan_version: 'puxian-v1', plan_romanization: 'bue3',
+    };
+    const wrapper = mountSearch({
+      searched: true,
+      entries: [{
+        id: 88,
+        status: 'reviewed',
+        display_writing: '尾',
+        usage_dialect: station,
+        summary: '',
+        pronunciation_variants: [variant, { ...variant, id: 8, plan_romanization: 'bue5' }],
+        reading_match: {
+          ...variant, kind: 'cross_accent', variant_id: 7, dialect_id: 23, dialect_name: '城里',
+        },
+      }],
+    });
+    const result = wrapper.get('.entry-result');
+    expect(result.text().match(/bue3/g)).toHaveLength(1);
+    expect(result.text().match(/莆田 · 城里/g)).toHaveLength(1);
+    expect(result.text()).not.toContain('另有 1 种读音');
+    expect(result.get('[data-testid="search-reading-match"]').text()).toBe('跨口音匹配');
+    expect(result.find('.entry-result__summary').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('shows a documented reading and its actual accent when the preferred accent has no match', () => {
+    vi.stubGlobal('getApp', () => ({ globalData: { userInfo: { id: 3, primary_dialect: town } } }));
+    vi.stubGlobal('uni', { getStorageSync: (key) => ({ token: 'active', id: 3 }[key]) });
+    const wrapper = mountSearch({
+      searched: true,
+      entries: [{
+        id: 88, status: 'reviewed', display_writing: '尾', usage_dialect: city, summary: '末尾',
+        pronunciation_variants: [{
+          id: 7, dialect: city, plan_version: 'puxian-v1', plan_romanization: 'bue3',
+        }],
+      }],
+    });
+    const result = wrapper.get('.entry-result');
+    expect(result.text()).toContain('末尾');
+    expect(result.text()).toContain('莆田 · 城里');
+    expect(result.text()).toContain('bue3');
+    wrapper.unmount();
+  });
+
+  it('prefers Jiangkou within the same writing without narrowing the search region', async () => {
+    const jiangkou = { id: 42, name: '江口', qualified_code: '闽.莆仙.莆田.江口' };
+    const globalData = { userInfo: { id: 3, primary_dialect: city } };
+    vi.stubGlobal('getApp', () => ({ globalData }));
+    vi.stubGlobal('uni', { getStorageSync: (key) => ({ token: 'active', id: 3 }[key]) });
+    const filters = { ...SearchPage.data().filters, dialectId: station.id };
+    const wrapper = mountSearch({
+      filters,
+      appliedFilters: filters,
+      dialects: [station, city, jiangkou],
+      searched: true,
+      entries: [
+        {
+          id: 88,
+          in_writing_index: true,
+          display_writing: '词甲',
+          summary: '义甲',
+          usage_dialect: city,
+          pronunciation_variants: [{ id: 7, dialect: city, plan_romanization: 'gue3 nio2' }],
+        },
+        {
+          id: 89,
+          in_writing_index: true,
+          display_writing: '词甲',
+          summary: '义甲',
+          usage_dialect: jiangkou,
+          pronunciation_variants: [{ id: 8, dialect: jiangkou, plan_romanization: 'ge3 nio5' }],
+        },
+      ],
+    });
+    expect(wrapper.findAll('.entry-result')).toHaveLength(1);
+    expect(wrapper.get('.entry-result').text()).toContain('莆田 · 城里');
+    globalData.userInfo = { id: 3, primary_dialect: jiangkou };
+    hydrateAppSessionFromStorage();
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get('.entry-result').text()).toContain('莆田 · 江口');
+    expect(wrapper.get('.entry-result').text()).toContain('ge3');
+    expect(wrapper.vm.requestParams(1)).toMatchObject({
+      dialect_id: station.id, dialect_scope: 'subtree',
+    });
+    wrapper.unmount();
+  });
+
+  it('refreshes results and the dialect shortcut owner when the live session changes', async () => {
+    const storage = { token: 'first', id: 3 };
+    const globalData = { id: 3, userInfo: { id: 3, primary_dialect: city } };
+    vi.stubGlobal('getApp', () => ({ globalData }));
+    vi.stubGlobal('uni', { getStorageSync: (key) => storage[key] });
+    hydrateAppSessionFromStorage();
+    request.get.mockResolvedValueOnce({ results: [{ id: 102, summary: '公开结果' }] });
+    const filters = { ...SearchPage.data().filters, keyword: '词甲' };
+    const wrapper = mountSearch({
+      filters, requestedFilters: filters, searched: true, entries: [{ id: 101, summary: '前一账户结果' }],
+    });
+    expect(wrapper.vm.dialectOwnerScope).toBe(3);
+    expect(wrapper.get('.entry-result').text()).toContain('前一账户结果');
+
+    Object.assign(storage, { token: 'second', id: 4 });
+    hydrateAppSessionFromStorage();
+    await flushPromises();
+    expect(wrapper.vm.dialectOwnerScope).toBe(4);
+    expect(wrapper.vm.primaryDialect).toBeNull();
+    expect(wrapper.get('.entry-result').text()).toContain('公开结果');
+    expect(wrapper.text()).not.toContain('前一账户结果');
+    wrapper.unmount();
+  });
+
+  it('keeps a distinct matched tone or accent and the original IPA evidence', () => {
+    const page = pageContext();
+    page.dialects = [station, city, town];
+    const variant = { id: 7, dialect: city, plan_romanization: 'bue3' };
+    const entry = {
+      display_writing: '尾',
+      usage_dialect: city,
+      reading_match: {
+        variant_id: 8,
+        dialect_id: city.id,
+        kind: 'plan',
+        plan_version: 'puxian-v1',
+        plan_romanization: 'bue5',
+        ipa: 'pue53',
+      },
+    };
+    expect(page.readingMatchPresentation(entry, variant)).toEqual({
+      reason: '方案匹配', location: '', spelling: '乡音社本调拼音 bue5', ipa: 'pue53',
+    });
+    entry.reading_match.dialect_id = town.id;
+    entry.reading_match.plan_romanization = 'bue3';
+    expect(page.readingMatchPresentation(entry, variant)).toMatchObject({
+      location: '仙游 · 城关', spelling: '乡音社本调拼音 bue3',
+    });
+  });
+
+  it('opens sound search from the shortcut and offers specialist modes in more search', async () => {
+    const wrapper = mountSearch();
+    const button = (label) => wrapper.findAll('button').find((item) => item.text() === label);
+    await button('按读音找').trigger('click');
+    expect(wrapper.vm.searchMode).toBe('sound');
+    expect(wrapper.vm.focusSearch).toBe(true);
+    expect(button('只看跨口音')).toBeUndefined();
+    await button('更多查找').trigger('click');
+    const soundFilter = wrapper.findAll('button').find((item) => item.text() === '只看跨口音');
+    await soundFilter.trigger('click');
+    expect(wrapper.vm.filters.soundScope).toBe('cross_accent');
+    await button('按例句找').trigger('click');
+    expect(wrapper.vm.searchMode).toBe('example');
+    expect(wrapper.vm.filters.soundScope).toBe('');
+    wrapper.unmount();
+  });
+
+  it('groups exact writing across pages and opens the writing with the matched entry and reading', async () => {
+    const makeEntry = (id, writing, summary, dialect, plan) => ({
+      id,
+      display_writing: writing,
+      in_writing_index: true,
+      summary,
+      usage_dialect: dialect,
+      pronunciation_variants: [{
+        id: id + 100, dialect, plan_version: 'v1', plan_romanization: plan,
+      }],
+    });
+    const lead = makeEntry(1, '词甲', '义甲', city, 'gue3 nio2');
+    const second = makeEntry(2, '词甲', '合成长释义'.repeat(18), town, 'ge3 nio5');
+    const unique = makeEntry(3, '丑甲', '另一写法', city, 'gue3 gong1');
+    const traditional = makeEntry(4, '月孃', '字面须精确', city, 'gue3 nio2');
+    const later = makeEntry(5, '词甲', '后续页收录', city, 'gue3 nio2');
+    lead.book_sources = [{ title: '合成来源', locator: '第 1 页' }];
+    lead.concepts = [
+      { id: 8, code: 'MONTH', label: '月份' },
+      { id: 9, code: 'MOON', label: '义甲' },
+    ];
+    lead.reading_match = {
+      kind: 'cross_accent',
+      variant_id: 101,
+      dialect_id: city.id,
+      plan_version: 'v1',
+      plan_romanization: 'gue3 nio2',
+    };
+    request.get.mockResolvedValueOnce({ results: [later, lead], next: null });
+    const navigateTo = vi.fn();
+    vi.stubGlobal('uni', { navigateTo });
+    const wrapper = mountSearch({
+      entries: [lead, unique, traditional, second],
+      searched: true,
+      total: 5,
+      next: '/entries/?page=2',
+      appliedFilters: { keyword: '义甲', searchMode: 'concept' },
+      concepts: [{ id: 6, label: '天体' }],
+    });
+    expect(wrapper.findAll('.entry-result')).toHaveLength(3);
+    const related = wrapper.get('[data-testid="search-concepts"]');
+    expect(related.text()).not.toContain('天体');
+    await related.get('button').trigger('click');
+    expect(related.text()).toContain('天体');
+    expect(wrapper.get('.entry-result').text()).toContain('跨口音匹配');
+    expect(wrapper.get('.entry-result').text()).not.toContain('合成来源');
+    expect(wrapper.get('.entry-results__summary-title').text()).toBe('已显示 3 个结果');
+    expect(wrapper.get('.entry-result').text().match(/义甲/g)).toHaveLength(1);
+    const links = related.findAll('#related-sayings button');
+    expect(links.map((link) => link.text())).toEqual(['天体', '月份', '义甲']);
+    await links[2].trigger('click');
+    expect(navigateTo.mock.calls).toEqual([[{ url: '/pages/concepts/details?code=MOON' }]]);
+    await links[1].trigger('click');
+    expect(navigateTo).toHaveBeenLastCalledWith({ url: '/pages/concepts/details?code=MONTH' });
+    await wrapper.findAll('button').find((item) => item.text() === '加载更多词条').trigger('click');
+    await wrapper.vm.$nextTick();
+    expect(wrapper.findAll('.entry-result')).toHaveLength(3);
+    expect(wrapper.get('.entry-results__summary-title').text()).toBe('找到 3 个结果');
+    await wrapper.get('[aria-label="查看写法：词甲"]').trigger('tap');
+    expect(navigateTo).toHaveBeenLastCalledWith({
+      url: '/pages/concepts/word?writing=%E8%AF%8D%E7%94%B2&entry=1&reading=101',
+    });
+    await wrapper.get('[aria-label="查看词条：丑甲"]').trigger('tap');
+    expect(navigateTo).toHaveBeenLastCalledWith({ url: '/pages/entries/details?id=3' });
+    wrapper.unmount();
+  });
+
+  it('groups other dialects with their recorded readings and keeps different writings apart', () => {
+    Object.assign(productProfile, fallbackProductProfile());
+    const reading = (id, name, romanization) => ({
+      id, dialect: { id, name }, base_romanization: romanization,
+    });
+    const wrapper = mountSearch({
+      searched: true,
+      entries: [
+        {
+          id: 1, display_writing: '行', in_writing_index: true, pronunciation_variants: [reading(21, '广州', 'haang4')],
+        },
+        {
+          id: 2, display_writing: '行', in_writing_index: true, pronunciation_variants: [reading(22, '厦门', 'kiann5')],
+        },
+        { id: 3, display_writing: '行路' },
+      ],
+    });
+    expect(wrapper.findAll('.entry-result')).toHaveLength(2);
+    expect(wrapper.get('.entry-result').get('[aria-label="查看写法：行"]').exists()).toBe(true);
+    const accents = wrapper.get('.entry-result').text();
+    expect(accents).toContain('广州');
+    expect(accents).toContain('haang4');
+    expect(accents).not.toContain('厦门');
+    expect(wrapper.get('[aria-label="查看词条：行路"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it('gives longer headwords a full row and keeps three or four pairs together', () => {
+    const entries = [
+      ['寅乙', 'tien1 gong1'],
+      ['寅乙朝', 'tien1 gong1 ziau1'],
+      ['寅乙朝起', 'tien1 gong1 ziau1 ki2'],
+      ['寅乙朝起身', 'tien1 gong1 ziau1 ki2 sing1'],
+    ].map(([writing, plan], index) => ({
+      id: index + 1,
+      display_writing: writing,
+      status: 'reviewed',
+      usage_dialect: city,
+      pronunciation_variants: [{ id: index + 10, dialect: city, plan_romanization: plan }],
+    }));
+    const wrapper = mountSearch({ searched: true, entries });
+    const rows = wrapper.findAll('.entry-result');
+    expect(rows.map((row) => row.classes().includes('entry-result--wide')))
+      .toEqual([false, true, true, true]);
+    expect(rows.map((row) => row.findAll('.headword__pair').map((pair) => (
+      pair.get('.headword__writing').text()
+    )).join(''))).toEqual(entries.map((entry) => entry.display_writing));
+    expect(rows.map((row) => row.find('.headword__pairs--aligned-row').exists()))
+      .toEqual([false, true, true, false]);
+    wrapper.unmount();
+  });
+
+  it('keeps same-writing hits without indexed senses individually accessible', async () => {
+    const standalone = [
+      {
+        id: 1, display_writing: '行', in_writing_index: false, summary: '走路',
+      },
+      { id: 2, display_writing: '行', summary: '行业' },
+    ];
+    const navigateTo = vi.fn();
+    vi.stubGlobal('uni', { navigateTo });
+    const wrapper = mountSearch({ searched: true, entries: standalone });
+    const details = wrapper.findAll('[aria-label="查看词条：行"]');
+    expect(details).toHaveLength(2);
+    expect(wrapper.get('.entry-results__summary-title').text()).toBe('找到 2 个结果');
+    await details[0].trigger('tap');
+    await details[1].trigger('tap');
+    expect(navigateTo.mock.calls).toEqual([
+      [{ url: '/pages/entries/details?id=1' }],
+      [{ url: '/pages/entries/details?id=2' }],
+    ]);
+    await wrapper.setData({
+      entries: [
+        { id: 3, display_writing: '行', in_writing_index: true },
+        { id: 4, display_writing: '行', in_writing_index: true },
+        ...standalone,
+      ],
+    });
+    expect(wrapper.get('[aria-label="查看写法：行"]').exists()).toBe(true);
+    expect(wrapper.findAll('[aria-label="查看词条：行"]')).toHaveLength(2);
+    wrapper.unmount();
+  });
+
+  it('prefers a classified local entry with a gloss unless a specific reading was matched', async () => {
+    const literary = {
+      id: 1,
+      display_writing: '月',
+      in_writing_index: true,
+      usage_dialect: station,
+      book_sources: [{ title: '示例来源丙' }],
+      pronunciation_variants: [{
+        id: 11, dialect: station, plan_version: 'v1', plan_romanization: 'gue2',
+      }],
+    };
+    const local = {
+      id: 2,
+      display_writing: '月',
+      in_writing_index: true,
+      usage_dialect: city,
+      summary: '义甲。',
+      pronunciation_variants: [{
+        id: 22, dialect: city, plan_version: 'v1', plan_romanization: 'guai2',
+      }],
+    };
+    const wrapper = mountSearch({ searched: true, entries: [literary, local] });
+    expect(wrapper.get('.entry-result').text()).toContain('guai2');
+    expect(wrapper.get('.entry-result').text()).toContain('义甲。');
+    expect(wrapper.get('.entry-result').text()).not.toContain('gue2');
+    await wrapper.setData({
+      entries: [{
+        ...literary,
+        reading_match: {
+          kind: 'plan',
+          variant_id: 11,
+          dialect_id: station.id,
+          plan_version: 'v1',
+          plan_romanization: 'gue2',
+        },
+      }, local],
+    });
+    expect(wrapper.get('.entry-result').text()).toContain('gue2');
+    expect(wrapper.get('.entry-result').text()).not.toContain('方案匹配');
+    wrapper.unmount();
   });
 });

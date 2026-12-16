@@ -1,22 +1,14 @@
 <template>
   <PageShell title="方言圈广场">
-    <view class="circle-intro">
-      <text class="circle-intro__eyebrow">
-        地区社群
-      </text>
-      <text class="circle-intro__title">
-        找到与你乡音相连的圈子
-      </text>
-      <text class="circle-intro__copy">
-        按地区一起听、录和核对乡音；加入后也不会改变你的主方言设置。
-      </text>
-    </view>
-
-    <view class="search-panel">
+    <view
+      v-if="!openingCircle"
+      class="search-panel"
+    >
       <BaseField
         v-model="search"
         name="circle-search"
-        label="搜索地区或方言"
+        aria-role="searchbox"
+        aria-label="搜索地区或方言"
         placeholder="例如：莆田、闽语"
         :disabled="loading"
         @blur="captureSearch"
@@ -31,7 +23,11 @@
     </view>
 
     <BaseLoading
-      v-if="loading && !circles.length"
+      v-if="openingCircle"
+      text="正在进入方言圈…"
+    />
+    <BaseLoading
+      v-else-if="loading && !circles.length"
       text="正在加载方言圈…"
     />
     <EmptyState
@@ -55,9 +51,6 @@
     >
       <view class="circle-directory__heading">
         <view>
-          <view class="circle-directory__eyebrow">
-            圈子目录
-          </view>
           <view class="circle-directory__title">
             {{ appliedSearch ? '搜索结果' : '全部方言圈' }}
           </view>
@@ -71,13 +64,21 @@
           v-for="circle in circles"
           :key="circle.id"
           class="circle-card"
+          role="button"
+          tabindex="0"
+          :aria-label="`查看圈子：${circle.name}`"
+          @tap="toDetail(circle.id)"
+          @keydown.enter="toDetail(circle.id)"
         >
           <view class="circle-card__heading">
             <view>
               <view class="circle-card__title">
                 {{ circle.name }}
               </view>
-              <view class="circle-card__dialect">
+              <view
+                v-if="circle.dialect?.name && circle.dialect.name !== circle.name"
+                class="circle-card__dialect"
+              >
                 {{ circle.dialect.name }}
               </view>
             </view>
@@ -88,28 +89,15 @@
               已加入
             </view>
           </view>
-          <view class="circle-card__description">
-            {{ circle.description || `一起记录${circle.dialect.name}乡音。` }}
+          <view
+            v-if="circle.description"
+            class="circle-card__description"
+          >
+            {{ circle.description }}
           </view>
           <view class="circle-card__stats">
             <text>{{ circle.member_count }} 位成员</text>
             <text>{{ circle.recording_count }} 段公开录音</text>
-          </view>
-          <view class="circle-card__actions">
-            <BaseButton
-              size="small"
-              variant="ghost"
-              text="查看圈子"
-              @click="toDetail(circle.id)"
-            />
-            <BaseButton
-              size="small"
-              variant="ghost"
-              :disabled="membershipBusyId === circle.id"
-              :loading="membershipBusyId === circle.id"
-              :text="circle.is_member ? '退出圈子' : '加入圈子'"
-              @click="toggleMembership(circle)"
-            />
           </view>
         </view>
       </view>
@@ -136,7 +124,7 @@
 
 <script>
 import {
-  membershipSession, membershipRevision, acquireMembership, publishMembership, reconcileMembership,
+  membershipSession, membershipRevision, reconcileMembership,
   subscribeMembership,
 } from '@/services/circleMembership';
 import EmptyState from '@/components/EmptyState.vue';
@@ -144,12 +132,15 @@ import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import PageShell from '@/components/PageShell.vue';
-import { requireAuth } from '@/services/authGuard';
 import { pageResults } from '@/services/entryRecording';
-import { goCircleDetail, goHome } from '@/services/navigation';
 import {
-  joinCircle, leaveCircle, listCircles,
-} from '@/services/guantou';
+  goCircleDetail, goHome, openPage, ROUTES,
+} from '@/services/navigation';
+import { readListenScope } from '@/services/listenFeed';
+import { productProfile } from '@/services/productProfile';
+import { readAppSession } from '@/services/session';
+import { isHinghwaDialect } from '@/utils/dialectTree';
+import { listCircles, resolveDialect } from '@/services/guantou';
 
 export default {
   components: {
@@ -158,13 +149,13 @@ export default {
   data() {
     return {
       circles: [],
+      openingCircle: false,
       membershipAccount: membershipSession(),
       membershipVersion: membershipRevision(),
       disposed: false,
       loadGeneration: 0,
       error: '',
       loading: false,
-      membershipBusyId: null,
       search: '',
       appliedSearch: '',
       total: 0,
@@ -180,7 +171,34 @@ export default {
     this.disposed = true;
     this.unsubscribeMembership?.();
   },
-  onLoad() {
+  async onLoad(options = {}) {
+    const selected = readListenScope();
+    const local = productProfile.key === 'pxm';
+    const fromBox = ['general', 'box'].includes(productProfile.key)
+      && isHinghwaDialect(readAppSession().user?.primary_dialect);
+    if (options.view !== 'all' && (selected || local || fromBox)) {
+      const account = membershipSession();
+      this.openingCircle = true;
+      try {
+        // The shared client also opens the broad Puxian circle for a known
+        // Puxian speaker. Resolve the public node inside this site's scope.
+        const anchor = selected || (!local && await resolveDialect('闽.莆仙'));
+        if (this.disposed || account !== membershipSession()) return;
+        if (!local && !anchor?.id) throw new Error('方言圈暂不可用');
+        const filters = anchor ? { dialect_id: anchor.id } : { station_root: true };
+        const result = await listCircles({ ...filters, page_size: 1 }, true);
+        if (this.disposed || account !== membershipSession()) return;
+        const [circle] = pageResults(result);
+        if (circle) {
+          openPage(ROUTES.circleDetail, { id: circle.id }, { replace: true });
+          return;
+        }
+      } catch {
+        // A missing or temporarily unavailable circle still leaves the directory accessible.
+      } finally {
+        this.openingCircle = false;
+      }
+    }
     this.refresh();
   },
   onShow() {
@@ -252,26 +270,6 @@ export default {
         if (generation === this.loadGeneration) this.loading = false;
       }
     },
-    async toggleMembership(circle) {
-      if (!requireAuth('circle_join', { page: 'circle_index', circleId: circle.id })) return;
-      if (this.membershipBusyId !== null) return;
-      const release = acquireMembership(circle.id);
-      if (!release) return;
-      const account = membershipSession();
-      this.membershipBusyId = circle.id;
-      try {
-        const result = circle.is_member
-          ? await leaveCircle(circle.id)
-          : await joinCircle(circle.id);
-        if (!publishMembership(account, circle.id, result) || this.disposed) return;
-        this.circles = this.circles.map((item) => (item.id === circle.id
-          ? { ...item, ...result }
-          : item));
-      } finally {
-        release();
-        this.membershipBusyId = null;
-      }
-    },
     toDetail(id) {
       goCircleDetail(id);
     },
@@ -292,7 +290,6 @@ export default {
   font-size: var(--font-size-sm);
 }
 
-.circle-intro,
 .search-panel,
 .circle-card {
   padding: var(--space-3);
@@ -300,43 +297,11 @@ export default {
   border-radius: var(--radius-lg);
 }
 
-.circle-intro {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  background: var(--accent-subtle-color);
-  border-color: transparent;
-}
-
-.circle-intro__eyebrow,
-.circle-directory__eyebrow {
-  color: var(--accent-color);
-  font-size: var(--font-size-xs);
-  font-weight: 800;
-  letter-spacing: 2rpx;
-}
-
-.circle-intro__title,
-.circle-directory__title {
-  color: var(--text-color);
-  font-family: STSong, SimSun, serif;
-  font-weight: 900;
-}
-
-.circle-intro__title {
-  font-size: var(--font-size-xl);
-}
-
-.circle-intro__copy {
-  color: var(--text-secondary-color);
-  font-size: var(--font-size-sm);
-  line-height: 1.65;
-}
-
 .search-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-3);
   background: var(--surface-color);
 }
 
@@ -346,8 +311,7 @@ export default {
 
 .circle-directory__heading,
 .circle-card__heading,
-.circle-card__stats,
-.circle-card__actions {
+.circle-card__stats {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -409,11 +373,9 @@ export default {
   margin-top: var(--space-2);
 }
 
-.circle-card__actions {
-  justify-content: flex-end;
-  margin-top: var(--space-3);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--border-color);
+.circle-card:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
 }
 
 .search-panel + :deep(.base-loading),

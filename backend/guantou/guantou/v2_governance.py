@@ -92,7 +92,7 @@ def _recording_snapshot(recording):
 
 
 def _grant_for(user, role, dialect=None):
-    if user.is_staff:
+    if user.is_superuser:
         return None
     grants = active_curator_grants(user, role).select_for_update(of=("self",))
     if role == CuratorGrant.Role.LEXICAL:
@@ -256,6 +256,8 @@ def _review(actor, target_type, target_id, changes, reason):
         )
         grant = _require_regional(actor, obj.usage_dialect)
         _choice(status, Recording.Status.choices, "changes.status")
+        if obj.status == Recording.Status.WITHDRAWN:
+            _fail("已撤回或隔离的录音不能通过普通审核重新公开", "changes.status")
         if obj.media_id:
             if status == Recording.Status.PUBLISHED and obj.speaker_role == "unknown":
                 _fail("缺少发声人的同意来源，请退回投稿人补充", "changes.status")
@@ -283,6 +285,10 @@ def _review(actor, target_type, target_id, changes, reason):
         obj.review_reason = reason
         obj.save(update_fields=["status", "visibility", "review_reason", "updated_at"])
         if obj.media_id:
+            if status == Recording.Status.PUBLISHED:
+                from heritage.rewards import credit_publication
+
+                credit_publication(obj, actor)
             generated_id = obj.media.generated_entry_id
             if generated_id:
                 Entry.objects.filter(pk=generated_id).update(visibility=obj.visibility)
@@ -723,7 +729,7 @@ def perform_curation_action(actor, validated_data):
         _fail("待整理对象不存在", "target_id")
 
     captured_at = timezone.now()
-    if grant is None and not actor.is_staff:
+    if grant is None and not actor.is_superuser:
         _fail("授权已失效，请重新检查整理权限")
     if grant is not None:
         if not (

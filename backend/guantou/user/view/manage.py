@@ -4,9 +4,12 @@ from django.contrib.auth.validators import UnicodeUsernameValidator
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.http import JsonResponse
+from django.utils.decorators import method_decorator
 from django.views import View
+from django.views.decorators.cache import never_cache
 
 from guantou.models import Entry, EntrySense, EvidenceRecord, Recording
+from guantou.v2_permissions import active_curator_grants
 from inbox.models import Notification
 from user.dto.user_all import user_all
 from user.forms import UserInfoForm
@@ -40,6 +43,10 @@ def username_error(request, message, status):
 
 
 def apply_username_change(request, user, username):
+    # Some clients echo the complete profile. An unchanged legacy handle
+    # must not block unrelated nickname or dialect edits.
+    if username == user.username:
+        return None
     next_name = str(username or "").strip()
     if not next_name:
         return username_error(request, "请输入用户名", 400)
@@ -82,6 +89,7 @@ def contribution_payload(user, is_owner):
 
 class Manage(View):
     # US0201 获取用户信息
+    @method_decorator(never_cache)
     def get(self, request, id):
         user = get_user_by_id(id)
 
@@ -113,6 +121,9 @@ class Manage(View):
 
         # 如果是本人额外返回邮件
         if is_owner:
+            profile["can_curate"] = (
+                user.is_superuser or active_curator_grants(user).exists()
+            )
             sent = Notification.objects.filter(actor_id=id)
             received = Notification.objects.filter(recipient_id=id)
             unread = received.filter(unread=True)
@@ -171,17 +182,21 @@ class Manage(View):
             )
             for field in UserInfoForm.Meta.fields
         }
+        previous_avatar = form_data["avatar"]
         form_data.update(mutable_info)
         user_info_form = UserInfoForm(form_data, instance=user.user_info)
         if not user_info_form.is_valid():
             raise ValueError(user_info_form.errors)
+        if (
+            "avatar" in info
+            and user_info_form.cleaned_data["avatar"] != previous_avatar
+        ):
+            user_info_form.instance.avatar = upload_avatar(
+                user.id, user_info_form.cleaned_data["avatar"]
+            )
         user_info_form.save()
         if user.user_info.primary_dialect_id:
             user.user_info.followed_dialects.add(user.user_info.primary_dialect_id)
-        # special fields
-        if "avatar" in info:
-            user.user_info.avatar = upload_avatar(user.id, info["avatar"])
-        user.user_info.save()
         try:
             user.save()
         except IntegrityError:

@@ -115,7 +115,7 @@ class UserIdentityIntegrityMigrationTests(TransactionTestCase):
             qq="duplicate-qq",
             telephone="13800000000",
             birthday="1970-01-01",
-            avatar="https://cos.edialect.top/website/默认头像.jpg",
+            avatar="https://cos.example.invalid/website/默认头像.jpg",
         )
         UserInfo.objects.create(
             user_id=second.id,

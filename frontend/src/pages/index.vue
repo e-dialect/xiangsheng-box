@@ -1,7 +1,7 @@
 <template>
   <view
     class="immersive-shell home-page"
-    :class="[`accent-${accent}`]"
+    :class="[`accent-${accent}`, { 'home-page--pxm': productProfile.key === 'pxm' }]"
     :style="outfitVars"
   >
     <!-- 氛围光与肌理（沉浸壳自绘背景） -->
@@ -21,6 +21,13 @@
     <HomeTopBar
       class="home-page__top"
       :active-tab="activeTab"
+      :search-first="productProfile.key === 'pxm'"
+      :scope-name="selectedScope?.name || defaultScopeName"
+      :reset-label="selectedScope && (!listenAvailable || productProfile.key !== 'pxm')
+        ? `回到${defaultScopeName}` : ''"
+      :scope-loading="scopeLoading"
+      @choose-scope="openScopePicker"
+      @reset-scope="selectScope(null)"
       @change="switchTab"
     />
 
@@ -31,38 +38,29 @@
         v-if="listenAvailable && isTabAlive('following')"
         v-show="activeTab === 'following'"
         :key="`following-${feedRevision}`"
+        :listen-scope="selectedScope"
         class="home-page__feed"
         tab="following"
-        @listen-all="switchTab('recommended')"
-      />
-      <HomeFeed
-        v-if="listenAvailable && isTabAlive('today')"
-        v-show="activeTab === 'today'"
-        :key="`today-${feedRevision}`"
-        class="home-page__feed"
-        tab="today"
-      />
-      <HomeFeed
-        v-if="listenAvailable && isTabAlive('dialect')"
-        v-show="activeTab === 'dialect'"
-        :key="`dialect-${feedRevision}`"
-        class="home-page__feed"
-        tab="dialect"
+        @reset-scope="selectScope(null)"
         @listen-all="switchTab('recommended')"
       />
       <HomeFeed
         v-if="listenAvailable && isTabAlive('phrase')"
         v-show="activeTab === 'phrase'"
         :key="`phrase-${feedRevision}`"
+        :listen-scope="selectedScope"
         class="home-page__feed"
         tab="phrase"
+        @reset-scope="selectScope(null)"
       />
       <HomeFeed
         v-if="listenAvailable && isTabAlive('recommended')"
         v-show="activeTab === 'recommended'"
         :key="`recommended-${feedRevision}`"
+        :listen-scope="selectedScope"
         class="home-page__feed"
         tab="recommended"
+        @reset-scope="selectScope(null)"
       />
       <view
         v-if="!listenAvailable"
@@ -87,6 +85,16 @@
     </view>
 
     <HomeTabBar active="listen" />
+    <DialectSelector
+      v-if="scopePickerVisible"
+      v-model:visible="scopePickerVisible"
+      title="听哪里的话"
+      :dialects="dialects"
+      :default-dialect="pickerDefault"
+      :value="selectedScope?.id || ''"
+      :owner-scope="scopeOwner"
+      @change="selectScope($event.dialect)"
+    />
   </view>
 </template>
 
@@ -95,8 +103,14 @@ import BaseButton from '@/components/BaseButton.vue';
 import HomeFeed from '@/components/home/RecordingFeed.vue';
 import HomeTabBar from '@/components/home/HomeTabBar.vue';
 import HomeTopBar from '@/components/home/HomeTopBar.vue';
-import { isLoggedIn } from '@/services/authGuard';
-import { resolveDefaultListenTab } from '@/services/listenFeed';
+import DialectSelector from '@/components/DialectSelector.vue';
+import { membershipSession } from '@/services/circleMembership';
+import { listAllDialects } from '@/services/guantou';
+import { notify } from '@/services/feedback';
+import { defaultContentShareMessage } from '@/services/contentShare';
+import {
+  defaultListenName, listenScopeKey, readListenScope, saveListenScope,
+} from '@/services/listenFeed';
 import {
   CAPABILITIES,
   ensureCapability,
@@ -112,6 +126,7 @@ import { hydrateOutfitStyle } from '@/services/themeCenter';
 import { getAppliedOutfitVars } from '@/services/themeSchema';
 import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
 import { goSearch } from '@/services/navigation';
+import { productProfile } from '@/services/productProfile';
 
 /* 常驻 feed 数量上限：只保留最近访问的 2 个 tab，超出者从头部卸载，
  * 回访时按首次进入的懒加载流程重建，限制内存与并发请求 */
@@ -120,27 +135,45 @@ const MAX_ALIVE_TABS = 2;
 export default {
   components: {
     BaseButton,
+    DialectSelector,
     HomeFeed,
     HomeTabBar,
     HomeTopBar,
   },
   data() {
     return {
-      activeTab: resolveDefaultListenTab(),
+      productProfile,
+      activeTab: 'recommended',
+      selectedScope: readListenScope(),
+      scopeOwner: listenScopeKey(),
+      scopeLoading: false,
+      scopePickerVisible: false,
+      dialects: [],
       /* 已挂载的 feed tab：访问过即常驻，切回不重建不重请求 */
       visitedTabs: [],
-      userSelectedTab: false,
       feedRevision: 0,
       accent: getAccentPreference(),
       outfitVars: {},
       listenAvailable: isCapabilityEnabled(CAPABILITIES.LISTEN_FEED),
     };
   },
+  computed: {
+    defaultScopeName: defaultListenName,
+    currentScopeOwner: listenScopeKey,
+    pickerDefault() {
+      // An empty object also suppresses the selector's personal accent shortcut.
+      return this.dialects.find((node) => this.productProfile.key === 'pxm'
+        && node.qualified_code === '闽.莆仙') || {};
+    },
+  },
+  watch: {
+    currentScopeOwner() { this.syncListenScope(); },
+  },
   created() {
     /* 默认 tab 直接标记已访问，保持首次加载行为不变 */
     this.ensureTabVisited(this.activeTab);
     /* 记录首次可见时的登录态指纹（非响应式），供 onShow 比对 */
-    this.lastFeedFingerprint = this.feedFingerprint();
+    this.feedSession = membershipSession();
     this.listenAvailable = ensureCapability(CAPABILITIES.LISTEN_FEED, 'listen');
     if (this.listenAvailable) this.trackListenView(this.activeTab);
   },
@@ -153,23 +186,7 @@ export default {
   },
   onShow() {
     this.syncChrome();
-    /*
-     * 刷新触发条件（且仅限以下两种，普通从详情页等浏览返回不重建
-     * feed，保留滚动位置与已加载数据）：
-     * 1. 登录态变化：登录成功 / 登出 / token 过期被清除；
-     * 2. 主方言变化：onboarding 换主方言后返回。
-     */
-    if (!this.userSelectedTab) {
-      this.activeTab = resolveDefaultListenTab();
-      this.ensureTabVisited(this.activeTab);
-    }
-    if (this.feedFingerprint() !== this.lastFeedFingerprint) {
-      this.lastFeedFingerprint = this.feedFingerprint();
-      /* 指纹变化时把常驻集合收敛为仅当前激活 tab：
-       * 避免全部常驻 feed 同时重建产生多路并发请求 */
-      this.visitedTabs = [this.activeTab];
-      this.feedRevision += 1;
-    }
+    this.syncListenScope();
   },
   onHide() {
     stopAudio();
@@ -178,8 +195,31 @@ export default {
     uni.$off('theme-change', this.handleThemeChange);
     stopAudio();
   },
+  // #ifdef MP-WEIXIN
+  onShareAppMessage() {
+    const { title, path } = defaultContentShareMessage();
+    return { title, path };
+  },
+  onShareTimeline() {
+    const { title } = defaultContentShareMessage();
+    return { title, query: '' };
+  },
+  // #endif
   methods: {
     goSearch,
+    syncListenScope() {
+      const account = membershipSession();
+      const scope = readListenScope();
+      if (account !== this.feedSession || listenScopeKey() !== this.scopeOwner) {
+        this.feedSession = account;
+        this.scopePickerVisible = false;
+        this.scopeOwner = listenScopeKey();
+        this.activeTab = 'recommended';
+        this.refreshScope(scope);
+      } else if (scope?.id !== this.selectedScope?.id) {
+        this.refreshScope(scope);
+      }
+    },
     handleThemeChange(theme) {
       this.accent = theme?.accent || getAccentPreference();
       this.syncOutfitVars();
@@ -201,17 +241,32 @@ export default {
         immersive: true,
       });
     },
-    /*
-     * feed 重建指纹：登录态（token 有无）+ 主方言。
-     * 依赖的 storage / globalData 均非响应式，故用方法而非 computed，
-     * 每次调用实时取值；feed 数据中的私有状态依赖登录态，
-     * 主方言决定默认 tab 与同方言流内容。
-     */
-    feedFingerprint() {
-      const app = typeof getApp === 'function' ? getApp() : null;
-      const info = app && app.globalData ? app.globalData.userInfo : null;
-      const dialect = info ? info.primary_dialect : null;
-      return `${isLoggedIn() ? 'auth' : 'guest'}:${dialect ? JSON.stringify(dialect) : ''}`;
+    async openScopePicker() {
+      if (this.scopeLoading) return;
+      const account = membershipSession();
+      this.scopeLoading = true;
+      try {
+        const dialects = await listAllDialects();
+        if (account !== membershipSession()) return;
+        this.dialects = dialects;
+        this.scopePickerVisible = true;
+      } catch {
+        notify({ title: '地区列表加载失败，请重试' });
+      } finally {
+        this.scopeLoading = false;
+      }
+    },
+    selectScope(dialect) {
+      if (this.feedSession !== membershipSession()) return;
+      saveListenScope(dialect);
+      this.scopePickerVisible = false;
+      this.refreshScope(readListenScope());
+    },
+    refreshScope(scope) {
+      stopAudio();
+      this.selectedScope = scope;
+      this.visitedTabs = [this.activeTab];
+      this.feedRevision += 1;
     },
     isTabAlive(tab) {
       return this.visitedTabs.includes(tab);
@@ -230,7 +285,6 @@ export default {
     switchTab(tab) {
       if (tab === this.activeTab) return;
       stopAudio();
-      this.userSelectedTab = true;
       this.ensureTabVisited(tab);
       this.activeTab = tab;
       this.trackListenView(tab);
@@ -354,6 +408,12 @@ export default {
 /* feed 首次挂载淡入；已访问的 tab 经 v-show 切换不再重播，避免闪烁 */
 .home-page__feed {
   animation: home-feed-enter 0.2s ease-out;
+}
+
+.home-page--pxm .home-page__feed :deep(.recording-card) {
+  border-color: var(--immersive-border-color);
+  background: var(--immersive-surface-color);
+  box-shadow: none;
 }
 
 @keyframes home-feed-enter {

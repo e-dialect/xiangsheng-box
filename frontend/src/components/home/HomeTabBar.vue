@@ -11,9 +11,11 @@
         }"
         :data-nav-state="navState(item.key)"
         role="button"
+        tabindex="0"
         :aria-label="item.ariaLabel"
         :aria-current="active === item.key ? 'page' : undefined"
         @tap="open(item.key)"
+        @keydown.enter.space.prevent="open(item.key)"
       >
         <view
           class="home-tab-bar__glyph"
@@ -46,7 +48,7 @@ const ITEMS = Object.freeze([
     key: 'search', label: '查', hint: '词条', ariaLabel: '查找词条',
   },
   {
-    key: 'record', label: '录', hint: '贡献', ariaLabel: '录制乡音',
+    key: 'record', label: '录', hint: '录音', ariaLabel: '录制乡音',
   },
   {
     key: 'me', label: '我', hint: '账户', ariaLabel: '我的账户',
@@ -134,8 +136,8 @@ export default {
 }
 
 .home-tab-bar__hint {
-  font-size: 18rpx;
-  letter-spacing: 2rpx;
+  font-size: 12px;
+  letter-spacing: 1px;
 }
 
 .home-tab-bar__item--active {

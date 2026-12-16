@@ -39,7 +39,7 @@ function fillValidForm(wrapper) {
     username: 'collector',
     password: 'password123',
     passwordConfirmed: 'password123',
-    email: 'collector@example.com',
+    email: 'collector@example.invalid',
     code: '123456',
   });
 }
@@ -70,7 +70,7 @@ describe('register page', () => {
     expect(mocks.registerUser).toHaveBeenCalledWith(
       'collector',
       'password123',
-      'collector@example.com',
+      'collector@example.invalid',
       '123456',
     );
     expect(mocks.normalLogin).toHaveBeenCalledWith('collector', 'password123', expect.objectContaining({ isNew: true, isCurrent: expect.any(Function) }));
@@ -127,7 +127,7 @@ describe('register page', () => {
     const first = mountPage();
     fillValidForm(first);
     const wrapper = openContactStep(first);
-    await wrapper.setData({ email: 'other@example.com', code: '654321' });
+    await wrapper.setData({ email: 'other@example.invalid', code: '654321' });
     const backAction = wrapper.findAllComponents({ name: 'TDesignStub' })
       .find((component) => component.props('ariaLabel') === '返回修改账号信息');
     expect(backAction.props('variant')).toBe('text');
@@ -135,14 +135,14 @@ describe('register page', () => {
 
     expect(uni.navigateBack).toHaveBeenCalledWith({ delta: 1 });
     expect(first.vm.formStep).toBe(1);
-    expect(first.vm.email).toBe('other@example.com');
+    expect(first.vm.email).toBe('other@example.invalid');
     expect(first.vm.code).toBe('654321');
   });
 
   it('blocks repeat requests while sending and only cools down the destination email', async () => {
     const wrapper = mountPage();
     wrapper.vm.formStep = 2;
-    wrapper.vm.email = 'collector@example.com';
+    wrapper.vm.email = 'collector@example.invalid';
     let resolveSend;
     mocks.sendEmailCode.mockReturnValue(new Promise((resolve) => { resolveSend = resolve; }));
 
@@ -150,7 +150,7 @@ describe('register page', () => {
     await wrapper.vm.getCode();
     expect(wrapper.text()).toContain('发送中…');
     expect(mocks.sendEmailCode).toHaveBeenCalledTimes(1);
-    expect(mocks.sendEmailCode).toHaveBeenCalledWith('collector@example.com', 'register', true);
+    expect(mocks.sendEmailCode).toHaveBeenCalledWith('collector@example.invalid', 'register', true);
 
     resolveSend({});
     await sending;
@@ -159,9 +159,9 @@ describe('register page', () => {
       icon: 'success',
     }));
     expect(wrapper.vm.sendCodeMsg).toBe('重新获取(30)');
-    wrapper.vm.email = 'other@example.com';
+    wrapper.vm.email = 'other@example.invalid';
     expect(wrapper.vm.sendCodeMsg).toBe('获取验证码');
-    wrapper.vm.email = 'Collector@example.com';
+    wrapper.vm.email = 'Collector@example.invalid';
     expect(wrapper.vm.sendCodeMsg).toBe('重新获取(30)');
     vi.advanceTimersByTime(30_000);
     expect(wrapper.vm.sendCodeMsg).toBe('获取验证码');

@@ -1,21 +1,25 @@
 <template>
-  <view class="home-top-bar">
+  <view
+    class="home-top-bar"
+    :class="{ 'home-top-bar--search-first': searchFirst }"
+  >
     <view class="home-top-bar__row">
-      <!-- 左侧轻入口：纯 CSS 具象图标，深底高对比 -->
-      <view class="home-top-bar__entries">
-        <view
-          class="home-top-bar__entry"
-          role="button"
-          aria-label="方言圈"
-          @tap="toCircles"
-        >
-          <view
-            class="home-top-bar__icon home-top-bar__icon--circle"
-            aria-hidden="true"
-          />
-        </view>
+      <view class="home-top-bar__scope">
+        <BaseButton
+          size="small"
+          variant="light"
+          :text="`听哪里 · ${scopeName}`"
+          :loading="scopeLoading"
+          @click="$emit('choose-scope')"
+        />
+        <BaseButton
+          v-if="resetLabel"
+          size="extra-small"
+          variant="light"
+          :text="resetLabel"
+          @click="$emit('reset-scope')"
+        />
       </view>
-
       <!-- 中间内容 tab -->
       <view
         class="home-top-bar__tabs"
@@ -27,8 +31,10 @@
           class="home-top-bar__tab"
           :class="{ 'home-top-bar__tab--active': tab.key === activeTab }"
           role="tab"
+          tabindex="0"
           :aria-selected="tab.key === activeTab ? 'true' : 'false'"
           @tap="switchTab(tab.key)"
+          @keydown.enter.space.prevent="switchTab(tab.key)"
         >
           {{ tab.label }}
         </view>
@@ -40,8 +46,16 @@
         />
       </view>
 
+      <BaseButton
+        class="home-top-bar__circle"
+        size="small"
+        variant="light"
+        text="方言圈"
+        @click="toCircles"
+      />
       <!-- 右侧搜索 -->
       <view
+        v-if="!searchFirst"
         class="home-top-bar__search home-search-entry"
         role="button"
         aria-label="查找词条"
@@ -54,37 +68,70 @@
       </view>
     </view>
 
-    <ProductBrand
-      class="home-top-bar__brand"
-      immersive
-      switchable
-    />
-    <ProductHighlights />
+    <view class="home-top-bar__masthead">
+      <ProductBrand
+        class="home-top-bar__brand"
+        immersive
+        switchable
+      />
+      <view
+        v-if="searchFirst"
+        class="home-top-bar__links"
+      >
+        <BaseButton
+          size="small"
+          variant="light"
+          text="各地说法"
+          @click="openPage(ROUTES.concepts)"
+        />
+        <BaseButton
+          size="small"
+          variant="light"
+          text="更多工具"
+          @click="openPage(ROUTES.heritage, { section: 'tools' })"
+        />
+        <PublicShareButton :message="homeShareMessage" />
+      </view>
+    </view>
+    <ProductHighlights class="home-top-bar__highlights" />
   </view>
 </template>
 
 <script>
+import BaseButton from '@/components/BaseButton.vue';
 import { LISTEN_FEED_TABS } from '@/services/listenFeed';
 import ProductBrand from '@/components/ProductBrand.vue';
 import ProductHighlights from '@/components/home/ProductHighlights.vue';
-import { goCircleList, goSearch } from '@/services/navigation';
+import PublicShareButton from '@/components/PublicShareButton.vue';
+import { defaultContentShareMessage } from '@/services/contentShare';
+import {
+  goCircleList, goSearch, openPage, ROUTES,
+} from '@/services/navigation';
 
 export default {
   name: 'HomeTopBar',
-  components: { ProductBrand, ProductHighlights },
+  components: {
+    BaseButton, ProductBrand, ProductHighlights, PublicShareButton,
+  },
   props: {
+    searchFirst: Boolean,
+    scopeName: { type: String, default: '全部地区' },
+    resetLabel: { type: String, default: '' },
+    scopeLoading: Boolean,
     activeTab: {
       type: String,
       default: 'recommended',
     },
   },
-  emits: ['change'],
+  emits: ['change', 'choose-scope', 'reset-scope'],
   data() {
     return {
       LISTEN_FEED_TABS,
+      ROUTES,
     };
   },
   computed: {
+    homeShareMessage: defaultContentShareMessage,
     activeTabIndex() {
       const index = LISTEN_FEED_TABS.findIndex((tab) => tab.key === this.activeTab);
       return index < 0 ? 0 : index;
@@ -96,6 +143,7 @@ export default {
     },
   },
   methods: {
+    openPage,
     switchTab(key) {
       if (key !== this.activeTab) {
         this.$emit('change', key);
@@ -122,96 +170,62 @@ export default {
   gap: 12rpx;
 }
 
-/* ---------- 轻入口 ---------- */
-.home-top-bar__entries {
-  flex: 0 0 auto;
+.home-top-bar--search-first {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.home-top-bar--search-first .home-top-bar__masthead {
+  order: -2;
   display: flex;
   align-items: center;
-  gap: 4rpx;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 8rpx;
 }
 
-/* 可点区域不小于 64rpx */
-.home-top-bar__entry {
-  width: 64rpx;
-  height: 64rpx;
-  border-radius: 50%;
+.home-top-bar__links {
   display: flex;
   align-items: center;
-  justify-content: center;
-  transition: background-color 0.2s ease;
+  margin-inline-start: auto;
+  gap: 8rpx;
 }
 
-.home-top-bar__entry:active {
-  background: var(--immersive-surface-color);
-}
-
-/* 统一线框图标基座：4rpx 描边、主色高对比 */
-.home-top-bar__icon {
-  position: relative;
+.home-top-bar__links :deep(.base-button) {
+  margin: 0;
+  padding-inline: 8rpx;
+  border: 0;
+  background: transparent;
   color: var(--on-immersive-color);
+  box-shadow: none;
 }
 
-/* 方言圈：对话气泡 + 内两点（乡友围谈） */
-.home-top-bar__icon--circle {
-  width: 36rpx;
-  height: 30rpx;
-  border: 4rpx solid currentColor;
-  border-radius: 14rpx;
-  box-sizing: border-box;
+.home-top-bar__links :deep(.t-button) {
+  background: transparent;
+  color: inherit;
 }
 
-.home-top-bar__icon--circle::before {
-  content: '';
-  position: absolute;
-  left: 7rpx;
-  top: 8rpx;
-  width: 5rpx;
-  height: 5rpx;
-  border-radius: 50%;
-  background: currentColor;
-  box-shadow: 10rpx 0 0 currentColor;
+.home-top-bar__links :deep(.t-button::after) {
+  border: 0;
 }
 
-.home-top-bar__icon--circle::after {
-  content: '';
-  position: absolute;
-  left: 7rpx;
-  bottom: -10rpx;
-  width: 0;
-  height: 0;
-  border-top: 9rpx solid currentColor;
-  border-right: 9rpx solid transparent;
+.home-top-bar--search-first .home-top-bar__highlights {
+  order: -1;
 }
 
-/* 发现：指南针（圆环 + 双向指针） */
-.home-top-bar__icon--compass {
-  width: 36rpx;
-  height: 36rpx;
-  border: 4rpx solid currentColor;
-  border-radius: 50%;
-  box-sizing: border-box;
+.home-top-bar__scope {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4rpx;
+  max-width: 45%;
 }
 
-.home-top-bar__icon--compass::before,
-.home-top-bar__icon--compass::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  width: 0;
-  height: 0;
-  margin-left: -5rpx;
-  border-left: 5rpx solid transparent;
-  border-right: 5rpx solid transparent;
-}
-
-.home-top-bar__icon--compass::before {
-  top: 2rpx;
-  border-bottom: 10rpx solid currentColor;
-}
-
-.home-top-bar__icon--compass::after {
-  bottom: 2rpx;
-  border-top: 10rpx solid currentColor;
+.home-top-bar__scope :deep(.base-button),
+.home-top-bar__circle {
+  margin: 0;
+  max-width: 100%;
 }
 
 /* ---------- tab ---------- */
@@ -328,6 +342,14 @@ export default {
   letter-spacing: 6rpx;
 }
 
+.home-top-bar__brand[data-profile='pxm'] {
+  color: var(--on-immersive-color);
+  margin-top: 0;
+  font-size: 32rpx;
+  font-weight: 900;
+  letter-spacing: 5rpx;
+}
+
 /* #ifdef H5 */
 @media screen and (min-width: 600px) and (max-height: 500px) and (orientation: landscape) {
   .home-top-bar {
@@ -371,6 +393,10 @@ export default {
     letter-spacing: 0;
   }
 
+  .home-top-bar__brand[data-profile='pxm'] {
+    font-size: 16px;
+  }
+
   .home-top-bar__brand :deep(.product-brand__identity),
   .home-top-bar__brand :deep(.product-brand__switch) {
     flex-wrap: nowrap;
@@ -381,6 +407,67 @@ export default {
 
   .home-top-bar__brand :deep(.product-brand__switch-action) {
     flex: 0 0 auto;
+  }
+
+  .home-top-bar--search-first {
+    grid-template-columns: minmax(200px, 0.85fr) minmax(0, 1fr) minmax(330px, 1.5fr);
+    gap: 8px;
+    padding: 4px 12px;
+  }
+
+  .home-top-bar--search-first .home-top-bar__masthead {
+    justify-content: center;
+    gap: 2px;
+  }
+
+  .home-top-bar--search-first .home-top-bar__brand {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: center;
+    max-width: 100%;
+    gap: 4px;
+    font-size: 14px;
+  }
+
+  .home-top-bar--search-first .home-top-bar__brand :deep(.product-brand__name) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .home-top-bar--search-first .home-top-bar__links {
+    gap: 4px;
+    margin-inline: auto;
+  }
+
+  .home-top-bar--search-first .home-top-bar__links :deep(.base-button) {
+    min-height: 30px;
+    height: 30px;
+    padding-inline: 5px;
+    font-size: 13px;
+  }
+
+  .home-top-bar--search-first .home-top-bar__tab {
+    padding-inline: 0;
+    white-space: nowrap;
+    letter-spacing: 0;
+    font-size: 14px;
+  }
+
+  .home-top-bar--search-first .home-top-bar__row :deep(.base-button) {
+    padding-inline: 8px;
+    font-size: 14px;
+  }
+}
+
+@media screen and (min-width: 600px) and (max-width: 754px)
+  and (max-height: 500px) and (orientation: landscape) {
+  .home-top-bar--search-first {
+    grid-template-columns: minmax(205px, auto) 1fr;
+  }
+
+  .home-top-bar--search-first .home-top-bar__highlights {
+    display: none;
   }
 }
 /* #endif */

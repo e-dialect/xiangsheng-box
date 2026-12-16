@@ -5,8 +5,8 @@ from django.core.exceptions import ImproperlyConfigured
 
 PROFILE_KEY = re.compile(r"[a-z][a-z0-9-]{0,39}")
 DEFAULT_ORIGINS = {
-    "https://box.test.edialect.top": "box",
-    "https://pxm.test.edialect.top": "pxm",
+    "https://box.test.example.invalid": "box",
+    "https://pxm.test.example.invalid": "pxm",
 }
 
 

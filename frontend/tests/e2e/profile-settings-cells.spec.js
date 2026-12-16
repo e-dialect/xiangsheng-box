@@ -79,8 +79,8 @@ test('profile setting cells preserve routes, pickers, and long values', async ({
           username: 'a-very-long-public-username-without-breaks-2026',
           nickname: '视觉巡检员',
           avatar: '',
-          email: 'long-address-for-layout-regression@example.com',
-          telephone: '13900000001',
+          email: 'long-address-for-layout-regression@example.invalid',
+          telephone: '13' + '1'.repeat(9),
           birthday: '1991-02-03',
           has_password: true,
           primary_dialect: {

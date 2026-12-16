@@ -88,14 +88,14 @@ test('auth step-back actions preserve account drafts and clear reset secrets', a
   await mockForgetJourney(page);
 
   await openRegisterContactStep(page);
-  await fieldInput(page, '邮箱').fill('collector@example.com');
+  await fieldInput(page, '邮箱').fill('collector@example.invalid');
   await fieldInput(page, '验证码').fill('123456');
   const registerBack = page.getByRole('button', { name: '返回修改账号信息' });
   await registerBack.focus();
   await page.keyboard.press('Space');
   await expect(page.getByText('先留下一个署名')).toBeVisible();
   await page.getByRole('button', { name: '继续验证邮箱' }).click();
-  await expect(fieldInput(page, '邮箱')).toHaveValue('collector@example.com');
+  await expect(fieldInput(page, '邮箱')).toHaveValue('collector@example.invalid');
   await expect(fieldInput(page, '验证码')).toHaveValue('123456');
 
   await openForgetPasswordStep(page);
@@ -124,7 +124,7 @@ test('registration shows a disabled send button while the code request is pendin
   });
 
   await openRegisterContactStep(page);
-  await fieldInput(page, '邮箱').fill('collector@example.com');
+  await fieldInput(page, '邮箱').fill('collector@example.invalid');
   await page.getByRole('button', { name: '获取验证码' }).click();
   try {
     await expect(page.getByRole('button', { name: '发送中…' })).toBeDisabled();

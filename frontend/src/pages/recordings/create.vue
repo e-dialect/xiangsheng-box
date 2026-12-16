@@ -48,8 +48,11 @@
           </view>
         </view>
       </view>
-      <text class="record-page__copy">
-        不会写方言字或音标也可以，先录音、选地区、说大意。
+      <text
+        v-if="!linkedEntryId && capabilityAvailable"
+        class="record-page__copy"
+      >
+        不会写方言字或音标也可以，先录音、选方言点、说大意。
       </text>
       <text
         v-if="draftMessage"
@@ -151,6 +154,62 @@
               />
             </view>
             <view
+              v-if="audio.path && !audio.invalid"
+              class="record-audio-versions"
+            >
+              <text class="record-section__help">
+                {{ preparationNotice }}
+              </text>
+              <BaseButton
+                v-if="form.audio_selection && !preparedAudio"
+                size="small"
+                variant="ghost"
+                text="先使用原音"
+                @click="selectPreparation('original')"
+              />
+              <view
+                v-if="preparedAudio"
+                class="record-audio-versions__actions"
+                role="group"
+                aria-label="试听并选择投稿版本"
+              >
+                <BaseButton
+                  block
+                  variant="ghost"
+                  size="small"
+                  :disabled="isSubmissionLocked()"
+                  text="试听原音"
+                  @click="previewPreparation('original')"
+                />
+                <BaseButton
+                  block
+                  variant="ghost"
+                  size="small"
+                  :disabled="isSubmissionLocked()"
+                  text="试听处理版"
+                  @click="previewPreparation('prepared')"
+                />
+                <BaseButton
+                  block
+                  size="small"
+                  :variant="form.audio_selection ? 'ghost' : 'primary'"
+                  :aria-pressed="!form.audio_selection"
+                  :disabled="isSubmissionLocked()"
+                  text="投稿用原音"
+                  @click="selectPreparation('original')"
+                />
+                <BaseButton
+                  block
+                  size="small"
+                  :variant="form.audio_selection ? 'primary' : 'ghost'"
+                  :aria-pressed="Boolean(form.audio_selection)"
+                  :disabled="isSubmissionLocked()"
+                  text="投稿用处理版"
+                  @click="selectPreparation('prepared')"
+                />
+              </view>
+            </view>
+            <view
               v-if="fieldErrors.audio_url"
               class="field-error"
               role="alert"
@@ -170,10 +229,10 @@
               </view>
               <view class="record-section__heading-copy">
                 <text class="record-section__title">
-                  标记使用地区
+                  标记方言点
                 </text>
                 <text class="record-section__caption">
-                  选择你能确定的最小范围
+                  选择这段声音的口音归属
                 </text>
               </view>
               <text
@@ -184,9 +243,9 @@
               </text>
             </view>
             <t-cell
-              title="使用地区"
+              title="方言点（口音）"
               role="button"
-              aria-label="选择使用地区"
+              aria-label="选择方言点"
               tabindex="0"
               required
               :note="selectedDialectLabel"
@@ -217,7 +276,7 @@
               {{ fieldErrors.usage_dialect_id }}
             </view>
             <view class="record-section__help">
-              不知道更细的地点时，可以停在自己确定的上一级范围。
+              可选择你能确定的上一级方言范围。
             </view>
           </view>
 
@@ -264,6 +323,81 @@
             >
               {{ fieldErrors.original_gloss }}
             </view>
+          </view>
+        </view>
+
+        <view
+          v-if="form.recording_type === 'word'"
+          class="record-section"
+        >
+          <RecordingReadingType
+            :model-value="form.reading_type"
+            :disabled="isSubmissionLocked() || submitted"
+            @update:model-value="chooseReadingType"
+          />
+        </view>
+
+        <view class="record-section record-location">
+          <text class="record-section__title">
+            录制地点（选填）
+          </text>
+          <RecordingPlaceField
+            :place-id="form.recorded_place_id"
+            :disabled="isSubmissionLocked() || submitted"
+            @update:place-id="chooseRecordedPlace"
+          />
+          <AccentPlaceChoices
+            v-if="recordingAccentPlace"
+            :place="recordingAccentPlace"
+            :dialects="dialects"
+            :value="form.usage_dialect_id"
+            :disabled="isSubmissionLocked() || submitted"
+            recording
+            @select="chooseRecommendedAccent"
+          />
+          <text
+            v-if="recordedPlaceError"
+            class="field-error"
+            role="alert"
+          >
+            {{ recordedPlaceError }}
+          </text>
+          <view
+            v-if="canUsePrivateLocation"
+            class="record-location__private"
+          >
+            <text class="record-section__title">
+              精确位置（选填）
+            </text>
+            <text class="record-section__help">
+              如果这段声音在当前位置录制，可主动授权读取一次设备位置。坐标仅你和获授权管理员可查看，可在录音详情撤销。
+            </text>
+            <view class="record-draft-actions">
+              <BaseButton
+                v-if="!privateLocation"
+                size="small"
+                variant="ghost"
+                :loading="privateLocationLoading"
+                :disabled="!draftReady || isSubmissionLocked() || submitted"
+                text="授权获取一次位置"
+                @click="capturePrivateLocation"
+              />
+              <BaseButton
+                v-if="privateLocation || privateLocationLoading"
+                size="small"
+                variant="ghost"
+                :disabled="isSubmissionLocked()"
+                :text="privateLocationLoading ? '取消获取位置' : '清除精确位置'"
+                @click="clearPrivateLocation"
+              />
+            </view>
+            <text
+              v-if="privateLocationStatus"
+              class="record-section__help"
+              aria-live="polite"
+            >
+              {{ privateLocationStatus }}
+            </text>
           </view>
         </view>
 
@@ -415,7 +549,7 @@
         :dialects="dialects"
         :default-dialect="primaryDialect"
         :owner-scope="dialectOwnerScope"
-        title="选择使用地区"
+        title="选择方言点"
         @change="onDialectChange"
       />
     </view>
@@ -426,6 +560,7 @@
 import TCell from '@tdesign/uniapp/cell/cell.vue';
 import TCollapse from '@tdesign/uniapp/collapse/collapse.vue';
 import TCollapsePanel from '@tdesign/uniapp/collapse-panel/collapse-panel.vue';
+import AccentPlaceChoices from '@/components/AccentPlaceChoices.vue';
 import AppShell from '@/components/AppShell.vue';
 import AudioCapture from '@/components/AudioCapture.vue';
 import BaseButton from '@/components/BaseButton.vue';
@@ -445,9 +580,11 @@ import {
   pageResults,
 } from '@/services/entryRecording';
 import RecordingSpeakerDeclaration from '@/components/RecordingSpeakerDeclaration.vue';
+import RecordingPlaceField from '@/components/RecordingPlaceField.vue';
 import { uploadFile } from '@/services/file';
 import { confirm, notify, notifySuccess } from '@/services/feedback';
 import { contributionSuccessMessage } from '@/services/contributionStatus';
+import { readAppSession } from '@/services/session';
 import { listAllDialects } from '@/services/guantou';
 import { goRecordingDetail, goRecordingDrafts } from '@/services/navigation';
 import {
@@ -455,9 +592,17 @@ import {
   draftOwner, listRecordingDrafts, saveRecordingDraft, restoreRecordingDraft, deleteRecordingDraft,
 } from '@/services/recordingDrafts';
 import { releaseDraftAudioUrl } from '@/services/recordingDraftAudio';
+import RecordingReadingType from '@/components/RecordingReadingType.vue';
+import { recordingReadingType } from '@/services/recordingReadingType';
+import {
+  canReadRecordingLocation, recordingPlaceId, requestRecordingLocation,
+} from '@/services/recordingLocation';
 import { dialectBreadcrumb } from '@/utils/dialectTree';
 import { CAPABILITIES, ensureCapability } from '@/services/capabilities';
 import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
+import { loadAccentCatalog } from '@/services/accentCatalog';
+import { playManaged, stopManagedAudio } from '@/utils/audio';
+import { prepareRecordingAudio, removePreparedAudio } from './audioPreparation';
 
 function emptyAudio() {
   return {
@@ -465,10 +610,32 @@ function emptyAudio() {
   };
 }
 
+function mergeSavedAudio(current, saved) {
+  return {
+    ...current,
+    ...saved,
+    path: saved.path || current.path,
+    durationMs: current.durationMs || saved.durationMs || 0,
+  };
+}
+
+const preparationReasons = {
+  short: '这段录音较短，保留原音。',
+  long: '本机处理支持最长 30 秒，投稿可继续使用原音。',
+  uncertain: '已保留原音，以免裁掉可能的字音。',
+  unchanged: '没有找到适合裁剪或减弱的首尾背景，保留原音。',
+  size: '处理版会超过上传体积限制，保留原音。',
+  unavailable: '当前设备或音频格式暂不支持本机处理，投稿可继续使用原音。',
+  format: '这段音频的格式暂不适合本机处理，投稿可继续使用原音。',
+};
+
 export default {
   components: {
+    AccentPlaceChoices,
     AppShell,
     RecordingSpeakerDeclaration,
+    RecordingReadingType,
+    RecordingPlaceField,
     AudioCapture,
     BaseButton,
     BaseField,
@@ -484,6 +651,7 @@ export default {
     return {
       form: {
         usage_dialect_id: '',
+        recorded_place_id: null,
         original_gloss: '',
         original_writing: '',
         original_pronunciation: '',
@@ -492,18 +660,30 @@ export default {
         speaker_consent_source: '',
         speaker_label: '',
         recording_type: 'word',
+        reading_type: '',
+        audio_selection: '',
       },
       rules: {
         original_gloss: [{ required: true, message: '请简单说明录音的大意' }],
       },
       audio: emptyAudio(),
+      preparedAudio: null,
+      preparationNotice: '',
+      preparationVersion: 0,
+      preparedInUse: '',
+      pendingPreparedRemoval: null,
       fieldErrors: {},
       validationTarget: '',
       optionalSections: [],
       dialects: [],
+      automaticDialectId: null,
+      dialectChosen: false,
       dialectsLoading: false,
       dialectsError: '',
       dialectPickerVisible: false,
+      accentPlaces: null,
+      accentPlacesLoading: false,
+      accentPlaceCode: '',
       entryKeyword: '',
       entryCandidates: [],
       entrySearching: false,
@@ -518,6 +698,8 @@ export default {
       reservedDraftId: '',
       circleDialectId: null,
       ownerScope: '',
+      editorActive: false,
+      returnToDrafts: false,
       savingDraft: false,
       draftMessage: '',
       draftReady: false,
@@ -527,16 +709,28 @@ export default {
       savedDraftSignature: '',
       submitted: false,
       capabilityAvailable: true,
+      privateLocation: null,
+      privateLocationLoading: false,
+      privateLocationStatus: '',
+      privateLocationVersion: 0,
     };
   },
   computed: {
+    canUsePrivateLocation: canReadRecordingLocation,
+    recordedPlaceError() {
+      const error = this.fieldErrors.recorded_place_id;
+      return error?.message || (typeof error === 'string' ? error : '');
+    },
+    recordingAccentPlace() {
+      return this.accentPlaces?.find(({ code }) => code === this.accentPlaceCode) || null;
+    },
     requiredSteps() {
       const steps = [
         {
           key: 'audio', number: 1, label: '录音', complete: Boolean(this.audio.path && !this.audio.invalid),
         },
         {
-          key: 'dialect', number: 2, label: '地区', complete: Boolean(this.form.usage_dialect_id),
+          key: 'dialect', number: 2, label: '方言点', complete: this.dialectAvailable(),
         },
         {
           key: 'gloss', number: 3, label: '大意', complete: Boolean(String(this.form.original_gloss || '').trim()),
@@ -563,22 +757,26 @@ export default {
         ? '信息和授权已确认，可以提交审核' : '三项必要信息已齐，请确认发声人授权';
     },
     primaryDialect() {
-      return getApp()?.globalData?.userInfo?.primary_dialect || null;
+      return readAppSession().user?.primary_dialect || null;
     },
     dialectOwnerScope() {
-      return getApp()?.globalData?.userInfo?.id || 'guest';
+      return readAppSession().id || 'guest';
     },
     selectedDialectLabel() {
       const dialect = this.dialects.find(
         (item) => String(item.id) === String(this.form.usage_dialect_id),
       );
-      return dialect ? dialectBreadcrumb(dialect, this.dialects) : '请选择已知范围';
+      if (dialect) return dialectBreadcrumb(dialect, this.dialects);
+      return this.form.usage_dialect_id && this.dialects.length
+        ? '原选口音不在本站，请重新选择' : '请选择已知范围';
     },
   },
   watch: {
     form: { deep: true, handler() { this.scheduleDraft(); } },
     audio: { deep: true, handler() { this.scheduleDraft(); } },
     linkedEntryId() { this.scheduleDraft(); },
+    primaryDialect() { if (this.ownerScope) this.applyDefaultDialect(); },
+    dialectOwnerScope(id) { this.checkEditorOwner(id === 'guest' ? '' : `user:${id}`); },
   },
   async onLoad(options = {}) {
     const context = { page: 'record' };
@@ -603,7 +801,7 @@ export default {
       const id = Number(dialectId);
       if (Number.isSafeInteger(id)) this.circleDialectId = id;
     }
-    await this.loadDialects({ applyDefault: true });
+    await this.loadDialects();
     if (draftOwner() !== this.ownerScope) return;
     if (draftId) {
       await this.restoreDraft(draftId);
@@ -643,34 +841,60 @@ export default {
     this.draftReady = true;
   },
   onShow() {
+    this.editorActive = true;
+    if (this.returnToDrafts) {
+      this.returnToDrafts = false;
+      goRecordingDrafts();
+      return;
+    }
     this.disposeAuthEditor?.();
     this.disposeAuthEditor = registerAuthEditor(() => this.captureRecordingEditor());
-    if (!this.draftReady || draftOwner() === this.ownerScope) return;
-    clearTimeout(this.draftTimer);
-    this.draftReady = false;
-    releaseDraftAudioUrl(this.audio);
-    this.audio = emptyAudio();
-    this.form = Object.fromEntries(Object.keys(this.form).map((key) => [key, '']));
-    this.resetEntrySelection();
-    this.draftId = '';
-    this.draftMessage = '账号已切换，请重新打开录音页';
-    goRecordingDrafts();
+    this.checkEditorOwner();
+    if (this.ownerScope) this.applyDefaultDialect();
   },
   onHide() {
+    this.editorActive = false;
     this.disposeAuthEditor?.();
     this.$refs?.audioCapture?.stopActiveSession();
+    this.stopPreparationPreview();
     this.submissionViewVersion += 1;
+    this.clearPrivateLocation();
     this.persistDirtyDraft({ canPresent: () => false });
   },
   onUnload() {
+    this.editorActive = false;
     this.disposeAuthEditor?.();
+    this.discardPreparation();
     this.submissionViewVersion += 1;
+    this.clearPrivateLocation();
     this.entryLoadVersion += 1;
     clearTimeout(this.draftTimer);
     this.persistDirtyDraft({ canPresent: () => false })
       .finally(() => { releaseDraftAudioUrl(this.audio); });
   },
   methods: {
+    checkEditorOwner(current) {
+      if (!this.ownerScope || (current ?? draftOwner()) === this.ownerScope) return;
+      this.ownerScope = '';
+      this.submissionViewVersion += 1;
+      this.$refs?.audioCapture?.stopActiveSession?.();
+      clearTimeout(this.draftTimer);
+      this.draftReady = false;
+      releaseDraftAudioUrl(this.audio);
+      this.audio = emptyAudio();
+      this.discardPreparation();
+      this.form = Object.fromEntries(Object.keys(this.form).map((key) => [key, '']));
+      this.form.recorded_place_id = null;
+      this.accentPlaceCode = '';
+      this.clearPrivateLocation();
+      this.resetEntrySelection();
+      this.draftId = '';
+      this.reservedDraftId = '';
+      this.dialectPickerVisible = false;
+      this.draftMessage = '账号已切换，请重新打开录音页';
+      if (this.editorActive) goRecordingDrafts();
+      else this.returnToDrafts = true;
+    },
     captureRecordingEditor() {
       if (!this.draftReady || this.submitted || this.ownerScope !== draftOwner()) return null;
       const context = {
@@ -704,6 +928,9 @@ export default {
     isSubmissionLocked() {
       return this.validatingSubmission || this.submitting;
     },
+    chooseReadingType(value) {
+      this.updateFormField('reading_type', value === 'unknown' ? '' : value);
+    },
     updateFormField(field, value) {
       if (!this.isSubmissionLocked()) this.form[field] = value;
     },
@@ -713,6 +940,64 @@ export default {
     openDialectPicker() {
       if (!this.isSubmissionLocked()) this.dialectPickerVisible = true;
     },
+    chooseRecordedPlace(value, place) {
+      if (this.isSubmissionLocked() || this.submitted) return;
+      this.form.recorded_place_id = recordingPlaceId(value);
+      this.clearFieldError('recorded_place_id');
+      this.accentPlaceCode = this.form.recorded_place_id
+        && recordingPlaceId(place?.id) === this.form.recorded_place_id
+        && place?.code?.startsWith('pxm-') ? place.code : '';
+      if (this.accentPlaceCode && !this.accentPlaces) this.loadRecordingAccentPlaces();
+    },
+    async loadRecordingAccentPlaces() {
+      if (this.accentPlacesLoading) return;
+      this.accentPlacesLoading = true;
+      try {
+        const catalog = await loadAccentCatalog();
+        this.accentPlaces = catalog.places;
+      } catch {
+        // Recording place and manual dialect selection remain available.
+        this.accentPlaces = null;
+      } finally {
+        this.accentPlacesLoading = false;
+      }
+    },
+    chooseRecommendedAccent(code) {
+      if (this.isSubmissionLocked() || this.submitted || this.ownerScope !== draftOwner()) return;
+      const place = this.accentPlaces?.find((item) => item.code === this.accentPlaceCode);
+      const matchesPlace = place?.sub_areas?.length
+        ? place.sub_areas.some(({ dialect_leaf: candidate }) => code === candidate)
+        : code === place?.default_dialect;
+      if (!code || !matchesPlace) return;
+      const dialect = this.dialects.find(({ qualified_code: candidate }) => code === candidate);
+      if (dialect?.id) this.onDialectChange({ value: dialect.id });
+    },
+    clearPrivateLocation() {
+      this.privateLocationVersion += 1;
+      this.privateLocation = null;
+      this.privateLocationLoading = false;
+      this.privateLocationStatus = '';
+    },
+    async capturePrivateLocation() {
+      if (!this.draftReady || this.isSubmissionLocked() || this.submitted
+        || this.privateLocationLoading || !this.canUsePrivateLocation
+        || this.ownerScope !== draftOwner()) return;
+      this.clearPrivateLocation();
+      const { privateLocationVersion, ownerScope } = this;
+      const current = () => this.privateLocationVersion === privateLocationVersion
+        && this.ownerScope === ownerScope && ownerScope === draftOwner();
+      this.privateLocationLoading = true;
+      try {
+        const location = await requestRecordingLocation();
+        if (!current()) return;
+        this.privateLocation = location;
+        this.privateLocationStatus = '位置已获取，将随本次投稿提交。';
+      } catch (error) {
+        if (current()) this.privateLocationStatus = error.message;
+      } finally {
+        if (current()) this.privateLocationLoading = false;
+      }
+    },
     async restoreDraft(id) {
       try {
         const draft = await restoreRecordingDraft(id, this.ownerScope);
@@ -721,10 +1006,25 @@ export default {
           return;
         }
         this.draftId = draft.id;
-        this.form = { ...this.form, ...draft.form };
+        const restoredForm = Object.fromEntries(Object.entries(draft.form || {})
+          .filter(([key]) => Object.prototype.hasOwnProperty.call(this.form, key)));
+        if (Object.prototype.hasOwnProperty.call(restoredForm, 'usage_dialect_id')) this.dialectChosen = true;
+        this.form = {
+          ...this.form,
+          ...restoredForm,
+          recorded_place_id: recordingPlaceId(restoredForm.recorded_place_id),
+          reading_type: recordingReadingType(restoredForm.reading_type) === 'unknown' ? '' : restoredForm.reading_type,
+        };
+        this.accentPlaceCode = '';
+        this.clearPrivateLocation();
+        this.discardPreparation();
         this.audio = draft.audio || emptyAudio();
         if (!this.audio.path || draft.audioInvalid) {
+          this.form.audio_selection = '';
           this.draftMessage = '文字已恢复，音频不可用，请重新选择或录制';
+        } else {
+          this.form.audio_selection = this.form.audio_selection === 'prepared' ? 'prepared' : '';
+          this.prepareAudio();
         }
         this.clearEntry();
         if (draft.entryId) this.loadEntry(draft.entryId);
@@ -785,7 +1085,7 @@ export default {
         const unchanged = signature === this.draftSignature();
         this.draftId = draft.id;
         if (draft.audio && this.audio.path === audioPath) {
-          this.audio = { ...this.audio, ...draft.audio, path: draft.audio.path || this.audio.path };
+          this.audio = mergeSavedAudio(this.audio, draft.audio);
         }
         if (unchanged && !draft.audioError) {
           this.savedDraftSignature = this.draftSignature();
@@ -804,7 +1104,7 @@ export default {
         };
       } catch (error) {
         if (error.persistedAudio && this.audio.path === audioPath) {
-          this.audio = { ...this.audio, ...error.persistedAudio };
+          this.audio = mergeSavedAudio(this.audio, error.persistedAudio);
         }
         if (canPresent()) {
           this.draftMessage = error.message;
@@ -820,20 +1120,39 @@ export default {
     },
     dialectLabel,
     entryTitle,
-    async loadDialects({ applyDefault = false } = {}) {
+    dialectAvailable() {
+      const id = this.form.usage_dialect_id;
+      return Boolean(id) && this.dialects.some((row) => String(row.id) === String(id));
+    },
+    applyDefaultDialect() {
+      if (!this.dialects.length || this.dialectChosen || this.isSubmissionLocked()) return;
+      if (this.ownerScope && this.ownerScope !== draftOwner()) return;
+      const current = this.form.usage_dialect_id;
+      if (current && String(current) !== String(this.automaticDialectId)) return;
+      const preferred = this.primaryDialect;
+      const explicit = this.dialects.find((row) => Number(row.id) === this.circleDialectId);
+      const local = this.dialects.find((row) => String(row.id) === String(preferred?.id)
+        && (!preferred?.qualified_code || !row.qualified_code
+          || row.qualified_code === preferred.qualified_code));
+      this.automaticDialectId = explicit?.id || local?.id || '';
+      this.form.usage_dialect_id = this.automaticDialectId;
+      if (this.automaticDialectId) this.clearFieldError('usage_dialect_id');
+    },
+    async loadDialects() {
       if (this.dialectsLoading || this.isSubmissionLocked()) return;
+      const owner = this.ownerScope;
       this.dialectsLoading = true;
       try {
         const dialects = await listAllDialects();
+        if (owner !== this.ownerScope || (owner && draftOwner() !== owner)) return;
         if (!dialects.length) throw new Error('地区列表为空');
         this.dialects = dialects;
         this.dialectsError = '';
-        if ((applyDefault || this.circleDialectId) && !this.form.usage_dialect_id) {
-          const target = dialects.find(({ id }) => Number(id) === this.circleDialectId);
-          this.form.usage_dialect_id = target?.id || this.primaryDialect?.id || '';
-        }
+        this.applyDefaultDialect();
       } catch (error) {
-        this.dialectsError = '地区列表暂时无法读取，请重试。已填写的内容会保留。';
+        if (owner === this.ownerScope) {
+          this.dialectsError = '地区列表暂时无法读取，请重试。已填写的内容会保留。';
+        }
       } finally {
         this.dialectsLoading = false;
       }
@@ -866,19 +1185,92 @@ export default {
     onAudioChange(audio) {
       if (this.isSubmissionLocked()) return;
       this.setSpeakerConsent('');
+      this.discardPreparation();
+      this.form.audio_selection = '';
       this.audio = { ...emptyAudio(), ...audio };
       this.clearFieldError('audio_url');
+      if (this.audio.path && !this.audio.invalid) this.prepareAudio();
     },
     clearAudio() {
       if (this.isSubmissionLocked()) return;
       this.setSpeakerConsent('');
+      this.discardPreparation();
+      this.form.audio_selection = '';
       this.audio = emptyAudio();
+    },
+    discardPreparation() {
+      this.preparationVersion += 1;
+      this.stopPreparationPreview();
+      const audio = this.preparedAudio;
+      this.preparedAudio = null;
+      this.preparationNotice = '';
+      if (!audio) return;
+      if (audio.path === this.preparedInUse) this.pendingPreparedRemoval = audio;
+      else removePreparedAudio(audio);
+    },
+    stopPreparationPreview() {
+      if (this.preparationHandle) stopManagedAudio(this.preparationHandle);
+      this.preparationHandle = null;
+    },
+    previewPreparation(version) {
+      if (this.isSubmissionLocked()) return;
+      const audio = version === 'prepared' ? this.preparedAudio : this.audio;
+      if (!audio?.path) return;
+      this.stopPreparationPreview();
+      this.preparationHandle = playManaged(audio.path, {
+        onError: () => notify({ title: '这版音频暂时无法试听' }),
+      });
+    },
+    selectPreparation(version) {
+      if (this.isSubmissionLocked()) return;
+      if (version === 'original') this.form.audio_selection = '';
+      if (version === 'prepared' && this.preparedAudio?.path) this.form.audio_selection = 'prepared';
+    },
+    async prepareAudio() {
+      const { preparationVersion, ownerScope, audio } = this;
+      const current = () => this.preparationVersion === preparationVersion
+        && draftOwner() === ownerScope;
+      this.preparationNotice = this.form.audio_selection === 'prepared'
+        ? '正在从草稿原音恢复处理版…' : '正在本机检查首尾和背景声…';
+      let result;
+      try {
+        result = await prepareRecordingAudio(audio);
+      } catch {
+        // Native draft persistence can move the original file during the first read.
+        await this.draftSavePromise?.catch(() => {});
+        if (!current()) return;
+        if (this.audio.path && this.audio.path !== audio.path) {
+          result = await prepareRecordingAudio(this.audio).catch(() => ({ reason: 'unavailable' }));
+        }
+      }
+      if (!current()) {
+        removePreparedAudio(result?.audio);
+        return;
+      }
+      if (Number.isFinite(result?.originalDurationMs) && result.originalDurationMs > 0) {
+        this.audio.durationMs = result.originalDurationMs;
+      }
+      if (!result?.audio) {
+        this.form.audio_selection = '';
+        const reason = preparationReasons[result?.reason];
+        this.preparationNotice = reason || preparationReasons.unavailable;
+        return;
+      }
+      this.preparedAudio = result.audio;
+      const removed = result.audio.removedMs;
+      const trim = removed ? `首尾共减少 ${(removed / 1000).toFixed(1)} 秒` : '';
+      const noise = result.audio.denoised ? '轻度减弱背景声' : '';
+      const length = result.audio.durationMs;
+      const duration = Number.isFinite(length) && length > 0
+        ? `处理后 ${(length / 1000).toFixed(1)} 秒` : '';
+      this.preparationNotice = [trim, noise, duration, '原音保留'].filter(Boolean).join(' · ');
     },
     onAudioError(error) {
       notify({ title: error?.message || error?.errMsg || '录音失败，请重试', icon: 'none' });
     },
     onDialectChange(context = {}) {
       if (this.isSubmissionLocked()) return;
+      this.dialectChosen = true;
       this.form.usage_dialect_id = context.value || '';
       this.clearFieldError('usage_dialect_id');
     },
@@ -926,7 +1318,9 @@ export default {
       if (!canPresent()) return false;
       const errors = {};
       if (!this.audio.path || this.audio.invalid) errors.audio_url = '请先录音或选择一段音频';
-      if (!this.form.usage_dialect_id) errors.usage_dialect_id = '请选择这段话的使用地区';
+      if (!this.dialectAvailable()) {
+        errors.usage_dialect_id = this.dialectsError ? '请重新加载地区列表' : '请选择这段话的使用地区';
+      }
       if (!String(this.form.original_gloss || '').trim()) {
         errors.original_gloss = '请用自己的话简单说明意思';
       }
@@ -952,13 +1346,21 @@ export default {
     async submit() {
       if (!this.draftReady || this.submitted || this.submitting || this.savingDraft
         || this.validatingSubmission) return;
+      const prepared = this.form.audio_selection === 'prepared';
+      if (prepared && !this.preparedAudio?.path) {
+        notify({ title: '请等处理版恢复，或选用原音投稿' });
+        return;
+      }
+      this.stopPreparationPreview();
       // Block repeated taps without suppressing draft persistence while validating.
       this.validatingSubmission = true;
       this.dialectPickerVisible = false;
+      if (this.privateLocationLoading) this.clearPrivateLocation();
+      const { privateLocationVersion } = this;
       // Keep the audio, meaning, authorization and entry from one submission.
       const submission = {
         form: { ...this.form },
-        audio: { ...this.audio },
+        audio: { ...(prepared ? this.preparedAudio : this.audio) },
         entryId: this.linkedEntryId,
         owner: this.ownerScope,
       };
@@ -973,15 +1375,19 @@ export default {
       }
       if (!canPresent()) return;
       this.submitting = true;
+      if (prepared) this.preparedInUse = submission.audio.path;
       clearTimeout(this.draftTimer);
       const requestOptions = { canPresent, loading: false, redirectOnUnauthorized: true };
       try {
         const savedDraft = await this.saveDraft({ silent: true, canPresent });
         if (!hasCurrentOwner()) return;
         // Native saveFile moves the temporary file; use its persisted location.
-        const persistedPath = savedDraft?.sourceAudioPath === submission.audio.path
+        const persistedPath = !prepared && savedDraft?.sourceAudioPath === submission.audio.path
           ? savedDraft.audioPath : submission.audio.path;
-        const uploaded = await uploadFile(persistedPath, requestOptions);
+        const uploaded = await uploadFile(persistedPath, {
+          ...requestOptions,
+          formData: { purpose: 'recording' },
+        });
         if (!hasCurrentOwner()) return;
         const payload = {
           audio_url: uploaded.url,
@@ -990,6 +1396,9 @@ export default {
           speaker_label: submission.form.speaker_label || '',
           usage_dialect_id: Number(submission.form.usage_dialect_id),
           recording_type: submission.form.recording_type || 'word',
+          ...((submission.form.recording_type || 'word') === 'word'
+            && recordingReadingType(submission.form.reading_type) !== 'unknown'
+            ? { reading_type: submission.form.reading_type } : {}),
           original_gloss: String(submission.form.original_gloss).trim(),
           duration_ms: Number(uploaded.duration_ms ?? submission.audio.durationMs ?? 0),
           rights_statement: String(submission.form.rights_statement || '').trim(),
@@ -998,9 +1407,15 @@ export default {
           citation: String(submission.form.citation || '').trim(),
         };
         if (submission.entryId) payload.primary_entry_id = submission.entryId;
+        const placeId = recordingPlaceId(submission.form.recorded_place_id);
+        if (placeId) payload.recorded_place_id = placeId;
+        if (this.privateLocation && privateLocationVersion === this.privateLocationVersion) {
+          payload.private_location = { ...this.privateLocation, consent: true };
+        }
         const submittedDraftId = this.draftId;
         const recording = await createRecording(payload, requestOptions);
         this.submitted = true;
+        this.clearPrivateLocation();
         clearTimeout(this.draftTimer);
         if (hasCurrentOwner()) {
           trackProductEvent(PRODUCT_EVENTS.RECORDING_SUBMIT, {
@@ -1032,6 +1447,10 @@ export default {
         const draftResult = await this.saveDraft({ silent: true, canPresent });
         if (!canPresent()) return;
         this.fieldErrors = { ...this.fieldErrors, ...(error?.data || {}) };
+        const locationError = error?.data?.private_location;
+        if (locationError && this.privateLocation) {
+          this.privateLocationStatus = locationError.message || '定位未被接受。可清除精确位置后继续投稿。';
+        }
         const draftFailureMessage = String(draftResult?.message || '草稿未完整保存').replace(/[。\s]+$/, '');
         const recoveryMessage = draftResult?.restorable
           ? '草稿已保存，可从草稿箱重试。'
@@ -1039,6 +1458,10 @@ export default {
         this.draftMessage = `提交失败：${failureMessage}。尚未加入个人贡献。${recoveryMessage}`;
         notify({ title: '提交失败，请查看页面说明', icon: 'none' });
       } finally {
+        this.preparedInUse = '';
+        removePreparedAudio(this.pendingPreparedRemoval);
+        this.pendingPreparedRemoval = null;
+        if (this.submitted) this.discardPreparation();
         this.submitting = false;
       }
     },
@@ -1047,6 +1470,16 @@ export default {
 </script>
 
 <style scoped>
+.record-audio-versions {
+  display: grid;
+  gap: var(--space-2);
+}
+.record-audio-versions__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
 /* Keep the recording task visible without expanding professional fields. */
 .record-entry-context {
   display: grid;
@@ -1078,6 +1511,16 @@ export default {
 .optional-fields {
   display: grid;
   gap: 24rpx;
+}
+
+.record-location,
+.record-location__private {
+  display: grid;
+  gap: 12rpx;
+}
+.record-location__private {
+  padding-top: 16rpx;
+  border-top: 1rpx solid var(--border-color);
 }
 
 .record-page__intro,

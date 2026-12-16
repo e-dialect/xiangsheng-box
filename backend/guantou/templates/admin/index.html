@@ -1,0 +1,58 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block content %}
+<main class="station-workbench" id="main-content">
+  <header class="station-workbench__intro">
+    <p class="station-workbench__eyebrow">{% translate "Administration" %}</p>
+    <h1>{% translate "管理工作入口" %}</h1>
+    <p>{% translate "此处只列出当前账号获准访问的工作模块。选择模块后，可按页面提示查看、审核或维护资料。" %}</p>
+  </header>
+
+  <section class="station-workbench__section" aria-labelledby="station-modules-title">
+    <div class="station-workbench__section-heading">
+      <div>
+        <h2 id="station-modules-title">{% translate "可用工作模块" %}</h2>
+        <p>{% translate "模块和操作入口由你的后台权限决定。" %}</p>
+      </div>
+    </div>
+
+    {% if app_list %}
+      <div class="station-workbench__grid">
+        {% for app in app_list %}
+          {% for model in app.models %}
+            {% if model.admin_url or model.add_url %}
+              <article class="station-module">
+                <h3>
+                  {% if model.admin_url %}<a href="{{ model.admin_url }}">{{ model.name }}</a>
+                  {% else %}{{ model.name }}{% endif %}
+                </h3>
+                {% if model.admin_url %}
+                  <a class="station-module__action" href="{{ model.admin_url }}">{% translate "打开管理列表" %}<span aria-hidden="true"> →</span></a>
+                {% endif %}
+                {% if model.add_url %}
+                  <a class="station-module__action station-module__action--secondary" href="{{ model.add_url }}">{% translate "新建记录" %}<span aria-hidden="true"> +</span></a>
+                {% endif %}
+              </article>
+            {% endif %}
+          {% endfor %}
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="station-workbench__empty" role="status">
+        <h3>{% translate "当前没有可用模块" %}</h3>
+        <p>{% translate "请联系工作区管理员确认账号状态和地区授权。" %}</p>
+      </div>
+    {% endif %}
+  </section>
+
+  <aside class="station-workbench__guide" aria-labelledby="station-guide-title">
+    <h2 id="station-guide-title">{% translate "开始使用" %}</h2>
+    <ol>
+      <li>{% translate "先从上方已授权的模块进入，再使用列表中的搜索和筛选。" %}</li>
+      <li>{% translate "提交审核或保存后，返回列表确认状态和内容。" %}</li>
+      <li>{% translate "只处理授权地区与职责范围内的资料；需要新增权限时联系管理员。" %}</li>
+    </ol>
+  </aside>
+</main>
+{% endblock %}

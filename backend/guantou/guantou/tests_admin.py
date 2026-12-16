@@ -16,10 +16,11 @@ class DialectAdminTests(TestCase):
         self.parent = Dialect.objects.get(code="莆仙", parent__code="闽")
 
     def test_changelist_displays_qualified_code(self):
+        Dialect.objects.create(name="合成点", code="合成点", parent=self.parent)
         response = self.client.get(reverse("admin:guantou_dialect_changelist"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "闽.莆仙.莆田.城里")
+        self.assertContains(response, "闽.莆仙.合成点")
 
     def test_admin_can_create_edit_and_delete_dialect(self):
         create_response = self.client.post(

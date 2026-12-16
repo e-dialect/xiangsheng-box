@@ -29,7 +29,7 @@ const app = {
     userInfo: {
       username: 'old-user',
       nickname: '旧昵称',
-      telephone: '13800000000',
+      telephone: '13' + '1'.repeat(9),
     },
   },
 };
@@ -70,7 +70,7 @@ describe('simple TDesign page migrations', () => {
     app.globalData.userInfo = {
       username: 'old-user',
       nickname: '旧昵称',
-      telephone: '13800000000',
+      telephone: '13' + '1'.repeat(9),
     };
     mocks.changeUserInfo.mockResolvedValue({});
     mocks.getUserInfo.mockResolvedValue({ user: { ...app.globalData.userInfo } });
@@ -107,13 +107,13 @@ describe('simple TDesign page migrations', () => {
   it('keeps the telephone read-modify-write payload', async () => {
     const wrapper = mountPage(TelephonePage);
     makeFormValid(wrapper);
-    wrapper.vm.form.telephone = '13900000000';
+    wrapper.vm.form.telephone = '13' + '2'.repeat(9);
 
     await wrapper.vm.savePhone();
 
     expect(mocks.getUserInfo).toHaveBeenCalledWith(7, true);
     expect(mocks.changeUserInfo).toHaveBeenCalledWith(7, expect.objectContaining({
-      telephone: '13900000000',
+      telephone: '13' + '2'.repeat(9),
     }));
   });
 

@@ -1,12 +1,15 @@
 import os
 import random
 import re
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import requests
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
+from django.core.files.uploadedfile import SimpleUploadedFile
 from qcloud_cos import CosConfig, CosS3Client
+from qcloud_cos.cos_exception import CosClientError, CosServiceError
 
 
 def random_str(length=6, digit_only=False):
@@ -54,7 +57,7 @@ def _key_prefix():
     return tuple(segments)
 
 
-def _logical_key_segments(key):
+def _logical_key_segments(key, *, allow_public_audio=False):
     if not isinstance(key, str) or not key or "\\" in key or "%" in key:
         raise ValueError("Invalid file object key")
     segments = key.split("/")
@@ -64,7 +67,10 @@ def _logical_key_segments(key):
         or any(not segment or segment in {".", ".."} for segment in segments)
         or any("\x00" in segment or ":" in segment for segment in segments)
         or not re.fullmatch(r"[A-Za-z0-9_-]+", segments[1])
-        or not re.fullmatch(r"[0-9]+", segments[2])
+        or not (
+            re.fullmatch(r"[0-9]+", segments[2])
+            or (allow_public_audio and segments[1:3] == ["audio", "public"])
+        )
         or not re.fullmatch(r"[0-9]{4}", segments[3])
         or not re.fullmatch(r"[0-9]{2}", segments[4])
         or not re.fullmatch(r"[0-9]{2}", segments[5])
@@ -74,6 +80,20 @@ def _logical_key_segments(key):
     if segments[6] in {".", ".."}:
         raise ValueError("Invalid file object key")
     return tuple(segments)
+
+
+def legacy_public_file_path(key, *, for_upload=False):
+    """Resolve only regular files in the legacy upload layout."""
+    _, file_type, user_id, *filename = _logical_key_segments(
+        key, allow_public_audio=not for_upload
+    )
+    root = Path(settings.MEDIA_ROOT).resolve()
+    path = root / file_type / user_id / "_".join(filename)
+    if path.resolve(strict=not for_upload) != path or (
+        not for_upload and not path.is_file()
+    ):
+        raise ValueError("Invalid public file location")
+    return path
 
 
 def _cos_key(logical_key):
@@ -104,11 +124,7 @@ def logical_key_from_url(url):
 
     base_path = ""
     hostname = (parsed.hostname or "").lower()
-    cos_host = (
-        "cos.test.edialect.top"
-        if "test" in str(getattr(settings, "COS_BUCKET", ""))
-        else "cos.edialect.top"
-    )
+    cos_host = settings.COS_PUBLIC_HOST
     is_cos_url = (
         parsed.scheme == "https" and hostname == cos_host and parsed.port is None
     )
@@ -151,12 +167,12 @@ def public_file_url(key):
 def upload_file(path, key):
     if not cos_is_configured():
         return public_file_url(key)
+    if not settings.COS_PUBLIC_HOST:
+        raise ImproperlyConfigured("COS_PUBLIC_HOST must be configured for public uploads")
     object_key = _cos_key(key)
     client = cos_client()
     client.upload_file(Bucket=settings.COS_BUCKET, LocalFilePath=path, Key=object_key)
-    if settings.COS_BUCKET.find("test") != -1:
-        return f"https://cos.test.edialect.top/{object_key}"
-    return f"https://cos.edialect.top/{object_key}"
+    return f"https://{settings.COS_PUBLIC_HOST}/{object_key}"
 
 
 def delete_file(key):
@@ -166,18 +182,26 @@ def delete_file(key):
 
 
 def download_file(url, file_type, user_id, filename):
+    from .assets import normalized_image, upload_size_limit
+
     try:
-        folder = os.path.join(settings.MEDIA_ROOT, file_type, user_id)
-        os.makedirs(folder, exist_ok=True)
-        path = os.path.join(folder, filename)
-        response = requests.get(url, timeout=30)
-        response.raise_for_status()
-        with open(path, "wb") as f:
-            f.write(response.content)
+        with requests.get(url, timeout=30, stream=True) as response:
+            response.raise_for_status()
+            image = bytearray()
+            for chunk in response.iter_content(chunk_size=64 * 1024):
+                image.extend(chunk)
+                if len(image) > upload_size_limit():
+                    return None
+        body, content_type = normalized_image(
+            SimpleUploadedFile("avatar", bytes(image), "application/octet-stream")
+        )
+        filename = Path(filename).with_suffix("." + content_type.split("/", 1)[1]).name
         key = f'files/{file_type}/{user_id}/{filename.replace("_", "/")}'
-        return upload_file(path, key)
-    except Exception as exc:
-        print(f"download_file failed: {exc}")
+        path = legacy_public_file_path(key, for_upload=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(body)
+        return upload_file(str(path), key)
+    except (OSError, RuntimeError, ValueError, CosClientError, CosServiceError):
         return None
 
 

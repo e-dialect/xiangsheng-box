@@ -1,7 +1,11 @@
 <template>
   <view class="material-source">
-    <text>适用口音 · {{ material.accent }}</text>
-    <text>版本 · {{ material.version }}</text>
+    <text v-if="!compact">
+      适用口音 · {{ material.accent }}
+    </text>
+    <text v-if="!compact">
+      版本 · {{ material.version }}
+    </text>
     <text>来源 · {{ material.source }}</text>
     <BaseButton
       v-if="material.source_url"
@@ -19,11 +23,15 @@ import { notify } from '@/services/feedback';
 
 export default {
   components: { BaseButton },
-  props: { material: { type: Object, required: true } },
+  props: {
+    material: { type: Object, required: true },
+    compact: Boolean,
+  },
   methods: {
     copySource() {
       uni.setClipboardData({
         data: this.material.source_url,
+        showToast: false,
         success: () => notify({ title: '已复制来源网址' }),
         fail: () => notify({ title: '暂时无法复制网址' }),
       });

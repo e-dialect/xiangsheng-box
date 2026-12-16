@@ -1,13 +1,15 @@
 <template>
   <PageShell
-    title="修改用户名"
+    :title="originalAccount ? '修改本站登录用户名' : '修改用户名'"
     :back-fallback="ROUTES.userInformation"
   >
     <AccountSettingPanel
       eyebrow="公开身份"
       mark="号"
-      title="设置你的乡声号"
-      description="用户名是识别账号的稳定标识，也用于账号密码登录。"
+      :title="originalAccount ? '设置本站登录用户名' : '设置你的乡声号'"
+      :description="originalAccount
+        ? '只用于本站测试账号登录。正式站用户名请在正式站管理。'
+        : '用户名是识别账号的稳定标识，也用于账号密码登录。'"
     >
       <BaseForm
         ref="form"
@@ -47,6 +49,7 @@ import { notify, notifySuccess } from '@/services/feedback';
 import { goBack, goLogin, ROUTES } from '@/services/navigation';
 import { resolveSessionUserId } from '@/services/session';
 import { changeUserInfo } from '@/services/user';
+import { visibleProfileName } from '@/pages/users/profileIdentity';
 
 const app = getApp();
 
@@ -77,8 +80,11 @@ export default {
     };
   },
   computed: {
+    originalAccount() {
+      return app.globalData.userInfo?.original_account === true;
+    },
     currentUsername() {
-      return app.globalData.userInfo?.username || '';
+      return visibleProfileName(app.globalData.userInfo?.username);
     },
   },
   onShow() {
@@ -102,7 +108,8 @@ export default {
       this.saving = true;
       try {
         const userInfo = { ...app.globalData.userInfo, username };
-        await changeUserInfo(resolveSessionUserId(), userInfo);
+        const fields = this.originalAccount ? { username } : userInfo;
+        await changeUserInfo(resolveSessionUserId(), fields);
         app.globalData.userInfo = userInfo;
         notifySuccess('修改成功');
         goBack(ROUTES.userInformation);

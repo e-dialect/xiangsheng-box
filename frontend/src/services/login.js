@@ -72,6 +72,7 @@ export async function loadUserInfo(isCurrent = () => true) {
     app.globalData.userInfo = res.user;
     app.globalData.contribution = res.contribution;
     app.globalData.id = res.user.id;
+    hydrateAppSessionFromStorage(app.globalData);
     return res.user;
   });
 }
@@ -245,26 +246,59 @@ export async function normalLogin(username, password, options = {}) {
   }
 }
 
+export async function getHinghwaLoginAvailability() {
+  if (import.meta.env.VITE_TEST_ACCOUNT_SNAPSHOT !== '1') return false;
+  const { enabled } = await rawRequest.get('/login/hinghwa/availability', {}, {
+    auth: false, visitor: false, loading: false, timeout: 5000,
+  });
+  if (typeof enabled !== 'boolean') throw new Error('无法检查原账号登录状态');
+  return enabled;
+}
+
+export async function hinghwaPasswordLogin(username, password, options = {}) {
+  if (import.meta.env.VITE_TEST_ACCOUNT_SNAPSHOT !== '1' || !username || !password) return null;
+  const { isCurrent = () => true } = options;
+  if (!isCurrent()) return null;
+  try {
+    const res = await rawRequest.post('/login/hinghwa', { username, password }, { auth: false, visitor: false });
+    if (!isCurrent()) return null;
+    await afterLogin(res, options);
+    return res;
+  } catch (error) {
+    if (isCurrent()) {
+      uni.showToast({
+        title: error.statusCode === 401 ? '原用户名或密码错误' : '暂时无法验证原账号，请稍后重试',
+        icon: 'none',
+      });
+    }
+    return null;
+  }
+}
+
 /**
  * 更新 Token 并登录
  * @returns {Promise<boolean>} 是否登录成功
  */
 export async function getLoginStatus() {
-  hydrateAppSessionFromStorage();
+  const owner = hydrateAppSessionFromStorage();
   let token = uni.getStorageSync('token');
-  if (!token || pendingLoginProfile()) {
+  let storedId = uni.getStorageSync('id');
+  const sameOwner = () => String(storedId || '') === String(uni.getStorageSync('id') || '');
+  if (!token || (storedId && !owner) || pendingLoginProfile()) {
     return false;
   }
 
   try {
     const res = await rawRequest.put('/login', {});
-    if (token !== uni.getStorageSync('token')) return false;
+    if (!sameOwner() || token !== uni.getStorageSync('token')) return false;
+    if (storedId && String(storedId) !== String(res.id)) return false;
     token = res.token;
-    uni.setStorageSync('token', res.token);
-    uni.setStorageSync('id', res.id);
+    storedId = res.id;
+    uni.setStorageSync('token', token);
+    uni.setStorageSync('id', storedId);
     return Boolean(await loadUserInfo());
   } catch (error) {
-    if (error.statusCode === 401) expireSession(token, error.message);
+    if (error.statusCode === 401 && sameOwner()) expireSession(token, error.message);
     return false;
   }
 }

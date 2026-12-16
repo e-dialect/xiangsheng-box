@@ -81,7 +81,9 @@
 import BaseButton from '@/components/BaseButton.vue';
 import PageShell from '@/components/PageShell.vue';
 import { toIndexPage } from '@/routers';
+import { hydrateCapabilities, refreshStationActionOnDenial, stationActionEnabled } from '@/services/capabilities';
 import { currentProductName, loadProductProfile } from '@/services/productProfile';
+import { legacyExamDestination } from '@/services/exams';
 import { goSearch, pageUrl, ROUTES } from '@/services/navigation';
 import rawRequest from '@/utils/rawRequest';
 
@@ -122,25 +124,77 @@ export default {
       const path = this.requestedPath;
       const word = /^\/words\/([1-9][0-9]{0,18})\/?$/.exec(path)?.[1]
         || (path === '/pages/words/details' && query.legacyWord);
-      const tools = { '/pinyin': 'pinyin', '/PuxianExam': 'quiz' };
+      const tools = { '/pinyin': 'pinyin', '/tools/Relative': 'kinship' };
+      const destination = {
+        '/articles': [ROUTES.heritage, { section: 'articles' }],
+        '/articles/create': [ROUTES.heritage, { section: 'write' }],
+        '/tools': [ROUTES.heritage],
+        '/tools/characters': [ROUTES.heritage, { section: 'readings' }],
+        '/tools/DailyExpressions': [ROUTES.heritage, { section: 'expressions' }],
+        '/words/Create': [ROUTES.heritage, { section: 'correct' }],
+        '/wordlist': [ROUTES.collections],
+        '/rewards': [ROUTES.rewards],
+        '/rewards/transactions': [ROUTES.rewards],
+        '/tools/QuickRecording': [ROUTES.record],
+        '/Translation': [ROUTES.translate],
+        '/ptxTranslation': [ROUTES.translate, { mode: 'mandarin' }],
+        '/xtpTranslation': [ROUTES.translate, { mode: 'puxian' }],
+        '/Dictionary': [ROUTES.concepts],
+        '/login': [ROUTES.login],
+        '/settings': [ROUTES.mine],
+        '/notification': [ROUTES.mails],
+        '/Home': [ROUTES.home],
+      }[path];
+      const articleId = /^\/articles\/([1-9][0-9]{0,18})\/?$/.exec(path)?.[1]
+        || (path === '/pages/articles/details' && query.legacyArticle);
+      const listId = /^\/wordlist\/([a-zA-Z0-9_-]{1,64})\/?$/.exec(path)?.[1];
+      const userId = /^\/users\/([1-9][0-9]{0,18})\/?$/.exec(path)?.[1];
+      const legacyId = articleId || listId || userId;
+      const hasDestination = Array.isArray(destination) || legacyId;
       const tool = Object.prototype.hasOwnProperty.call(tools, path) && tools[path];
+      const examDestination = legacyExamDestination(path);
       const search = path === '/search';
       let message = '';
-      if (/^\/(?:articles(?:\/|$)|pages\/articles\/)/.test(path)) {
-        message = '兴化语记 2.0 暂未接入旧版文章';
+      if (!hasDestination && /^\/(?:articles(?:\/|$)|pages\/articles\/)/.test(path)) {
+        message = '旧文章链接缺少可识别的编号';
       } else if (path === '/music' || path === '/pages/music') {
-        message = '兴化语记 2.0 暂未接入旧版音乐';
+        message = '音乐栏目已下线';
       } else if (search && query.legacySearchNeedsInput === '1') {
         message = '旧查询的范围或关键词需要重新选择';
       }
-      if (typeof window === 'undefined' || (!word && !tool && !search && !message)) return;
+      if (typeof window === 'undefined'
+        || (!hasDestination && !word && !tool && !examDestination && !search && !message)) return;
       const profile = await loadProductProfile();
       if (!this.active || profile.key !== 'pxm') return;
+      if (articleId) {
+        await hydrateCapabilities();
+        if (!this.active) return;
+        if (!stationActionEnabled('article_read')) {
+          this.legacyTitle = '文章暂未开放';
+          return;
+        }
+      }
       // Use an ordinary same-origin H5 URL so refreshing or copying it preserves one encoding.
       const mount = import.meta.env.BASE_URL.replace(/\/$/, '');
       const replace = (route, params) => window.location.replace(mount + pageUrl(route, params));
       if (message) {
         this.legacyTitle = message;
+      } else if (Array.isArray(destination)) {
+        replace(...destination);
+      } else if (legacyId && /^[a-zA-Z0-9_-]{1,64}$/.test(legacyId)) {
+        const otherLink = listId ? ['list', ROUTES.collectionDetail] : ['user', ROUTES.userDetail];
+        const [kind, target] = articleId ? ['article', ROUTES.heritageArticle] : otherLink;
+        try {
+          const result = await rawRequest.get(`/heritage/legacy/${kind}/${legacyId}/`, {}, {
+            loading: false, silent: true, redirectOnUnauthorized: false,
+          });
+          if (this.active) replace(target, { id: result.id });
+        } catch (error) {
+          const closed = articleId && refreshStationActionOnDenial(error, 'article_read');
+          if (this.active) this.legacyTitle = closed ? '文章暂未开放' : '暂时找不到可查看的旧站资料';
+        }
+      } else if (examDestination) {
+        replace(examDestination.route, examDestination.params);
       } else if (tool) {
         replace(ROUTES.localTools, { tool, dialect: '闽.莆仙' });
       } else if (search) {

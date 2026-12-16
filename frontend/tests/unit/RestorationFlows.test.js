@@ -1,3 +1,4 @@
+// Search terms and source labels in this fixture are invented.
 import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
@@ -127,13 +128,13 @@ describe('draft interruption recovery', () => {
     vi.useFakeTimers();
     saveRecordingDraft.mockResolvedValue({ id: 'auto', audio: null });
     const page = context(RecordingCreate, { draftReady: true, ownerScope: 'user:1' });
-    page.form.original_gloss = '月娘';
+    page.form.original_gloss = '词甲';
     page.scheduleDraft();
-    page.form.original_gloss = '月娘出来了';
+    page.form.original_gloss = '词甲出来了';
     page.scheduleDraft();
     await vi.advanceTimersByTimeAsync(700);
     expect(saveRecordingDraft).toHaveBeenCalledTimes(1);
-    expect(saveRecordingDraft.mock.calls[0][0].form.original_gloss).toBe('月娘出来了');
+    expect(saveRecordingDraft.mock.calls[0][0].form.original_gloss).toBe('词甲出来了');
     page.form.original_gloss = '又改了一句';
     RecordingCreate.onHide.call(page);
     await page.draftSavePromise;

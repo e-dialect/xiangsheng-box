@@ -35,14 +35,18 @@ import { installVisualFixture } from './helpers/visualReviewFixture';
       });
 
       await page.goto('/pages/search?key=%E8%90%BD%E5%A4%A7%E9%9B%A8');
-      await expect(page.getByText('找到 1 个独立词条')).toBeVisible();
-      await page.getByText('高级筛选', { exact: true }).click();
+      const summary = page.locator('[data-search-state="summary"]');
+      await expect(summary).toContainText('找到 1 个结果');
+      const filterButton = page.getByRole('button', { name: '筛选', exact: true });
+      await expect(filterButton).toHaveAttribute('aria-expanded', 'false');
+      await filterButton.click();
+      await expect(filterButton).toHaveAttribute('aria-expanded', 'true');
       await expect(page.getByText('正在读取地区列表…', { exact: true })).toBeVisible();
       await page.locator('.entry-search__bar input').fill('尚未提交的词');
       await page.getByRole('button', { name: '待补音', exact: true }).click();
       releaseCatalog();
 
-      const errorState = page.locator('.entry-search__advanced .empty-state');
+      const errorState = page.locator('#entry-search-filters .empty-state');
       await expect(errorState).toContainText(state === 'error'
         ? '地区列表暂时无法读取' : '暂时没有可选地区');
       await expect(page.getByRole('button', { name: '重新加载地区', exact: true })).toBeVisible();
@@ -55,7 +59,7 @@ import { installVisualFixture } from './helpers/visualReviewFixture';
       await expect(errorState).toHaveCount(0);
       await expect(page.locator('.entry-search__bar input')).toHaveValue('尚未提交的词');
       await expect(page.getByRole('button', { name: '待补音', exact: true })).toHaveClass(/base-button--primary/);
-      await expect(page.getByText('找到 1 个独立词条')).toBeVisible();
+      await expect(summary).toContainText('找到 1 个结果');
       expect(searches).toHaveLength(1);
       expect(catalogs).toBe(2);
 

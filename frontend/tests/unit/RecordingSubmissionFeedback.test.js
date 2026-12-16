@@ -24,7 +24,8 @@ vi.mock('@/services/feedback', () => ({
 }));
 vi.mock('@/services/navigation', async (importOriginal) => ({
   ...await importOriginal(),
-  goRecordingDetail: vi.fn(), goRecordingDrafts: vi.fn(),
+  goRecordingDetail: vi.fn(),
+  goRecordingDrafts: vi.fn(),
 }));
 vi.mock('@/services/productAnalytics', () => ({
   PRODUCT_EVENTS: { RECORDING_SUBMIT: 'recording_submit' }, trackProductEvent: vi.fn(),
@@ -42,6 +43,7 @@ function pageContext() {
     ...RecordingCreate.data(),
     ...RecordingCreate.methods,
     ownerScope: 'user:1',
+    dialects: [{ id: 11 }],
     draftReady: true,
     $refs: { form: { validate: vi.fn(async () => true) } },
   };
@@ -74,7 +76,11 @@ describe('recording submission feedback', () => {
       canPresent: expect.any(Function),
       loading: false,
     });
-    expect(uploadFile).toHaveBeenCalledWith('/saved/recording.mp3', requestOptions);
+    expect(uploadFile).toHaveBeenCalledWith('/saved/recording.mp3', expect.objectContaining({
+      canPresent: expect.any(Function),
+      loading: false,
+      formData: { purpose: 'recording' },
+    }));
     expect(createRecording).toHaveBeenCalledWith(expect.objectContaining({
       publication_consent: 'public-display-v1',
       speaker_consent_source: 'speaker_oral',

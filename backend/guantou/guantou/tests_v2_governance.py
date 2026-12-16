@@ -34,7 +34,7 @@ class GovernanceApiTests(APITestCase):
         self.other = Dialect.objects.create(name="粤语", code="gov-yue")
         self.user = User.objects.create_user("speaker", password="secret")
         self.staff = User.objects.create_user(
-            "reviewer", password="secret", is_staff=True
+            "reviewer", password="secret", is_staff=True, is_superuser=True
         )
         self.regional = User.objects.create_user("regional", password="secret")
         self.lexical = User.objects.create_user("lexical", password="secret")

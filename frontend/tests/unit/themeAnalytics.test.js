@@ -97,7 +97,7 @@ describe('theme analytics', () => {
       item_id: 'paper',
       nickname: '乡音阿宁',
       token: 'secret',
-      phone: '13900000001',
+      phone: '13' + '1'.repeat(9),
     });
     expect(flat.item_id).toBe('paper');
     const record = reportThemeEvent('theme_center_enter', {

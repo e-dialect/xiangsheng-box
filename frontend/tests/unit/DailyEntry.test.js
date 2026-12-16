@@ -1,3 +1,4 @@
+// Search terms and source labels in this fixture are invented.
 import { flushPromises, shallowMount } from '@vue/test-utils';
 import {
   beforeEach, describe, expect, it, vi,
@@ -20,7 +21,7 @@ describe('daily entry', () => {
   });
 
   it('requests the selected scope as a visitor and opens the returned entry', async () => {
-    request.get.mockResolvedValueOnce({ id: 7, display_writing: '月娘', summary: '月亮' });
+    request.get.mockResolvedValueOnce({ id: 7, display_writing: '词甲', summary: '义甲' });
     const wrapper = shallowMount(DailyEntry, { props: { dialectId: 12, dialectScope: 'subtree' } });
     await flushPromises();
 
@@ -30,8 +31,8 @@ describe('daily entry', () => {
       true,
       expect.objectContaining({ auth: false, visitor: false }),
     );
-    expect(wrapper.text()).toContain('月娘');
-    expect(wrapper.text()).toContain('月亮');
+    expect(wrapper.text()).toContain('词甲');
+    expect(wrapper.text()).toContain('义甲');
     wrapper.findComponent({ name: 'BaseButton' }).vm.$emit('click');
     expect(goEntryDetail).toHaveBeenCalledWith(7);
   });
@@ -70,7 +71,7 @@ describe('daily entry', () => {
     expect(show()).toBe(false);
     page.pendingSiteScope = null;
     expect(show()).toBe(true);
-    page.filters.keyword = '月亮';
+    page.filters.keyword = '义甲';
     expect(show()).toBe(false);
   });
 });

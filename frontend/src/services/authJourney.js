@@ -1,6 +1,6 @@
 import { contentFeedbackParams } from '@/services/contentFeedback';
 import {
-  readTrail, rememberReturn, returnToTask, unavailableReturn,
+  HISTORY_TABS, readTrail, rememberReturn, returnToTask, unavailableReturn,
 } from '@/services/authOrigin';
 import { notify } from '@/services/feedback';
 import { toLoginPage } from '@/routers/login';
@@ -31,11 +31,18 @@ const GUEST_RETURN_ROUTES = new Set([
   ROUTES.recordingDetail,
   ROUTES.collectionDetail,
   ROUTES.localTools,
+  ROUTES.heritage,
+  ROUTES.heritageArticle,
   ROUTES.circleList,
   ROUTES.circleDetail,
   ROUTES.userDetail,
   ROUTES.mine,
 ]);
+
+function validGuestObjectId(id) {
+  if (typeof id === 'number') return Number.isSafeInteger(id) && id > 0;
+  return typeof id === 'string' && /^[1-9]\d{0,18}$/.test(id);
+}
 
 export function resolveAuthDestination(intent) {
   if (!intent) return { kind: AUTH_DESTINATION_KINDS.DEFAULT };
@@ -45,8 +52,36 @@ export function resolveAuthDestination(intent) {
     return routeDestination(ROUTES.wechatConfirm, { bind: 1, request_id: context.requestId });
   }
   if (intent.action === 'resume_page') {
+    // Private messages stay out of the shareable page trail. Restore only
+    // the mailbox or the requested id after the user signs in.
+    if (context.section === 'mails') {
+      return routeDestination(ROUTES.mails, context.box === 'sent' ? { box: 'sent' } : {});
+    }
+    if (context.section === 'mailDetail') {
+      return validGuestObjectId(context.mailId)
+        ? routeDestination(ROUTES.mailDetail, { id: context.mailId })
+        : routeDestination(ROUTES.mails);
+    }
+    if (context.section === 'comments' && validGuestObjectId(context.articleId)) {
+      return routeDestination(ROUTES.heritageArticle, { id: context.articleId, mode: 'comments' });
+    }
     const trail = readTrail(intent);
     const page = trail[trail.length - 1];
+    if (context.section === 'heritageMine') {
+      const tab = HISTORY_TABS.includes(context.tab) ? context.tab
+        : page?.path === ROUTES.heritageMine && page.params.tab;
+      return routeDestination(ROUTES.heritageMine, tab ? { tab } : {});
+    }
+    if (context.section === 'corrections') return routeDestination(ROUTES.heritage, { section: 'corrections' });
+    if (page?.path === ROUTES.heritage) {
+      if (context.section === 'rewards') return routeDestination(ROUTES.rewards);
+      if (['write', 'correct'].includes(context.section)) {
+        return routeDestination(ROUTES.heritage, {
+          section: context.section,
+          entry_id: context.section === 'correct' && validGuestObjectId(context.entryId) ? context.entryId : undefined,
+        });
+      }
+    }
     return page ? routeDestination(page.path, page.params)
       : { kind: AUTH_DESTINATION_KINDS.FALLBACK };
   }
@@ -118,14 +153,15 @@ export function canReturnToGuestPage() {
   return GUEST_RETURN_ROUTES.has(`/${route}`);
 }
 
-function validGuestObjectId(id) {
-  if (typeof id === 'number') return Number.isSafeInteger(id) && id > 0;
-  return typeof id === 'string' && /^[1-9]\d{0,18}$/.test(id);
-}
-
 export function guestReturnDestination(intent) {
+  if (intent?.action === 'resume_page' && intent.context?.section === 'write'
+    && intent.context.submission) return routeDestination(ROUTES.heritage, { section: 'articles' });
   const trail = readTrail(intent);
   const last = trail[trail.length - 1];
+  if (last?.path === ROUTES.rewards || last?.path === ROUTES.media
+    || (last?.path === ROUTES.heritage && ['write', 'correct'].includes(last.params.section))) {
+    return routeDestination(ROUTES.heritage);
+  }
   if (last) return routeDestination(last.path, last.params);
   const context = intent?.context;
   if (intent?.action === 'content_feedback') {
@@ -166,6 +202,10 @@ export function cancelLogin(intent = peekInterceptIntent()) {
   if (intent?.ownerId) keepCancelledEditor(intent);
   clearInterceptIntent();
   rememberReturn(destination, readTrail(intent));
+  if (intent?.action === 'resume_page' && intent.context?.section === 'write' && intent.context.submission) {
+    openPage(destination.url, {}, { reset: true });
+    return;
+  }
   if (canReturnToGuestPage()) {
     goBack(ROUTES.search);
     return;

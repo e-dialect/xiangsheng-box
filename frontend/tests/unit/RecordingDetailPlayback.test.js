@@ -68,6 +68,7 @@ async function open(withEntry = false) {
         EmptyState: true,
         CollectionPicker: true,
         DiscussionThread: true,
+        RecordingPrivateLocation: { template: '<view data-test="private-location" />' },
       },
     },
   });
@@ -130,4 +131,14 @@ it('safely cleans up repeated hide and unload events', async () => {
   RecordingDetails.onUnload?.call(wrapper.vm);
   expect(contexts[0].destroy).toHaveBeenCalledTimes(1);
   expect(card.vm.playbackHandle).toBeNull();
+});
+
+it('keeps the player ahead of the private location panel and only renders the panel for the submitter', async () => {
+  const card = await open();
+  expect(wrapper.find('[data-test="private-location"]').exists()).toBe(false);
+  await wrapper.setData({ sessionUserId: '9', discussionActive: true });
+  const privatePanel = wrapper.get('[data-test="private-location"]');
+  expect(card.element.compareDocumentPosition(privatePanel.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await wrapper.setData({ sessionUserId: '19' });
+  expect(wrapper.find('[data-test="private-location"]').exists()).toBe(false);
 });

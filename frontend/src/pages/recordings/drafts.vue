@@ -6,6 +6,9 @@
     @refresh="refresh"
   >
     <view class="box-stack">
+      <text class="draft-storage-note">
+        草稿仅保存在当前设备，退出账号后仍会保留。
+      </text>
       <view
         v-if="legacyWarnings.length"
         class="draft-notice draft-notice--legacy"
@@ -38,13 +41,6 @@
           @click="clearInvalidAudio"
         />
       </view>
-      <view class="box-cover">
-        <text class="box-kicker">
-          留住未完成的乡音
-        </text><text class="box-title">
-          草稿箱
-        </text><text>仅保存在当前设备，退出账号后仍会保留。</text>
-      </view>
       <BaseLoading
         v-if="loading"
         text="正在检查草稿音频…"
@@ -52,8 +48,9 @@
       <EmptyState
         v-else-if="loadFailed"
         title="暂时读不到草稿"
-        description="下拉刷新即可重新读取，或使用右上角刷新。"
+        action-text="重新读取草稿"
         role="alert"
+        @action="refresh"
       />
       <EmptyState
         v-else-if="!items.length"
@@ -205,6 +202,10 @@ export default {
 </script>
 <style src="@/styles/collections.scss" lang="scss"></style>
 <style scoped>
+.draft-storage-note {
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-sm);
+}
 .draft-notice {
   display: grid;
   gap: 14rpx;

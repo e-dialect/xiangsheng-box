@@ -66,8 +66,8 @@ const profile = {
     id: 7,
     username: 'collector',
     nickname: '采集者',
-    email: 'c@example.com',
-    telephone: '13900000001',
+    email: 'c@example.invalid',
+    telephone: '13' + '1'.repeat(9),
     avatar: 'https://example.com/a.png',
     birthday: '1991-02-03',
     primary_dialect: {
@@ -156,6 +156,49 @@ describe('information settings page', () => {
     uploadFile.mockResolvedValue({ url: 'https://example.com/new.png' });
   });
 
+  it('opens the optional dialect picker and updates only the dialect of an original account', async () => {
+    const username = `preview_archive_${'b'.repeat(32)}`;
+    const user = { ...profile.user, nickname: '', username, original_account: true, primary_dialect: null };
+    request.get.mockResolvedValueOnce({ user });
+    request.put.mockResolvedValueOnce({ user: { ...user, primary_dialect: dialects[0] } });
+    const wrapper = mountPage();
+    wrapper.vm.$options.onLoad.call(wrapper.vm, { choose_dialect: '1' });
+    wrapper.vm.$options.onShow.call(wrapper.vm);
+    await flushPromises();
+    expect(wrapper.vm.dialectPickerOpen).toBe(true);
+    expect(wrapper.vm.selectedDialect).toBeNull();
+    expect(wrapper.text()).not.toContain(username);
+    expect(wrapper.text()).toContain('兴化语记原账号');
+    await wrapper.vm.onDialectChange({ value: 3 });
+    expect(request.put).toHaveBeenCalledWith('/users/7', { user: { primary_dialect_id: 3 } }, true);
+  });
+
+  it('opens an already saved accent for editing from the account shortcut', async () => {
+    const wrapper = mountPage();
+    wrapper.vm.$options.onLoad.call(wrapper.vm, { choose_dialect: '1' });
+    wrapper.vm.$options.onShow.call(wrapper.vm);
+    await flushPromises();
+    expect(wrapper.vm.dialectPickerOpen).toBe(true);
+    expect(wrapper.vm.selectedDialect.id).toBe(3);
+    expect(request.put).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('never attaches the previous owner’s late avatar or birthday to a new account', async () => {
+    let done;
+    uploadFile.mockReturnValueOnce(new Promise((resolve) => { done = resolve; }));
+    const wrapper = mountPage();
+    wrapper.vm.$options.onShow.call(wrapper.vm);
+    await flushPromises();
+    const pending = wrapper.vm.saveAvatarFromPath('/local.jpg');
+    uni.getStorageSync.mockImplementation((key) => (key === 'id' ? 8 : 'new-token'));
+    done({ url: 'https://example.com/old.jpg' });
+    await pending;
+    expect(await wrapper.vm.persistUser({ birthday: '1992-08-11' })).toBe(false);
+    expect(request.put).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
   it('uses PageShell, TDesign pickers and no native picker or ColorUI', () => {
     expect(source).toContain('getUserInfo');
     expect(source).toContain('changeUserInfo');
@@ -176,11 +219,11 @@ describe('information settings page', () => {
     expect(source).not.toMatch(/<picker[\s>]/);
     expect(source).not.toContain('cu-form-group');
     expect(source).not.toContain('uni-forms');
-    expect(source.match(/<t-cell\b/g)).toHaveLength(6);
-    expect(source.match(/role="button"/g)).toHaveLength(6);
-    expect(source.match(/tabindex="0"/g)).toHaveLength(6);
-    expect(source.match(/@keydown\.enter=/g)).toHaveLength(6);
-    expect(source.match(/@keydown\.space\.prevent=/g)).toHaveLength(6);
+    expect(source.match(/<t-cell\b/g)).toHaveLength(8);
+    expect(source.match(/role="button"/g)).toHaveLength(7);
+    expect(source.match(/tabindex="0"/g)).toHaveLength(7);
+    expect(source.match(/@keydown\.enter=/g)).toHaveLength(7);
+    expect(source.match(/@keydown\.space\.prevent=/g)).toHaveLength(7);
     expect(source).not.toContain('class="row pressable"');
     expect(source).not.toContain('将会默认公开');
     expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
@@ -196,7 +239,7 @@ describe('information settings page', () => {
       '邮箱',
       '手机',
       '生日',
-      '发音默认地点',
+      '常用口音',
     ]);
     expect(cells.every((cell) => cell.attributes('data-arrow') === 'true')).toBe(true);
     expect(cells.at(-1).attributes('data-note')).toBe('西南官话 › 四川话');
@@ -292,7 +335,7 @@ describe('information settings page', () => {
     const wrapper = await showPage();
     await wrapper.vm.saveAvatarFromPath('/tmp/avatar.jpg');
     await flushPromises();
-    expect(uploadFile).toHaveBeenCalledWith('/tmp/avatar.jpg');
+    expect(uploadFile).toHaveBeenCalledWith('/tmp/avatar.jpg', { formData: { purpose: 'avatar' } });
     expect(request.put).toHaveBeenCalledWith(
       '/users/7',
       { user: expect.objectContaining({ avatar: 'https://example.com/new.png' }) },

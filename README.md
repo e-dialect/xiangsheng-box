@@ -1,5 +1,7 @@
 # 乡声集盒
 
+本分支提供[兴化语记及共享平台的代码](docs/HINGHWA.md)。资料包、用户记录、录音与运行环境均独立管理。可从空库启动。
+
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/e-dialect/xiangsheng-box)
 
 乡声集盒是“乡声万语”面向普通用户的地方语言工具与共建平台。
@@ -35,8 +37,6 @@ Entry / Recording V2 是当前领域模型：词条可以先于录音存在，�
 
 ### 第一次了解项目
 
-1. [长期产品路线](docs/PRODUCT_ROADMAP.md)
-2. [2027 春节冲刺](docs/SPRING_FESTIVAL_2027.md)
 3. [Contributor Onboarding](docs/CONTRIBUTOR_ONBOARDING.md)
 
 ### 开始认领任务
@@ -54,10 +54,7 @@ Entry / Recording V2 是当前领域模型：词条可以先于录音存在，�
 - [身份、游客与审计开发指南](docs/AUTH_AUDIT_GUIDE.md)
 - [开发指南](docs/DEVELOPMENT.md)
 - [测试说明](docs/TESTING.md)
-- [部署说明](docs/DEPLOYMENT.md)
-- [兴化语记迁移](docs/HINGHWA_STATION_MIGRATION.md)
 - [兴化语记](docs/HINGHWA.md)
-- [历史视觉/交互参考](docs/references/README.md)
 - [贡献说明](CONTRIBUTING.md)
 
 协作提交请遵循 [贡献说明](CONTRIBUTING.md) 中的 Conventional Commits 风格提交信息：`type: summary` 或 `type(scope): summary`。

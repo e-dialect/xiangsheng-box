@@ -31,7 +31,7 @@ import { installVisualFixture, openVisualRoute } from './helpers/visualReviewFix
     await page.getByText('重新加载地区', { exact: true }).click();
     await expect(page.getByText('重新加载地区', { exact: true })).toHaveCount(0);
     await page.getByText('请选择已知范围', { exact: true }).click();
-    await page.getByRole('dialog', { name: '选择使用地区' }).getByRole('textbox').fill('莆仙');
+    await page.getByRole('dialog', { name: '选择方言点' }).getByRole('textbox').fill('莆仙');
     await page.getByText('就选这里', { exact: true }).click();
     await expect(page.locator('#record-required-dialect')).toContainText('莆仙');
     await expect(page.locator('textarea:visible').first()).toHaveValue('网络恢复后保留的大意');

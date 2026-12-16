@@ -8,7 +8,7 @@
         {{ profile.name }}
       </text>
       <text
-        v-if="profile.credit"
+        v-if="profile.key !== 'pxm' && profile.credit"
         class="product-brand__credit"
       >
         {{ profile.credit }}

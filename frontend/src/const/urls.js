@@ -1,8 +1,9 @@
-export const COS_URL = 'https://cos.edialect.top/miniprogram';
+export const COS_URL = import.meta.env.VITE_MEDIA_BASE || '';
 
 export const BASE_URL = import.meta.env.VITE_BACKEND_URL
   || (import.meta.env.MODE === 'production'
     ? ''
     : 'http://localhost:8000');
 
-export const DefaultAnnouncementCover = 'https://cos.edialect.top/website/默认封面.png';
+export const DefaultAnnouncementCover = import.meta.env.VITE_PRODUCT_ICON
+  || '/static/share-cover.png';

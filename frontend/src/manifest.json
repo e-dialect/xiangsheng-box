@@ -1,6 +1,6 @@
 {
     "name" : "乡声集盒",
-    "appid" : "__UNI__51851C4",
+    "appid" : "__UNI__0000000",
     "description" : "多方言语音采集与校验客户端",
     "versionName" : "2.1.5",
     "versionCode" : 20231002,
@@ -48,11 +48,11 @@
                 "ad" : {},
                 "oauth" : {
                     "weixin" : {
-                        "appid" : "wxcfb772ecd3bd408e",
+                        "appid" : "wx0000000000000001",
                         "UniversalLinks" : ""
                     },
                     "qq" : {
-                        "appid" : "1112150805",
+                        "appid" : "1000000000",
                         "UniversalLinks" : ""
                     }
                 }
@@ -68,7 +68,10 @@
     },
     "quickapp" : {},
     "mp-weixin" : {
-        "appid" : "wxcfb772ecd3bd408e",
+        "appid" : "wx0000000000000001",
+        "optimization" : {
+            "subPackages" : true
+        },
         "setting" : {
             "urlCheck" : false,
             "minified" : false
@@ -77,7 +80,7 @@
         "plugins" : {},
         "cloudfunctionRoot" : "cloudfunctions/",
         "requiredBackgroundModes" : [ "audio" ],
-        "embeddedAppIdList" : [ "wx8abaf00ee8c3202e" ],
+        "embeddedAppIdList" : [],
         "uniStatistics" : {
             "enable" : false
         }
@@ -121,6 +124,6 @@
     "locale" : "auto",
     "fallbackLocale" : "zh-Hans",
     "mp-qq" : {
-        "appid" : "1112150805"
+        "appid" : "1000000000"
     }
 }

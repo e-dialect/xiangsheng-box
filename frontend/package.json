@@ -46,11 +46,14 @@
     "test:e2e:h5": "playwright test",
     "review:visual:h5": "playwright test --config=playwright.visual.config.js",
     "wait:e2e:h5": "wait-on http-get://localhost:8181 http-get://localhost:8000/site-settings/carousel http-get://localhost:8000/recordings/",
-    "demo:account": "node scripts/demo-account-pages.mjs",
-    "demo:iphone": "node scripts/demo-iphone-devtools.mjs",
     "build-dev:h5": "node scripts/preview-base.js run -- uni build -m development",
     "preview-base:replace": "node scripts/preview-base.js replace",
-    "preview-base:restore": "node scripts/preview-base.js restore"
+    "preview-base:restore": "node scripts/preview-base.js restore",
+    "build:pxm:mp-weixin": "node scripts/build-station.mjs --station pxm --platform mp-weixin --env production",
+    "build:pxm:h5": "node scripts/build-station.mjs --station pxm --platform h5 --env production",
+    "build:pxm": "node scripts/build-station.mjs --station pxm --platform all --env production",
+    "build:station": "node scripts/build-station.mjs",
+    "build:region": "node scripts/build-station.mjs"
   },
   "dependencies": {
     "@dcloudio/uni-app": "3.0.0-5030420261029002",

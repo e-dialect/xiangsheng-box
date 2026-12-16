@@ -1,6 +1,6 @@
 <template>
   <PageShell
-    :title="circle ? circle.name : '方言圈'"
+    :title="membershipView ? '圈子成员' : circle?.name || '方言圈'"
     content-class="circle-detail-content"
   >
     <BaseLoading
@@ -21,11 +21,8 @@
       <view class="circle-hero">
         <view class="circle-hero__heading">
           <view>
-            <view class="circle-hero__eyebrow">
-              地区圈
-            </view>
             <view class="circle-hero__dialect">
-              {{ circle.dialect.name }}
+              {{ membershipView ? circle.name : circle.dialect.name }}
             </view>
           </view>
           <view
@@ -35,14 +32,34 @@
             已加入
           </view>
         </view>
-        <view class="circle-hero__description">
-          {{ circle.description || `一起记录${circle.dialect.name}乡音。` }}
+        <view
+          v-if="circle.description"
+          class="circle-hero__description"
+        >
+          {{ circle.description }}
         </view>
         <view class="circle-hero__stats">
           <text>{{ circle.member_count }} 位成员</text>
           <text>{{ circle.recording_count }} 段公开录音</text>
         </view>
+        <view
+          v-if="!membershipView"
+          class="circle-hero__links"
+        >
+          <BaseButton
+            size="small"
+            text="首页听这个圈"
+            @click="listenHere"
+          />
+          <BaseButton
+            size="small"
+            variant="ghost"
+            text="浏览其他方言圈"
+            @click="openDirectory"
+          />
+        </view>
         <BaseButton
+          v-if="membershipView"
           class="membership-action"
           size="small"
           variant="ghost"
@@ -51,20 +68,23 @@
           :text="circle.is_member ? '退出这个圈子' : '加入这个圈子'"
           @click="toggleMembership"
         />
+        <BaseButton
+          v-else
+          class="membership-action"
+          size="small"
+          variant="ghost"
+          :text="circle.is_member ? '成员设置' : '成员与加入'"
+          @click="openMembership"
+        />
       </view>
 
-      <view class="recording-section">
+      <view
+        v-if="!membershipView"
+        class="recording-section"
+      >
         <view class="recording-section__heading">
-          <view>
-            <view class="recording-section__eyebrow">
-              真实乡音
-            </view>
-            <view class="recording-section__title">
-              圈内录音
-            </view>
-            <view class="recording-section__copy">
-              每段录音保留自己的地区、读音和词条关联。
-            </view>
+          <view class="recording-section__title">
+            圈内录音
           </view>
           <BaseButton
             v-if="recordings.length"
@@ -131,6 +151,7 @@
 <script>
 import {
   membershipSession, membershipRevision, acquireMembership, publishMembership, reconcileMembership,
+  subscribeMembership,
 } from '@/services/circleMembership';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
@@ -139,7 +160,10 @@ import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
 import PageShell from '@/components/PageShell.vue';
 import { returnFromUnavailable } from '@/services/authJourney';
 import { requireAuth } from '@/services/authGuard';
-import { goEntryDetail, goRecord } from '@/services/navigation';
+import { saveListenScope } from '@/services/listenFeed';
+import {
+  goEntryDetail, goHome, goRecord, openPage, ROUTES,
+} from '@/services/navigation';
 import {
   getCircle, joinCircle, leaveCircle, listCircleRecordings,
 } from '@/services/guantou';
@@ -154,7 +178,9 @@ export default {
   data() {
     return {
       circle: null,
+      membershipView: false,
       membershipAccount: null,
+      membershipVersion: membershipRevision(),
       attested: new Set(),
       attesting: new Set(),
       disposed: false,
@@ -170,10 +196,21 @@ export default {
       moreError: false,
     };
   },
+  created() {
+    // The membership controls live on a second page. The retained detail must
+    // also hear a result arriving after the user has already navigated back.
+    this.unsubscribeMembership = subscribeMembership(() => {
+      if (!this.circle || this.disposed || this.membershipAccount !== membershipSession()) return;
+      this.circle = reconcileMembership(this.circle, this.membershipVersion);
+      this.membershipVersion = membershipRevision();
+    });
+  },
   beforeUnmount() {
     this.disposed = true;
+    this.unsubscribeMembership?.();
   },
-  onLoad(options) {
+  onLoad(options = {}) {
+    this.membershipView = options.view === 'membership';
     this.membershipAccount = membershipSession();
     this.circleId = Number(options.id);
     this.loadCircle();
@@ -200,9 +237,21 @@ export default {
   },
   onUnload() {
     this.disposed = true;
+    this.unsubscribeMembership?.();
     this.stopRecordingPlayback();
   },
   methods: {
+    listenHere() {
+      if (this.membershipAccount !== membershipSession() || !this.circle?.dialect) return;
+      saveListenScope(this.circle.dialect);
+      goHome(true);
+    },
+    openDirectory() {
+      openPage(ROUTES.circleList, { view: 'all' });
+    },
+    openMembership() {
+      openPage(ROUTES.circleDetail, { id: this.circleId, view: 'membership' });
+    },
     stopRecordingPlayback() {
       [this.$refs.recordingCards].flat().forEach((card) => {
         card?.stopPlayback();
@@ -217,8 +266,9 @@ export default {
         const result = await getCircle(this.circleId);
         if (this.disposed || account !== membershipSession()) return;
         this.circle = reconcileMembership(result, version);
+        this.membershipVersion = membershipRevision();
         this.loadingCircle = false;
-        await this.loadRecordings();
+        if (!this.membershipView) await this.loadRecordings();
       } catch (error) {
         if (this.disposed || account !== membershipSession()) return;
         if (!returnFromUnavailable(error.statusCode)) this.error = error.message || '方言圈加载失败';
@@ -324,6 +374,17 @@ export default {
 </script>
 
 <style scoped>
+.circle-hero__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.circle-hero__links :deep(.base-button) {
+  margin: 0;
+}
+
 .recording-pagination {
   display: grid;
   justify-items: center;
@@ -363,14 +424,6 @@ export default {
   justify-content: space-between;
   gap: var(--space-2);
   flex-wrap: wrap;
-}
-
-.circle-hero__eyebrow,
-.recording-section__eyebrow {
-  color: var(--accent-color);
-  font-size: var(--font-size-xs);
-  font-weight: 800;
-  letter-spacing: 2rpx;
 }
 
 .circle-hero__dialect,
@@ -414,13 +467,6 @@ export default {
 
 .recording-section {
   background: var(--surface-color);
-}
-
-.recording-section__copy {
-  margin-top: var(--space-1);
-  color: var(--muted-color);
-  font-size: var(--font-size-sm);
-  line-height: 1.55;
 }
 
 .recording-section > :deep(.base-loading),

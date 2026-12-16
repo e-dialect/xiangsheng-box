@@ -16,7 +16,10 @@
       <view class="auth-journey__title">
         {{ title }}
       </view>
-      <view class="auth-journey__lead">
+      <view
+        v-if="lead"
+        class="auth-journey__lead"
+      >
         {{ lead }}
       </view>
 
@@ -52,11 +55,16 @@
 </template>
 
 <script>
+import { productProfile } from '@/services/productProfile';
+
 export default {
   name: 'AuthJourney',
   props: {
-    eyebrow: { type: String, default: '乡声通行证' },
-    mark: { type: String, default: '乡' },
+    eyebrow: {
+      type: String,
+      default: () => (productProfile.key === 'pxm' ? productProfile.name : '乡声通行证'),
+    },
+    mark: { type: String, default: () => (productProfile.key === 'pxm' ? '兴' : '乡') },
     title: { type: String, required: true },
     lead: { type: String, required: true },
     step: { type: Number, default: 0 },

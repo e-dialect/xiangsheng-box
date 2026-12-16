@@ -104,7 +104,8 @@ export default {
       try {
         const userInfo = await getUserInfo(resolveSessionUserId(), true);
         userInfo.user.telephone = telephone;
-        await changeUserInfo(resolveSessionUserId(), userInfo.user);
+        const profile = userInfo.user.original_account === true ? { telephone } : userInfo.user;
+        await changeUserInfo(resolveSessionUserId(), profile);
         app.globalData.userInfo.telephone = telephone;
         notifySuccess('修改成功');
         goBack(ROUTES.userInformation);

@@ -39,6 +39,19 @@ describe('auth journey', () => {
       .toBe('fallback');
   });
 
+  it('reopens only the requested mailbox or a valid mail id without leaking message contents', () => {
+    const destination = (context) => resolveAuthDestination({
+      action: 'resume_page',
+      context: { ...context, title: '隐私', body: '正文', to: 12 },
+    }).url;
+    expect(destination({ section: 'mails', box: 'sent' })).toBe('/pages/mails/index?box=sent');
+    expect(destination({ section: 'mails', box: 'inbox' })).toBe('/pages/mails/index');
+    expect(destination({ section: 'mailDetail', mailId: 9 })).toBe('/pages/mails/details?id=9');
+    expect(destination({ section: 'mailDetail', mailId: '9&other=1' })).toBe('/pages/mails/index');
+    expect(destination({ section: 'heritageMine', tab: 'words' })).toBe('/pages/heritage/mine?tab=words');
+    expect(destination({ section: 'heritageMine', tab: 'other' })).toBe('/pages/heritage/mine');
+  });
+
   it('records voluntary mine login before opening the shared login page', () => {
     openLoginFromMine();
 

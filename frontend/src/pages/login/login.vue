@@ -25,9 +25,8 @@
     </AuthJourney>
     <AuthJourney
       v-else
-      eyebrow="乡声通行证"
-      title="回来听一听乡音"
-      lead="使用用户名和密码登录。注册或找回密码时，验证码会发到绑定的邮箱。"
+      :title="bindingWechat ? '验证已有账号' : '选择登录方式'"
+      :lead="loginLead"
     >
       <template
         v-if="intentText"
@@ -69,14 +68,50 @@
         v-if="!bindingWechat"
         ref="wechatBridge"
         :disabled="submitting"
+        :imported-accounts="importedAccounts"
+        :original-available="accountAvailability === 'enabled'"
         @cancel="cancelBridgeLogin"
         @profile-pending="onProfilePending"
         @profile-retry="onProfileRetry"
       />
       <!-- #endif -->
 
+      <view
+        v-if="importedAccounts && showLoginAlternatives"
+        class="account-source"
+      >
+        <view class="account-source__choices">
+          <BaseButton
+            v-if="accountAvailability === 'enabled'"
+            :variant="accountType === 'hinghwa' ? 'primary' : 'ghost'"
+            :disabled="submitting"
+            text="兴化语记原账号"
+            @click="selectAccountType('hinghwa')"
+          />
+          <BaseButton
+            :variant="accountType === 'site' ? 'primary' : 'ghost'"
+            :disabled="submitting"
+            text="本站测试账号"
+            @click="selectAccountType('site')"
+          />
+        </view>
+        <view
+          class="account-source__note"
+          role="status"
+        >
+          {{ accountNote }}
+        </view>
+        <BaseButton
+          v-if="accountAvailability === 'failed'"
+          variant="ghost"
+          :disabled="submitting"
+          text="重新检查原账号登录"
+          @click="checkAccountAvailability"
+        />
+      </view>
+
       <t-tabs
-        v-if="phoneCodeLoginEnabled && !bindingWechat"
+        v-if="canUsePhoneLogin"
         :value="loginMode"
         class="login-tabs"
         :class="{ 'login-alternative--hidden': !showLoginAlternatives }"
@@ -93,7 +128,7 @@
       </t-tabs>
 
       <view
-        v-if="phoneCodeLoginEnabled && !bindingWechat && loginMode === 'phone'"
+        v-if="canUsePhoneLogin && loginMode === 'phone'"
         class="login-form phone-form"
         :class="{ 'login-alternative--hidden': !showLoginAlternatives }"
       >
@@ -151,7 +186,7 @@
       </view>
 
       <view
-        v-else
+        v-else-if="canUsePasswordLogin"
         class="login-form password-form"
         :class="{ 'login-alternative--hidden': !showLoginAlternatives }"
       >
@@ -179,7 +214,7 @@
           :loading="submitting"
           @click="passwordLogin"
         >
-          账号密码登录
+          {{ accountType === 'hinghwa' ? '使用原账号登录' : '账号密码登录' }}
         </BaseButton>
       </view>
 
@@ -202,7 +237,20 @@
             v-if="showLoginAlternatives"
             class="login-links"
           >
+            <!-- #ifdef H5 -->
+            <a
+              v-if="originalRecoveryLink"
+              class="login-link login-link--recovery"
+              :href="originalRecoveryLink"
+              target="_blank"
+              rel="noopener noreferrer"
+              referrerpolicy="no-referrer"
+            >
+              忘记密码？去兴化语记正式站找回
+            </a>
+            <!-- #endif -->
             <t-button
+              v-if="canUsePasswordLogin && !originalRecoveryLink"
               class="login-link"
               theme="default"
               variant="text"
@@ -210,13 +258,13 @@
               role="button"
               tabindex="0"
               aria-label="忘记密码"
-              @click="toForgetPage()"
-              @keydown.enter.space.prevent="toForgetPage()"
+              @click="forgotPassword"
+              @keydown.enter.space.prevent="forgotPassword"
             >
               忘记密码
             </t-button>
             <t-button
-              v-if="!bindingWechat"
+              v-if="!bindingWechat && accountType === 'site'"
               class="login-link"
               theme="default"
               variant="text"
@@ -231,7 +279,7 @@
             </t-button>
             <!-- #ifdef MP-WEIXIN -->
             <t-button
-              v-if="wechatLoginAvailable && !bindingWechat"
+              v-if="wechatLoginAvailable && !bindingWechat && accountType === 'site'"
               class="login-link"
               theme="default"
               variant="text"
@@ -269,16 +317,20 @@ import {
 import { cancelLogin, canReturnToGuestPage, guestReturnDestination } from '@/services/authJourney';
 import { CAPABILITIES, isCapabilityEnabled } from '@/services/capabilities';
 import {
-  mpLogin, normalLogin, pendingLoginProfileKey, retryLoginProfile,
+  getHinghwaLoginAvailability, hinghwaPasswordLogin, mpLogin, normalLogin,
+  pendingLoginProfileKey, retryLoginProfile,
 } from '@/services/login';
 import { toForgetPage, toRegisterPage, toWechatRegisterPage } from '@/routers/login';
 import { applyFieldErrors, readableErrorMessage } from '@/utils/apiError';
 import { loginWithPhone, requestPhoneCode } from '@/services/phoneAuth';
 import { ROUTES } from '@/services/navigation';
+import { isH5Runtime } from '@/services/platform';
+import { setClipboard } from '@/utils/clipboard';
 import { prepareGuestBack, takeRecoveredUsername } from './formNavigation';
 import profileRecovery from './mixin/profileRecovery';
 
 const PHONE_CODE_LOGIN_ENABLED = import.meta.env.VITE_PHONE_CODE_LOGIN_ENABLED === 'true';
+const ORIGINAL_RECOVERY = import.meta.env.VITE_ORIGINAL_RECOVERY_URL || '';
 
 export default {
   name: 'LoginPage',
@@ -296,10 +348,14 @@ export default {
   },
   mixins: [profileRecovery],
   data() {
+    const importedAccounts = import.meta.env.VITE_TEST_ACCOUNT_SNAPSHOT === '1';
     return {
       wechatLoginAvailable: isCapabilityEnabled(CAPABILITIES.WECHAT_AUTH),
+      importedAccounts,
+      accountType: importedAccounts ? '' : 'site',
+      accountAvailability: 'idle',
+      loginClosed: false,
       accountLoginSelected: false,
-      toForgetPage,
       toRegisterPage,
       toWechatRegisterPage,
       phoneCodeLoginEnabled: PHONE_CODE_LOGIN_ENABLED,
@@ -326,6 +382,31 @@ export default {
     };
   },
   computed: {
+    loginLead() {
+      if (this.bindingWechat) return '验证后再确认绑定。';
+      if (!this.importedAccounts) return '注册或找回密码时使用邮箱验证。';
+      return this.wechatLoginAvailable && !this.accountLoginSelected
+        ? '可用原来绑定的微信一键登录。' : '';
+    },
+    accountNote() {
+      if (this.accountType === 'hinghwa') return '原用户名和密码由正式站核验，测试站不保存密码。';
+      if (this.accountAvailability === 'idle' || this.accountAvailability === 'checking') {
+        return '正在检查原账号登录是否可用…';
+      }
+      if (this.accountAvailability === 'failed') return '暂时无法检查原账号登录。本站测试账号可照常登录。';
+      if (this.accountAvailability === 'disabled') return '原账号密码登录暂未开放。这里使用本站测试账号。';
+      return '请使用在本站注册的用户名和密码。';
+    },
+    canUsePhoneLogin() {
+      return this.phoneCodeLoginEnabled && !this.bindingWechat && this.accountType === 'site';
+    },
+    canUsePasswordLogin() {
+      return this.accountType === 'site' || (this.accountType === 'hinghwa' && this.accountAvailability === 'enabled');
+    },
+    originalRecoveryLink() {
+      return this.accountType === 'hinghwa' && this.canUsePasswordLogin && isH5Runtime()
+        ? ORIGINAL_RECOVERY : '';
+    },
     bindingWechat() {
       return this.intent?.action === 'wechat_bind';
     },
@@ -354,6 +435,7 @@ export default {
     this.intent = peekInterceptIntent();
     this.profilePending = this.claimProfileRetry(query);
     if (this.bindingWechat) this.openAccountLogin();
+    if (this.importedAccounts && !this.profilePending) this.checkAccountAvailability();
   },
   onReady() {
     if (canReturnToGuestPage()) return;
@@ -367,6 +449,7 @@ export default {
     this.wechatLoginAvailable = isCapabilityEnabled(CAPABILITIES.WECHAT_AUTH);
     const recovered = takeRecoveredUsername();
     if (recovered) {
+      this.selectAccountType('site');
       this.username = recovered;
       this.password = '';
       this.openAccountLogin();
@@ -381,6 +464,7 @@ export default {
     this.loginGeneration += 1;
   },
   onUnload() {
+    this.loginClosed = true;
     this.loginGeneration += 1;
     this.removeGuestBack?.();
     this.clearCountdown();
@@ -394,6 +478,46 @@ export default {
     }
   },
   methods: {
+    async checkAccountAvailability() {
+      if (!this.importedAccounts || this.accountAvailability === 'checking' || this.submitting) return;
+      this.accountAvailability = 'checking';
+      let availability;
+      try {
+        availability = await getHinghwaLoginAvailability() ? 'enabled' : 'disabled';
+      } catch {
+        availability = 'failed';
+      }
+      if (this.loginClosed || this.cancelling) return;
+      this.accountAvailability = availability;
+      if (!this.accountType) {
+        this.accountType = availability === 'enabled' ? 'hinghwa' : 'site';
+        if (this.accountType === 'hinghwa') this.changeMode('password');
+      }
+    },
+    selectAccountType(type) {
+      if (type === this.accountType || this.submitting) return;
+      if (type !== 'site' && (type !== 'hinghwa' || this.accountAvailability !== 'enabled')) return;
+      this.accountType = type;
+      this.username = '';
+      this.password = '';
+      this.errors.username = '';
+      this.errors.password = '';
+      if (type === 'hinghwa') this.changeMode('password');
+    },
+    forgotPassword() {
+      if (this.accountType === 'hinghwa' && ORIGINAL_RECOVERY) {
+        uni.showModal({
+          title: '找回兴化语记原账号密码',
+          content: '请复制正式站找回密码的链接，用浏览器打开。修改后可用新密码回到这里登录。',
+          confirmText: '复制链接',
+          success: ({ confirm }) => { if (confirm) setClipboard(ORIGINAL_RECOVERY); },
+        });
+      } else if (this.accountType === 'site') {
+        toForgetPage();
+      } else {
+        uni.showToast({ title: '本站暂未配置原账号找回入口', icon: 'none' });
+      }
+    },
     async retryProfile() {
       if (this.submitting) return;
       if (!this.profileKey || this.profileKey !== pendingLoginProfileKey()) {
@@ -484,7 +608,7 @@ export default {
       }, 1000);
     },
     async sendPhoneCode() {
-      if (!this.phoneCodeLoginEnabled || this.bindingWechat) return;
+      if (!this.canUsePhoneLogin) return;
       if (this.countdown > 0 || this.sendingCode) return;
       const phone = String(this.phone || '').trim();
       this.errors.phone = phone ? '' : '请输入手机号';
@@ -502,7 +626,7 @@ export default {
       }
     },
     async phoneLogin() {
-      if (!this.phoneCodeLoginEnabled || this.bindingWechat) return;
+      if (!this.canUsePhoneLogin) return;
       const phone = String(this.phone || '').trim();
       const code = String(this.code || '').trim();
       this.errors.phone = phone ? '' : '请输入手机号';
@@ -521,7 +645,7 @@ export default {
       }
     },
     async passwordLogin() {
-      if (this.submitting) return;
+      if (this.submitting || !this.canUsePasswordLogin) return;
       const username = String(this.username || '').trim();
       const { password } = this;
       this.errors.username = username ? '' : '请输入用户名';
@@ -531,7 +655,8 @@ export default {
       this.submitting = true;
       try {
         const generation = this.loginGeneration;
-        await normalLogin(username, password, {
+        const login = this.accountType === 'hinghwa' ? hinghwaPasswordLogin : normalLogin;
+        await login(username, password, {
           isCurrent: () => generation === this.loginGeneration,
           onProfilePending: this.onProfilePending,
           onProfileRetry: this.onProfileRetry,
@@ -601,6 +726,19 @@ export default {
   margin-bottom: var(--space-3);
 }
 
+.account-source__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.account-source__note {
+  margin-top: var(--space-2);
+  color: var(--muted-color);
+  font-size: 26rpx;
+  line-height: 1.6;
+}
+
 .browse-first {
   display: flex;
   width: 100%;
@@ -627,6 +765,16 @@ export default {
   --td-button-medium-height: 80rpx;
   --td-button-default-color: var(--muted-color);
   --td-button-default-text-active-bg-color: var(--surface-subtle-color);
+}
+
+.login-link--recovery {
+  display: flex;
+  min-height: 88rpx;
+  align-items: center;
+  color: var(--muted-color);
+  font-size: 25rpx;
+  text-decoration: underline;
+  text-underline-offset: 5rpx;
 }
 
 :deep(.auth-page) {

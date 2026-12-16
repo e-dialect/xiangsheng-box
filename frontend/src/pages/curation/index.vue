@@ -1,14 +1,8 @@
 <template>
   <PageShell title="整理工作台">
     <view class="workbench-intro">
-      <view class="eyebrow">
-        按授权范围核对
-      </view>
-      <view class="intro-title">
-        每个结论，都要说清依据
-      </view>
       <view class="intro-copy">
-        先核对资料和地区，再选择处理结果。你的判断与理由会一起写入整理记录。
+        先查看材料，再记录决定和依据。
       </view>
       <view
         v-if="scopeLabels.length"
@@ -48,7 +42,7 @@
     />
     <EmptyState
       v-else-if="!tasks.length"
-      title="当前范围已经整理完了"
+      title="当前授权范围内没有待办"
       description="新的待考写法、地区读音和竞争解释出现后，会按你的授权范围进入这里。"
     />
     <view
@@ -57,11 +51,8 @@
     >
       <view class="section-heading">
         <view>
-          <view class="section-kicker">
-            待办清单
-          </view>
           <view class="section-title">
-            逐项核对，再留下判断
+            待办清单
           </view>
         </view>
         <view
@@ -359,7 +350,6 @@ export default {
   background: var(--accent-subtle-color);
 }
 
-.eyebrow,
 .section-kicker,
 .decision-eyebrow,
 .decision-label,
@@ -368,15 +358,6 @@ export default {
   font-size: var(--font-size-xs);
   font-weight: 700;
   letter-spacing: 0.1em;
-}
-
-.intro-title {
-  margin-top: var(--space-1);
-  color: var(--text-color);
-  font-family: STSong, SimSun, serif;
-  font-size: var(--font-size-xl);
-  font-weight: 900;
-  line-height: 1.35;
 }
 
 .intro-copy,

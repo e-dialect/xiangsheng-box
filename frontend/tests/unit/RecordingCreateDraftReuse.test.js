@@ -32,8 +32,7 @@ vi.mock('@/services/feedback', () => ({
   confirm: vi.fn(), notify: vi.fn(), notifySuccess: vi.fn(),
 }));
 vi.mock('@/services/guantou', () => ({ listAllDialects: vi.fn(async () => []) }));
-vi.mock('@/services/navigation', async (importOriginal) => ({
-  ...await importOriginal(), goRecordingDetail: vi.fn(), goRecordingDrafts: vi.fn() }));
+vi.mock('@/services/navigation', async (importOriginal) => ({ ...await importOriginal(), goRecordingDetail: vi.fn(), goRecordingDrafts: vi.fn() }));
 vi.mock('@/services/recordingDraftAudio', () => ({ releaseDraftAudioUrl: vi.fn() }));
 vi.mock('@/services/productAnalytics', () => ({
   PRODUCT_EVENTS: { RECORDING_SUBMIT: 'recording_submit' }, trackProductEvent: vi.fn(),
@@ -82,8 +81,10 @@ describe('recording page draft reuse by entry', () => {
   it('reopens the exact private draft captured on expiry without uploading', async () => {
     takeResumedEditor.mockReturnValueOnce({ draftId: 'interrupted', entryId: 17, dialectId: 3 });
     restoreRecordingDraft.mockResolvedValueOnce({
-      id: 'interrupted', entryId: 17,
-      form: { usage_dialect_id: 3, original_gloss: '仅属于本人' }, audio: null,
+      id: 'interrupted',
+      entryId: 17,
+      form: { usage_dialect_id: 3, original_gloss: '仅属于本人' },
+      audio: null,
     });
     const page = pageContext();
     await RecordingCreate.onLoad.call(page, { entry_id: '17' });
@@ -161,6 +162,7 @@ describe('recording page draft reuse by entry', () => {
 
 describe('recording entry association survives unavailable metadata', () => {
   beforeEach(() => {
+    listAllDialects.mockResolvedValue([{ id: 11 }]);
     getEntry.mockRejectedValue(new Error('offline'));
     restoreRecordingDraft.mockResolvedValue({
       id: 'existing',

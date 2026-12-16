@@ -7,14 +7,15 @@ const general = process.env.E2E_GENERAL_PROFILE_URL;
 const brand = (page) => page.locator('.product-brand:visible .product-brand__name').first();
 const credit = (page) => page.locator('.product-brand:visible .product-brand__credit').first();
 const boxName = '乡声集盒内测版';
-const pxmName = '兴化语记 2.0 内测版';
+const pxmName = '兴化语记';
 
 test.skip(!box || !pxm, 'requires one H5 build on both allowed origins');
 
 test('both beta hosts keep their brand through refresh, switching, and public navigation', async ({ page }) => {
   await page.goto(pxm);
   await expect(brand(page)).toHaveText(pxmName);
-  await expect(credit(page)).toHaveText('powered by 乡声集盒');
+  await expect(credit(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '各地说法', exact: true })).toBeVisible();
   if (process.env.E2E_SCREENSHOT_DIR) {
     await page.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/pxm-home-390.png` });
   }
@@ -29,7 +30,9 @@ test('both beta hosts keep their brand through refresh, switching, and public na
   await page.goto(new URL('/pages/search?keywords=%E8%A1%8C', pxm).href);
   await expect(brand(page)).toHaveText(pxmName);
   await expect(page.locator('.entry-search__bar input')).toHaveValue('行');
-  await expect(page.getByRole('button', { name: '地区：闽语 › 莆仙方言' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '选择搜索地区', exact: true })).toContainText('搜索范围：莆仙话');
+  await page.getByRole('button', { name: '更多查找', exact: true }).click();
+  await expect(page.getByRole('button', { name: '查各地说法', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '切换站点' }).click();
   await page.getByText(boxName, { exact: true }).click();
   await expect(page).toHaveURL(new URL('/pages/search?keywords=%E8%A1%8C&dialect=%E9%97%BD.%E8%8E%86%E4%BB%99&dialect_scope=subtree', box).href);
@@ -68,7 +71,7 @@ test('error and account routes remain branded and an unknown host uses the gener
     url.origin === new URL(pxm).origin && url.pathname === '/pages/error/not-found'
   ));
   await expect(brand(page)).toHaveText(pxmName);
-  await expect(credit(page)).toBeVisible();
+  await expect(credit(page)).toHaveCount(0);
   if (process.env.E2E_SCREENSHOT_DIR) {
     await page.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/pxm-error-dark-390.png` });
   }

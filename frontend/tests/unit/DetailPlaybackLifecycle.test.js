@@ -1,5 +1,14 @@
 import { mount } from '@vue/test-utils';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach, beforeEach, describe, expect, it, vi,
+} from 'vitest';
+import { listRecordings } from '@/services/entryRecording';
+
+import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
+import CircleDetails from '@/pages/circles/details.vue';
+import CollectionDetails from '@/pages/collections/details.vue';
+import EntryDetails from '@/pages/entries/details.vue';
+import { preload, stopAudio } from '@/utils/audio';
 
 // Select the real H5 implementation, as uni's production compiler does.
 vi.mock('@/utils/audio', async () => {
@@ -13,21 +22,19 @@ vi.mock('@/utils/audio', async () => {
 });
 
 vi.mock('@/services/entryRecording', async (original) => ({ ...await original(), listRecordings: vi.fn() }));
-import { listRecordings } from '@/services/entryRecording';
-
-import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
-import CircleDetails from '@/pages/circles/details.vue';
-import CollectionDetails from '@/pages/collections/details.vue';
-import EntryDetails from '@/pages/entries/details.vue';
-import { preload, stopAudio } from '@/utils/audio';
 
 let audio;
 const wrappers = [];
 const recording = (id) => ({ id, audio_url: `https://example.test/${id}.mp3`, entry_links: [] });
 const stubs = {
   PageShell: { template: '<main><slot /></main>' },
-  BaseButton: true, BaseLoading: true, EmptyState: true, AvatarFrame: true,
-  DiscussionThread: true, CollectionPicker: true, DialectLabel: true,
+  BaseButton: true,
+  BaseLoading: true,
+  EmptyState: true,
+  AvatarFrame: true,
+  DiscussionThread: true,
+  CollectionPicker: true,
+  DialectLabel: true,
 };
 function mounted(component, options = {}) {
   const wrapper = mount(component, { global: { stubs }, ...options });
@@ -42,11 +49,14 @@ function start(wrapper) {
 }
 beforeEach(() => {
   audio = [];
-  globalThis.uni = { showToast: vi.fn(), navigateTo: vi.fn() };
+  globalThis.uni = { showToast: vi.fn(), navigateTo: vi.fn(), getStorageSync: () => '' };
   vi.stubGlobal('Audio', class {
     constructor(src) { this.src = src; this.pause = vi.fn(); audio.push(this); }
+
     play() { return Promise.resolve(); }
+
     addEventListener() {}
+
     removeEventListener() {}
   });
 });
@@ -98,9 +108,13 @@ const cases = [
   ['circle', CircleDetails, { loadingCircle: false, circle: { id: 3, dialect: { id: 8 } }, recordings: [recording(1), recording(2)] }],
   ['entry', EntryDetails, { loading: false, entry, recordings: [recording(1), recording(2)] }],
   ['collection', CollectionDetails, {
-    loading: false, expanded: { 1: true }, pendingOpen: true,
-    pickingSection: { id: 1 }, recordings: [recording(3)],
-    box: { sections: [{ id: 1, entry, recordings: [{ id: 1, recording: recording(1) }, { id: 4, recording: { ...recording(4), usage_dialect: { id: 8, name: '本地' } } }] }], pending: [{ id: 2, recording: recording(2) }] },
+    loading: false,
+    expanded: { 1: true },
+    pendingOpen: true,
+    organizing: true,
+    pickingSection: { id: 1 },
+    recordings: [recording(3)],
+    box: { editable: true, sections: [{ id: 1, entry, recordings: [{ id: 1, recording: recording(1) }, { id: 4, recording: { ...recording(4), usage_dialect: { id: 8, name: '本地' } } }] }], pending: [{ id: 2, recording: recording(2) }] },
   }],
 ];
 describe.each(cases)('%s detail lifecycle', (_name, component, data) => {

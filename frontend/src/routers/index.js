@@ -19,39 +19,13 @@ export function toSearchPage() {
  * @returns {Promise<void>}
  */
 export function toTuxiaochaoPage() {
-  switch (uni.getSystemInfoSync().uniPlatform) {
-    case 'mp-weixin':
-      uni.openEmbeddedMiniProgram(
-        {
-          appId: 'wx8abaf00ee8c3202e',
-          extraData: {
-            id: '420021',
-          },
-          fail() {
-            uni.navigateToMiniProgram({
-              appId: 'wx8abaf00ee8c3202e',
-              extraData: {
-                id: '420021',
-              },
-              fail() {
-                uni.showToast({
-                  title: '跳转失败！',
-                  icon: 'none',
-                });
-              },
-            });
-          },
-        },
-      );
-      break;
-    case 'web':
-      // 跳转到乡声集盒反馈页面
-      window.location = 'https://support.qq.com/product/420021';
-      break;
-    default:
-      uni.showToast({
-        title: '暂不支持此平台！',
-        icon: 'none',
-      });
+  const site = import.meta.env.VITE_FEEDBACK_URL;
+  const appId = import.meta.env.VITE_FEEDBACK_MINI_APPID;
+  if (uni.getSystemInfoSync().uniPlatform === 'mp-weixin' && appId) {
+    uni.navigateToMiniProgram({ appId });
+  } else if (uni.getSystemInfoSync().uniPlatform === 'web' && site) {
+    window.location.assign(site);
+  } else {
+    uni.showToast({ title: '本站暂未配置反馈入口', icon: 'none' });
   }
 }

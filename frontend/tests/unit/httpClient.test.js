@@ -400,6 +400,15 @@ describe('httpClient compatibility wrappers', () => {
     });
   });
 
+  it('passes an explicit media purpose in the multipart request', async () => {
+    uni.uploadFile.mockResolvedValue({ statusCode: 200, data: '{}' });
+    await httpClient.upload('blob:avatar', { formData: { purpose: 'avatar' } });
+    expect(uni.uploadFile).toHaveBeenCalledWith(expect.objectContaining({
+      filePath: 'blob:avatar',
+      formData: { purpose: 'avatar' },
+    }));
+  });
+
   it('preserves a JSON-string upload error and structured diagnostics', async () => {
     uni.uploadFile.mockResolvedValue({
       statusCode: 400,

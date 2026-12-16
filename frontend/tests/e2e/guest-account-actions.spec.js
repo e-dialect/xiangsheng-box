@@ -29,7 +29,7 @@ const VIEWPORTS = [
 async function openGuestAccount(page, theme = 'light') {
   await installVisualFixture(page, { persona: 'guest', theme });
   await openVisualRoute(page, TARGET, { persona: 'guest' });
-  await expect(page.getByText('还没有登录 · 也可以先逛')).toBeVisible();
+  await expect(page.getByText('还没有登录', { exact: true })).toBeVisible();
 }
 
 VIEWPORTS.forEach((viewport) => {

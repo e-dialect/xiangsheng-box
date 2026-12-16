@@ -1,13 +1,17 @@
 <script>
-import { appRoutePath, goNotFound } from '@/services/navigation';
+import { appRoutePath, goNotFound, registeredPagePaths } from '@/services/navigation';
 // app.js
-import { getLoginStatus, pendingLoginProfile } from '@/services/login';
-import { hydrateAppSessionFromStorage } from '@/services/session';
-import { hydrateCapabilities } from '@/services/capabilities';
+import { getLoginStatus, loadUserInfo, pendingLoginProfile } from '@/services/login';
+import { hydrateAppSessionFromStorage, readAppSession } from '@/services/session';
+import { refreshReadingAccent } from '@/utils/readingPreference';
+import {
+  hydrateCapabilities, refreshStationActions, STATION_ACTION_REFRESH_MS,
+} from '@/services/capabilities';
 // #ifdef MP-QQ
 import { openQQSharedContent } from '@/services/contentShare';
 // #endif
 import { isH5Runtime } from '@/services/platform';
+import installRareHanFont from '@/services/rareHanFont';
 import {
   ensureDialectOnboarding,
   ONBOARDING_REASONS,
@@ -23,11 +27,16 @@ export default {
     return {};
   },
   async onLaunch(options = {}) {
+    installRareHanFont();
     hydrateAppSessionFromStorage(this.globalData);
     // #ifdef H5
     window.addEventListener('storage', (event) => {
-      if (!event.key || event.key === 'id' || event.key === 'token') {
-        hydrateAppSessionFromStorage(this.globalData);
+      if (event.key?.startsWith('reading-accent:')) refreshReadingAccent();
+      if (!event.key || ['id', 'token', 'auth_pending_profile'].includes(event.key)) {
+        const id = hydrateAppSessionFromStorage(this.globalData);
+        if (id && !readAppSession().user && !pendingLoginProfile()) {
+          loadUserInfo().catch(() => {});
+        }
       }
     });
     // #endif
@@ -38,7 +47,7 @@ export default {
     loadProductProfile();
     this.globalData.capabilities = await hydrateCapabilities();
     if (uni.getSystemInfoSync().uniPlatform === 'web') {
-      const pages = pagesJson.pages.map((page) => `/${page.path}`);
+      const pages = registeredPagePaths(pagesJson);
       const currentPath = appRoutePath(window.location.pathname, import.meta.env.BASE_URL);
       // history 模式下 '/' 已由路由原生渲染首页（pages.json 第一项），
       // 不能再 reLaunch：重建已挂载页面会使首页 feed 接口重复发起一次。
@@ -87,9 +96,18 @@ export default {
   },
   onShow(options) {
     hydrateAppSessionFromStorage(this.globalData);
+    refreshStationActions();
+    clearInterval(this.stationActionsTimer);
+    this.stationActionsTimer = setInterval(
+      () => refreshStationActions({ activeOnly: true }),
+      STATION_ACTION_REFRESH_MS,
+    );
     // #ifdef MP-QQ
     openQQSharedContent(options?.query);
     // #endif
+  },
+  onHide() {
+    clearInterval(this.stationActionsTimer);
   },
   globalData: {
     userInfo: {
@@ -141,6 +159,7 @@ export default {
 @import '@/styles/legacy-form-compat.scss';
 
 page {
+  font-family: 'Box Rare Han', 'Helvetica Neue', Helvetica, sans-serif;
   background-color: var(--page-color);
   color: var(--text-color);
 }
