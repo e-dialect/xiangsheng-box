@@ -29,7 +29,8 @@ export function entryShareMessage(entry) {
 }
 
 export function recordingShareMessage(recording) {
-  if (recording?.visibility !== true || !recording.id || recording.status === 'rejected') {
+  if (recording?.visibility !== true || !recording.id
+    || ['rejected', 'withdrawn'].includes(recording.status)) {
     return null;
   }
   const title = shareText(recording.original_gloss, 20) || '一段待整理的乡音';
