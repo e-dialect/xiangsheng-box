@@ -203,11 +203,6 @@
   resolved "https://registry.yarnpkg.com/@babel/helper-string-parser/-/helper-string-parser-7.29.13.tgz#00a43cc19b8f84e9e3f17f32813e69ae9bfceba8"
   integrity sha512-fWegr+WsEsiMVW4KUNdIIzzMTZSzNiqhy0//6+2MRi2d5NFNsL/AYwBQW8eBnRbTBVRnDVzjaJEUqKaCWjMMdQ==
 
-"@babel/helper-string-parser@^7.29.7":
-  version "7.29.7"
-  resolved "https://registry.yarnpkg.com/@babel/helper-string-parser/-/helper-string-parser-7.29.7.tgz#7f0871d99824d23137d60f86fcf6130fd5a1b51f"
-  integrity sha512-Pb5ijPrZ89GDH8223L4UP8i6QApWxs04RbPQJTeWDV0/keR2E36MeKnyr6LYmUUvqRRI+Iv87SuF1W6ErINzYw==
-
 "@babel/helper-validator-identifier@^7.24.7", "@babel/helper-validator-identifier@^7.25.9", "@babel/helper-validator-identifier@^7.28.5":
   version "7.28.5"
   resolved "https://registry.npmjs.org/@babel/helper-validator-identifier/-/helper-validator-identifier-7.28.5.tgz"
@@ -257,14 +252,7 @@
   dependencies:
     "@babel/types" "^7.25.6"
 
-"@babel/parser@^7.23.9", "@babel/parser@^7.25.0", "@babel/parser@^7.28.0", "@babel/parser@^7.28.6", "@babel/parser@^7.29.8":
-  version "7.29.9"
-  resolved "https://registry.yarnpkg.com/@babel/parser/-/parser-7.29.9.tgz#e7ee0a24f752c5296c6455855ccb72662e67ea96"
-  integrity sha512-CjXrNHTnvqBVqHgdBysY3vk2T8tpJHb5/RMeHJBTyVa9xgugCB0CJTx/3oO8RV2QRQP391RWpB7D6hLjm8V9uA==
-  dependencies:
-    "@babel/types" "^7.29.8"
-
-"@babel/parser@^7.29.12":
+"@babel/parser@^7.23.9", "@babel/parser@^7.25.0", "@babel/parser@^7.28.0", "@babel/parser@^7.28.6", "@babel/parser@^7.29.12", "@babel/parser@^7.29.8":
   version "7.29.13"
   resolved "https://registry.yarnpkg.com/@babel/parser/-/parser-7.29.13.tgz#dbba85be72b94635123d594035fd087fe7e42bb3"
   integrity sha512-fJM50YYjlTiBhgdkGmC1tBpv+FMAyo4annf2X6Aks+0yRlaiVkYW/3f07xAfVVkYIoZ9fFZp+mEThUFnuybhkQ==
@@ -894,15 +882,7 @@
     "@babel/helper-validator-identifier" "^7.24.7"
     to-fast-properties "^2.0.0"
 
-"@babel/types@^7.25.2", "@babel/types@^7.25.6", "@babel/types@^7.27.1", "@babel/types@^7.27.3", "@babel/types@^7.28.2", "@babel/types@^7.28.5", "@babel/types@^7.28.6", "@babel/types@^7.29.8", "@babel/types@^7.4.4":
-  version "7.29.8"
-  resolved "https://registry.yarnpkg.com/@babel/types/-/types-7.29.8.tgz#1229eef31d85156d70fa3f4cd859376d0eaf6863"
-  integrity sha512-Vj1jF3cPfxg7OAfoI7QnVKLoILlm2JF9pnVHrX8qx7AHMiYWT+NDAA7jChlNgRS4WTLc/fD1lXLmPixluj+3Gg==
-  dependencies:
-    "@babel/helper-string-parser" "^7.29.7"
-    "@babel/helper-validator-identifier" "^7.29.7"
-
-"@babel/types@^7.29.11":
+"@babel/types@^7.25.2", "@babel/types@^7.25.6", "@babel/types@^7.27.1", "@babel/types@^7.27.3", "@babel/types@^7.28.2", "@babel/types@^7.28.5", "@babel/types@^7.28.6", "@babel/types@^7.29.11", "@babel/types@^7.4.4":
   version "7.29.11"
   resolved "https://registry.yarnpkg.com/@babel/types/-/types-7.29.11.tgz#774cffe8cac2ca494f1334e4052002c96bf628fc"
   integrity sha512-WCsemW40Cpc6gouC1SrY6PBaZ+oLRlEVY9XBvZBI7il/HyUrb2nJ505wE1MHEFyDZNnrWDEuy4jL50WVHfTTSQ==
@@ -915,43 +895,43 @@
   resolved "https://registry.npmmirror.com/@dcloudio/types/-/types-3.4.31.tgz#8dca3ff579044beb11dcf3d22c522734882a47e2"
   integrity sha512-YAqOfJpcAwMs4Fagv2oP+iRHSCJOJoN8JUYyoRD6gwfANhsI9QaYj4/j22FzSopfHkqjX50B7YkG/VRAyz9OnA==
 
-"@dcloudio/uni-app-harmony@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-app-harmony/-/uni-app-harmony-3.0.0-5030420261029002.tgz#a9b9acaec9c278576d7504d2bbfc6172ed7d8b4e"
-  integrity sha512-vq8TesKkNSh2//XZmd48KgsJiaArwOtOOO9jx2UhUVlvLRSqbDP+eauzpFNYChGR8z15Scjd4rZ5BSbPsi6+6g==
+"@dcloudio/uni-app-harmony@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-app-harmony/-/uni-app-harmony-3.0.0-5030920261208002.tgz#364aaf475163b8b08eeda7cefa26e7d2ae8a1b4e"
+  integrity sha512-Rhaz4oiqB18ikC1KQQE3XyprhgZeJOMJNOZcswloVCkbiyYGC75hOYNUiNmbthVVTZf1FOKqeNFpxaS09/kM0Q==
   dependencies:
-    "@dcloudio/uni-app-uts" "3.0.0-5030420261029002"
-    "@dcloudio/uni-app-vite" "3.0.0-5030420261029002"
+    "@dcloudio/uni-app-uts" "3.0.0-5030920261208002"
+    "@dcloudio/uni-app-vite" "3.0.0-5030920261208002"
     debug "4.3.7"
     fs-extra "10.1.0"
     licia "1.41.1"
     postcss-selector-parser "6.1.2"
 
-"@dcloudio/uni-app-plus@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-app-plus/-/uni-app-plus-3.0.0-5030420261029002.tgz#3cd7e59b784633041e176fb2d8d3f9a9d56dff4b"
-  integrity sha512-2cQdBsigKpEGWvG7M9RPNvLb4+ZoE9n+IipQDc4JGLpVJI50WG0Md+F6Yq5MkP7i/zPkJhWqIvEBghtSDY+2CQ==
+"@dcloudio/uni-app-plus@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-app-plus/-/uni-app-plus-3.0.0-5030920261208002.tgz#8eeafa07f927d2c241d2af6e73fbd0c22a9b3c82"
+  integrity sha512-VsiE10a4hOMtIZDiB5s7r1u3CcpYCF+TISrVdBG0YrFV+iR6KZwaeM/fp2iyUVsSoqA+TIbXjP6qCE17ayA56Q==
   dependencies:
-    "@dcloudio/uni-app-uts" "3.0.0-5030420261029002"
-    "@dcloudio/uni-app-vite" "3.0.0-5030420261029002"
-    "@dcloudio/uni-app-vue" "3.0.0-5030420261029002"
+    "@dcloudio/uni-app-uts" "3.0.0-5030920261208002"
+    "@dcloudio/uni-app-vite" "3.0.0-5030920261208002"
+    "@dcloudio/uni-app-vue" "3.0.0-5030920261208002"
     debug "4.3.7"
     fs-extra "10.1.0"
     licia "1.41.1"
     postcss-selector-parser "6.1.2"
 
-"@dcloudio/uni-app-uts@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-app-uts/-/uni-app-uts-3.0.0-5030420261029002.tgz#79a0f189d712d03be7cffacdc2644a2590a44ed7"
-  integrity sha512-XMsFhpWN7MrAY9LKtVx5EBPhzwMdFwbWNEv0hFyGC3FKS+o3sKZMBtR7rS6WguqO0xIdyYc+LynJ6p/VWKDa7g==
+"@dcloudio/uni-app-uts@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-app-uts/-/uni-app-uts-3.0.0-5030920261208002.tgz#8b9ba373faacb2e1af3191c46495651fd4251813"
+  integrity sha512-z0IoRWGxx7mq3KFvmRg0PRM1j8TOdj9hYa2YxapIQ5BJofdRsz1xvg/Ei+6e3G9xXyf4lJVzzmL2hwUPzdG/Wg==
   dependencies:
     "@babel/parser" "7.25.6"
     "@babel/types" "7.25.6"
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
-    "@dcloudio/uni-console" "3.0.0-5030420261029002"
-    "@dcloudio/uni-i18n" "3.0.0-5030420261029002"
-    "@dcloudio/uni-nvue-styler" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
+    "@dcloudio/uni-console" "3.0.0-5030920261208002"
+    "@dcloudio/uni-i18n" "3.0.0-5030920261208002"
+    "@dcloudio/uni-nvue-styler" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@jridgewell/gen-mapping" "^0.3.3"
     "@jridgewell/trace-mapping" "^0.3.19"
     "@rollup/pluginutils" "5.1.0"
@@ -970,15 +950,15 @@
     source-map-js "1.2.1"
     unimport "4.1.1"
 
-"@dcloudio/uni-app-vite@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-app-vite/-/uni-app-vite-3.0.0-5030420261029002.tgz#220777533e00be317c7789ae70471d74102cad65"
-  integrity sha512-bjklg2ON93vJw6wZff6Po9KNUfQ3EESId3yzGJylchx9DYCUMWUnJdFsXev+/iPfu68SsMXCOBvdnefxUpuzDA==
+"@dcloudio/uni-app-vite@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-app-vite/-/uni-app-vite-3.0.0-5030920261208002.tgz#6110def43193450c4ba88e903be64d82b09c9dae"
+  integrity sha512-4Uzl12f5RjacZBV4dqUYQDDB2MYKpUXAUt0UFuYPCLW4zaLpvgkLSkuyncM4yGQoQghlha9670XS5fcDqGeG7w==
   dependencies:
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
-    "@dcloudio/uni-i18n" "3.0.0-5030420261029002"
-    "@dcloudio/uni-nvue-styler" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
+    "@dcloudio/uni-i18n" "3.0.0-5030920261208002"
+    "@dcloudio/uni-nvue-styler" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@rollup/pluginutils" "5.1.0"
     "@vitejs/plugin-vue" "5.2.4"
     "@vue/compiler-dom" "3.4.21"
@@ -987,31 +967,31 @@
     fs-extra "10.1.0"
     picocolors "1.1.0"
 
-"@dcloudio/uni-app-vue@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-app-vue/-/uni-app-vue-3.0.0-5030420261029002.tgz#b8b287a1d3940a044dd5ad9d5f11ffd93b1362c7"
-  integrity sha512-d/GSOKR026f0z62I0fFKmp9lS6bNrUKoYXCWaXXWNfix0xW+36WnwA4f4XBivFGLI9XjQaQ+//k14yF/DKiEFA==
+"@dcloudio/uni-app-vue@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-app-vue/-/uni-app-vue-3.0.0-5030920261208002.tgz#4740ceb5db2383eca01eb1edb73e567cc56c4506"
+  integrity sha512-u7CHdZsWo68Rv5xE4gXpqahvecwVm/V+KOPkmUfZP1Ylut5qHFvx1N4y0Qes0eAcAJ0ZdSYPxRBB2Hpnjqcv9A==
 
-"@dcloudio/uni-app@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-app/-/uni-app-3.0.0-5030420261029002.tgz#5bcb6b60ddc9a0bb793cf3a3c1132a1543cf5b2a"
-  integrity sha512-rp3VL2snkxW/QoZcnsOhfDbzcWmZ+EYwsrNewOTgfbjt7gzGTbMXU1+d9vgLWqQ/RuHlxxZWqzjs1HQ7ZAyiiQ==
+"@dcloudio/uni-app@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-app/-/uni-app-3.0.0-5030920261208002.tgz#474e1ea6d5863cd1399b1bb719e1a5469f3e173e"
+  integrity sha512-U1LtQ5LxXmcKbMUoBSSmVQUsD4J0hS3xUFWvoGIElkQWITVfNilQFBZ0DPQCIFZiZ3WbfU4OVV3GfL7N3WCV0A==
   dependencies:
-    "@dcloudio/uni-cloud" "3.0.0-5030420261029002"
-    "@dcloudio/uni-components" "3.0.0-5030420261029002"
-    "@dcloudio/uni-console" "3.0.0-5030420261029002"
-    "@dcloudio/uni-i18n" "3.0.0-5030420261029002"
-    "@dcloudio/uni-push" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
-    "@dcloudio/uni-stat" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cloud" "3.0.0-5030920261208002"
+    "@dcloudio/uni-components" "3.0.0-5030920261208002"
+    "@dcloudio/uni-console" "3.0.0-5030920261208002"
+    "@dcloudio/uni-i18n" "3.0.0-5030920261208002"
+    "@dcloudio/uni-push" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
+    "@dcloudio/uni-stat" "3.0.0-5030920261208002"
     "@vue/shared" "3.4.21"
 
-"@dcloudio/uni-automator@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-automator/-/uni-automator-3.0.0-5030420261029002.tgz#ecf1fb40af91c2ff28a4e19f0b1927f753db5efd"
-  integrity sha512-yN11u3Cf0oi0JeLbH8AEKbubI7ZyZMNLYbtup0G8WOqw2UVhdiBlz38iobc7gtHY+VmOTtCyZfwINTGNQUr+4Q==
+"@dcloudio/uni-automator@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-automator/-/uni-automator-3.0.0-5030920261208002.tgz#fd91041b6e7a531baf49dd912a1e42fe7c5ea9f6"
+  integrity sha512-pbjknQEu59tx88U6Znr9Nowdjam5YFG0ucmPK7oKZKkJT1Zsd1as0d3nWAI35UdaY/J0r1JpJCWIR/qQiSL9fg==
   dependencies:
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
     address "^1.1.2"
     cross-env "^7.0.3"
     debug "4.3.7"
@@ -1024,19 +1004,19 @@
     qrcode-terminal "0.12.0"
     ws "8.18.0"
 
-"@dcloudio/uni-cli-shared@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-cli-shared/-/uni-cli-shared-3.0.0-5030420261029002.tgz#4ea4872f61e604db4a346238e3b182731079f4ec"
-  integrity sha512-LeWJgMtiPGT6kCBDadh31nXyn7i7YHDoRfkY4/5hD7I3jgWYCwpULxMWCG9eUji/6MpL0hGxbXFoSBqsBzXfjg==
+"@dcloudio/uni-cli-shared@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-cli-shared/-/uni-cli-shared-3.0.0-5030920261208002.tgz#943cb27652de0ab930cdf9b1951e049246d2124a"
+  integrity sha512-IrvoNENIsqRHM3MBZsvCPzuCHMi+Mme3l8Fo1TdlPsCC8BL0RqqKD7mjlNsmsaIfUTrFUixEPn0ZJKAdm3Rrsg==
   dependencies:
     "@ampproject/remapping" "^2.1.2"
     "@babel/code-frame" "7.24.7"
     "@babel/core" "7.25.2"
     "@babel/parser" "7.25.6"
     "@babel/types" "7.25.6"
-    "@dcloudio/uni-i18n" "3.0.0-5030420261029002"
-    "@dcloudio/uni-nvue-styler" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-i18n" "3.0.0-5030920261208002"
+    "@dcloudio/uni-nvue-styler" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@intlify/core-base" "9.1.9"
     "@intlify/shared" "9.1.9"
     "@intlify/vue-devtools" "9.1.9"
@@ -1083,41 +1063,41 @@
     unplugin-auto-import "19.1.0"
     xregexp "5.1.2"
 
-"@dcloudio/uni-cloud@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-cloud/-/uni-cloud-3.0.0-5030420261029002.tgz#d78743465564cfea592eee603348cd23c774e247"
-  integrity sha512-ij4rlg74GCmHbXrbWiXjeBy0/h5vRKIIJqkKzzFUqm1bvt8Hia4najAHu5R0wueHb8hllfmdaQ55XpA41WTABw==
+"@dcloudio/uni-cloud@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-cloud/-/uni-cloud-3.0.0-5030920261208002.tgz#54d81fd5d9324abd872c1e43b60edc99a3c9947f"
+  integrity sha512-NezJW3aqaEpp0OCHnEdvqTMm4XM1iILuwfvB5Sd5OpTL1gCaJ6dGX5zgs0HtdGJlLS6UJ2EKjAt5eOXaWkxfZg==
   dependencies:
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
-    "@dcloudio/uni-i18n" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
+    "@dcloudio/uni-i18n" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@vue/shared" "3.4.21"
     fast-glob "3.3.3"
 
-"@dcloudio/uni-components@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-components/-/uni-components-3.0.0-5030420261029002.tgz#db0cf2c9ae2e9564c930e21c2f43f4f1f832b48c"
-  integrity sha512-RwfGoGoV32kDOjV13YqnhwDuIplGrLQdgTiFjMNzhOX6CEO17h77KVbKGQcJhd0VXA48FI3VF4/z011aYgqGtw==
+"@dcloudio/uni-components@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-components/-/uni-components-3.0.0-5030920261208002.tgz#45da766359c5d3454ec76ab107a459b21baaadfa"
+  integrity sha512-Qc12agdMGYueNPD4WbB7vQf7EqVk9nlcEUKd/ZauLXUACjAVPyYWURnceuKxDxDqYENrVr6R3SA/20vF2n2jYg==
   dependencies:
-    "@dcloudio/uni-cloud" "3.0.0-5030420261029002"
-    "@dcloudio/uni-h5" "3.0.0-5030420261029002"
-    "@dcloudio/uni-i18n" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cloud" "3.0.0-5030920261208002"
+    "@dcloudio/uni-h5" "3.0.0-5030920261208002"
+    "@dcloudio/uni-i18n" "3.0.0-5030920261208002"
 
-"@dcloudio/uni-console@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-console/-/uni-console-3.0.0-5030420261029002.tgz#18a55914f88d40253c2358cfd20650e5a72b9508"
-  integrity sha512-rfpP7k6Qu5c/HQcSuLgsqfhCMbjb4+owt0zCtXO/uT0s6xSEVLCv2eqX0WrrNzIQOVQv8ccD55dWCdVBz4v+1A==
+"@dcloudio/uni-console@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-console/-/uni-console-3.0.0-5030920261208002.tgz#73c03537f60ee72fbc35698df73c45ed9c35ef8d"
+  integrity sha512-c781IcZGEwdZYCtxBsHpq9EixhRFL6CIwivP00KwAg/8HsuGr6+CEuMMiGSeOQOVZDRXV1S2meZheFxNj394BA==
   dependencies:
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
     fs-extra "10.1.0"
 
-"@dcloudio/uni-h5-vite@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-h5-vite/-/uni-h5-vite-3.0.0-5030420261029002.tgz#df2c3efba5a45404d6b6f0eb150df5b8114071d3"
-  integrity sha512-/O21JnpJfgzjfMsQcyqDTrrqEgtdH30Uck+jwQlTjfHb/Xt7iBtz5PynpL94a/Y7q6WkwB07+j3KlaKzbodATQ==
+"@dcloudio/uni-h5-vite@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-h5-vite/-/uni-h5-vite-3.0.0-5030920261208002.tgz#98f5107ead5b446f86163ead7a0813211cb5dc10"
+  integrity sha512-tyRNJ+4Zo0BrPgqIOTA6xs0OgbWQJtX66GJrh+niB5DjsAxGAVhMg1ztPEtFldl7ckekAJNGuc8XwZP48Nu/YA==
   dependencies:
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@rollup/pluginutils" "5.1.0"
     "@vitejs/plugin-basic-ssl" "1.2.0"
     "@vue/compiler-dom" "3.4.21"
@@ -1125,27 +1105,29 @@
     "@vue/server-renderer" "3.4.21"
     "@vue/shared" "3.4.21"
     debug "4.3.7"
+    estree-walker "2.0.2"
     fs-extra "10.1.0"
+    hammer-touchemulator "0.0.2"
     mime "3.0.0"
     module-alias "2.2.3"
 
-"@dcloudio/uni-h5-vue@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-h5-vue/-/uni-h5-vue-3.0.0-5030420261029002.tgz#b25121d6c3efe5abc8bbc8713daed0bdb976ca36"
-  integrity sha512-fmLddQzb4IjVQHPBa4BZWjG8L8T5tilV/zK1tyKoD8t2HznrNm/IJ+0JdEUy+HPu7oMK/UVPVakvUTSBJ0ZcxA==
+"@dcloudio/uni-h5-vue@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-h5-vue/-/uni-h5-vue-3.0.0-5030920261208002.tgz#0160c60d53d5bb329d75674b69ba3cea6cb828e3"
+  integrity sha512-r0N1pQLWkPsMyqFmYKf3HkP+d0z3OL7TZyQvuG3HscyeciZ0+KCVYL1PPU5toWV24HJB/WhRi1fCkkF+GfXrmA==
   dependencies:
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@vue/server-renderer" "3.4.21"
 
-"@dcloudio/uni-h5@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-h5/-/uni-h5-3.0.0-5030420261029002.tgz#e39294b315a7bbea6e24d7056c015320d3e4693f"
-  integrity sha512-hnnV6GbgRU3QS/dDFrYnizAdx1xBIFsDFxLX7mJRd1Ajd75rEVc2pDT+dI8OzRjM6c3tmTWIIp4V2G5kQ7XUJw==
+"@dcloudio/uni-h5@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-h5/-/uni-h5-3.0.0-5030920261208002.tgz#cabb4c4242959297fa51d105fd23bf200f19e9dc"
+  integrity sha512-++C2Gx4jgwX1LVZZk9yhoXgewuXUdxV3mgR+gaPlfz9szdeiXXdXVLF5pewg77BqH33fl1RPWKfZpQUjjfXSTw==
   dependencies:
-    "@dcloudio/uni-h5-vite" "3.0.0-5030420261029002"
-    "@dcloudio/uni-h5-vue" "3.0.0-5030420261029002"
-    "@dcloudio/uni-i18n" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-h5-vite" "3.0.0-5030920261208002"
+    "@dcloudio/uni-h5-vue" "3.0.0-5030920261208002"
+    "@dcloudio/uni-i18n" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@vue/server-renderer" "3.4.21"
     "@vue/shared" "3.4.21"
     debug "4.3.7"
@@ -1155,37 +1137,37 @@
     vue-router "4.4.4"
     xmlhttprequest "^1.8.0"
 
-"@dcloudio/uni-i18n@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-i18n/-/uni-i18n-3.0.0-5030420261029002.tgz#407362a97b850a699e76b16477c41526e43927d5"
-  integrity sha512-4FlPKXAcsOF+Rx1zVy/cxrAr3xbFw4wQocQlGCZO2Nq/M3SiFOEedYZIRF4jTdlk7xAeGaBGrZ7f2/3fphSNVQ==
+"@dcloudio/uni-i18n@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-i18n/-/uni-i18n-3.0.0-5030920261208002.tgz#a725d82fd413cf5c1e8dd36bc64591f5197d5ea1"
+  integrity sha512-b40dKs1METqBEGDL7F9hQMYuxWKChjG5vqEPCXQAKdLtOpk6sbpJyUV82tW1s4rQTpG0wyXRnRSww/ucrqbTdQ==
 
-"@dcloudio/uni-mp-alipay@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-alipay/-/uni-mp-alipay-3.0.0-5030420261029002.tgz#22485d2fb75fe80e9ad06d121af348973a4a735b"
-  integrity sha512-lPuvMmckpUu4s0rgsuv/vRmbjYwf1w+Lp+toeEMxhvQPX8sVhFwcJoM2ilIRNtxv8aessQIkwqbd43jf/zjr+Q==
+"@dcloudio/uni-mp-alipay@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-alipay/-/uni-mp-alipay-3.0.0-5030920261208002.tgz#4faa4eda676029b23cd0fca125ad239d99d61ed4"
+  integrity sha512-v8k5hw5eF1N6pU360csFe8qwz/QzN7JEdvIND1QTACEW1l+hiLIFwlypR8ay3N8w5uHJLjW7T/CGifN6TFvSWA==
   dependencies:
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-compiler" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vite" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vue" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-compiler" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vite" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vue" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@vue/compiler-core" "3.4.21"
     "@vue/shared" "3.4.21"
     jimp "0.10.3"
 
-"@dcloudio/uni-mp-baidu@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-baidu/-/uni-mp-baidu-3.0.0-5030420261029002.tgz#f7453b37c6eade9aa67ff82a9507665a15c36035"
-  integrity sha512-jDx3Q/AN1K2Oh5/wXJJ61VvO8rLtZKN9MRfI+WhFEfdN8Q9fLsn/JIwWkjXwxmcl0T4mDBqfYYT2XRAxlH735g==
+"@dcloudio/uni-mp-baidu@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-baidu/-/uni-mp-baidu-3.0.0-5030920261208002.tgz#cac84a0b2fc6685cc05769a406468fb9d76d807f"
+  integrity sha512-IBHxlpy2qZ4MeI3U+XP3GvoWrNPWF/i1XbdUrSyG1WnFCaA3TpGyq8qqv1gYUVfCInSgO5TT4Ayx3denOVB0yA==
   dependencies:
-    "@dcloudio/uni-app" "3.0.0-5030420261029002"
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-compiler" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vite" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vue" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-weixin" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-app" "3.0.0-5030920261208002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-compiler" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vite" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vue" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-weixin" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@vue/compiler-core" "3.4.21"
     "@vue/shared" "3.4.21"
     jimp "0.10.3"
@@ -1194,133 +1176,133 @@
     qrcode-terminal "0.12.0"
     ws "8.18.0"
 
-"@dcloudio/uni-mp-compiler@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-compiler/-/uni-mp-compiler-3.0.0-5030420261029002.tgz#d3038dc5c3e78800783ef8546b7c2e26b3597d2d"
-  integrity sha512-mDorLvJ9EBhR8eh/YjiCM6MvO+BFFhwTUTu8GhUZCPWhm97mxMMt1FnDdSxw+vd6AIW0MBH54ovPiXJYvylcZw==
+"@dcloudio/uni-mp-compiler@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-compiler/-/uni-mp-compiler-3.0.0-5030920261208002.tgz#e57fdeaa806f00069a0fcd6948b445ca0c6496e0"
+  integrity sha512-gpFnVAoGY4s/az25uNwwwqhbAOW7mVS01XXGDWsf/h+BVZc/D4YqzYU6wbI1/VTEP3vdJqXfNhAnSWy7CCC3Hg==
   dependencies:
     "@babel/generator" "7.25.6"
     "@babel/parser" "7.25.6"
     "@babel/types" "7.25.6"
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@vue/compiler-core" "3.4.21"
     "@vue/compiler-dom" "3.4.21"
     "@vue/shared" "3.4.21"
     estree-walker "2.0.2"
 
-"@dcloudio/uni-mp-harmony@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-harmony/-/uni-mp-harmony-3.0.0-5030420261029002.tgz#0ad15484193a894a0b3951e2b61a5958f952176a"
-  integrity sha512-Iw+ECOcV2HG6EFkmiMKRkcRjS3fn0YKmTvhylxJa7DngeHaUayMVsrL1ovyiuvWSLFWJL5FxxZj1Cd0wdCFeVg==
+"@dcloudio/uni-mp-harmony@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-harmony/-/uni-mp-harmony-3.0.0-5030920261208002.tgz#b7034c2c37b97faa3d501acda461c3b664788876"
+  integrity sha512-CeeOQWHatynkcejyzLazCzbPjm8GgRo05ZaITzcgsbeTrCDOzBDZxPubBallFc6eETEZSIs8aEfcbLB8BP5Ftw==
   dependencies:
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-toutiao" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vite" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vue" "3.0.0-5030420261029002"
-    "@dcloudio/uni-quickapp-webview" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-toutiao" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vite" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vue" "3.0.0-5030920261208002"
+    "@dcloudio/uni-quickapp-webview" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@vue/shared" "3.4.21"
 
-"@dcloudio/uni-mp-jd@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-jd/-/uni-mp-jd-3.0.0-5030420261029002.tgz#b47a6223d59abf7c37f34fa412af3c3dd1bb9818"
-  integrity sha512-lMB68bLF3cJp72UiQXX+o6jw8cqIYxGKSOG4FKUnZgfyho+ams3QYpdwU6pMmatXAfqMybYZQvQEpaU5T+kTMQ==
+"@dcloudio/uni-mp-jd@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-jd/-/uni-mp-jd-3.0.0-5030920261208002.tgz#e5079d3e49268e205416f4bafc0b3ede7239d7f9"
+  integrity sha512-BAHGdypZgsH1rvMG2thdAyKi5tAsxIAt8cBvALZ5f1+rEymRz9oBSRJYObmROVQ9EQgE7M9RQ+PHZQXGlloGXQ==
   dependencies:
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-compiler" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vite" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vue" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-compiler" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vite" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vue" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@vue/shared" "3.4.21"
 
-"@dcloudio/uni-mp-kuaishou@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-kuaishou/-/uni-mp-kuaishou-3.0.0-5030420261029002.tgz#ccf61bcb56e65b70c0bd0e37c597cbcc70531953"
-  integrity sha512-rQRbYrK3tYTN4PJBFCvT0cpbByFYcaky0i8mwJCAGHKFF+79oyNFEFlhxdQrWZi4ZQ6vO4lq6SLQoO4Phbv1gA==
+"@dcloudio/uni-mp-kuaishou@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-kuaishou/-/uni-mp-kuaishou-3.0.0-5030920261208002.tgz#319c3c33ea7ae7aa932930a9f45cd0257b38ab5b"
+  integrity sha512-5eXw+ZGJCKx/LYpNFdRJ4VPYhR6AVFK5Sg8WquKshB3/hTsLuIQn8UA0tT7S/4Xp4Dufmw1ZCai903SpcMPkXA==
   dependencies:
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-compiler" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vite" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vue" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-weixin" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-compiler" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vite" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vue" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-weixin" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@vue/compiler-core" "3.4.21"
     "@vue/shared" "3.4.21"
 
-"@dcloudio/uni-mp-lark@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-lark/-/uni-mp-lark-3.0.0-5030420261029002.tgz#47ec3f585ca7cf781931a9d7bb4b3cd812adeab0"
-  integrity sha512-yi1Dad5AZ6pCC2AjlTSLQRd7PZnPgZVcICJTQRzHIRpAFFSrzpcVmXWqyzZpE8IBA30Cgwa+b2X0UyqDXEWTfQ==
+"@dcloudio/uni-mp-lark@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-lark/-/uni-mp-lark-3.0.0-5030920261208002.tgz#c8de5adebeca688f73bcc75ebc1a81206a7133dc"
+  integrity sha512-JbZEA9+QmUMWjPgo0BsJEr2FmbXubjq7XTVY4yQZXKFmQ/Z1d8oYPt5H6Hmr1qZ4g6j/T5WGdBUGC8MWZY0x3Q==
   dependencies:
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-compiler" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-toutiao" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vite" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vue" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-compiler" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-toutiao" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vite" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vue" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@vue/compiler-core" "3.4.21"
     "@vue/shared" "3.4.21"
 
-"@dcloudio/uni-mp-qq@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-qq/-/uni-mp-qq-3.0.0-5030420261029002.tgz#f85e0559a06c2f77d9e5258837f970aa03c41590"
-  integrity sha512-o8Y3QH2PTkHClOkxQNcDHeMmuF9oiGdSzQvvUeG0nVPxKPTbVrhyWUm23m9589Q5MxQ6TA9D+vWICF0HynAKVQ==
+"@dcloudio/uni-mp-qq@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-qq/-/uni-mp-qq-3.0.0-5030920261208002.tgz#b9b171ae4f85e907eab76180161f58b0f39b948c"
+  integrity sha512-QdEb+7wgDorakUx1jdmM+b9w5Zfomdbij2lV/I65qSYm/fdV0j1GYIhwuHhbPlrCvY3z6FEjvlEEITRKeMLJgQ==
   dependencies:
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-compiler" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vite" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vue" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-compiler" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vite" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vue" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@vue/shared" "3.4.21"
     fs-extra "10.1.0"
 
-"@dcloudio/uni-mp-toutiao@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-toutiao/-/uni-mp-toutiao-3.0.0-5030420261029002.tgz#d4fa6a7790c1f0aade8b7382ff553796f00b0741"
-  integrity sha512-Dxvx8KfUUf7t2loLMtynnLbI8JI4VPWQLmP8wfeum7l9EAQNVEwhH1hpoNahYHhyswxB19n/j2UkTsWvXbWY7w==
+"@dcloudio/uni-mp-toutiao@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-toutiao/-/uni-mp-toutiao-3.0.0-5030920261208002.tgz#146dfcfa1aa94078535c92f2082b9caa8e9d0eac"
+  integrity sha512-ew1CGJJzcyaiWw7MzCcz5XYVOOl7TfqtIPHEfzcVrBW2E1cqvZAl1ZKg7e9hTSeFIAqFAXJx9TPXxuWCkhtGlQ==
   dependencies:
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-compiler" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vite" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vue" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-compiler" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vite" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vue" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@vue/compiler-core" "3.4.21"
     "@vue/shared" "3.4.21"
 
-"@dcloudio/uni-mp-vite@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-vite/-/uni-mp-vite-3.0.0-5030420261029002.tgz#5edaf4c85d1b4ef53e452424785802c575e16715"
-  integrity sha512-JK4yhaBB2XA0tV/dNgF803xqhwwjz0D2Ta5qmBGOm0hDtwotd5VC1RHDL2UqvC3rSNnkzD5/mEXmeWejkibNtQ==
+"@dcloudio/uni-mp-vite@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-vite/-/uni-mp-vite-3.0.0-5030920261208002.tgz#ef4dbc4dd21a81c2a2018ed355224a990612213f"
+  integrity sha512-yYdK6GFI1sMAZQqVWx+QGf9Kk38nGJDM0W0xNIaNIeHsZcaQrSmArUsx2oxV1YEh1+Pa/3cORqzwQsglVK3IPg==
   dependencies:
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
-    "@dcloudio/uni-i18n" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-compiler" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vue" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
+    "@dcloudio/uni-i18n" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-compiler" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vue" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@vue/compiler-dom" "3.4.21"
     "@vue/compiler-sfc" "3.4.21"
     "@vue/shared" "3.4.21"
     debug "4.3.7"
 
-"@dcloudio/uni-mp-vue@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-vue/-/uni-mp-vue-3.0.0-5030420261029002.tgz#06b768d55200d6284988dde8f223d509baa62d5e"
-  integrity sha512-ZiBy7TYEeO/MZ9SVHAJA64kv5G8kG0RHjizcGMMXJudjgKFRUp5ZhW900ZMsYoVjKHLq4IvwV92dl0IGez/7ag==
+"@dcloudio/uni-mp-vue@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-vue/-/uni-mp-vue-3.0.0-5030920261208002.tgz#3dceb4ca0c47075bd5edb7c25b8ff02a3ce19ce5"
+  integrity sha512-Wk5xX+lKx4mL2O7Rp7sbmsHcYeAhf+dWuD4iNYf298grxBOCi0XrCohWsbJi/8YyfbYx7ODEyg6NyD9DsGZ4Aw==
   dependencies:
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@vue/shared" "3.4.21"
 
-"@dcloudio/uni-mp-weixin@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-weixin/-/uni-mp-weixin-3.0.0-5030420261029002.tgz#a5722021d43f2e9ba956278caa8e33745ecad956"
-  integrity sha512-A+Zpvwn83gvHIm9nu2XGw/5ka6PizGYlO3eKUhGUwSjNymud4v5o0WRENU3HZHKxIGQdTAzbgBOcoN5ai54qjA==
+"@dcloudio/uni-mp-weixin@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-weixin/-/uni-mp-weixin-3.0.0-5030920261208002.tgz#89c62428da75758f56ba9c78f07a0dcab9f13e51"
+  integrity sha512-Or8s3ncPTGCJG602S2ui/QNf8mZiEADKZO4HXBWo7tnFonP+oZtBWHQqlLy78fpDVxH2FpFv8sEJ0iH2iRcH4Q==
   dependencies:
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-compiler" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vite" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vue" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-compiler" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vite" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vue" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@vue/shared" "3.4.21"
     jimp "0.10.3"
     licia "1.41.1"
@@ -1328,65 +1310,65 @@
     qrcode-terminal "0.12.0"
     ws "8.18.0"
 
-"@dcloudio/uni-mp-xhs@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-xhs/-/uni-mp-xhs-3.0.0-5030420261029002.tgz#2341510d4a34be15a1ddb3bd10d00ebc69179dfc"
-  integrity sha512-u9AVtxyUiHaL7qiOWLsZep2f0BMZgs+E+/MJwX0rf2c3KGhQYh7Vr8JaNzgPLTKpink2+s+gCm1L0r+uz78lEA==
+"@dcloudio/uni-mp-xhs@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-mp-xhs/-/uni-mp-xhs-3.0.0-5030920261208002.tgz#4a13e58cd75072484758471b0368c1880221fea0"
+  integrity sha512-ujBLA9wGl2Ux9OeUdj9MirD3skXr9G11N8+RylpYKso8RYXIUJmcXHmtiLJEbVEvI3qIecL0k70v3O+IgEjjYA==
   dependencies:
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-compiler" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vite" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vue" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-compiler" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vite" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vue" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@vue/shared" "3.4.21"
 
-"@dcloudio/uni-nvue-styler@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-nvue-styler/-/uni-nvue-styler-3.0.0-5030420261029002.tgz#818ff7e8cc18244f733a6759bd6a0a3a41a67653"
-  integrity sha512-KN/XtRG/gOlwoauFNbv1imO+wIeAW3/yUtiXZU6rAU56oaarAugqMPss9SUn4vvWnvEBGxFbXD/iX3i8cvnTyg==
+"@dcloudio/uni-nvue-styler@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-nvue-styler/-/uni-nvue-styler-3.0.0-5030920261208002.tgz#6a5ea6fe3c26ff9301f36dac4cd45ee83a42cb79"
+  integrity sha512-OMpC+bH70+30LP9mPVNOhjjj9oLyL3HYL2jJucOw/CymDpDxxRTubmBpiNxn9/NOm3CDTsyM/CcPfXcMXtRuXw==
   dependencies:
     "@vue/shared" "3.4.21"
     parse-css-font "^4.0.0"
     postcss "8.5.6"
     tinycolor2 "1.6.0"
 
-"@dcloudio/uni-push@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-push/-/uni-push-3.0.0-5030420261029002.tgz#37564e18ee3a7b98e8c563d1995cdd9e9d755f0b"
-  integrity sha512-6NTwedRMaCc/tjD1MADvTes2luj/GHJ5rA9wTZmNsemXy0OTR42aIN/EEQrQkuq3mjMI0NsSY99462t7d7jAwg==
+"@dcloudio/uni-push@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-push/-/uni-push-3.0.0-5030920261208002.tgz#c56d60abe2da0305d5933b76814ab349f2ab0845"
+  integrity sha512-DEJysVcT6rk8StUdGh8HpGgdE7FPuiCcITyZV4PwvOnx9xL9YdcszW/j3BOSwgIw2jclUbXx0pVHCniqko/Hyg==
   dependencies:
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
 
-"@dcloudio/uni-quickapp-webview@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-quickapp-webview/-/uni-quickapp-webview-3.0.0-5030420261029002.tgz#bbb1730505fe5459291980a73701c1c3984962e1"
-  integrity sha512-ABiQTW7BPZp1BxyEt+OY3q7p4jrjfKbfdXsEr8uBX/xfrE8TYj7ua98d4sGBVcCMyJgUtg0FxsrQe9nT6GpDdw==
+"@dcloudio/uni-quickapp-webview@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-quickapp-webview/-/uni-quickapp-webview-3.0.0-5030920261208002.tgz#690d14761be26e7e3b816cbd85ce224e32dc1c37"
+  integrity sha512-YXtBpgbQr8fBDnpVw+3UF5lFyfgHDIyZjMLEzVK9Zw0hTn2sQy7i27qoKkY5cwn7AhgpGOgSl/Mtw0LwzhSH/g==
   dependencies:
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vite" "3.0.0-5030420261029002"
-    "@dcloudio/uni-mp-vue" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vite" "3.0.0-5030920261208002"
+    "@dcloudio/uni-mp-vue" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@vue/shared" "3.4.21"
 
-"@dcloudio/uni-shared@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-shared/-/uni-shared-3.0.0-5030420261029002.tgz#647a62282d5086d15de151a098d7c470dc500f3d"
-  integrity sha512-hlY6iLBsdJQ/RTVx/mVkzpL/SSyMWl61MRQIutZ3DM6zJkIcXCEeMg0JUq3vUTCTtPmlyi1R7zCytIm72dpuXA==
+"@dcloudio/uni-shared@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-shared/-/uni-shared-3.0.0-5030920261208002.tgz#91ca84ae71fb332487f916588da0df16b095f5b8"
+  integrity sha512-kV8jDdlLKHfB3g7JZRnxMFXl3dm1/Hin1LKwRArNLfsn8oYE6K+3v8JzWIBZJOYF2jeU5hkYzxoBN3oy0mAyyg==
   dependencies:
     "@vue/shared" "3.4.21"
 
-"@dcloudio/uni-stacktracey@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-stacktracey/-/uni-stacktracey-3.0.0-5030420261029002.tgz#ad8ad8d0fde71caaebaa694bfa80c7d079b8bd44"
-  integrity sha512-2ZNQzIXaBPnNk4P2ZN6nA14d9UIrBe17uWwt3qc+tMNKWCKdz8umIDVMtTolrcYYstsQglQoglB6rEE7rUcXRg==
+"@dcloudio/uni-stacktracey@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-stacktracey/-/uni-stacktracey-3.0.0-5030920261208002.tgz#c26c2fe8c6e68f01b37d0e77205fc296c6cf4411"
+  integrity sha512-5vSEZR5YtqgSEMUpLgR0h33nTeKnF/JXo47VJdJMRVVLYPeRioQehDH822ro+vgbS7a8smnA4TRuhkwSzMUD9w==
 
-"@dcloudio/uni-stat@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/uni-stat/-/uni-stat-3.0.0-5030420261029002.tgz#223ae85d56e4bd87a2821e29555f094903183b6b"
-  integrity sha512-bmqlSjzUJExdV5ezGXbs9JyrCsURFDFTxfnqYSvOMYuu8gUdQtPOrItKUZLP1NXLP2bMPvJd23z3nc7b++hM5g==
+"@dcloudio/uni-stat@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/uni-stat/-/uni-stat-3.0.0-5030920261208002.tgz#280014d15f9e0bb4a105b08b68c292e33749e1d1"
+  integrity sha512-xNoDKlK+lX4aCvlskuCz9xuFIIQV5B7njWxlHItczeYdfXJc/GVWgz9DatYqpAemZL6NfCo72gWFlg6xNhx7Ug==
   dependencies:
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     debug "4.3.7"
 
 "@dcloudio/uni-ui@^1.4.24":
@@ -1394,18 +1376,18 @@
   resolved "https://registry.npmjs.org/@dcloudio/uni-ui/-/uni-ui-1.5.11.tgz"
   integrity sha512-DBtk046ofmeFd82zRI7d89SoEwrAxYzUN3WVPm1DIBkpLPG5F5QDNkHMnZGu2wNrMEmGBjBpUh3vqEY1L3jaMw==
 
-"@dcloudio/vite-plugin-uni@3.0.0-5030420261029002":
-  version "3.0.0-5030420261029002"
-  resolved "https://registry.yarnpkg.com/@dcloudio/vite-plugin-uni/-/vite-plugin-uni-3.0.0-5030420261029002.tgz#0d3177757f9ef44b466bacce72a281c133d5ac06"
-  integrity sha512-49hsNFImSg2C5+6omnyltoBYmFlzaqZgRMcBlL5GFljuwK3K284bVzLLdvC0magTF+6e6yMfd/wFtsprIJDUwg==
+"@dcloudio/vite-plugin-uni@3.0.0-5030920261208002":
+  version "3.0.0-5030920261208002"
+  resolved "https://registry.yarnpkg.com/@dcloudio/vite-plugin-uni/-/vite-plugin-uni-3.0.0-5030920261208002.tgz#c3094f53c138ae00992837b0d5e643c4fa0d6b1a"
+  integrity sha512-YaC7wkGO6hUcHoXFowNm6CUb4qSaqA47lFUYa7Jkxc+FB07Ky+9r1/0zp4AYyXSr8A1ccv9GQj1FwhOTcQH5/A==
   dependencies:
     "@babel/core" "7.25.2"
     "@babel/plugin-syntax-import-meta" "^7.10.4"
     "@babel/plugin-transform-typescript" "^7.23.3"
     "@babel/types" "7.25.6"
-    "@dcloudio/uni-cli-shared" "3.0.0-5030420261029002"
-    "@dcloudio/uni-nvue-styler" "3.0.0-5030420261029002"
-    "@dcloudio/uni-shared" "3.0.0-5030420261029002"
+    "@dcloudio/uni-cli-shared" "3.0.0-5030920261208002"
+    "@dcloudio/uni-nvue-styler" "3.0.0-5030920261208002"
+    "@dcloudio/uni-shared" "3.0.0-5030920261208002"
     "@rollup/pluginutils" "5.1.0"
     "@vitejs/plugin-legacy" "5.3.2"
     "@vitejs/plugin-vue" "5.2.4"
@@ -4441,6 +4423,11 @@ graphemer@^1.4.0:
   version "1.4.0"
   resolved "https://registry.npmjs.org/graphemer/-/graphemer-1.4.0.tgz"
   integrity sha512-EtKwoO6kxCL9WO5xipiHTZlSzBm7WLT627TqC/uVRd0HKmq8NXyebnNYxDoBi7wt8eTWrUrKXCOVaFq9x1kgag==
+
+hammer-touchemulator@0.0.2:
+  version "0.0.2"
+  resolved "https://registry.yarnpkg.com/hammer-touchemulator/-/hammer-touchemulator-0.0.2.tgz#8bea4616729d53bf75f16c58f599c184e54a590e"
+  integrity sha512-NnH4nBhI18GeT2PdfJWmTeuTAR8IowNtvxL6QQLNk6lo2uJ29rFSstOJ9ZjdVsqbjosVXFCi3SEChiagCPo0aQ==
 
 has-bigints@^1.0.2:
   version "1.1.0"
