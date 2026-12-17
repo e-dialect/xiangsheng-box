@@ -4,17 +4,22 @@ from django.contrib.staticfiles import views as staticfiles_views
 from django.urls import path, include
 
 from user import views as user
-from user.view import wechat_bridge
+from user.view import hinghwa_login, wechat_bridge
 from files.recording_media import recording_media
 from files.views import open_file_url
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("exams/", include("exams.urls")),
+    path("heritage/", include("heritage.urls")),
+    path("", include("lexicon.urls")),
     path("", include("guantou.urls")),
     path("", include("themes.urls")),
     path("", include("productanalytics.urls")),
     path("local-tools/", include("localtools.urls")),
     path("users/", include("user.urls", namespace="users")),
+    path("login/hinghwa/availability", hinghwa_login.availability),
+    path("login/hinghwa", hinghwa_login.login),
     path("login/wechat/bridge/availability", wechat_bridge.availability),
     path("login/wechat/bridge/start", wechat_bridge.start),
     path("login/wechat/bridge/details", wechat_bridge.details),
@@ -35,6 +40,7 @@ urlpatterns = [
     path("login", user.login),
     path("announcements", include("announcements.urls", namespace="announcements")),
     path("site-settings/", include("siteconfig.urls", namespace="siteconfig")),
+    path("files/", include("files.asset_urls")),
     path("files", include("files.urls", namespace="files")),
     path("notifications", include("inbox.urls", namespace="inbox")),
     path(
