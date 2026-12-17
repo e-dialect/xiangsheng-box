@@ -2,153 +2,44 @@
 
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/e-dialect/xiangsheng-box)
 
-乡声集盒是“乡声万语”面向普通用户的地方语言工具与共建平台。
+乡声集盒是“乡声万语”面向公众的地方语言工具与共建平台。用它可以听真人录音、查一个家乡词、比较各地说法，也可以给还没有规范写法的说法留一段声音。
 
-我们希望它首先是一个**真的有人愿意用的地方语言产品**：查一个家乡词、听真人怎么说、录下自己或家人的说法、比较不同地方的表达。与此同时，这些自然发生的使用与贡献，也能逐渐沉淀为有来源、有地域背景、可以继续整理的语言资料。
+[听乡音、查词条、录语料、我的账户](docs/platform/product.md)是四个常用入口。读者看到的一个词条可以汇集多份材料，整理员仍能分别校订原始记录、释义和读音。[查词与读音](docs/platform/reading.md)说明如何保留各自的来源。
 
-当前重点试点是莆仙方言，“兴化语记”是面向用户的旗舰地方入口；核心产品与数据模型则从一开始就面向多种方言、地方语言与民族语言扩展。
+## 一套平台，多种入口
 
-> **会写代码、懂产品、会说家乡话、手里有地方资料，都可以成为贡献者。**
+方言、方言圈和分站各有用途。方言标明说话方式，方言圈决定想听的范围，分站提供品牌和默认入口。**兴化语记是乡声集盒的莆仙话入口**。通用站也可以查莆仙话。接入一种新的方言时，可以先提供资料，再按需开设分站。
 
-如果你第一次来到这里，不需要先读懂全部领域模型。可以先从 [Contributor Onboarding](docs/CONTRIBUTOR_ONBOARDING.md) 开始，或者直接在 Issues 里告诉我们你想解决的问题。
+| 我要做什么 | 从这里开始 |
+| --- | --- |
+| 了解平台或找功能 | [文档首页](docs/README.md) · [通用能力](docs/platform/README.md) · [产品路线](docs/roadmap/README.md) |
+| 从 URL 找页面或接口 | [路由和源码](docs/platform/routes.md) · [公开 API](docs/api/README.md) |
+| 整理方言和资料 | [口音与地点](docs/platform/dialects.md) · [审核](docs/platform/curation.md) · [外部资料](backend/guantou/PUBLIC_MATERIALS.md) |
+| 开设分站 | [接入流程](docs/stations/README.md) · [构建导出](docs/stations/build.md) · [兴化语记示例](docs/stations/pxm/README.md) |
+| 参加共建 | [贡献入门](docs/contributing/README.md) · [贡献规则](CONTRIBUTING.md) · [2027 春节计划](docs/roadmap/spring-2027.md) |
 
-本仓库是旧 `e-dialect/hinghwa-dict-v2` 的正式替代项目；旧仓库已经停止维护并归档。
+## 本地启动
 
-乡声集盒用 Entry / Recording V2 保存可追溯的记录。一张读者看到的词条可以来自多条独立记录，录音也可以先以原始大意提交，再由整理员补充写法、编号义、地区读音和证据。详见[查词、读音与口音选择](docs/READING_PRESENTATION.md)。
+在仓库根目录运行下列命令。已有 `.env` 时保留现有配置。
 
-## 当前结构
-
-- 核心实体为 `Entry / EntrySense / WritingForm / Concept / PronunciationVariant / Recording / RecordingEntryLink / EvidenceRecord / UsageAttestation / Dialect`。
-- 资源 API 使用根路径，例如 `/entries/`、`/recordings/`、`/recording-entry-links/`；旧 Can/Nameplate/Flavor/Package 公共接口已经退役。
-- 一级导航为“听 / 查 / 录 / 我”。“我”是完整账户中心，并按授权显示整理入口。
-- 材料处理脚本按地域归档在 `tools/materials/`；旧数据库只作为可追溯归档和导入来源，不再是运行时产品模型。
-
-## 参与项目
-
-贡献不只意味着写代码。前后端、测试、部署、数据导入、搜索体验、方言核对、资料来源整理、真实用户反馈和文档改进都很重要。
-
-如果你还不熟悉 Git / GitHub，可以先去 [E-Dialect Git / GitHub 协作练习场](https://github.com/e-dialect/code-contributing-practice) 完成一次完整的 Fork → commit → Pull Request 练习。
-
-## 文档
-
-你不需要在第一天读完全部文档。按当前目标从以下入口开始。
-
-### 第一次了解项目
-
-1. [长期产品路线](docs/PRODUCT_ROADMAP.md)
-2. [2027 春节冲刺](docs/SPRING_FESTIVAL_2027.md)
-3. [Contributor Onboarding](docs/CONTRIBUTOR_ONBOARDING.md)
-
-### 开始认领任务
-
-- [AI-native Contributor](docs/AI_NATIVE_CONTRIBUTION.md)
-- [Work Package Guide](docs/WORK_PACKAGE_GUIDE.md)
-- [乡声共创 / Dialect Experience](docs/CONTRIBUTOR_TRACK_EXPERIENCE.md)
-- [方言数字基建 / Dialect Commons](docs/CONTRIBUTOR_TRACK_COMMONS.md)
-
-### 工程参考
-
-- [产品设计](docs/PRODUCT_DESIGN.md)
-- [地区站与可选资料](docs/HINGHWA.md)
-- [方言介绍与分片](docs/DIALECT_PROFILES.md)
-- [查词、读音与口音选择](docs/READING_PRESENTATION.md)
-- [架构说明](docs/ARCHITECTURE.md)
-- [API 约定](docs/API.md)
-- [身份、游客与审计开发指南](docs/AUTH_AUDIT_GUIDE.md)
-- [开发指南](docs/DEVELOPMENT.md)
-- [测试说明](docs/TESTING.md)
-- [部署说明](docs/DEPLOYMENT.md)
-- [兴化语记迁移](docs/HINGHWA_STATION_MIGRATION.md)
-- [兴化语记](docs/HINGHWA.md)
-- [历史视觉/交互参考](docs/references/README.md)
-- [贡献说明](CONTRIBUTING.md)
-
-协作提交请遵循 [贡献说明](CONTRIBUTING.md) 中的 Conventional Commits 风格提交信息：`type: summary` 或 `type(scope): summary`。
-
-## Docker 启动
-
-普通 Docker Compose 会启动前端静态 nginx 和后端 Django，前端通过 `FRONTEND_BACKEND_URL` 访问后端：
-
-```bash
-cp .env.example .env
+```sh
+test -f .env || cp .env.example .env
 docker compose up --build
 ```
 
-默认访问：
+打开[网页](http://localhost:8181)或访问[后端](http://localhost:8000)。默认运行数据保存在 `data/backend/`。公开仓库不提供词库、书籍、用户资料、录音或模型权重。空库可以运行，依赖地方资料的功能需要另行配置。
 
-- 前端：http://localhost:8181
-- 后端：http://localhost:8000
+要分开启动 Python 3.12 后端和 Node.js 22 前端，见[开发指南](docs/platform/development.md)。安装前端依赖后，可以先检查分站参数和产物路径。
 
-如果想用本地域名分流，可以启动 Traefik 版本：
-
-```bash
-docker compose -f docker-compose.traefik.yml up --build
-```
-
-默认访问：
-
-- 前端：http://guantou.localhost
-- 后端：http://api.guantou.localhost
-
-Traefik 只按域名分流，不按 path 前缀分流。前端 nginx 已配置 SPA fallback，直接打开 `http://guantou.localhost/pages/entries/details?id=1` 这类页面路径也会返回 H5 入口。
-
-后端容器启动时会自动执行数据库迁移，运行数据默认挂载到 `data/backend/`。
-
-## 本地开发
-
-后端使用 Python 3.12：
-
-```bash
-cd backend/guantou
-python3.12 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python manage.py migrate
-python manage.py runserver
-```
-
-前端使用 Node 22 和 Yarn：
-
-```bash
+```sh
 cd frontend
-yarn install --frozen-lockfile --production=false
-yarn dev:h5
+yarn build:region --list
+yarn build:region --region pxm --platform h5 --env test --dry-run
 ```
 
-根目录可一键安装开发依赖：
+## 参与项目
 
-```bash
-make setup
-```
-
-## 测试
-
-```bash
-cd backend/guantou
-python manage.py test guantou announcements user siteconfig files inbox audit
-black --check announcements guantou user siteconfig files inbox audit utils config
-
-cd ../../frontend
-yarn lint
-yarn test:unit
-yarn build
-yarn build:mp-weixin
-
-cd ..
-docker compose config
-docker compose -f docker-compose.traefik.yml config
-```
-
-## 产品原则
-
-- 词条是读者查到的一种说法。同一写法、同一口音、同一读音合并展示。搜索先按写法给入口。各地有依据的对应读法归为一组，点开按口音看原读和不同解释。
-- 浏览先找本地记录，再按本地规则推读，缺少依据时逐级向上找。推读标「推」。精确查音、原声和地图保留真实口音。
-- 记录是可独立修订和追溯的数据库对象。多本书、不同投稿可分别保留各自的 `Entry`、`EntrySense` 与 `SourceRecord`。展示合并保留每条证据和录音的归属。
-- 单字也能成词。查单字时按读音展示释义和字例，文白标记跟随读音。没有独立释义的字音或暂时没有录音的词条也能收录。
-- 概念 `Concept` 连接表达同一意思的不同写法和地区读法。相关、近义和上下位关系分别保留。仅有共同概念不能合并词条。
-- 一条录音可关联主要词条、句中词和竞争解释，原始大意与来源证据不可被整理结果覆盖。
-- 方言点是按需建立的树：默认精确查询，只有显式指定 subtree 时才包含下级方言。
-- AI、相似度和社区补证只能提供整理依据，不能自动裁判正字或选主。
+欢迎参与资料核对、体验反馈、文档、开发和测试。初次使用 Git 的贡献者可先试试[协作练习场](https://github.com/e-dialect/code-contributing-practice)。提交采用 [Conventional Commits](CONTRIBUTING.md)，例如 `docs: 补充方言介绍的填写方法`。提交前请按[检查指南](docs/platform/testing.md)核对受影响的功能。
 
 ## 许可证
 

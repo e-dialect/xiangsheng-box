@@ -1,0 +1,22 @@
+# 前端开发
+
+同一套 [Uni-App 源码](../../frontend/src)服务所有入口。先从[路由表](routes.md)找页面，品牌和默认范围由[站点配置](../stations/README.md)提供。
+
+## 目录跟随 URL
+
+以 `/pages/recordings/details?id=42` 为例，移除部署前缀、查询和片段后，页面在 [pages/recordings/details.vue](../../frontend/src/pages/recordings/details.vue)。专用切换条放在同目录的 [components](../../frontend/src/pages/recordings/components/)，录音处理在 [services](../../frontend/src/pages/recordings/services/)。两者都不注册为页面。
+
+1. 在 [pages.json](../../frontend/src/pages.json) 登记主包路径或分包的 `root` 与相对路径。分包目录保留在 `pages/<域>/`，避免把该包专用的控件和逻辑放进主包。跨包共用的组件和服务移到 `src/components/<域>/` 和 `src/services/<域>/`。
+2. 在 [routers/pages.js](../../frontend/src/routers/pages.js) 增加命名路径。所有跳转走 [navigation.js](../../frontend/src/services/navigation.js)。宽屏详情从同一份路径表取值，分栏行为在 [layoutState.js](../../frontend/src/services/layoutState.js)。
+3. 分别考虑 [主导航](../../frontend/src/services/axisNavigation.js)、[登录续接](../../frontend/src/services/authJourney.js)、[分享](sharing.md)、前进和返回。只有公开且可恢复的参数可用于分享和跨站切换。新路由补齐[页面巡检](visual-checks.md)的身份和可复现目标。
+4. 页面请求经相应的业务服务发送。常用入口包括 [词条与录音](../../frontend/src/services/entryRecording.js)、[词典](../../frontend/src/services/lexicon.js)、[方言与圈子](../../frontend/src/services/guantou.js)、[整理](../../frontend/src/services/curationReview.js)和[本地工具](../../frontend/src/services/localTools.js)。请求身份、异常和静默模式见[身份与审计](auth.md)。
+
+## UI 约定
+
+先看[项目组件规范](../../frontend/AGENTS.md)和[样式参考](../../frontend/DESIGN.md)。页面壳提供导航、反馈和分享。录音、查词、设置及各类文章复用公共控件。按钮有明确的辅助名称，鼠标和键盘也能完成任务。首屏先回答当前页面的问题，详细证据在对应记录里查阅。
+
+按[主题说明](themes/README.md)保持浅色、深色和跟随系统的一致性。外观不会改变资料归属、审核资格和导航含义。新增或替换控件时，在 PR 中关联页面和问题，记录已测平台、尺寸及仍需真机确认的操作。
+
+## 验证
+
+在 `frontend` 运行 `yarn test:unit PageRoutes VisualRouteMatrix` 核对路径与页面文件。涉及主导航、分享或登录时再跑对应流程，构建与检查命令见[测试说明](testing.md)。

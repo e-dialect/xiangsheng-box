@@ -1,7 +1,7 @@
 /**
  * Theme-center data contract: enums, DTO mapping, style_json injection,
  * and local/cloud storage field names. Catalog pages keep internal ids;
- * API payloads and snapshots use the names in docs/THEME_CENTER_DATA.md.
+ * API payloads and snapshots use the names in docs/platform/themes/data-and-operations.md#api.
  */
 import { isWechatMiniProgram } from '@/services/platform';
 import { parseThemeStyle } from '@/services/themeFault';

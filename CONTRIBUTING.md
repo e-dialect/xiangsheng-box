@@ -1,21 +1,13 @@
 # 贡献说明
 
-乡声集盒是由原前后端仓库合并后的单一仓库。新功能应优先围绕 `docs/PRODUCT_DESIGN.md` 和 Entry / Recording V2 当前领域模型实现；方言材料处理脚本按地域放在 `tools/materials/`，不进入 Django 运行路径。
+乡声集盒共用一套 Django 后端和 Uni-App 前端。先从[文档首页](docs/README.md)了解结构。通用需求写入[平台文档](docs/platform/README.md)，入口差异、地方资料与历史迁移写入[分站文档](docs/stations/README.md)。按地域整理资料的脚本在 `tools/materials/`，不进入 Django 运行路径。
 
-产品优先级、Contributor 双 Track、AI-native 责任边界和 Work Package 拆分分别见
-`docs/PRODUCT_ROADMAP.md`、`docs/CONTRIBUTOR_TRACK_EXPERIENCE.md`、
-`docs/CONTRIBUTOR_TRACK_COMMONS.md`、`docs/AI_NATIVE_CONTRIBUTION.md`
-与 `docs/WORK_PACKAGE_GUIDE.md`。
+## 从哪里开始
 
-这份文件只保留所有贡献者都需要知道的规则。第一次参与项目，建议按下面顺序阅读：
-
-- `docs/CONTRIBUTOR_ONBOARDING.md`：从选 issue 到发 PR 的新手路线图，也说明不同难度的任务应该读多少代码。
-- `docs/FRONTEND_GUIDE.md`：uni-app/Vue3 前端目录结构、页面写法、服务层和通用反馈约定。
-- `docs/BACKEND_GUIDE.md`：Django 后端目录结构、应用边界、API 路由、权限认证和全局异常行为。
-- `docs/ARCHITECTURE.md`：Entry、Recording、PronunciationVariant、Evidence、Dialect 等当前领域模型关系。
-- `docs/PRODUCT_DESIGN.md`：产品语言和用户体验目标。
-
-如果你只是修正文案、样式或一个很小的 bug，先读 `CONTRIBUTOR_ONBOARDING.md` 就够了；如果要新增页面，请读前端指南；如果要新增接口、模型或数据导入逻辑，请读后端指南和架构说明。
+- 初次参与先读[贡献入门](docs/contributing/README.md)。产品优先级见[路线图](docs/roadmap/README.md)。
+- 认领前了解[体验](docs/contributing/experience.md)和[资料](docs/contributing/commons.md)两条协作方向、[工作包](docs/contributing/work-packages.md)和 [AI 协作责任](docs/contributing/ai.md)。
+- 改页面先看[产品设计](docs/platform/product.md)和[前端指南](docs/platform/frontend.md)，按[路由索引](docs/platform/routes.md)定位文件。
+- 改接口、模型或导入流程先看[后端指南](docs/platform/backend.md)、[架构](docs/platform/architecture.md)和[接口契约](docs/api/README.md)。
 
 ## 分支与提交
 

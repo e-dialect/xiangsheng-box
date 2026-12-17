@@ -29,7 +29,7 @@ describe('V2 visual review matrix', () => {
         expect(entry.target.startsWith(entry.route)).toBe(true);
       }
       if (!entry.issues.length) {
-        expect(entry.plan).toMatch(/^docs\/(plans\/[\w-]+|HINGHWA)\.md$/);
+        expect(entry.plan).toMatch(/^docs\/platform\/[a-z-]+\.md$/);
         expect(existsSync(resolve(process.cwd(), '..', entry.plan))).toBe(true);
       }
       expect(entry.issues.every((issue) => Number.isInteger(issue) && issue > 0)).toBe(true);
