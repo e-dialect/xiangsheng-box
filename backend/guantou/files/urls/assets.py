@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import asset_views, views
+from .. import asset_views, views
 
 urlpatterns = [
     path("", views.files, name="managed-media-upload"),
