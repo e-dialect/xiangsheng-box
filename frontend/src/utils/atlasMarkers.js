@@ -51,7 +51,16 @@ function clusterMarkers(items, width, height, scale) {
     const audio = preview?.recordingId ? 36 : 0;
     const size = Math.max(56, Math.min(92, text + 20)) + ring + badge + audio;
     return {
-      x, y, points, preview, title, caption, size, communityHint, key: points.map(atlasPointId).join(','),
+      x,
+      y,
+      points,
+      preview,
+      title,
+      caption,
+      size,
+      communityHint,
+      key: points.map(atlasPointId).join(','),
+      priority: lead.priority,
     };
   });
 }
@@ -60,43 +69,49 @@ export function intersects(a, b) {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 }
 
-// Try above and below, then anchor the left or right edge. The point itself
-// never moves, even when several towns share a map location.
-function placeBubble(marker, width, height, occupied, inset) {
+// Keep the anchor at its actual coordinates. Prefer the same orientation
+// for adjacent labels, then try the remaining edges before combining choices.
+function placeBubble(marker, width, height, placed, inset) {
   const px = marker.x * width;
   const py = marker.y * height;
   const { size } = marker;
   const h = 46;
-  const positions = [px - size / 2, px - size + 6, px - 6];
-  const options = [py - h - 3, py + 3].flatMap((y) => positions.map((x) => [x, y]));
-  options.push([px - size - 4, py - h / 2], [px + 4, py - h / 2]);
-  let best;
+  const xOffsets = [size / 2, size - 6, 6, size * 0.75, size * 0.25];
+  const options = [py - h - 4, py + 4].flatMap((y) => xOffsets.map((dx) => [px - dx, y]));
+  [h / 2, h - 6, 6].forEach((dy) => {
+    options.push([px - size - 4, py - dy], [px + 4, py - dy]);
+  });
+  let fitted = null;
   options.some(([x, y]) => {
     const left = Math.max(0, Math.min(width - size, x));
     const top = Math.max(inset, Math.min(height - h, y));
     const box = {
-      left, top, right: left + size + 2, bottom: top + h + 2,
+      left, top, right: left + size + 4, bottom: top + h + 4,
     };
-    const covered = occupied.filter((other) => intersects(box, other));
-    if (!best || covered.length < best.covered.length) best = { box, covered };
-    return !covered.length;
+    if (placed.some((other) => intersects(box, other.box))) return false;
+    fitted = {
+      ...marker, box, dx: left - px, dy: top - py, packed: false,
+    };
+    return true;
   });
-  const { box, covered } = best;
-  const result = {
-    ...marker, box, dx: box.left - px, dy: box.top - py, neighbors: [],
-  };
-  // Physically co-located entries can remain inseparable even at maximum
-  // zoom. Keep each directly reachable through a choice of real place names.
-  covered.forEach((other) => {
-    result.neighbors.push(...other.points);
-    other.neighbors.push(...marker.points);
-  });
-  occupied.push({ ...box, points: marker.points, neighbors: result.neighbors });
-  return result;
+  return fitted;
+}
+
+// A screen-space fallback, independent of dialect or administrative grouping.
+// Keep the existing label, coordinate and sound together. The extra count uses
+// the caption line, so a newly packed group cannot widen into its neighbor.
+function addNearbyChoice(placed, marker, width, height) {
+  const distance = (item) => ((item.x - marker.x) * width) ** 2
+    + ((item.y - marker.y) * height) ** 2;
+  const closest = placed.reduce((a, b) => (distance(a) <= distance(b) ? a : b));
+  closest.packed = true;
+  closest.points.push(...marker.points);
+  if (marker.communityHint) closest.communityHint = marker.communityHint;
 }
 
 export function atlasMarkers(projected, {
-  previews, markerLabels, highlightedIds, layer, width, height, scale, activeId, viewportHeight,
+  previews, markerLabels, highlightedIds, layer, width, height, scale,
+  activeId, selectedId, viewportHeight,
 }) {
   const seen = new Set();
   const items = [];
@@ -107,6 +122,7 @@ export function atlasMarkers(projected, {
     seen.add(id);
     const place = point.name || preview?.location || atlasPointTitle(point, layer, true);
     const writing = preview?.writing || markerLabels[id];
+    const priority = 2 * Number(id === activeId) + Number(id === selectedId);
     items.push({
       x,
       y,
@@ -116,11 +132,18 @@ export function atlasMarkers(projected, {
       title: writing || place || '查看地点',
       area: areaOf(point, preview, layer),
       communityHint: atlasCommunityHint(point, layer, preview),
-      rank: Number(!!writing) + 2 * Number(!!preview?.recordingId) + 4 * Number(id === activeId),
+      priority,
+      rank: Number(!!writing) + 2 * Number(!!preview?.recordingId) + 4 * priority,
     });
   });
-  const occupied = [];
+  const placed = [];
   const inset = scale === 1 && viewportHeight ? Math.max(0, 52 - (viewportHeight - height) / 2) : 0;
-  return clusterMarkers(items, width, height, scale)
-    .map((marker) => placeBubble(marker, width, height, occupied, inset));
+  clusterMarkers(items, width, height, scale)
+    .sort((a, b) => b.priority - a.priority)
+    .forEach((marker) => {
+      const fitted = placeBubble(marker, width, height, placed, inset);
+      if (fitted) placed.push(fitted);
+      else addNearbyChoice(placed, marker, width, height);
+    });
+  return placed;
 }

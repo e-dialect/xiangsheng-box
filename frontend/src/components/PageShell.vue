@@ -55,6 +55,7 @@
         <DialectScopeChip
           v-if="showScope"
           class="shell-region"
+          compact-header
         />
       </view>
       <view class="shell-actions">
@@ -396,7 +397,7 @@ export default {
 }
 .shell-topbar--root .shell-title { font-size: var(--font-size-xl); font-weight: 730; }
 @media (max-width: 400px) {
-  .shell-region { max-width: 96px; }
+  .shell-region { max-width: min(122px, 38vw); }
 }
 @media (min-width: 768px) {
   .shell-topbar { padding-inline: max(12px, calc(50% - 433px)); }
@@ -486,6 +487,8 @@ export default {
 /* #ifdef MP-WEIXIN */
 .shell-topbar { padding-right: 98px; }
 .shell-heading { justify-content: flex-start; }
-.shell-region { display: none; }
+@media (max-width: 520px) {
+  .shell-region { flex: 0 0 34px; }
+}
 /* #endif */
 </style>

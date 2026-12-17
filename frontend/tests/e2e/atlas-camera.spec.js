@@ -141,3 +141,31 @@ test('a concept pin reveals its late page and keeps the tour separate from text'
   await map.getByRole('button', { name: '停止巡音' }).click();
   await expect(map.locator('.dialect-map__spot--playing')).toHaveCount(0);
 });
+
+test('crowded phone markers do not obscure each other or lose the location chooser', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await installVisualFixture(page, { theme: 'light' });
+  const dense = Array.from({ length: 11 }, (_, i) => ({
+    ...points[0], code: 'q' + i, name: '点' + i, full_name: '邻区' + i + '点' + i,
+    dialects: [{ id: i + 1, name: '示例' + i }],
+  }));
+  await page.route('**/lexicon/atlas/**', (route) => route.fulfill({
+    json: { bounds, points: dense },
+  }));
+  await page.goto('/pages/concepts/atlas');
+  const choices = page.getByRole('button', { name: /选择相邻地点/ }).first();
+  await expect(choices).toBeVisible();
+  const boxes = await page.locator('.dialect-map__bubble').evaluateAll(
+    (els) => els.map((el) => el.getBoundingClientRect().toJSON()),
+  );
+  expect(boxes.length).toBeGreaterThan(1);
+  boxes.forEach((a, i) => {
+    expect(boxes.slice(i + 1).some((b) => a.left < b.right && a.right > b.left
+      && a.top < b.bottom && a.bottom > b.top)).toBe(false);
+  });
+  expect((await page.locator(vp).boundingBox()).height).toBeLessThanOrEqual(350);
+  await choices.click();
+  const list = page.getByRole('group', { name: '相邻地点' });
+  await expect(list).toBeVisible();
+  expect(await list.getByRole('button').count()).toBeGreaterThan(1);
+});
