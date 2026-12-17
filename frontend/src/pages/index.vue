@@ -1,102 +1,134 @@
 <template>
-  <view
-    class="immersive-shell home-page"
-    :class="[`accent-${accent}`]"
+  <DualPaneFrame
+    active="listen"
     :style="outfitVars"
+    :class="['accent-' + accent, 'theme-' + theme, 'font-' + fontSize]"
   >
-    <!-- 氛围光与肌理（沉浸壳自绘背景） -->
     <view
-      class="home-page__glow home-page__glow--top"
-      aria-hidden="true"
-    />
-    <view
-      class="home-page__glow home-page__glow--bottom"
-      aria-hidden="true"
-    />
-    <view
-      class="home-page__grain"
-      aria-hidden="true"
-    />
-
-    <HomeTopBar
-      class="home-page__top"
-      :active-tab="activeTab"
-      @change="switchTab"
-    />
-
-    <view class="home-page__body">
-      <!-- 已访问过的 tab 保持挂载（v-if 常驻），v-show 切换可见性：
-           切回已加载的 tab 不重请求、不闪烁；首次进入仍走原加载流程 -->
-      <HomeFeed
-        v-if="listenAvailable && isTabAlive('following')"
-        v-show="activeTab === 'following'"
-        :key="`following-${feedRevision}`"
-        class="home-page__feed"
-        tab="following"
-        @listen-all="switchTab('recommended')"
-      />
-      <HomeFeed
-        v-if="listenAvailable && isTabAlive('today')"
-        v-show="activeTab === 'today'"
-        :key="`today-${feedRevision}`"
-        class="home-page__feed"
-        tab="today"
-      />
-      <HomeFeed
-        v-if="listenAvailable && isTabAlive('dialect')"
-        v-show="activeTab === 'dialect'"
-        :key="`dialect-${feedRevision}`"
-        class="home-page__feed"
-        tab="dialect"
-        @listen-all="switchTab('recommended')"
-      />
-      <HomeFeed
-        v-if="listenAvailable && isTabAlive('phrase')"
-        v-show="activeTab === 'phrase'"
-        :key="`phrase-${feedRevision}`"
-        class="home-page__feed"
-        tab="phrase"
-      />
-      <HomeFeed
-        v-if="listenAvailable && isTabAlive('recommended')"
-        v-show="activeTab === 'recommended'"
-        :key="`recommended-${feedRevision}`"
-        class="home-page__feed"
-        tab="recommended"
-      />
+      class="immersive-shell home-page"
+      :style="outfitVars"
+      :class="[`accent-${accent}`, `theme-${theme}`]"
+    >
       <view
-        v-if="!listenAvailable"
-        class="home-page__unavailable"
-        data-feed-state="maintenance"
-      >
-        <text class="home-page__unavailable-kicker">
-          听音暂歇
-        </text>
-        <text class="home-page__unavailable-title">
-          录音流正在维护
-        </text>
-        <text class="home-page__unavailable-copy">
-          查词条和个人资料仍可正常使用，已保存的内容也不会受影响。
-        </text>
-        <BaseButton
-          variant="light"
-          text="先去查词条"
-          @click="goSearch"
-        />
-      </view>
-    </view>
+        class="home-page__grain"
+        aria-hidden="true"
+      />
 
-    <HomeTabBar active="listen" />
-  </view>
+      <HomeTopBar
+        class="home-page__top"
+        :active-tab="activeTab"
+        :tabs="channels"
+        :scope-name="selectedScope?.name || defaultScopeName"
+        :reset-label="selectedScope ? `回到${defaultScopeName}` : ''"
+        :scope-loading="scopeLoading"
+        :local-circles="localCircles"
+        @choose-scope="openScopePicker"
+        @reset-scope="selectScope(null)"
+        @change="switchTab"
+      />
+
+      <view
+        class="home-page__body"
+        :class="{ 'home-page__body--wide': layoutState.isSplitView }"
+      >
+        <!-- 已访问过的 tab 保持挂载（v-if 常驻），v-show 切换可见性：
+           切回已加载的 tab 不重请求、不闪烁；首次进入仍走原加载流程 -->
+        <HomeFeed
+          v-if="listenAvailable && isTabAlive('following')"
+          v-show="activeTab === 'following'"
+          :key="`following-${feedRevision}`"
+          :listen-scope="selectedScope"
+          class="home-page__feed"
+          tab="following"
+          @reset-scope="selectScope(null)"
+          @listen-all="switchTab('recommended')"
+        />
+        <HomeFeed
+          v-if="listenAvailable && isTabAlive('recommended')"
+          v-show="activeTab === 'recommended'"
+          :key="`recommended-${feedRevision}`"
+          :listen-scope="selectedScope"
+          class="home-page__feed"
+          tab="recommended"
+          :show-article="caps.hasArticleRead && activeTab === 'recommended'"
+          @reset-scope="selectScope(null)"
+        />
+        <scroll-view
+          v-if="!isFeed"
+          :key="activeTab + '-' + feedRevision"
+          scroll-y
+          class="home-page__stream"
+        >
+          <view class="home-page__paper">
+            <PhraseStream v-if="activeTab === 'phrase'" />
+            <ArticleStream
+              v-else-if="activeTab === 'articles'"
+              @open="goArticleDetail"
+            />
+            <CircleStream
+              v-else-if="activeTab === 'circles'"
+              :scope="localCircles ? null : selectedScope"
+              :scope-name="circleScopeName"
+              :local-circles="localCircles"
+            />
+            <ListenChallenge v-else-if="activeTab === 'challenge'" />
+          </view>
+        </scroll-view>
+        <view
+          v-if="!listenAvailable && isFeed"
+          class="home-page__unavailable"
+          data-feed-state="maintenance"
+        >
+          <text class="home-page__unavailable-kicker">
+            听音暂歇
+          </text>
+          <text class="home-page__unavailable-title">
+            录音流正在维护
+          </text>
+          <text class="home-page__unavailable-copy">
+            查词条和个人资料仍可正常使用，已保存的内容也不会受影响。
+          </text>
+          <BaseButton
+            variant="light"
+            text="先去查词条"
+            @click="goSearch"
+          />
+        </view>
+      </view>
+
+      <DialectSelector
+        v-if="scopePickerVisible"
+        v-model:visible="scopePickerVisible"
+        title="听哪里的话"
+        :dialects="dialects"
+        :default-dialect="pickerDefault"
+        :value="selectedScope?.id || ''"
+        :owner-scope="scopeOwner"
+        @change="selectScope($event.dialect)"
+      />
+    </view>
+  </DualPaneFrame>
 </template>
 
 <script>
+import DualPaneFrame from '@/components/DualPaneFrame.vue';
 import BaseButton from '@/components/BaseButton.vue';
+import ArticleStream from '@/components/home/ArticleStream.vue';
+import CircleStream from '@/components/home/CircleStream.vue';
+import ListenChallenge from '@/components/home/ListenChallenge.vue';
+import PhraseStream from '@/components/home/PhraseStream.vue';
+import { useDialectCapabilities } from '@/services/dialectCapabilities';
 import HomeFeed from '@/components/home/RecordingFeed.vue';
-import HomeTabBar from '@/components/home/HomeTabBar.vue';
 import HomeTopBar from '@/components/home/HomeTopBar.vue';
-import { isLoggedIn } from '@/services/authGuard';
-import { resolveDefaultListenTab } from '@/services/listenFeed';
+import DialectSelector from '@/components/DialectSelector.vue';
+import { membershipSession } from '@/services/circleMembership';
+import { listAllDialects } from '@/services/guantou';
+import { notify } from '@/services/feedback';
+import { layoutState, paneShareMessage } from '@/services/layoutState';
+import { defaultContentShareMessage } from '@/services/contentShare';
+import {
+  LISTEN_FEED_TABS, defaultListenName, listenScopeKey, readListenScope, saveListenScope,
+} from '@/services/listenFeed';
 import {
   CAPABILITIES,
   ensureCapability,
@@ -105,13 +137,15 @@ import {
 import { stopAudio } from '@/utils/audio';
 import {
   getAccentPreference,
+  getFontSizePreference,
   paintNativeChrome,
   resolveTheme,
 } from '@/services/theme';
 import { hydrateOutfitStyle } from '@/services/themeCenter';
 import { getAppliedOutfitVars } from '@/services/themeSchema';
 import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
-import { goSearch } from '@/services/navigation';
+import { goArticleDetail, goSearch } from '@/services/navigation';
+import { productProfile } from '@/services/productProfile';
 
 /* 常驻 feed 数量上限：只保留最近访问的 2 个 tab，超出者从头部卸载，
  * 回访时按首次进入的懒加载流程重建，限制内存与并发请求 */
@@ -119,28 +153,75 @@ const MAX_ALIVE_TABS = 2;
 
 export default {
   components: {
+    DualPaneFrame,
     BaseButton,
+    ArticleStream,
+    CircleStream,
+    ListenChallenge,
+    PhraseStream,
+    DialectSelector,
     HomeFeed,
-    HomeTabBar,
     HomeTopBar,
   },
+  setup() { return { caps: useDialectCapabilities(), layoutState }; },
   data() {
     return {
-      activeTab: resolveDefaultListenTab(),
+      theme: resolveTheme(),
+      fontSize: getFontSizePreference(),
+      activeTab: 'recommended',
+      selectedScope: readListenScope(),
+      scopeOwner: listenScopeKey(),
+      scopeLoading: false,
+      scopePickerVisible: false,
+      dialects: [],
       /* 已挂载的 feed tab：访问过即常驻，切回不重建不重请求 */
       visitedTabs: [],
-      userSelectedTab: false,
       feedRevision: 0,
       accent: getAccentPreference(),
       outfitVars: {},
       listenAvailable: isCapabilityEnabled(CAPABILITIES.LISTEN_FEED),
     };
   },
+  computed: {
+    channels() {
+      const { caps } = this;
+      const available = {
+        recommended: true,
+        circles: true,
+        phrase: caps.hasHeritage,
+        articles: caps.hasArticleRead,
+        challenge: caps.hasAccents || caps.hasSelfTest || caps.hasHeritage,
+      };
+      return LISTEN_FEED_TABS.filter((tab) => available[tab.key]);
+    },
+    isFeed() { return ['recommended', 'following'].includes(this.activeTab); },
+    // A listening filter describes the feed, never the directory of Puxian circles.
+    localCircles() { return productProfile.key === 'pxm'; },
+    circleScopeName() {
+      return this.localCircles ? this.defaultScopeName
+        : this.selectedScope?.name || this.defaultScopeName;
+    },
+    defaultScopeName: defaultListenName,
+    currentScopeOwner: listenScopeKey,
+    pickerDefault() {
+      // An empty object also suppresses the selector's personal accent shortcut.
+      return this.dialects.find((node) => node.qualified_code === productProfile.default_dialect)
+        || {};
+    },
+  },
+  watch: {
+    currentScopeOwner() { this.syncListenScope(); },
+    channels(rows) {
+      if (!this.isFeed && !rows.some((row) => row.key === this.activeTab)) {
+        this.switchTab('recommended');
+      }
+    },
+  },
   created() {
     /* 默认 tab 直接标记已访问，保持首次加载行为不变 */
     this.ensureTabVisited(this.activeTab);
     /* 记录首次可见时的登录态指纹（非响应式），供 onShow 比对 */
-    this.lastFeedFingerprint = this.feedFingerprint();
+    this.feedSession = membershipSession();
     this.listenAvailable = ensureCapability(CAPABILITIES.LISTEN_FEED, 'listen');
     if (this.listenAvailable) this.trackListenView(this.activeTab);
   },
@@ -153,23 +234,7 @@ export default {
   },
   onShow() {
     this.syncChrome();
-    /*
-     * 刷新触发条件（且仅限以下两种，普通从详情页等浏览返回不重建
-     * feed，保留滚动位置与已加载数据）：
-     * 1. 登录态变化：登录成功 / 登出 / token 过期被清除；
-     * 2. 主方言变化：onboarding 换主方言后返回。
-     */
-    if (!this.userSelectedTab) {
-      this.activeTab = resolveDefaultListenTab();
-      this.ensureTabVisited(this.activeTab);
-    }
-    if (this.feedFingerprint() !== this.lastFeedFingerprint) {
-      this.lastFeedFingerprint = this.feedFingerprint();
-      /* 指纹变化时把常驻集合收敛为仅当前激活 tab：
-       * 避免全部常驻 feed 同时重建产生多路并发请求 */
-      this.visitedTabs = [this.activeTab];
-      this.feedRevision += 1;
-    }
+    this.syncListenScope();
   },
   onHide() {
     stopAudio();
@@ -178,40 +243,79 @@ export default {
     uni.$off('theme-change', this.handleThemeChange);
     stopAudio();
   },
+  // #ifdef MP-WEIXIN
+  onShareAppMessage() {
+    const card = paneShareMessage();
+    if (card) return card;
+    const { title, path } = defaultContentShareMessage();
+    return { title, path };
+  },
+  onShareTimeline() {
+    const card = paneShareMessage();
+    if (card) return card;
+    const { title } = defaultContentShareMessage();
+    return { title, query: '' };
+  },
+  // #endif
   methods: {
     goSearch,
+    goArticleDetail,
+    syncListenScope() {
+      const account = membershipSession();
+      const scope = readListenScope();
+      if (account !== this.feedSession || listenScopeKey() !== this.scopeOwner) {
+        this.feedSession = account;
+        this.scopePickerVisible = false;
+        this.scopeOwner = listenScopeKey();
+        this.activeTab = 'recommended';
+        this.refreshScope(scope);
+      } else if (scope?.id !== this.selectedScope?.id) {
+        this.refreshScope(scope);
+      }
+    },
     handleThemeChange(theme) {
       this.accent = theme?.accent || getAccentPreference();
+      this.fontSize = theme?.fontSize || getFontSizePreference();
       this.syncOutfitVars();
-      this.paintImmersiveWindow();
+      this.theme = theme?.resolved || resolveTheme();
     },
     syncChrome() {
       hydrateOutfitStyle();
       this.accent = getAccentPreference();
+      this.fontSize = getFontSizePreference();
       this.syncOutfitVars();
-      this.paintImmersiveWindow();
+      this.theme = resolveTheme();
+      paintNativeChrome({ resolved: this.theme, accent: this.accent });
     },
     syncOutfitVars() {
-      this.outfitVars = getAppliedOutfitVars();
+      this.outfitVars = getAppliedOutfitVars(true);
     },
-    paintImmersiveWindow() {
-      paintNativeChrome({
-        resolved: resolveTheme(),
-        accent: this.accent,
-        immersive: true,
-      });
+    async openScopePicker() {
+      if (this.scopeLoading) return;
+      const account = membershipSession();
+      this.scopeLoading = true;
+      try {
+        const dialects = await listAllDialects();
+        if (account !== membershipSession()) return;
+        this.dialects = dialects;
+        this.scopePickerVisible = true;
+      } catch {
+        notify({ title: '地区列表加载失败，请重试' });
+      } finally {
+        this.scopeLoading = false;
+      }
     },
-    /*
-     * feed 重建指纹：登录态（token 有无）+ 主方言。
-     * 依赖的 storage / globalData 均非响应式，故用方法而非 computed，
-     * 每次调用实时取值；feed 数据中的私有状态依赖登录态，
-     * 主方言决定默认 tab 与同方言流内容。
-     */
-    feedFingerprint() {
-      const app = typeof getApp === 'function' ? getApp() : null;
-      const info = app && app.globalData ? app.globalData.userInfo : null;
-      const dialect = info ? info.primary_dialect : null;
-      return `${isLoggedIn() ? 'auth' : 'guest'}:${dialect ? JSON.stringify(dialect) : ''}`;
+    selectScope(dialect) {
+      if (this.feedSession !== membershipSession()) return;
+      saveListenScope(dialect);
+      this.scopePickerVisible = false;
+      this.refreshScope(readListenScope());
+    },
+    refreshScope(scope) {
+      stopAudio();
+      this.selectedScope = scope;
+      this.visitedTabs = [this.activeTab];
+      this.feedRevision += 1;
     },
     isTabAlive(tab) {
       return this.visitedTabs.includes(tab);
@@ -230,10 +334,9 @@ export default {
     switchTab(tab) {
       if (tab === this.activeTab) return;
       stopAudio();
-      this.userSelectedTab = true;
-      this.ensureTabVisited(tab);
+      if (['recommended', 'following'].includes(tab)) this.ensureTabVisited(tab);
       this.activeTab = tab;
-      this.trackListenView(tab);
+      if (this.isFeed) this.trackListenView(tab);
     },
     trackListenView(tab) {
       trackProductEvent(PRODUCT_EVENTS.LISTEN_FEED_VIEW, {
@@ -256,39 +359,8 @@ export default {
   flex-direction: column;
   overflow: hidden;
   letter-spacing: var(--dress-letter-spacing, 0em);
-  /* 深色渐变跟随当前配色色相，不随明暗主题翻转 */
-  background: linear-gradient(
-    165deg,
-    var(--immersive-bg-strong-color) 0%,
-    var(--immersive-bg-soft-color) 38%,
-    var(--immersive-bg-color) 100%
-  );
-  color: var(--on-immersive-color);
-  padding-top: env(safe-area-inset-top);
-}
-
-/* 氛围光斑 */
-.home-page__glow {
-  position: absolute;
-  border-radius: 50%;
-  pointer-events: none;
-}
-
-.home-page__glow--top {
-  top: -220rpx;
-  right: -180rpx;
-  width: 640rpx;
-  height: 640rpx;
-  background: radial-gradient(circle, var(--immersive-glow-color) 0%, transparent 70%);
-}
-
-.home-page__glow--bottom {
-  bottom: -260rpx;
-  left: -200rpx;
-  width: 720rpx;
-  height: 720rpx;
-  background: radial-gradient(circle, var(--immersive-glow-color) 0%, transparent 72%);
-  opacity: 0.7;
+  background: var(--page-color);
+  color: var(--text-color);
 }
 
 /* 细颗粒肌理 */
@@ -296,13 +368,16 @@ export default {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  opacity: var(--dress-grain-opacity, 0.16);
+  opacity: var(--dress-grain-opacity, 0);
   background-image: var(--dress-grain-image, var(--grain-dot));
   background-size: var(--dress-grain-size, 46rpx 46rpx);
 }
 
 .home-page__top {
   position: relative;
+  background: var(--dress-nav-bar-background, var(--surface-color));
+  color: var(--dress-nav-bar-color, var(--text-color));
+  border-bottom: 1px solid var(--dress-nav-bar-border-color, var(--border-color));
   z-index: 10;
 }
 
@@ -313,9 +388,17 @@ export default {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding-bottom: calc(118rpx + env(safe-area-inset-bottom));
+  padding-bottom: calc(clamp(56px, 112rpx, 64px) + 1px + env(safe-area-inset-bottom));
 }
 
+.home-page__stream { height: 100%; min-height: 0; }
+.home-page__paper {
+  color: var(--text-color);
+  background: var(--page-color);
+  padding: var(--space-3);
+  margin: 0 var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+}
 .home-page__unavailable {
   width: calc(100% - 80rpx);
   margin: auto 40rpx;
@@ -356,6 +439,12 @@ export default {
   animation: home-feed-enter 0.2s ease-out;
 }
 
+.home-page__feed :deep(.recording-card) {
+  border-color: var(--immersive-border-color);
+  background: var(--immersive-surface-color);
+  box-shadow: none;
+}
+
 @keyframes home-feed-enter {
   from {
     opacity: 0;
@@ -378,13 +467,8 @@ export default {
 }
 
 @media screen and (min-width: 960px) {
-  .home-page {
-    max-width: 960px;
-    margin: 0 auto;
-    border-inline: 1rpx solid var(--immersive-border-color);
-  }
-
   .home-page__body {
+    box-sizing: border-box;
     width: 100%;
     max-width: 920px;
     margin-inline: auto;
@@ -419,4 +503,5 @@ export default {
   }
 }
 /* #endif */
+.home-page__body--wide { padding-bottom: 0; }
 </style>

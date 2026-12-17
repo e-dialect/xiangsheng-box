@@ -76,8 +76,8 @@ it.each(['recording details', 'linked entry'])('stops hidden profile audio after
   const card = await open();
   card.vm.toggleAudio();
   await flushPromises();
-  expect(card.text()).toContain('停止');
-  if (destination === 'recording details') card.vm.goRecordingDetail(1);
+  expect(card.get('.recording-card__actions button').attributes('aria-label')).toContain('停止真人录音');
+  if (destination === 'recording details') await card.trigger('click');
   else card.vm.$emit('open-entry', 2);
   expect(uni.navigateTo).toHaveBeenCalledTimes(1);
   // navigateTo hides the page without unmounting its cards.
@@ -87,7 +87,7 @@ it.each(['recording details', 'linked entry'])('stops hidden profile audio after
   expect(wrapper.getComponent(EntryRecordingCard).vm).toBe(card.vm);
   expect(card.vm.playing).toBe(false);
   expect(card.vm.playbackHandle).toBeNull();
-  expect(card.text()).toContain('听录音');
+  expect(card.get('.recording-card__actions button').attributes('aria-label')).toContain('播放真人录音');
   card.vm.toggleAudio();
   await flushPromises();
   expect(contexts[1].play).toHaveBeenCalledTimes(1);

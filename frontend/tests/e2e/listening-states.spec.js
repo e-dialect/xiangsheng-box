@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { installVisualFixture } from './helpers/visualReviewFixture';
 
 const enabledCapabilities = {
   listen_feed: true,
@@ -14,6 +15,8 @@ const recording = {
   audio_url: 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=',
   original_gloss: '表示安逸、舒服，也可以形容日子过得称心',
   recording_type: 'word',
+  status: 'published',
+  rights_statement: '公开引用需另外征得同意',
   usage_dialect: { id: 3, name: '四川话' },
   entry_links: [{
     id: 61,
@@ -28,6 +31,7 @@ const recording = {
 };
 
 async function routeCapabilities(page, overrides = {}) {
+  await installVisualFixture(page);
   await page.route('**/site-settings/capabilities', async (route) => {
     await route.fulfill({
       json: {
@@ -63,7 +67,9 @@ test('normal listening view presents region, entry, original gloss, context, the
   await expect(normalState.getByText('正在听', { exact: true })).toBeVisible();
   await expect(normalState.getByText('巴适', { exact: true })).toBeVisible();
   await expect(normalState.getByText('四川话', { exact: true })).toBeVisible();
-  await expect(normalState.getByRole('button', { name: '听录音' })).toBeVisible();
+  await expect(normalState.locator('.recording-context')).toContainText('公开引用需另外征得同意');
+  await expect(normalState.getByRole('button', { name: '听录音', exact: true })).toBeVisible();
+  await expect(normalState.getByRole('button', { name: /查看录音详情$/ })).toBeVisible();
 
   const positions = await normalState.evaluate((root) => {
     const top = (selector) => root.querySelector(selector).getBoundingClientRect().top;
