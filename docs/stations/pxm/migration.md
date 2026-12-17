@@ -11,7 +11,7 @@
 | --- | --- | --- |
 | [自测题库与报告](../../../backend/guantou/exams/views.py) | `exam_region` 检查莆仙话范围和自测开关。题库和答卷目前没有独立的多方言归属 | 为题目、答卷、报告和历史记录确定方言归属。验证跨区取卷、续答、交卷、分享和撤回，不能混用另一地区的题 |
 | [正式证书](../../../backend/guantou/exams/admin.py) | PLPT 编号、历史记录与签发角色沿用既有范围。自测不会发证 | 按项目确定编号、签发、查验和撤销权限。保留旧编号与持有人访问方式，验证跨区拒绝和公开脱敏 |
-| [奖励与历史互动](../../../backend/guantou/heritage/rewards.py) | 现有奖励按莆仙话归属核对。[社区接口](../../../backend/guantou/heritage/views.py)的地区判断也覆盖文章、纠错、短语及兑换 | 先确定账本、去重键、订单和公开资料的归属，分别核对迁移前后余额、点赞、授权与撤回。其他分站不能共用历史余额发奖 |
+| [奖励与历史互动](../../../backend/guantou/heritage/rewards.py) | 录音和文章的奖励只在莆仙话范围内发放。缺少莆仙话配置或根节点时跳过这项奖励，其他方言仍可正常审核录音。[社区接口](../../../backend/guantou/heritage/views.py)的地区判断也覆盖文章、纠错、短语及兑换 | 先确定账本、去重键、订单和公开资料的归属，分别核对迁移前后余额、点赞、授权与撤回。其他分站不能共用历史余额发奖 |
 | [旧账号验证](../../../backend/guantou/user/view/hinghwa_login.py) | 迁移编号、指定来源和受信站点共同约束旧凭据验证 | 新来源单独核对标识、账号碰撞、停用状态和角色。不能用同名账号继承后台权限 |
 | [听音查词](../../../backend/guantou/heritage/phone_search.py)和[合成](../../../backend/guantou/localtools/city_speech.py) | 模型文件、语音点、拼音对齐和服务检查仍有莆仙资料约束 | 为新方言提供获准的模型与读音规则，验证覆盖范围、失败处理及缺少模型时的隐藏行为 |
 | [分片与地点](../../../backend/guantou/guantou/management/commands/sync_puxian_profiles_v2.py) | 大片划分、旧点对照和地名目录属于这一份材料。[口音目录](../../../backend/guantou/lexicon/accents.py)的服务端查询仍从莆仙话根节点取点 | 按新方言的实际层级提供映射，不能按同名乡镇推定口音或搬用已有分片 |

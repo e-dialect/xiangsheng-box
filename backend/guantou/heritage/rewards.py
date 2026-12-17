@@ -18,17 +18,26 @@ def rank(total):
     }
 
 
+def _in_reward_region(dialect_id):
+    # The shared publishing workflow also runs without the Puxian catalog.
+    try:
+        root = root_for("pxm")
+    except LookupError:
+        return False
+    return root is not None and dialect_id in root.descendant_ids()
+
+
 @transaction.atomic
 def credit_publication(obj, reviewer):
     label = obj._meta.label
     if label == "guantou.Recording":
         if not obj.media_id or not obj.visibility or obj.status != obj.Status.PUBLISHED:
             return False
-        if obj.usage_dialect_id not in root_for("pxm").descendant_ids():
+        if not _in_reward_region(obj.usage_dialect_id):
             return False
         user_id, value, reason = obj.recorder_id, 30, "贡献语音"
     elif label == "heritage.Article" and obj.visible:
-        if obj.dialect_id not in root_for("pxm").descendant_ids():
+        if not _in_reward_region(obj.dialect_id):
             return False
         user_id, value, reason = obj.author_id, 50, "贡献文章"
     elif label == "exams.Question" and obj.visible and obj.source_id is None:

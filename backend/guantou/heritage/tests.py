@@ -1,9 +1,9 @@
 import uuid
 
 from django.contrib.auth.models import User
-from django.test import TestCase, override_settings
 from rest_framework.test import APITestCase
-from guantou.models import Entry, Recording, EvidenceRecord
+from files.recording_media import media_url
+from guantou.models import CuratorGrant, Dialect, Recording, RecordingMedia
 from siteconfig.stations import root_for
 from user.models import UserInfo
 from .models import Article, Order, Product, PointEvent, Correction
@@ -77,6 +77,58 @@ class CommunityTests(APITestCase):
         self.assertEqual(Order.objects.count(), 1)
         self.assertEqual(PointEvent.objects.get().points, -8)
         self.assertEqual(self.client.get("/heritage/points/").json()["balance"], 2)
+
+    def test_other_dialect_approval_is_independent_of_puxian_rewards(self):
+        from .rewards import credit_publication
+
+        other = Dialect.objects.create(name="另一方言", code="other-region")
+        reviewer = User.objects.create_user("regional-reviewer")
+        CuratorGrant.objects.create(
+            user=reviewer, role=CuratorGrant.Role.REGIONAL, dialect=other
+        )
+        article = Article.objects.create(
+            author=self.user, dialect=other, title="示例", visible=True
+        )
+        self.client.credentials(HTTP_X_BOX_STATION="box")
+        for roots in ({}, {"pxm": "missing-root"}, {"pxm": self.root.qualified_code}):
+            with self.subTest(roots=roots), self.settings(BOX_STATION_ROOTS=roots):
+                self.client.force_authenticate(self.user)
+                media = RecordingMedia.objects.create(
+                    owner=self.user, content=b"sample", duration_ms=800
+                )
+                submitted = self.client.post(
+                    "/recordings/",
+                    {
+                        "audio_url": media_url(media.pk),
+                        "usage_dialect_id": other.pk,
+                        "original_gloss": "本地说法",
+                        "speaker_consent_source": "self",
+                        "publication_consent": "public-display-v1",
+                    },
+                    format="json",
+                )
+                self.assertEqual(submitted.status_code, 201, submitted.data)
+                self.client.force_authenticate(reviewer)
+                approved = self.client.post(
+                    "/curation/actions/",
+                    {
+                        "action_type": "review",
+                        "target_type": "recording",
+                        "target_id": submitted.data["id"],
+                        "reason": "核实当地读音",
+                        "changes": {
+                            "status": "published",
+                            "revision": submitted.data["updated_at"],
+                        },
+                    },
+                    format="json",
+                )
+                self.assertEqual(approved.status_code, 201, approved.data)
+                clip = Recording.objects.get(pk=submitted.data["id"])
+                self.assertTrue(clip.visibility)
+                self.assertEqual(clip.status, Recording.Status.PUBLISHED)
+                self.assertFalse(credit_publication(article, reviewer))
+                self.assertFalse(PointEvent.objects.filter(user=self.user).exists())
 
     def test_only_first_independent_publication_earns_points(self):
         from guantou.models import LegacyImportRecord
