@@ -201,9 +201,12 @@ export function stopAudio() {
  *   playAudio/stopAudio 也会停掉受控播放；
  * - onTimeUpdate 回调按约 200ms 节流。
  */
-function createWebManaged(src, { onEnded, onTimeUpdate, onError }) {
+function createWebManaged(src, {
+  onEnded, onTimeUpdate, onError, startAt,
+}) {
   const audioElement = new Audio(src);
   audioElement.preload = 'auto';
+  if (Number.isFinite(startAt) && startAt > 0) audioElement.currentTime = startAt;
   let lastEmitAt = 0;
   let handle = null;
   const handleTimeUpdate = () => {
@@ -235,6 +238,9 @@ function createWebManaged(src, { onEnded, onTimeUpdate, onError }) {
   audioElement.addEventListener('error', handleError);
   handle = {
     src,
+    seek(seconds) {
+      audioElement.currentTime = seconds;
+    },
     stop() {
       audioElement.pause();
       audioElement.currentTime = 0;
@@ -254,7 +260,9 @@ function createWebManaged(src, { onEnded, onTimeUpdate, onError }) {
   return handle;
 }
 
-function createNativeManaged(src, { onEnded, onTimeUpdate, onError }) {
+function createNativeManaged(src, {
+  onEnded, onTimeUpdate, onError, startAt,
+}) {
   const innerAudioContext = uni.createInnerAudioContext();
   let lastEmitAt = 0;
   let handle = null;
@@ -284,6 +292,9 @@ function createNativeManaged(src, { onEnded, onTimeUpdate, onError }) {
   });
   handle = {
     src,
+    seek(seconds) {
+      innerAudioContext.seek(seconds);
+    },
     stop() {
       innerAudioContext.stop();
     },
@@ -291,6 +302,7 @@ function createNativeManaged(src, { onEnded, onTimeUpdate, onError }) {
       innerAudioContext.destroy();
     },
   };
+  if (Number.isFinite(startAt) && startAt > 0) innerAudioContext.startTime = startAt;
   innerAudioContext.src = src;
   innerAudioContext.play();
   return handle;
