@@ -14,7 +14,7 @@ make api-contract-check
 
 ## 前端与 H5 E2E
 
-在前端目录运行 `yarn lint`、`yarn test:unit`。和 CI 一致的双端构建见[构建告警门禁](build-warnings.md)。从仓库根目录启动默认开发栈后，运行：
+在前端目录运行 `yarn lint`、`yarn test:unit`。和 CI 一致的双端构建见[构建告警门禁](build-warnings.md)。从仓库根目录启动默认开发栈，再进入前端目录运行测试。
 
 ```bash
 docker compose up -d --build
@@ -24,9 +24,9 @@ yarn wait:e2e:h5
 yarn test:e2e:h5
 ```
 
-Playwright 默认访问 `http://localhost:8181`，默认等待脚本同时检查 H5、后端轮播配置和录音 API。非默认服务用 `E2E_BASE_URL` 指向 H5。直接请求后端的 smoke 用例使用 `E2E_BACKEND_URL`；共享视觉夹具使用 `VISUAL_REVIEW_API_ORIGIN`。个别用例直接匹配默认的本地 API，修改端口时应核对该用例的请求匹配。
+Playwright 默认地址见 [playwright.config.js](../../frontend/playwright.config.js)。等待脚本检查 H5、后端轮播配置和录音 API。非默认服务用 `E2E_BASE_URL` 指向 H5。直接请求后端的 smoke 用例使用 `E2E_BACKEND_URL`，共享视觉夹具使用 `VISUAL_REVIEW_API_ORIGIN`。个别用例直接匹配默认的本地 API，修改端口时应核对该用例的请求匹配。
 
-可用 `yarn test:e2e:h5 tests/e2e/v2-visual-regression.spec.js --workers=1` 单独执行视觉巡检。CI 将旅程和视觉巡检拆为独立分片，并汇总两个结果。单测、H5 桌面 Chromium 和微信构建各有自己的证据范围；微信小程序交互仍需开发者工具或目标设备检查。
+可用 `yarn test:e2e:h5 tests/e2e/v2-visual-regression.spec.js --workers=1` 单独执行视觉巡检。CI 分开运行旅程用例和视觉巡检，并汇总结果。微信小程序交互在开发者工具或目标设备检查。
 
 ## 容器与发布
 

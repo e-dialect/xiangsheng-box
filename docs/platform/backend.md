@@ -1,5 +1,7 @@
 # 后端开发指南
 
+用[后端应用地图](../../backend/guantou/README.md)按功能寻找实现。已知地址时，从[请求路径](routes.md#api)进入对应的 URL 模块。
+
 ## 活动领域
 
 `guantou` app 的公开事实来源是 Entry / Recording V2：`Entry`、`EntrySense`、

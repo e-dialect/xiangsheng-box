@@ -6,29 +6,29 @@
 
 ## 1. Sprint 目标
 
-2027 春节同时验证四件事：
+本次冲刺需要回答以下问题。
 
 - **产品**：用户愿不愿意使用、分享并回来；
 - **数据**：是否产生真正有训练或资料价值的地方语言数据；
 - **技术**：分别验证带声调 IPA 参考发音与自然莆仙 ASR / TTS 的实际能力、限制和开放级别；
 - **商业**：B/G 客户真正愿意购买什么，以及不购买的原因。
 
-这不是 migration sprint，也不是 contributor governance sprint。迁移和治理只为真实产品、数据、技术与商业验证服务。
+迁移和治理服务于上述产品、数据、技术与商业验证。
 
-春节阶段的 [Project #7 · 乡声万语 · 2027 春节冲刺](https://github.com/orgs/e-dialect/projects/7) 是执行看板；乡声集盒 [#439](https://github.com/e-dialect/xiangsheng-box/issues/439) 与里程碑 #10「2027 春节上线」（2027-02-05）界定本轮承诺。状态、优先级、认领和依赖按 [Work Package 规则](../contributing/work-packages.md) 维护；长期 #423、#339 与旧能力矩阵 #584 不重复作为执行清单。春节 X/W 分别使用独立 Sprint Tracking。
+春节阶段的 [Project #7 · 乡声万语 · 2027 春节冲刺](https://github.com/orgs/e-dialect/projects/7) 是执行看板；乡声集盒 [#439](https://github.com/e-dialect/xiangsheng-box/issues/439) 与[上线里程碑](https://github.com/e-dialect/xiangsheng-box/milestone/10)界定本轮承诺。状态、优先级、认领和依赖按 [Work Package 规则](../contributing/work-packages.md) 维护；长期 #423、#339 与旧能力矩阵 #584 不重复作为执行清单。春节 X/W 分别使用独立 Sprint Tracking。
 
-### 阶段交付定义（2026-10-08 Steering Directive）
+### 阶段交付定义
 
-**2027 年 1 月：真实用户可用并有限放量；2027 年春节：正式公开推广。** 这是两个不同的验收节点，不允许用开发演示或代码完成度代替真实使用，也不因目标日期而降低现有 Release Gate。
+真实用户受控试用和公开推广分别验收。排期、试用规模和阶段负责人统一跟随执行看板与对应里程碑。实际放量仍须满足本页的发布与回退条件。
 
-| 阶段 | 乡声集盒 X | 万语校坊 W |
+| 阶段 | 乡声集盒 | 万语校坊 |
 | --- | --- | --- |
-| 10–12 月 | 收敛微信真机核心旅程、真实内容、权限/同意、稳定录音上传及试点质量证据 | 坚持 Data First + Product Polish：获准莆仙资料、蒙古语 20k+ 规模验证、非开发校对者和可审计结果 |
-| 2027 年 1 月 | 完成约 30 人真实受控测试与 Parent Test；通过前级 Gate 后约 200 人有限放量，1 月内提交真实体验及数据证据 | 真实校对者能在独立工作台完成真实莆仙资料的校对—仲裁—导出；蒙古语真实规模导入与抽检、X/W 人工可控小批次 Bundle 往返可复现 |
-| 2027-01-30–02-05 | 通过前级 Gate 后，约 1000 人**受控预热**，不等于全面公开 | 在受控范围稳定处理资料、校勘和结果交接 |
-| 2027-02-06 起 | 通过正式 Release Gate 后开展春节公开 Campaign，2/20 元宵第二波 | 持续支撑可信语料与专业校勘服务；不要求同步公众开放注册 |
+| 准备 | 核对微信真机流程、授权、真实内容和录音上传 | 整理莆仙资料，准备蒙古语规模验证及非开发人员校对 |
+| 受控试用 | 验证家庭用户能独立完成任务，按阶段扩大试用并记录结果 | 校对者完成真实资料的校对、仲裁和导出。验证蒙古语导入与抽检，复现实例包往返 |
+| 预热 | 完成前级验收后按批准范围开放 | 在受控范围内处理资料、校勘及结果交接 |
+| 公开推广 | 通过正式发布验收后按节庆安排活动 | 支撑可信语料与专业校勘服务，按自身条件决定注册范围 |
 
-既定 1/15 资源准备、1/16–1/23 测试、1/24 Feature Freeze、1/25–1/29 种子测试与停止/回滚条件仍以本文第 10 节为准。W 的 20k+ 试点是**真实规模导入加样本校对**，不是要求 20k+ 条全部人工校完；兴化语记生产 cutover 仍是附带 R2 Gate 的条件动作，并非 1 月上线硬性前置。X/W 仍通过人工可控数据包交接，不共享数据库或实时同步。
+蒙古语试点验证真实规模导入和样本校对。兴化语记生产切换另行进行 R2 验收。集盒和校坊通过人工可控数据包交接，独立存储和管理各自的数据。
 
 实际分项验收与滚动排期以 [Steering #2](https://github.com/e-dialect/.github/issues/2)、[X #439](https://github.com/e-dialect/xiangsheng-box/issues/439) 和 [W #91](https://github.com/e-dialect/wanyu-proofreader/issues/91) 为准；Team/Project 不再维护第三份独立的验收清单。
 
@@ -91,7 +91,7 @@ X Sprint Tracking：`SF-X · 2027 春节乡声集盒 Sprint Tracking`，Accounta
 
 Search 与“问一句”访问同一套结构化知识库。“问一句”不是第三个 AI 平台，也不新建 RAG 基础设施：自然语言先经过 intent/query parser，再确定性检索 `Entry`、`EntrySense`、`WritingForm`、`PronunciationVariant`、`Recording`、`EvidenceRecord`、`UsageAttestation`、`Dialect`，最后组合可回溯的回答。资料不足时明确说明“目前资料还不足以可靠回答这个问题”，并可进入“你知道怎么说吗？”ContributionTask。
 
-Spring v0 必须与现有乡声集盒 Web 服务共存于当前 4GB 主机，不新增固定 GPU/LLM 主机，不以独立 Vector DB 或本地生成式 LLM 为运行前提。优先使用规则意图解析和现有数据库、全文检索、alias、synonym、Concept；外部小模型如被采用，只能辅助 query parsing、intent classification 或 wording，必须有额度/成本上限，并在不可用、超时或额度耗尽时无损退化为确定性检索。方言事实始终来自知识库。
+Spring v0 必须与现有乡声集盒 Web 服务共存于当前主机，不新增固定 GPU/LLM 主机，不以独立 Vector DB 或本地生成式 LLM 为运行前提。优先使用规则意图解析和现有数据库、全文检索、alias、synonym、Concept；外部小模型如被采用，只能辅助 query parsing、intent classification 或 wording，必须有额度/成本上限，并在不可用、超时或额度耗尽时无损退化为确定性检索。方言事实始终来自知识库。
 
 `e-dialect/hinghwa-RAG` 上游未明确开源许可证；在权利明确前不得复制或复用其代码、Prompt 或数据资产，只能独立实现通用思想。
 
@@ -123,7 +123,7 @@ Spring v0 必须与现有乡声集盒 Web 服务共存于当前 4GB 主机，不
 
 CPU 带声调 IPA 合成参考发音（#679）和自然莆仙 ASR / TTS 可行性（#680）分别验收；前者必须验证不同声调确实产生可辨别差异，清楚标注参考合成，不能称作自然 TTS 或真人声音。自然 ASR 与自然 TTS 各自给出有证据的 go / no-go；不再以双 Wow 同时成功作为公开上线硬门槛。质量、授权或资源不足时关闭相关入口，或按证据进入 Teach / 受控 Showcase；普通查、听、录仍可用。
 
-在线能力须在现有共享 4GB CPU 主机验证资源、延迟与降级；离线 GPU 训练可有限安排，但不假定线上 GPU。Gold 仅用于评估，语音合成必须独立授权。模型搜索保持有限，不能以 IPA 参考试读冒充自然莆仙 TTS。
+在线能力须在现有共享 CPU 主机验证资源、延迟与降级；离线 GPU 训练可有限安排，但不假定线上 GPU。Gold 仅用于评估，语音合成必须独立授权。模型搜索保持有限，不能以 IPA 参考试读冒充自然莆仙 TTS。
 
 **Demo Moment**：展示带来源和版本的参考发音及声调差异；自然 ASR / TTS 仅展示各自通过验收的范围与限制。
 
@@ -153,7 +153,7 @@ W Sprint Tracking：`SF-W · 2027 春节万语校坊 Sprint Tracking`，Accounta
 
 直接使用词典、PDF、正字和 legacy materials，不用 mock data；边真实校勘，边发现产品和数据 contract 问题。
 
-### SF-W-E3 · 蒙古语 20k+ 数据试点
+### SF-W-E3 · 蒙古语规模化数据试点
 
 蒙古语是民族语言，不描述为“汉语方言”。Primary work-package contact 为 @QIANBAI634，发挥其蒙古语、Python、ETL 与低资源语言能力，但不要求一人承担全部工程。
 
@@ -195,9 +195,9 @@ X export Review Bundle
 ### Puxian ASR Gold v0
 
 - Anchor 为莆田城里腔；其他地区继续采集并保留标签。
-- 初始约 `8 speakers × 30 utterances ≈ 240`，只用于 evaluation，绝不进入 training。
+- 按批准的说话人与语句抽样计划准备独立评估集，禁止用于训练。
 - 大多数样本包含 audio、correct orthography、speaker metadata、linguistic background。
-- 只为约 30–40 个高价值连读变调样本制作专业 IPA diagnostic。
+- 选取有判别力的连读变调样本做专业 IPA 诊断。
 
 ### 莆仙发音表示
 
@@ -206,7 +206,7 @@ X export Review Bundle
 ### TTS 数据路线
 
 - 小规模非 Anchor 材料仅作 dev corpus，用于跑通工程 pipeline，不作春节正式评估基线。
-- 正式 pilot 优先莆田城里腔 reference speaker：先录 30–60 分钟 continuous speech；验证有效后再扩到 3–5 小时。
+- 正式试点优先使用获授权的莆田城里腔参考说话人。先验证连续语音的效果，再决定扩录范围。
 - 单字/语素录音定位为 Citation Pronunciation，用于字典真人发音、IPA/拼音验证、diagnostic 和教学，不替代连续句 TTS corpus。
 
 ### 历史媒体
@@ -232,24 +232,21 @@ Active Learning 复用通用 ContributionTask Engine，首版仅使用规则：A
 
 具体人员、材料、授权和准备状态统一记录在 `.github #2` 与 Project #7，不在 Charter 维护易漂移的个人资源表。
 
-B/G Discovery Kit 至少包含一页介绍、3 分钟线上 Demo、能力图、合作菜单、访谈问题和可分享链接；优先微信或在线沟通，GitHub 不保存不必要的个人信息。
+B/G Discovery Kit 至少包含简明介绍、线上演示、能力图、合作菜单、访谈问题和可分享链接；优先微信或在线沟通，GitHub 不保存不必要的个人信息。
 
-按 `30 → 200 → 1000 → public` 分阶段放量，每一级根据实际证据决定继续、暂停或回滚；人数是阶段用户规模，不代表并发容量。检查 journey completion、recording success、share rate、AI feedback、elder proxy completion 和 valid data ratio：
+按内部试用、种子用户、受控预热、公开推广的顺序放量。各阶段根据任务完成、录音成功、分享、AI 反馈、长辈代录成功和有效资料比例决定继续、暂停或回滚。试用人数不能用来估算并发容量。
 
-- **2027-01-15 前**：核心 P0 contract 基本冻结；语音资源按各能力的可行性和授权情况准备，不作为双 Wow 上线硬前置；
-- **2027-01-16 ～ 2027-01-23**：30 人 internal / close-friend test、Parent Test、微信真机核心旅程；
-- **2027-01-24**：Feature Freeze target；
-- **2027-01-25 ～ 2027-01-29**：约 200 人 seed test；
-- **2027-01-30 ～ 2027-02-05**：约 1000 人 preheat，Campaign 内容就位，只允许 Freeze 白名单改动；
-- **2027-02-06 起**：Spring public campaign；
-- **2027-02-20**：元宵第二波；
-- **2027-02 下旬 ～ 03 月**：莆田长元宵 / 农历二月长尾、数据复盘、B/G Discovery 与模型二轮。
+- 准备阶段稳定核心接口，核查语音资源的可行性与授权。
+- 内部试用覆盖家庭用户独立使用和微信真机核心旅程。
+- 按项目排期冻结功能，随后再向种子用户开放。
+- 预热前核对活动素材、回退能力和允许合入的变更。未通过前序验收不得扩大范围。
+- 公开推广后复盘活动与数据，根据反馈安排后续试验。
 
 若学校考试或放假冲突，由 @aB0T-bupt / @L8848-Li 提 Decision 给 @lin594 调整；不要为守日期牺牲 Parent Test。
 
 Campaign 覆盖春节前预热、除夕/正月初、元宵、莆田特色长元宵和农历二月长尾，不只押注正月初一。
 
-公开放量前必须通过 Parent Test：验收者愿意把产品发给家人，且 2–3 位未参与开发的中老年莆仙用户无需讲解可完成查、听、录音或代理录音，否则 Release Gate fail。
+公开放量前必须通过 Parent Test。验收者愿意把产品发给家人，且 2–3 位未参与开发的中老年莆仙用户无需讲解即可完成查、听、录音或代理录音。未通过就停止放量。
 
 放量前进入 Feature Freeze。允许 bug、performance、真机、内容、Campaign、数据修复和不改变 contract 的模型替换；禁止大 schema migration、大 UI 重写、新社交系统或突发大功能。
 

@@ -5,9 +5,10 @@
 ## 目录边界
 
 - `common/`：跨方言可复用的小工具，例如文本清洗、字段标准化、CSV/XLSX/JSON 辅助。
-- `puxian/`：莆仙话专属处理逻辑，例如莆仙话拼音、IPA、声母韵母声调拆分。
+- [莆仙资料](puxian/README.md)包含历史记录核对、拼音与 IPA 转写和推读规则入口。
+- [听音检索](hinghwa_asr/README.md)说明离线语音处理、模型导出和评测的衔接。
 - `puxian/legacy/`：旧莆仙词典 Excel/音频批处理脚本，只作为历史材料处理参考。
-- `dialect_seed/`：外部方言点（`Dialect`）种子数据的幂等导入脚本，见目录内 README。
+- [方言目录](dialect_seed/README.md)说明外部方言点的校验与幂等导入。
 - `tests/`：可稳定运行的纯函数测试。legacy 脚本没有 fixture 时不进入 CI。
 
 ## 运行测试
@@ -41,7 +42,7 @@ python -m pip install -r tools/materials/requirements.txt
 | --- | --- |
 | `dialect_seed.seed_dialects` | 用 `--input` 指定 JSON 或 CSV。字段见同目录的说明。 |
 | `derive_hinghwa_phonology.py` | 传入矩阵 TSV 和 `--config FILE`。配置含 `source`（来源说明）、`samples`（各项含 `column,key,code,label`），可含 `examples`（双字键到两个字符串行号的映射）。 |
-| `puxian/romanization.py` | 将 `BOX_ROMANIZATION_RULES` 指向 JSON。每套记音的 `pattern` 需含 initial、vowel、coda、tone 四个命名组，可为特殊输入加 `exceptions`。双向转换表按字段依序使用 `map`，可用 `when` 限定条件。`fuzzy` 可给同一输入指定多个输出。合成格式例见测试。 |
+| [莆仙拼音与 IPA](puxian/romanization.py) | 使用该模块内置的历史转写规则。适用范围和模糊候选见[模块说明](puxian/README.md)与[转换测试](tests/test_puxian_romanization.py)。 |
 | `scripts/build-wordcard-font.py` | scan、build、check 都需要 `--samples FILE`，每行一段有权使用的 UTF-8 测试文本。仍需原字体、许可和匹配的码点。 |
 | `scripts/hinghwa_semantics` | 编码器读取 `--model-dir/models.json`。每个模型的字段含 `files`（本地文件名到 SHA-256），子目录名对应模型键。目录中需提供 tokenizer 和 ONNX 文件。聚类及发布另需 `--taxonomy FILE`。每个根行使用 `@key title description`，子类行使用 `key title seed1 seed2 seed3 ...`。发布还需 `--families FILE`，其 `roots` 把历史栏目键映射到当前根类别，选填的 `reserved_topics` 按类别指定 `historical` 与 `parent`。 |
 | `scripts/hinghwa_snapshot.py` 和身份投影 | 显式设置 `HINGHWA_ARCHIVE_BOOK_SOURCE_ID`、`HINGHWA_ARCHIVE_ANONYMOUS_SOURCE_ID` 及获授权 HTTPS 媒体主机 `BOX_AUDIO_HOST`。快照另需与来源库匹配的 `BOX_SOURCE_INSTITUTION_NAME`。 |

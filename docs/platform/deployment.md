@@ -7,15 +7,15 @@
 首次启动时从示例创建根目录 `.env`。
 
 ```bash
-cp .env.example .env
+test -f .env || cp .env.example .env
 docker compose up --build
 ```
 
-H5 默认访问 `http://localhost:8181`，Django 使用 `http://localhost:8000`。可分别通过 `FRONTEND_PORT`、`BACKEND_PORT` 调整宿主机端口。调整 API 地址时同时设置 `FRONTEND_BACKEND_URL`，它是浏览器可访问的地址。后端数据默认在宿主机 `data/backend/`，容器内挂载为 `/data`。启动入口执行数据库迁移，并尝试维护产品事件数据。
+H5 与 Django 的宿主机端口分别由 `FRONTEND_PORT`、`BACKEND_PORT` 配置。默认值见 [.env.example](../../.env.example)，运行中的映射用 `docker compose ps` 查看。调整 API 地址时同时设置 `FRONTEND_BACKEND_URL`，它是浏览器可访问的地址。后端数据默认在宿主机 `data/backend/`，容器内挂载为 `/data`。启动入口执行数据库迁移，并尝试维护产品事件数据。
 
 [本地域名配置](../../docker-compose.traefik.yml)使用 Traefik 按 Host 将 `guantou.localhost` 指向 H5，将 `api.guantou.localhost` 指向 Django。启动命令为 `docker compose -f docker-compose.traefik.yml up --build`。入口端口由 `TRAEFIK_PORT` 设置，H5 API URL 由 `TRAEFIK_FRONTEND_BACKEND_URL` 设置。前端 Nginx 提供静态文件和 H5 history fallback，开发版的 API 直接由浏览器请求。
 
-公开资料目录和外部地图按[后端材料文档](../../backend/guantou/PUBLIC_MATERIALS.md)配置；启动前为容器增加相应挂载，并使进程具有必要读取权限。服务端密钥和私有数据由部署环境保管。
+公开资料目录和外部地图按[后端材料文档](../../backend/guantou/PUBLIC_MATERIALS.md)配置。启动前为容器增加相应挂载，并使进程具有必要读取权限。服务端密钥和私有数据由部署环境保管。
 
 ## 微信跨端登录
 

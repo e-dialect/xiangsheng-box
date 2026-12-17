@@ -39,6 +39,8 @@ GitHub 原生 Assignee 是 ownership 真源，但不同层级含义不同：
 | M | 跨层 / contract / migration / 多端 / 高验证成本 |
 | L | 不允许直接认领，必须继续拆 |
 
+<a id="assignment"></a>
+
 默认每人最多 `1 Primary + 1 Secondary`，同时最多 2 个开放实现 PR。
 
 ## 3. 标准模板
@@ -93,14 +95,14 @@ Dialect Experience / Dialect Commons
 
 ## 5. 当前状态与优先级
 
-[Project #7](https://github.com/orgs/e-dialect/projects/7) 的 Status / Priority 是本轮当前状态和优先级的唯一真源；Issue 原生父子关系、依赖和 Assignee 分别记录归属、前置与认领。2027 春节承诺范围以里程碑 #10（2027-02-05）为准。长期总单 #423、UI 计划 #339 和旧能力矩阵 #584 不重复充当本轮执行清单。
+[Project #7](https://github.com/orgs/e-dialect/projects/7) 的 Status / Priority 是本轮当前状态和优先级的唯一真源；Issue 原生父子关系、依赖和 Assignee 分别记录归属、前置与认领。春节承诺范围以[项目里程碑](https://github.com/e-dialect/xiangsheng-box/milestone/10)为准。长期总单 #423、UI 计划 #339 和旧能力矩阵 #584 不重复充当本轮执行清单。
 
 - Status 使用 Backlog、Ready、Doing、Verify、Gate、Done、Parked、Blocked。规格不清放 Backlog；规格清楚但等待具体前置依赖放 Blocked；规格和依赖均已满足才放 Ready。
 - Priority 的 P0 是上线阻塞，P1 是春节计划，P2 是非本轮必需。它们不同于 [产品路线](../roadmap/README.md) 的长期 P0–P4 层。
 - 开放 Issue 不再用 `status:*`、`priority:*` 或 `ready for contributor` 标签表达当前状态；历史标签可以保留。类型、skill、size 标签仍可使用。
 - 原生关闭为 completed 才进入 Done；not planned 是归档，不计完成。PR 合并不等于生产上线。
 
-保留现有认领；新建且尚无人认领的春节工作包默认先 assign 给 @aB0T-bupt。每人默认最多一个主任务和一个辅任务。
+保留现有认领；新建且尚无人认领的春节工作包默认先 assign 给 @aB0T-bupt。并行任务数量遵循[认领上限](#assignment)。
 
 ## 6. 非代码贡献
 

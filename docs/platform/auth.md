@@ -16,7 +16,7 @@ Django 的 DRF 资源使用 [BearerTokenAuthentication](../../backend/guantou/gu
 
 ## 资源权限
 
-[V2ResourcePermission](../../backend/guantou/guantou/v2_permissions.py)允许读取端点已授权公开的内容；具体查询与序列化负责限制可见数据。写入先验证账号，再按资源、归属和整理员有效授权检查。词条整理权限与地区整理权限范围不同。临时授权到期或撤销后不再提供相应能力。特殊 action 应声明自身权限，并校验目标对象、站点范围与需要的业务状态。
+[V2ResourcePermission](../../backend/guantou/guantou/v2_permissions.py)允许读取端点已授权公开的内容。具体查询与序列化负责限制可见数据。写入先验证账号，再按资源、归属和整理员有效授权检查。词条整理权限与地区整理权限范围不同。临时授权到期或撤销后不再提供相应能力。特殊 action 应声明自身权限，并校验目标对象、站点范围与需要的业务状态。
 
 ## 访问与对象审计
 
@@ -24,7 +24,7 @@ Django 的 DRF 资源使用 [BearerTokenAuthentication](../../backend/guantou/gu
 
 [对象审计](../../backend/guantou/audit/signals.py)跟踪已登记业务模型的创建、修改和删除，记录对象、变化字段、前后快照及可用的操作者、访客和请求 ID。批量 `QuerySet.update()` 不触发实例保存信号，需要通用审计的写操作使用实例保存。整理流程通过 `CurationAction` 另保留业务理由、依据和授权快照。
 
-审计数据可能关联账号或含业务快照，按授权查阅，避免复制到公开日志、工单或测试夹具。新日志保留诊断所需字段，排除令牌、请求体、明文 IP 与设备位置。一般产品事件的身份隔离见[能力矩阵和产品分析](capabilities.md)；主题事件使用[单独的计数与归属规则](themes/data-and-operations.md#telemetry)。
+审计数据可能关联账号或含业务快照，按授权查阅，避免复制到公开日志、工单或测试夹具。新日志保留诊断所需字段，排除令牌、请求体、明文 IP 与设备位置。一般产品事件的身份隔离见[能力矩阵和产品分析](capabilities.md)。主题事件使用[单独的计数与归属规则](themes/data-and-operations.md#telemetry)。
 
 ## 验证
 

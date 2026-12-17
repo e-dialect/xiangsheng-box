@@ -1,6 +1,6 @@
 # 从 URL 找到实现
 
-[浏览器页面](#pages)与[后端 API](#api)各自有一套路由。比如 `/pages/entries/details?id=42` 打开页面，页面请求 `/entries/42/` 读取记录。换成分站域名时，两条路径都沿用原来的实现。
+[浏览器页面](#pages)与[后端 API](#api)各自有一套路由。比如 `/pages/entries/details?id=<id>` 打开页面，页面请求 `/entries/<id>/` 读取记录。换成分站域名时，两条路径都沿用原来的实现。
 
 <a id="pages"></a>
 ## 网页和小程序
@@ -74,7 +74,7 @@
 <a id="api"></a>
 ## 后端 API
 
-入口为 [config/urls.py](../../backend/guantou/config/urls.py)。按下表进入子模块，再查看视图和权限检查。Django 应用名称保留既有模型和迁移标识，URL 前缀决定实际请求地址。
+应用职责见[后端地图](../../backend/guantou/README.md)。路由入口为 [config/urls.py](../../backend/guantou/config/urls.py)。按下表进入子模块，再查看视图和权限检查。Django 应用名称保留既有模型和迁移标识，URL 前缀决定实际请求地址。
 
 | URL 前缀或资源 | 路由实现 |
 | --- | --- |

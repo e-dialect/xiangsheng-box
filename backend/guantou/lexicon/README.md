@@ -1,45 +1,54 @@
-# 离线图谱候选
+# 辞书查询与离线图谱候选
 
-## 公开来源和方言地区
+排查词条展示时，先分清写法、义项、读音、概念与来源记录。它们可以一起展示，各自在[核心模型](../guantou/models.py)和[辞书模型](models.py)中保留标识。调整合并展示前先看[查词与读音](../../../docs/platform/reading.md)。
 
-公开辞书 API 按地区及资料来源的展示策略返回署名。后台保留原版次、出处和证据，匿名来源的前台显示名可由授权管理员调整。公开页码写作 `第 75 页`，不把 PDF 索引当作印刷页码。旧录音出处不会输出私有媒体定位。
+## 从页面查到数据
 
-方言圈按洋面、山海、仙溪、北山、下路五个大片展示。“全部”对应 `闽.莆仙`。微片负责描述口音，行政地点负责记录采录位置。历史路径仅用于解析资料、权限与既有编号，原始归属不会被重写。旧资料中已有依据的宽泛地域标记按对应规则映射，未注明地点的新记录保留原精度。
-
-空库可直接启动。导入辞书前，先按[外部资料接入说明](../PUBLIC_MATERIALS.md)提供有权使用的口音目录和拼音规则，再预览及安装地区点位。导入与核对工具通过显式提供的文件工作。没有音系对照资料时不推导读音，没有可验证的机构来源编号时不认领旧账号署名。
-
-## 候选导出
-
-已有辞书版次完成审核并发布后，可在本机导出模型复核输入。输出为逐行 JSON，命令只读。四种资料中，只有指定版次的公开词条和概念会作为候选证据，单字文白读资料保留在辞书查询侧。
-
-```sh
-python manage.py export_hinghwa_graph_candidates \
-  --edition your-edition \
-  --legacy '/path/to/legacy.sqlite3' \
-  --limit 5000 > /tmp/hinghwa-graph-candidates.jsonl
-```
-
-旧库参数可省略。提供时，SHA-256 必须与已发布旧词条版次相符。旧库使用只读方式打开，只读取 `word_word_related_words` 的两个端点 ID 和对应公开状态。双向链接归成一对，自环、不可见词条及目标已合并为同一词条的链接省略。旧链接仅形成 `related` 待判断候选，缺失旧关系不会作为负面证据。
-
-| 信号 | 证据及判定 |
+| 要查的现象 | 从这里跟进 |
 | --- | --- |
-| `legacy_related_words` | 旧词条关联，复核是否相关 |
-| `dictionary_sense_relation` | 已定位的辞书分义、相近说法、地区说法或互见。方向和义项保留，近义仍需对照释义 |
-| `exact_concept_links` | 两义项已有 `exact` 关系指向同一概念，可作为同一概念的已知对照 |
-| `published_concept_relation` | 已公开的概念关系和方向，可作为模型对照 |
-| `shared_topic` | 相同主题下的两个概念，用于复核是否存在可说明的关联 |
-| `shared_writing` | 相同写法可能对应不同义项、不同来源或同形异义，交由模型区分 |
+| 某个词搜不到 | `/entries/` 先查[词条检索](../guantou/entry_search.py)。同形词聚合看 [written_forms.py](written_forms.py)，释义中可点的词看 [reader.py](reader.py) |
+| 同一概念下缺少地方说法 | 从[概念扩展路由](urls/concepts.py)进入 [views.py](views.py)，检查[公开查询范围](queries.py)和[义项定位](anchors.py)。跨地区比较见 [comparison.py](comparison.py) |
+| 来源署名或页码不对 | 从[来源解析](sources.py)核对版次和印刷页码，沿[署名策略](credits.py)和[释义展示](presentation.py)检查公开字段。后台保留原始出处与证据，公开侧遵循地区和来源设置，避免暴露扫描页索引、隐去的署名或私有媒体地址 |
 
-每行给出稳定 `key`、关系层级、两端的公开写法、可用的义号／概念标签，以及来源类型、版次和稳定记录地址。输出会在各信号来源之间轮转，`--limit` 控制总量，每个主题最多取六个概念，同形词的组合受源记录上限约束。源文件路径、原文、释义正文、账号、评论、模型投票和媒体字段均留在原环境。疑似联系信息的显示文本会被过滤。受托模型用公开的最小候选包作初筛，候选证据不足时选择 `insufficient_evidence`。需要查看释义时，通过记录地址在获授权的本地库核对。
+方言圈中的微片描述口音，行政地点记录采录位置。既有宽泛标签按有依据的[口音映射](../guantou/hinghwa_accents.py)解析，保留已有编号与归属。新增记录按实际提供的精度保存。当前分片和历史约束见[莆仙话资料](../../../docs/stations/pxm/migration.md#pending)。
 
-`observed` 表示来源已经明确记载的事实，可用来核对模型。只有候选中的 `proposal` 提供了与概念关系决策命令一致的根字段。对待判断候选，分开运行模型，用候选 `key` 对齐结果和来源。后续若使用决策导入，需要补充关系说明、真实模型判定及独立评估，并按 `hinghwa_graph_decisions` 的门槛执行。导出本身只生成候选文件。
-
-## 多个低成本模型的决策输入
-
-现有大小模型模式保持 `strategy: "dual_model"`（也可省略），使用固定的 `small` 和 `large` 版本。多模型模式使用 `strategy: "cheap_consensus"`，在 `models` 下列出 3 至 8 个独立版本，每个都有模型名及不同的版本 SHA-256。每条候选的 `votes` 必须以相同键列出每个模型的 `accept` 和 `confidence`。只有全票赞成且每个置信度至少 0.90，才有资格进入关系。低置信、分歧和缺证据的结果保留为待查或拒绝。自动发布依旧要求独立保留集、公开来源与显式 `--publish`。不同模型的运行由各自受信环境完成，决策模块只消费结果。
+空库可以直接启动。接入辞书前按[外部资料说明](../PUBLIC_MATERIALS.md)提供获授权的口音目录和拼音规则，预览地区点位后再导入。缺少音系依据时保留未知，认领旧资料署名需核对机构来源编号。
 
 ## 官方集盒与概念地图
 
-- `GET /lexicon/capabilities/?dialect=<qualified_code>` 按浏览方言返回可用资料和地区功能。省略或填写 `all` 使用当前站点范围。未知或超出站点范围时各项关闭。总站全域没有默认地区资料包。`hasVoiceLookup` 仅检查听音字表、模型文件与解码器，`hasVoiceModel` 默认关闭，传 `voice=1` 才验证模型运行时。账号入口仍需登录并通过服务端权限检查。
-- `GET /lexicon/topics/?roots=1&shelf=1&dialect=<qualified_code>` 在主题及子主题中附加 `preview_labels` 和 `recorded_concept_count`。前者为最多三个本主题公开概念标签，优先选有真声的概念。后者只算有确切义项对应、审核通过并可公开播放的词或短语主录音，每个概念只计一次。父主题取自身与子主题的并集。详情 `GET /lexicon/topics/<id>/` 也接受相同的 `dialect` 过滤。
-- `GET /lexicon/atlas/?concept=<id>&layer=dialect` 的 `points[].expressions[]` 包含 `dialect`、`entry_id`、`sense_id`、`writing`、`variant_id`、`pinyin`、`ipa`、`reading_type` 和 `recording_id`。无法唯一配对时录音编号为空。按编号在播放时获取公开媒体，不能按数组下标拼接词条和录音。坐标仅代表已发布的行政地标。
+- [资料能力](capabilities.py)按 `dialect` 查询。省略参数或传 `all` 使用站点范围。`hasVoiceLookup` 反映听音查询的准备情况，需要确认模型能否运行时，用 `voice` 参数请求探测，再看 `hasVoiceModel`。操作权限仍由[站点和账户规则](../siteconfig/README.md)检查。
+- [主题目录](topics.py)按 `roots` 和 `shelf` 参数返回主题层级与预览。`preview_labels` 优先列有录音的概念，`recorded_concept_count` 统计有确切义项对应、已审核且可公开播放的词或短语主录音所覆盖的概念。父主题对直接收录和子主题收录的概念取并集。主题详情也接受 `dialect` 过滤。
+- [概念地图](atlas.py)指定 `concept` 并选择 `layer=dialect` 时，`points[].expressions[]` 将方言、写法、词条、义项、读音、拼音、音标、文白标记和录音放在同一条结果中。无法确定录音属于哪种读音时，`recording_id` 留空。同一读音有多个可播放片段时，查看 `recording_ids`。播放时按编号重新确认可访问性，避免按数组位置拼接。地图上的坐标代表已发布的行政地标。
+
+## 候选导出
+
+[导出命令](management/commands/export_hinghwa_graph_candidates.py)读取已发布的莆仙话辞书版次，输出逐行 JSON。只取指定版次中的公开词条及其概念证据。单字文白读资料留在辞书查询侧。
+
+在 `backend/guantou` 运行前，替换示例中的版次和输出路径。选择仓库外的受控目录，避免将导出结果提交到代码库。
+
+```sh
+python manage.py export_hinghwa_graph_candidates --edition your-edition > /path/to/private/candidates.jsonl
+```
+
+可用 `--limit` 控制总量。可选的 `--legacy` 接受与旧词条版次校验和一致的只读快照。[候选生成器](candidates.py)只读取旧关系端点和公开状态，合并双向重复，跳过自环、不可见和已归入同一词条的关系。旧库没有链接时，关联情况仍待核实。
+
+| 信号 | 用途 |
+| --- | --- |
+| `legacy_related_words` | 核实旧词条关联，只作为待判断的相关性线索 |
+| `dictionary_sense_relation` | 核对辞书分义、相近说法、地区说法或互见，保留原方向与义项 |
+| `exact_concept_links` | 用已明确指向同一概念的义项做对照 |
+| `published_concept_relation` | 用已公开的概念关系和方向做对照 |
+| `shared_topic` | 从共同主题寻找值得说明的联系 |
+| `shared_writing` | 区分同形异义、不同来源和同一词的多个义项 |
+
+导出在各类信号间轮转。按稳定的 `key` 对齐候选、版次和记录地址。最小候选包保留可用的公开写法、义号与概念标签，过滤疑似联系方式。原文、释义正文、源文件路径、账户、评论、投票与媒体留在原环境。需要看释义时按记录地址在获授权的本地库核对，证据不足时选 `insufficient_evidence`。
+
+## 多个低成本模型的决策输入
+
+`observed` 标记已有资料中的事实。只有含 `proposal` 的候选才提供概念关系决策所需的基本字段。模型在各自受信环境独立运行，按候选键汇总真实判定并补全关系说明、证据和独立评估。
+
+[决策校验](decisions.py)默认使用 `dual_model`，按 `small` 和 `large` 登记模型。`cheap_consensus` 使用各自版本可核验的模型，`votes` 的键必须与 `models` 一致。每个模型都需给出 `accept` 和 `confidence`，判定一致且各自达标后才能进入关系。模型数量、置信度和评估条件以校验代码为准。
+
+[决策命令](management/commands/hinghwa_graph_decisions.py)的 `ingest` 会写入批次，合格的新关系默认待审核。自动发布还需匹配公开证据、通过独立评估并显式启用 `--publish`。改动清单内容或发布方式时使用新批次名。确认批次归属和锁定状态后再执行 `withdraw`，它会撤回该批次下尚未锁定的关系。
+
+[返回后端应用地图](../README.md)

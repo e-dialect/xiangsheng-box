@@ -4,7 +4,7 @@
 
 乡声集盒是“乡声万语”面向公众的地方语言工具与共建平台。用它可以听真人录音、查一个家乡词、比较各地说法，也可以给还没有规范写法的说法留一段声音。
 
-[听乡音、查词条、录语料、我的账户](docs/platform/product.md)是四个常用入口。读者看到的一个词条可以汇集多份材料，整理员仍能分别校订原始记录、释义和读音。[查词与读音](docs/platform/reading.md)说明如何保留各自的来源。
+[听乡音、查词条、录语料、我的账户](docs/platform/product.md)是平台的常用入口。读者看到的一个词条可以汇集多份材料，整理员仍能分别校订原始记录、释义和读音。[查词与读音](docs/platform/reading.md)说明如何保留各自的来源。
 
 ## 一套平台，多种入口
 
@@ -13,10 +13,10 @@
 | 我要做什么 | 从这里开始 |
 | --- | --- |
 | 了解平台或找功能 | [文档首页](docs/README.md) · [通用能力](docs/platform/README.md) · [产品路线](docs/roadmap/README.md) |
-| 从 URL 找页面或接口 | [路由和源码](docs/platform/routes.md) · [公开 API](docs/api/README.md) |
+| 从 URL 找页面或接口 | [路由和源码](docs/platform/routes.md) · [前端模块](frontend/src/pages/README.md) · [后端模块](backend/guantou/README.md) · [公开 API](docs/api/README.md) |
 | 整理方言和资料 | [口音与地点](docs/platform/dialects.md) · [审核](docs/platform/curation.md) · [外部资料](backend/guantou/PUBLIC_MATERIALS.md) |
 | 开设分站 | [接入流程](docs/stations/README.md) · [构建导出](docs/stations/build.md) · [兴化语记示例](docs/stations/pxm/README.md) |
-| 参加共建 | [贡献入门](docs/contributing/README.md) · [贡献规则](CONTRIBUTING.md) · [2027 春节计划](docs/roadmap/spring-2027.md) |
+| 参加共建 | [贡献入门](docs/contributing/README.md) · [贡献规则](CONTRIBUTING.md) · [阶段计划](docs/roadmap/spring-2027.md) · [待办](docs/TODO.md) |
 
 ## 本地启动
 
@@ -27,9 +27,9 @@ test -f .env || cp .env.example .env
 docker compose up --build
 ```
 
-打开[网页](http://localhost:8181)或访问[后端](http://localhost:8000)。默认运行数据保存在 `data/backend/`。公开仓库不提供词库、书籍、用户资料、录音或模型权重。空库可以运行，依赖地方资料的功能需要另行配置。
+在另一个终端用 `docker compose ps` 查看网页和后端的实际端口，按[部署说明](docs/platform/deployment.md)访问本地服务。默认运行数据保存在 `data/backend/`。公开仓库不提供词库、书籍、用户资料、录音或模型权重。空库可以运行，依赖地方资料的功能需要另行配置。
 
-要分开启动 Python 3.12 后端和 Node.js 22 前端，见[开发指南](docs/platform/development.md)。安装前端依赖后，可以先检查分站参数和产物路径。
+单独启动后端或前端时，按[开发指南](docs/platform/development.md)准备环境。所需版本见 [Python 配置](.python-version)和 [Node.js 配置](.nvmrc)。安装前端依赖后，可以先检查分站参数和产物路径。
 
 ```sh
 cd frontend

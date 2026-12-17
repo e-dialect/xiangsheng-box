@@ -12,9 +12,16 @@
 | 查权限、来源或录音治理 | [整理与审核](platform/curation.md) · [工作台](platform/admin.md) · [身份和审计](platform/auth.md) |
 | 认领或审阅工作 | [贡献指南](contributing/README.md) · [工作包](contributing/work-packages.md) · [产品路线](roadmap/README.md) |
 
+## 在源码旁查说明
+
+- [从页面找到分包](../frontend/src/pages/README.md) · [前端共享服务](../frontend/src/services/README.md) · [读音与释义](../frontend/src/components/lexicon/README.md) · [录音和草稿](../frontend/src/pages/recordings/README.md)
+- [后端应用地图](../backend/guantou/README.md) · [查询与图谱](../backend/guantou/lexicon/README.md) · [访问媒体](../backend/guantou/files/README.md) · [配置分站](../backend/guantou/siteconfig/README.md)
+- [构建入口](../frontend/build/README.md) · [资料工具](../tools/materials/README.md) · [已知待办](TODO.md)
+
 ## 文档放在哪里
 
 - [平台](platform/README.md)记录可复用的行为、界面和工程边界。一个功能即使暂时只有一套资料，也在这里说明通用流程。
 - [分站](stations/README.md)记录如何登记入口。每个站点以清单中的标识命名子目录，只写差异、已有材料、来源和迁移约束。
 - [接口](api/README.md)记录公开契约的覆盖范围。[架构决策](adr/README.md)保留设计取舍和替代关系。
+- 靠近代码的 README 说明调用顺序、修改边界和常见故障。路径用相对链接。需要知道数量或限值时，给出查询方法或配置入口。已知缺口维护在[待办](TODO.md)。
 - [路线图](roadmap/README.md)中列的是目标。发布状态以对应提交和环境的验收结果为准。已失效的线框图、单次排障记录和迁移前页面清单可从 Git 历史查找。

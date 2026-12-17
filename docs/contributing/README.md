@@ -2,7 +2,7 @@
 
 第一次参与可以从[产品设计](../platform/product.md)选择一个具体任务，按[本地开发指南](../platform/development.md)跑起来。用[路由对照表](../platform/routes.md)找到页面与接口，涉及资料结构时先读[架构说明](../platform/architecture.md)和[词条与录音的关系](../adr/0006-entry-sense-recording-domain.md)。共用功能写入平台文档，地方材料和接入差异写入[分站文档](../stations/README.md)。
 
-## 先理解四个任务
+## 从用户任务开始
 
 - 听：浏览真实录音并进入词条。
 - 查：以词条为主结果，区分同形异读异义。

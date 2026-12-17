@@ -5,7 +5,7 @@
 ## 从哪里开始
 
 - 初次参与先读[贡献入门](docs/contributing/README.md)。产品优先级见[路线图](docs/roadmap/README.md)。
-- 认领前了解[体验](docs/contributing/experience.md)和[资料](docs/contributing/commons.md)两条协作方向、[工作包](docs/contributing/work-packages.md)和 [AI 协作责任](docs/contributing/ai.md)。
+- 认领前了解[体验](docs/contributing/experience.md)和[资料](docs/contributing/commons.md)的协作方向、[工作包](docs/contributing/work-packages.md)和 [AI 协作责任](docs/contributing/ai.md)。
 - 改页面先看[产品设计](docs/platform/product.md)和[前端指南](docs/platform/frontend.md)，按[路由索引](docs/platform/routes.md)定位文件。
 - 改接口、模型或导入流程先看[后端指南](docs/platform/backend.md)、[架构](docs/platform/architecture.md)和[接口契约](docs/api/README.md)。
 
@@ -62,7 +62,7 @@ make check
 
 - 不再为旧 `/words`、`/pronunciation` API 增加新客户端功能。
 - 涉及方言材料导入或清洗时，先在 `tools/materials/README.md` 说明适用方言、输入输出和依赖，再新增或调整脚本。
-- 新文档只维护根目录 `README.md` 和 `docs/`，不要在子仓库目录继续新增分散说明。
+- 跨模块规则写在 `docs/platform/`，分站差异放在 `docs/stations/<站点标识>/`。在需要解释调用顺序、授权边界或排错路径的目录补 `README.md`，用相对链接指向实际代码和主文档。变化中的数量、版本和限制从配置或命令获取。[待办](docs/TODO.md)保留已知缺口与验收方式。
 
 ## 参考来源
 

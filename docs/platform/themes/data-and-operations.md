@@ -14,17 +14,17 @@
 | `GET`、`PUT /users/theme/config/` | 当前账号的 `global_theme_id`、`decoration_map`、`is_cover_local_decoration`、`recent_use_list` |
 | `POST /users/theme/apply/` | 启用指定 `item_type` 和 `item_id`，附 `platform`。成功后返回新的账号配置 |
 | `GET`、`POST /users/theme/collects/` | 当前账号的收藏。删除使用 `DELETE /users/theme/collects/<item_id>/?item_type=theme`，局部装扮用 `item_type=decoration` |
-| `GET`、`POST /users/theme/mixes/` | 当前账号最多保存 10 套搭配。对 `/users/theme/mixes/<mix_id>/` 用 `PATCH` 改名、`DELETE` 删除 |
+| `GET`、`POST /users/theme/mixes/` | 保存当前账号的搭配，上限由[服务端](../../../backend/guantou/themes/services.py)定义。对 `/users/theme/mixes/<mix_id>/` 用 `PATCH` 改名、`DELETE` 删除 |
 | `GET`、`POST /users/theme/entitlement/` | 已登录用户查询权益和领取符合条件的活动或创作者装扮 |
 | `POST /users/theme/events/` | 允许游客记录主题事件。归属、限流和热度计数由服务端处理 |
 
 项目类型为 `theme` 和 `decoration`，目录状态为 `available`、`coming` 和 `deprecated`，端为 `h5` 和 `miniprogram`。局部装扮通过 `component_type` 对应配置中的部件键。搭配中的 `decoration_ids` 由服务端依据已校验的 `decoration_map` 生成，覆盖开关参与搭配去重。
 
-本地服务完成迁移后，可用只读请求核对公开目录和单件样式响应。
+本地服务完成迁移后，将 `API_ORIGIN` 设为[本机后端地址](../deployment.md)，末尾不带斜杠。用只读请求核对公开目录和单件样式响应。
 
 ```bash
-curl 'http://localhost:8000/themes/?status=available&privilege_type=free&sort=newest&page_size=10'
-curl 'http://localhost:8000/themes/default/'
+curl "$API_ORIGIN/themes/?status=available&privilege_type=free&sort=newest"
+curl "$API_ORIGIN/themes/default/"
 ```
 
 <a id="authorization"></a>
@@ -42,7 +42,7 @@ curl 'http://localhost:8000/themes/default/'
 
 [服务端校验](../../../backend/guantou/themes/services.py)区分启用和同步。显式启用会拒绝状态、权限或端不符的项目。同步会清理无效映射，并可保留账号既有、当前端或当前资格下无法新启用的部件，供别的端或恢复资格后使用。保存搭配也不代表其中各项具备启用资格。公开目录和详情允许浏览项目介绍与预览素材，约束发生在账号权益与配置操作。
 
-接口可返回 `data.reason`，例如 403 的 `privilege`、`terminal`，409 的 `coming`、`deprecated`、`mix_cap`、`mix_dup`，或 429 的 `rate`。常用限流值为同账号同项目的启用间隔 1 秒，配置和收藏写入各 20 次/分钟，创建搭配 10 次/分钟，事件 60 次/分钟。收藏取消与添加共享写入额度。
+接口可返回 `data.reason`，例如 403 的 `privilege`、`terminal`，409 的 `coming`、`deprecated`、`mix_cap`、`mix_dup`，或 429 的 `rate`。启用、配置、收藏、搭配和事件各自的限流见[服务实现](../../../backend/guantou/themes/services.py)。收藏取消与添加共享写入额度。
 
 <a id="operations"></a>
 
@@ -59,9 +59,9 @@ curl 'http://localhost:8000/themes/default/'
 
 ## 事件与数据治理
 
-[themeAnalytics.js](../../../frontend/src/services/themeAnalytics.js)定义两端共用的事件和字段，覆盖进入、浏览、筛选、预览、启用、收藏、分享和必要的性能采样。前端仅过滤列举的顶层身份字段，并保留最多 200 条本地队列记录。自定义事件参数应使用项目标识和枚举值，避免附带用户令牌、联系方式、备注或原始资料。搜索词可能包含用户输入，检查或导出事件时限制在完成分析所需的范围。
+[themeAnalytics.js](../../../frontend/src/services/themeAnalytics.js)定义两端共用的事件和字段，覆盖进入、浏览、筛选、预览、启用、收藏、分享和必要的性能采样。前端仅过滤列举的顶层身份字段，并保留有上限的本地队列。自定义事件参数应使用项目标识和枚举值，避免附带用户令牌、联系方式、备注或原始资料。搜索词可能包含用户输入，检查或导出事件时限制在完成分析所需的范围。
 
-主题事件 API 接收事件名和项目 ID，服务端按登录账号或访客标识保存和去重；这些数据具有可关联性。分享计数按同一事件、项目与身份的一小时窗口增加，客户端不直接设定计数。评估热度时区分浏览、收藏、分享和实际启用。
+主题事件 API 接收事件名和项目 ID，服务端按登录账号或访客标识保存和去重。这些数据具有可关联性。分享计数按事件、项目和身份在[服务端计数窗口](../../../backend/guantou/themes/services.py)内去重，客户端不直接设定计数。评估热度时区分浏览、收藏、分享和实际启用。
 
 <a id="backend-tests"></a>
 

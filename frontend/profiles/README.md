@@ -14,10 +14,10 @@ Account recovery and feedback require an operator-provided `VITE_ORIGINAL_RECOVE
 
 See [station registration](../../docs/stations/README.md), [export options](../../docs/stations/build.md) and the [Hinghwa example](../../docs/stations/pxm/README.md).
 
-Only the five Puxian division names are built into the zone index. The public dialect directory supplies more specific zone names and point memberships through `taxonomy_v2`. For operation before the directory loads or without an external connection, the station material file can also contain the following optional fields.
+The [zone index](../src/utils/puxianTaxonomy.js) provides the broad Puxian division names. The public dialect directory supplies more specific zone names and point memberships through `taxonomy_v2`. For operation before the directory loads or without an external connection, the station material file can also contain the following optional fields.
 
 - `puxianZones` accepts the object produced by `tools/materials/dialect_seed/build_reading_zones.py`. Its `names` map uses zone IDs as keys and short labels as values. Its `points` map connects point codes without the `闽.莆仙.` prefix to microzone IDs. Directory tags take precedence when the full catalog loads.
 - `puxianRules` accepts the output of `tools/materials/derive_puxian_rules.py`. It contains a qualified `source` and `targets` keyed by qualified dialect code. Without a rule, the interface keeps the recorded form and skips the projected spelling.
-- `bucToneMasks` controls the optional BUC transcription. Each final maps to a string of 15 base-32 characters, one per initial in the order in `src/utils/puxianBuc.js`. Missing coverage falls back to the default spelling.
+- `bucToneMasks` controls the optional BUC transcription. Each final maps to a mask with one encoded character per initial. See the [transcription code](../src/utils/puxianBuc.js) for the expected order and encoding. Missing coverage falls back to the default spelling.
 
 Set `VITE_PINYIN_AUDIO_BASE_URL` to an HTTPS folder containing authorized audio examples for the spelling guide. The player appends the URL-encoded symbol and `.mp3`. Without a folder it uses matching public clips or supported synthetic audio. The station bundle should only contain material cleared for distribution to its users.

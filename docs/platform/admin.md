@@ -10,5 +10,5 @@
 
 ```sh
 cd backend/guantou
-ENV_FILE=/dev/null SQLITE_PATH=/tmp/h2-relative-dev.sqlite3 .venv/bin/python manage.py test config.test_admin_station
+ENV_FILE=/dev/null SQLITE_PATH=/tmp/station-admin-check.sqlite3 .venv/bin/python manage.py test config.test_admin_station
 ```

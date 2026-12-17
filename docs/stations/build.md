@@ -1,6 +1,6 @@
 # 地区构建与导出
 
-乡声集盒前端共用一套源码。地区清单位于 `frontend/profiles/stations.json`，当前包含乡声集盒 `box` 和兴化语记 `pxm`。
+乡声集盒前端共用一套源码。从[地区清单](../../frontend/profiles/stations.json)选取要构建的入口。使用 `--list` 查看可用标识。以下用通用站和[兴化语记](pxm/README.md)举例。
 
 ```sh
 cd frontend
@@ -15,23 +15,9 @@ yarn build:region pxm --env test --dry-run
 
 ## 新增地区
 
-在 `frontend/profiles/stations.json` 增加一个对象。地区 ID 以小写字母开头，最多 40 个字符，可包含小写字母、数字和连字符。配置包含产品名 `name`、小程序 `appid`、两种环境的网页后端 `api` 和 H5 地址 `h5`。AppID 可以是一份共享值，也可以按 `test` 和 `production` 分别填写。地区版还要指定已有方言完整路径 `dialect`，例如 `闽.莆仙`。只有全站版 `box` 留空。可选字段包括 `mini_api`、`separate_mini_api`、`credit` 和 `icon`。小程序 API 默认继承网页 API。将 `separate_mini_api` 设为 `true` 后，构建含小程序的平台组合时会校验两个 API 主机名不同。
+在 `frontend/profiles/stations.json` 增加一个对象。地区 ID 以小写字母开头，可包含小写字母、数字和连字符。命名与长度由[构建脚本](../../frontend/scripts/build-station.mjs)校验。配置包含产品名 `name`、小程序 `appid`、两种环境的网页后端 `api` 和 H5 地址 `h5`。AppID 可以是一份共享值，也可以按 `test` 和 `production` 分别填写。地区版还要指定已有方言完整路径 `dialect`，例如 `闽.莆仙`。只有全站版 `box` 留空。可选字段包括 `mini_api`、`separate_mini_api`、`credit` 和 `icon`。小程序 API 默认继承网页 API。将 `separate_mini_api` 设为 `true` 后，构建含小程序的平台组合时会校验两个 API 主机名不同。
 
-```json
-{
-  "sample-region": {
-    "name": "示例地区",
-    "appid": { "test": "wx0000000000000002", "production": "wx0000000000000002" },
-    "api": { "test": "https://api.test.example.org", "production": "https://api.example.org" },
-    "mini_api": { "test": "https://mp-api.test.example.org", "production": "https://mp-api.example.org" },
-    "h5": { "test": "https://test.example.org/demo/", "production": "https://example.org/demo/" },
-    "separate_mini_api": true,
-    "credit": "",
-    "dialect": "示例方言",
-    "icon": "https://example.org/logo.png"
-  }
-}
-```
+字段示例直接看[清单中的地区配置](../../frontend/profiles/stations.json)，可选口音资料见[前端资料说明](../../frontend/profiles/README.md)。构建出错时先看[各插件的职责](../../frontend/build/README.md)。
 
 API 和 H5 地址使用 HTTPS，且不得包含凭据、查询或片段。API 最终按源地址使用。H5 地址可包含部署路径，编译时将该路径写入路由和静态资源前缀。
 

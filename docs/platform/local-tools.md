@@ -21,4 +21,4 @@
 3. 预览并检查例词、录音是否公开及与读音相符。题目答案、称谓路径、方言范围和来源确认后再发布。发布版本保留历史，修订时新建草稿。
 4. 恢复时重新选择已发布版本。下架有问题的版本后，复查旧分享和下级引用。普通页面缺资料时隐藏相应操作或给出空态，不能悄悄改用另一个站点的结果。
 
-[服务端路由](../../backend/guantou/localtools/urls.py) · [能力判断](../../backend/guantou/lexicon/capabilities.py) · [页面工具服务](../../frontend/src/services/localTools.js) · [资料边界](../../ASSET_BOUNDARIES.md)
+[后台发布流程](../../backend/guantou/localtools/README.md) · [服务端路由](../../backend/guantou/localtools/urls.py) · [能力判断](../../backend/guantou/lexicon/capabilities.py) · [页面工具服务](../../frontend/src/services/localTools.js) · [资料边界](../../ASSET_BOUNDARIES.md)

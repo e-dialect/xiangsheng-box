@@ -2,9 +2,11 @@
 
 同一套 [Uni-App 源码](../../frontend/src)服务所有入口。先从[路由表](routes.md)找页面，品牌和默认范围由[站点配置](../stations/README.md)提供。
 
+按问题进入模块说明，从[页面跳转](../../frontend/src/pages/README.md)、[服务与登录](../../frontend/src/services/README.md)、[读音归组](../../frontend/src/components/lexicon/README.md)、[录音草稿](../../frontend/src/pages/recordings/README.md)或[构建插件](../../frontend/build/README.md)开始。
+
 ## 目录跟随 URL
 
-以 `/pages/recordings/details?id=42` 为例，移除部署前缀、查询和片段后，页面在 [pages/recordings/details.vue](../../frontend/src/pages/recordings/details.vue)。专用切换条放在同目录的 [components](../../frontend/src/pages/recordings/components/)，录音处理在 [services](../../frontend/src/pages/recordings/services/)。两者都不注册为页面。
+以 `/pages/recordings/details?id=<id>` 为例，移除部署前缀、查询和片段后，页面在 [pages/recordings/details.vue](../../frontend/src/pages/recordings/details.vue)。专用切换条放在同目录的 [components](../../frontend/src/pages/recordings/components/)，录音处理在 [services](../../frontend/src/pages/recordings/services/)。两者都不注册为页面。
 
 1. 在 [pages.json](../../frontend/src/pages.json) 登记主包路径或分包的 `root` 与相对路径。分包目录保留在 `pages/<域>/`，避免把该包专用的控件和逻辑放进主包。跨包共用的组件和服务移到 `src/components/<域>/` 和 `src/services/<域>/`。
 2. 在 [routers/pages.js](../../frontend/src/routers/pages.js) 增加命名路径。所有跳转走 [navigation.js](../../frontend/src/services/navigation.js)。宽屏详情从同一份路径表取值，分栏行为在 [layoutState.js](../../frontend/src/services/layoutState.js)。
@@ -19,4 +21,4 @@
 
 ## 验证
 
-在 `frontend` 运行 `yarn test:unit PageRoutes VisualRouteMatrix` 核对路径与页面文件。涉及主导航、分享或登录时再跑对应流程，构建与检查命令见[测试说明](testing.md)。
+在 `frontend` 运行 `yarn test:unit PageRoutes VisualRouteMatrix DocumentationLinks` 核对路径与页面文件。涉及主导航、分享或登录时再跑对应流程，构建与检查命令见[测试说明](testing.md)。

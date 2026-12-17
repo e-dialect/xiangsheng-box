@@ -17,6 +17,6 @@
 
 - [架构](architecture.md) · [URL 与文件](routes.md) · [前端](frontend.md) · [后端](backend.md) · [API](../api/README.md)
 - [本地开发](development.md) · [检查命令](testing.md) · [构建告警](build-warnings.md) · [页面巡检](visual-checks.md)
-- [部署](deployment.md) · [发布镜像](images.md) · [地区构建](../stations/build.md)
+- [部署](deployment.md) · [发布镜像](images.md) · [地区构建](../stations/build.md) · [后续工作](../TODO.md)
 
 新增功能时，先用一个无资料的方言和一个具备相应资料的方言验证。再换一个品牌复用同一方言，确认换入口不会更改投稿归属、资料授权或证书签发范围。
