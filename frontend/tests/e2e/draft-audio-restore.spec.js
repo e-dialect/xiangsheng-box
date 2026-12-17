@@ -40,7 +40,7 @@ import { installVisualFixture, observeRuntime, openVisualRoute } from './helpers
     });
     await expect(page.locator('textarea:visible').first()).toHaveValue('音频暂时打不开也保留这句话');
     await expect(page.getByText('文字已恢复，音频不可用，请重新选择或录制').first()).toBeVisible();
-    await expect(page.getByText('落大雨', { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('group', { name: '落大雨 loh dua ho', exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`unavailable-${theme}.png`), fullPage: true });
     await page.locator('textarea:visible').first().fill('音频暂时打不开时仍可以改文字');
     await expect.poll(() => page.evaluate(() => {
@@ -53,7 +53,7 @@ import { installVisualFixture, observeRuntime, openVisualRoute } from './helpers
     await page.reload();
     await expect(page.locator('textarea:visible').first()).toHaveValue('音频暂时打不开时仍可以改文字');
     await expect(page.getByRole('button', { name: '试听录音', exact: true })).toBeVisible();
-    await expect(page.getByText('落大雨', { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('group', { name: '落大雨 loh dua ho', exact: true })).toBeVisible();
     expect(await page.evaluate(() => uni.getStorageSync('recording_drafts:v2:user:7'))).toBe(saved);
     await page.screenshot({ path: testInfo.outputPath(`recovered-${theme}.png`), fullPage: true });
     expect(runtime).toEqual([]);

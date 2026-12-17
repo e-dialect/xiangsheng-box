@@ -2,6 +2,10 @@
 
 从 [create.vue](create.vue) 的 `onLoad` 看入口。录音进入 `startRecording`。补词、纠错和写文章交给 [ContributionEditor](components/ContributionEditor.vue)。补词和纠错共用 `correct`，由目标词条编号区分。
 
+## 切换内容形式
+
+“录乡音”“补词与纠错”“写文章”共享入口，各自保留当前编辑状态。草稿箱用单独入口。切换前要检查设备是否仍在录制、文件是否正在选择或提交，切换后停止试听并清除精确地点授权。返回本页时先核对账号。保留在当前页面的编辑内容不等同于已持久化的草稿。
+
 ## 试听正常，投稿音频却不对
 
 [AudioCapture](../../components/AudioCapture.vue) 采集原音。处理版从 `prepareAudio` 进入包内的[平台解码与临时文件处理](services/audioPreparation.js)，裁剪和降噪算法在[信号处理](services/audioPreparationSignal.js)。先核对 `audio_selection` 和 `submit` 保存的音频路径。部分平台保存草稿时会移动临时文件，上传时需要使用保存后的路径。

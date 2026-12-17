@@ -4,21 +4,33 @@
     active="record"
     :scroll-into-view="validationTarget"
   >
-    <view
-      class="record-tabs"
-      role="group"
-      aria-label="贡献方式"
-    >
+    <view class="record-toolbar">
+      <view
+        class="record-tabs"
+        role="group"
+        aria-label="贡献方式"
+      >
+        <BaseButton
+          v-for="item in contributionTabs"
+          :key="item.key"
+          :text="item.text"
+          :icon="item.icon"
+          size="small"
+          shape="rectangle"
+          :variant="item.key === editorTab ? 'primary' : 'text'"
+          :aria-pressed="String(editorTab === item.key)"
+          :disabled="editorPosting || isSubmissionLocked() || savingDraft"
+          @click="switchEditor(item.key)"
+        />
+      </view>
       <BaseButton
-        v-for="item in contributionTabs"
-        :key="item.key"
-        :text="item.text"
+        class="record-drafts"
+        variant="text"
+        icon="folder-open"
         size="small"
-        shape="rectangle"
-        :variant="item.key === editorTab ? 'primary' : 'ghost'"
-        :aria-pressed="String(editorTab === item.key)"
+        :text="'草稿箱（' + draftCount + '）'"
         :disabled="editorPosting || isSubmissionLocked() || savingDraft"
-        @click="switchEditor(item.key)"
+        @click="goRecordingDrafts"
       />
     </view>
     <ContributionEditor
@@ -27,30 +39,25 @@
       ref="contribution"
       :tab="editorTab"
       :active="editorActive && editorTab !== 'record'"
-      :entry="linkedEntryId || correctionEntry"
+      :entry="linkedEntryId"
+      :entry-record="selectedEntry"
+      :entry-loading="entryLoading"
       :features="features"
+      @retry-entry="loadEntry(linkedEntryId)"
+      @owner-change="resetEntrySelection"
       @busy="editorPosting = $event"
     />
     <view
-      v-if="editorTab === 'record'"
+      v-if="recordOpened"
+      v-show="editorTab === 'record'"
       class="record-page"
+      :class="{ 'record-page--drawer': isDrawer }"
     >
       <view
         class="record-tools"
+        :class="{ 'record-tools--entry': capabilityAvailable && linkedEntryId }"
         data-scroll-offset
       >
-        <view class="record-draft-actions">
-          <text class="record-section__help">
-            {{ requiredProgressLabel }}
-          </text>
-          <BaseButton
-            variant="ghost"
-            text="保存草稿"
-            :loading="savingDraft"
-            :disabled="submitted || isSubmissionLocked() || savingDraft || !capabilityAvailable"
-            @click="saveDraft"
-          />
-        </view>
         <view
           class="record-progress"
           role="list"
@@ -62,8 +69,10 @@
             class="record-progress__item"
             :class="{
               'record-progress__item--complete': step.complete,
+              'record-progress__item--current': step.current,
             }"
             role="listitem"
+            :aria-current="step.current ? 'step' : undefined"
             :aria-label="`${step.label}：${step.stateLabel}`"
           >
             <view class="record-progress__index">
@@ -73,6 +82,70 @@
               {{ step.label }}
             </text>
           </view>
+        </view>
+        <BaseButton
+          size="small"
+          variant="ghost"
+          text="保存草稿"
+          :loading="savingDraft"
+          :disabled="submitted || isSubmissionLocked() || savingDraft || !capabilityAvailable"
+          @click="saveDraft"
+        />
+        <view
+          v-if="capabilityAvailable && linkedEntryId"
+          class="record-entry-context"
+        >
+          <view class="selected-entry">
+            <text class="record-entry-context__label">
+              这次录这个词
+            </text>
+            <BaseButton
+              v-if="!selectedEntry"
+              size="small"
+              variant="ghost"
+              :loading="entryLoading"
+              :disabled="entryLoading || isSubmissionLocked()"
+              text="重试读取词条"
+              @click="loadEntry(linkedEntryId)"
+            />
+            <BaseButton
+              size="small"
+              variant="text"
+              text="取消选词"
+              :disabled="isSubmissionLocked()"
+              @click="clearEntry"
+            />
+          </view>
+          <EntryPhoneticGroup
+            v-if="targetGroup"
+            :group="targetGroup"
+            compact
+          />
+          <template v-else>
+            <RubyWordBlock
+              v-if="selectedEntry"
+              :writing="entryTitle(selectedEntry)"
+              compact
+            />
+            <text v-else>
+              已保留原词条关联
+            </text>
+            <text
+              v-if="form.target_pron_id && selectedEntry"
+              class="record-section__help"
+            >
+              指定读音暂不可用，请核对词条后再录。
+            </text>
+            <view class="selected-entry__summary">
+              {{ selectedEntry ? selectedEntry.summary : '词条信息暂时无法读取，保存草稿或提交不会取消关联。' }}
+            </view>
+          </template>
+          <text
+            v-if="entryExample"
+            class="selected-entry__example"
+          >
+            {{ entryExample }}
+          </text>
         </view>
       </view>
       <text
@@ -96,87 +169,27 @@
         class="record-form"
         :data="form"
         :rules="rules"
+        :show-error-message="false"
         scroll-to-first-error=""
       >
-        <view
-          v-if="linkedEntryId"
-          class="record-entry-context"
-        >
-          <view class="record-entry-context__label">
-            这次录这个词
-          </view>
-          <view
-            class="selected-entry"
-          >
-            <view>
-              <view class="selected-entry__title">
-                {{ selectedEntry ? entryTitle(selectedEntry) : '已保留原词条关联' }}
-              </view>
-              <EntryPhoneticGroup
-                v-if="targetGroup"
-                :group="targetGroup"
-                hide-writing
-              />
-              <text
-                v-else-if="form.target_pron_id && selectedEntry"
-                class="record-section__help"
-              >
-                指定读音暂不可用，请核对词条后再录。
-              </text>
-              <view
-                v-if="!targetGroup"
-                class="selected-entry__summary"
-              >
-                {{ selectedEntry ? selectedEntry.summary : '词条信息暂时无法读取，保存草稿或提交不会取消关联。' }}
-              </view>
-            </view>
-            <BaseButton
-              v-if="!selectedEntry"
-              size="small"
-              variant="ghost"
-              :loading="entryLoading"
-              :disabled="entryLoading || isSubmissionLocked()"
-              text="重试读取词条"
-              @click="loadEntry(linkedEntryId)"
-            />
-            <BaseButton
-              size="small"
-              variant="ghost"
-              text="取消选词"
-              :disabled="isSubmissionLocked()"
-              @click="clearEntry"
-            />
-          </view>
-        </view>
-
         <view class="required-flow">
           <view
             id="record-required-audio"
             class="record-section record-section--audio"
-            :class="{ 'record-section--complete': requiredSteps[0].complete }"
           >
             <view class="record-section__heading">
-              <view class="record-section__index">
-                1
-              </view>
-              <view class="record-section__heading-copy">
-                <text class="record-section__title">
-                  录下这句乡音
-                </text>
-                <text class="record-section__caption">
-                  说一个日常用的词或短句，最长 15 秒
-                </text>
-              </view>
-              <text
-                class="record-section__state"
-                :class="{ 'record-section__state--complete': requiredSteps[0].complete }"
-              >
-                {{ requiredSteps[0].stateLabel }}
+              <text class="record-section__title">
+                录下这句乡音
+              </text>
+              <text class="record-section__help">
+                说一个日常用的词或短句，最长 15 秒
               </text>
             </view>
             <view class="record-section__capture">
               <AudioCapture
+                :key="dialectOwnerScope"
                 ref="audioCapture"
+                compact
                 :audio="audio"
                 :disabled="isSubmissionLocked()"
                 :invalid="Boolean(audio.invalid || (audio.path && fieldErrors.audio_url))"
@@ -250,92 +263,86 @@
             </view>
           </view>
 
-          <view
-            id="record-required-dialect"
-            class="record-section"
-            :class="{ 'record-section--complete': requiredSteps[1].complete }"
-          >
-            <view class="record-section__heading">
-              <view class="record-section__index">
-                2
-              </view>
-              <view class="record-section__heading-copy">
-                <text class="record-section__title">
-                  标记方言点
-                </text>
-              </view>
-              <text
-                class="record-section__state"
-                :class="{ 'record-section__state--complete': requiredSteps[1].complete }"
-              >
-                {{ requiredSteps[1].stateLabel }}
-              </text>
-            </view>
-            <t-cell
-              title="方言点（口音）"
-              role="button"
-              aria-label="选择方言点"
-              tabindex="0"
-              required
-              :note="selectedDialectLabel"
-              arrow
-              hover
-              :aria-disabled="isSubmissionLocked()"
-              @click="openDialectPicker"
-              @keydown.enter="openDialectPicker"
-              @keydown.space.prevent="openDialectPicker"
-            />
-            <BaseLoading
-              v-if="dialectsLoading"
-              text="正在读取地区列表"
-            />
-            <EmptyState
-              v-else-if="dialectsError"
-              title="暂时读不到地区列表"
-              :description="dialectsError"
-              :action-text="isSubmissionLocked() ? '' : '重新加载地区'"
-              role="alert"
-              @action="loadDialects"
-            />
+          <view class="record-parameters">
             <view
-              v-if="fieldErrors.usage_dialect_id"
-              class="field-error"
-              role="alert"
+              id="record-required-dialect"
+              class="record-section"
             >
-              {{ fieldErrors.usage_dialect_id }}
+              <t-cell
+                title="方言点（口音）"
+                role="button"
+                aria-label="选择方言点"
+                tabindex="0"
+                required
+                :note="isDrawer ? '' : selectedDialectLabel"
+                :description="isDrawer ? selectedDialectLabel : ''"
+                :bordered="false"
+                custom-style="padding: var(--space-2); background: transparent;"
+                arrow
+                hover
+                :aria-disabled="isSubmissionLocked()"
+                @click="openDialectPicker"
+                @keydown.enter="openDialectPicker"
+                @keydown.space.prevent="openDialectPicker"
+              />
+              <BaseLoading
+                v-if="dialectsLoading"
+                text="正在读取地区列表"
+              />
+              <EmptyState
+                v-else-if="dialectsError"
+                title="暂时读不到地区列表"
+                :description="dialectsError"
+                :action-text="isSubmissionLocked() ? '' : '重新加载地区'"
+                role="alert"
+                @action="loadDialects"
+              />
+              <view
+                v-if="fieldErrors.usage_dialect_id"
+                class="field-error"
+                role="alert"
+              >
+                {{ fieldErrors.usage_dialect_id }}
+              </view>
+              <view class="record-section__help">
+                可选择你能确定的上一级方言范围。
+              </view>
             </view>
-            <view class="record-section__help">
-              可选择你能确定的上一级方言范围。
+            <view
+              class="record-section record-type"
+              role="group"
+              aria-label="语料类型"
+            >
+              <text class="record-section__title">
+                语料类型
+              </text>
+              <view class="record-type__options">
+                <BaseButton
+                  v-for="(label, key) in recordingTypes"
+                  :key="key"
+                  :text="label"
+                  size="small"
+                  shape="rectangle"
+                  :variant="form.recording_type === key ? 'primary' : 'text'"
+                  :aria-pressed="String(form.recording_type === key)"
+                  :disabled="isSubmissionLocked() || submitted"
+                  @click="updateFormField('recording_type', key)"
+                />
+              </view>
             </view>
           </view>
 
           <view
             id="record-required-gloss"
             class="record-section"
-            :class="{ 'record-section--complete': requiredSteps[2].complete }"
           >
-            <view class="record-section__heading">
-              <view class="record-section__index">
-                3
-              </view>
-              <view class="record-section__heading-copy">
-                <text class="record-section__title">
-                  这句话是什么意思？
-                </text>
-              </view>
-              <text
-                class="record-section__state"
-                :class="{ 'record-section__state--complete': requiredSteps[2].complete }"
-              >
-                {{ requiredSteps[2].stateLabel }}
-              </text>
-            </view>
             <BaseField
               :model-value="form.original_gloss"
               :disabled="isSubmissionLocked()"
               name="original_gloss"
               type="textarea"
               label="大意"
+              :autosize="isDrawer ? { minHeight: 44 } : false"
               required
               :maxlength="300"
               placeholder="例如：害怕，遇到危险时说"
@@ -363,7 +370,18 @@
           />
         </view>
 
-        <view class="record-section record-location">
+        <BaseButton
+          v-if="!showLocation"
+          variant="text"
+          size="small"
+          icon="location"
+          text="录制地点（选填）"
+          @click="locationExpanded = true"
+        />
+        <view
+          v-show="showLocation"
+          class="record-section record-location"
+        >
           <text class="record-section__title">
             录制地点（选填）
           </text>
@@ -563,6 +581,11 @@
           >
             {{ fieldErrors.speaker_consent_source }}
           </text>
+          <text class="record-section__help">
+            草稿仅保存在当前设备，不会公开。
+          </text>
+        </view>
+        <view class="record-submit__actions">
           <view
             class="record-submit__status"
             :class="{ 'record-submit__status--ready': completedRequiredSteps === 3 }"
@@ -577,9 +600,6 @@
             :text="submitted ? '已提交' : '同意并提交审核'"
             @click="submit"
           />
-          <text class="record-section__help">
-            草稿仅保存在当前设备，不会公开。
-          </text>
         </view>
       </BaseForm>
 
@@ -601,6 +621,7 @@
 import TCell from '@tdesign/uniapp/cell/cell.vue';
 import TCollapse from '@tdesign/uniapp/collapse/collapse.vue';
 import TCollapsePanel from '@tdesign/uniapp/collapse-panel/collapse-panel.vue';
+import RubyWordBlock from '@/components/lexicon/RubyWordBlock.vue';
 import EntryPhoneticGroup from '@/components/lexicon/EntryPhoneticGroup.vue';
 import { groupEntryPhonetics } from '@/utils/entryPhoneticGrouper';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
@@ -631,7 +652,9 @@ import { confirm, notify, notifySuccess } from '@/services/feedback';
 import { contributionSuccessMessage } from '@/services/contributionStatus';
 import { readAppSession } from '@/services/session';
 import { listAllDialects } from '@/services/guantou';
-import { goRecordingDetail, goRecordingDrafts } from '@/services/navigation';
+import {
+  goRecordingDetail, goRecordingDrafts, openPage, ROUTES,
+} from '@/services/navigation';
 import {
   createRecordingDraftId, saveInterruptedRecordingDraft,
   draftOwner, listRecordingDrafts, saveRecordingDraft, restoreRecordingDraft, deleteRecordingDraft,
@@ -658,6 +681,11 @@ function emptyAudio() {
   };
 }
 
+function validEntryId(id) {
+  if (typeof id === 'number') return Number.isSafeInteger(id) && id > 0;
+  return typeof id === 'string' && /^[1-9]\d{0,17}$/u.test(id);
+}
+
 function mergeSavedAudio(current, saved) {
   return {
     ...current,
@@ -681,6 +709,7 @@ export default {
   components: {
     ContributionEditor,
     EntryPhoneticGroup,
+    RubyWordBlock,
     AccentPlaceChoices,
     AppShell,
     RecordingSpeakerDeclaration,
@@ -698,13 +727,18 @@ export default {
     TCollapse,
     TCollapsePanel,
   },
+  inject: { pane: { from: 'detailPane', default: null } },
   setup() { return { features: useDialectCapabilities() }; },
   data() {
     return {
       editorTab: 'record',
+      recordOpened: true,
+      locationExpanded: false,
+      recordingTypes: {
+        word: '词', phrase: '短语', example: '例句', other: '其他',
+      },
       editorPosting: false,
       openedEditor: false,
-      correctionEntry: null,
       draftCount: 0,
       form: {
         target_pron_id: '',
@@ -776,25 +810,31 @@ export default {
     };
   },
   computed: {
+    isDrawer() { return this.pane?.key === 'record'; },
+    showLocation() {
+      return !this.isDrawer || this.locationExpanded || Boolean(this.recordedPlaceError
+        || this.form.recorded_place_id || this.privateLocation || this.privateLocationLoading);
+    },
     pageTitle() {
-      return { write: '写乡土文章', correct: '补词与纠错', record: '录语料' }[this.editorTab];
+      return { write: '写专栏', correct: '补词与纠错', record: '录语料' }[this.editorTab];
     },
     contributionTabs() {
-      const tabs = [{ key: 'record', text: '录音' }];
+      const tabs = [{ key: 'record', text: '录乡音', icon: 'microphone' }];
       if (this.features.hasEntryCreate || this.features.hasCorrections || this.editorTab === 'correct') {
-        tabs.push({ key: 'correct', text: '补词与纠错' });
+        tabs.push({ key: 'correct', text: '补词与纠错', icon: 'edit' });
       }
       if ((this.features.hasArticleWrite && (isH5Runtime() || isWechatMiniProgram())) || this.editorTab === 'write') {
-        tabs.push({ key: 'write', text: '写文章' });
+        tabs.push({ key: 'write', text: '写专栏', icon: 'file' });
       }
-      tabs.push({ key: 'drafts', text: `草稿箱（${this.draftCount}）` });
       return tabs;
     },
     targetGroup() {
-      if (!this.form.target_pron_id || !this.selectedEntry) return null;
-      const group = groupEntryPhonetics(this.selectedEntry).find(({ variant }) => (
-        variant && String(variant.id) === String(this.form.target_pron_id)
-      ));
+      if (!this.selectedEntry) return null;
+      const groups = groupEntryPhonetics(this.selectedEntry).filter((group) => group.variant);
+      if (!this.form.target_pron_id && groups.length !== 1) return null;
+      const group = this.form.target_pron_id
+        ? groups.find(({ variant }) => String(variant.id) === String(this.form.target_pron_id))
+        : groups[0];
       if (!group) return null;
       return {
         ...group,
@@ -802,6 +842,10 @@ export default {
           ...sense, examples: sense.examples?.slice(0, 1), compounds: [],
         })),
       };
+    },
+    entryExample() {
+      const sample = this.targetGroup?.senses[0]?.examples?.[0];
+      return typeof sample === 'string' ? sample : sample?.content || sample?.text || sample?.writing || '';
     },
     canUsePrivateLocation: canReadRecordingLocation,
     recordedPlaceError() {
@@ -868,16 +912,21 @@ export default {
   },
   async onLoad(options = {}) {
     this.releaseAxisGuard = registerAxisGuard(() => {
-      if (this.$refs?.audioCapture?.recording) return '请先结束录音，再切换页面';
+      if (this.captureBusy()) return '请先结束录音或完成文件选择';
       if (this.submitting || this.editorPosting || this.savingDraft) return '正在保存，请稍候';
       return '';
     });
     if (['correct', 'write'].includes(options.tab)) {
+      this.recordOpened = false;
       this.editorTab = options.tab;
-      this.correctionEntry = options.tab === 'correct' && /^[1-9]\d*$/u.test(options.entry_id)
-        ? options.entry_id : null;
-      if (!requireAuth('resume_page', { section: options.tab, entryId: this.correctionEntry })) return;
+      const entryId = options.tab === 'correct' ? options.entry_id ?? null : null;
+      if (entryId != null && !validEntryId(entryId)) {
+        openPage(ROUTES.notFound, {}, { replace: true });
+        return;
+      }
+      if (!requireAuth('resume_page', { section: options.tab, entryId })) return;
       this.openedEditor = true;
+      if (entryId) this.loadEntry(entryId);
       return;
     }
     await this.startRecording(options);
@@ -922,25 +971,33 @@ export default {
       const { id } = readAppSession();
       this.draftCount = id ? listRecordingDrafts(`user:${id}`).length : 0;
     },
+    captureBusy() {
+      const capture = this.$refs?.audioCapture;
+      return Boolean(capture && (capture.recording || capture.starting || capture.nativeSession
+        || capture.stream || capture.selectingFile));
+    },
     async switchEditor(tab) {
       if (this.isSubmissionLocked() || this.savingDraft || this.editorPosting
         || tab === this.editorTab) return;
-      if (tab === 'drafts') {
-        await this.goRecordingDrafts();
+      if (this.captureBusy()) {
+        notify({ title: '请先结束录音或完成文件选择' });
         return;
       }
       if (this.editorTab === 'record') {
-        this.$refs?.audioCapture?.stopActiveSession?.();
+        this.$refs?.audioCapture?.stopPlayback?.();
         this.stopPreparationPreview();
         this.clearPrivateLocation();
         this.dialectPickerVisible = false;
+        const version = this.submissionViewVersion;
         await this.persistDirtyDraft();
+        if (version !== this.submissionViewVersion) return;
       }
       this.editorTab = tab;
       if (tab !== 'record') this.openedEditor = true;
-      else if (!this.ownerScope) await this.startRecording({ entry_id: this.correctionEntry });
+      else if (!this.ownerScope) await this.startRecording({ entry_id: this.linkedEntryId });
     },
     async startRecording(options = {}) {
+      this.recordOpened = true;
       const context = { page: 'record' };
       if (options.entry_id) context.entryId = options.entry_id;
       if (options.pron_id) context.pronId = options.pron_id;
@@ -977,7 +1034,8 @@ export default {
           && (!dialectId || Number(draft.form?.usage_dialect_id) === this.circleDialectId))
           .sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0))[0];
         if (matchingDraft) await this.restoreDraft(matchingDraft.id);
-        else this.loadEntry(entryId);
+        else if (String(this.linkedEntryId) !== String(entryId)
+          || (!this.entryLoading && !this.selectedEntry)) this.loadEntry(entryId);
       } else if (!dialectId) {
         const [latestDraft] = listRecordingDrafts(this.ownerScope)
           .sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0));
@@ -999,6 +1057,7 @@ export default {
           })) {
             if (draftOwner() !== this.ownerScope) return;
             await deleteRecordingDraft(latestDraft.id, this.ownerScope);
+            this.updateDraftCount();
           }
         }
       }
@@ -1069,7 +1128,9 @@ export default {
       if (!this.isSubmissionLocked()) this.form[field] = value;
     },
     updateEntryKeyword(value) {
-      if (!this.isSubmissionLocked()) this.entryKeyword = value;
+      if (this.isSubmissionLocked()) return;
+      this.entryKeyword = value;
+      this.entryCandidates = [];
     },
     openDialectPicker() {
       if (!this.isSubmissionLocked()) this.dialectPickerVisible = true;
@@ -1184,10 +1245,16 @@ export default {
       } catch (error) { notify({ title: error.message }); }
     },
     async goRecordingDrafts() {
-      if (this.isSubmissionLocked()) return;
-      this.$refs?.audioCapture?.stopActiveSession();
+      if (this.isSubmissionLocked() || this.editorPosting || this.savingDraft) return;
+      if (this.captureBusy()) {
+        notify({ title: '请先结束录音或完成文件选择' });
+        return;
+      }
+      this.$refs?.audioCapture?.stopPlayback?.();
+      this.stopPreparationPreview();
+      const version = this.submissionViewVersion;
       await this.persistDirtyDraft();
-      goRecordingDrafts();
+      if (version === this.submissionViewVersion) goRecordingDrafts();
     },
     draftSignature() {
       return JSON.stringify([this.form, this.audio.path, this.linkedEntryId || null]);
@@ -1312,17 +1379,23 @@ export default {
       }
     },
     async loadEntry(id) {
-      if (!id || this.isSubmissionLocked()) return;
+      if (!validEntryId(id) || this.isSubmissionLocked()) return;
       this.entryLoadVersion += 1;
       const version = this.entryLoadVersion;
+      const owner = String(readAppSession().id || '');
+      const current = () => version === this.entryLoadVersion && owner === String(readAppSession().id || '')
+        && String(this.linkedEntryId) === String(id);
       this.linkedEntryId = id;
       this.selectedEntry = null;
+      this.entrySearching = false;
       this.entryLoading = true;
       try {
         const entry = await getEntry(id);
-        if (version === this.entryLoadVersion) this.selectedEntry = entry;
+        if (current() && validEntryId(entry?.id) && String(entry.id) === String(id)) {
+          this.selectedEntry = entry;
+        }
       } catch (error) {
-        if (version === this.entryLoadVersion) {
+        if (current() && this.editorTab === 'record') {
           if (returnFromUnavailable(error.statusCode)) return;
           notify({ title: '原词条暂时无法读取，关联已保留', icon: 'none' });
         }
@@ -1434,26 +1507,31 @@ export default {
       if (this.fieldErrors[field]) delete this.fieldErrors[field];
     },
     async searchEntries() {
-      if (this.isSubmissionLocked()) return;
+      if (this.isSubmissionLocked() || this.linkedEntryId) return;
       const keyword = String(this.entryKeyword || '').trim();
       if (!keyword) {
         notify({ title: '先输入写法或大意', icon: 'none' });
         return;
       }
+      this.entryLoadVersion += 1;
+      const version = this.entryLoadVersion;
+      const current = () => version === this.entryLoadVersion
+        && keyword === this.entryKeyword.trim() && this.ownerScope === draftOwner();
       this.entrySearching = true;
       try {
         const response = await listEntries({ search: keyword, page_size: 6 });
-        this.entryCandidates = pageResults(response);
+        if (current()) this.entryCandidates = pageResults(response);
       } catch (error) {
-        notify({ title: '词条查找失败', icon: 'none' });
+        if (current()) notify({ title: '词条查找失败', icon: 'none' });
       } finally {
-        this.entrySearching = false;
+        if (version === this.entryLoadVersion) this.entrySearching = false;
       }
     },
     selectEntry(entry) {
-      if (this.isSubmissionLocked()) return;
+      if (!validEntryId(entry?.id) || this.isSubmissionLocked()) return;
       this.entryLoadVersion += 1;
       this.entryLoading = false;
+      this.entrySearching = false;
       this.form.target_pron_id = '';
       this.linkedEntryId = entry.id;
       this.selectedEntry = entry;
@@ -1466,9 +1544,10 @@ export default {
     resetEntrySelection() {
       this.entryLoadVersion += 1;
       this.entryLoading = false;
+      this.entrySearching = false;
+      this.entryKeyword = '';
       this.form.target_pron_id = '';
       this.linkedEntryId = null;
-      this.correctionEntry = null;
       this.selectedEntry = null;
       this.entryCandidates = [];
     },
@@ -1594,6 +1673,7 @@ export default {
         if (submittedDraftId) {
           try {
             await deleteRecordingDraft(submittedDraftId, submission.owner);
+            this.updateDraftCount();
           } catch (error) {
             cleanupFailed = true;
           }
@@ -1632,352 +1712,204 @@ export default {
 </script>
 
 <style scoped>
-.record-tabs {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr));
-  gap: var(--space-2);
-  padding-bottom: var(--space-3);
-}
-.record-tabs :deep(.t-button) {
-  min-width: 0;
+.record-toolbar,
+.record-page {
   width: 100%;
-  white-space: normal;
+  max-width: 860px;
+  margin-inline: auto;
+  box-sizing: border-box;
 }
-
-.record-audio-versions {
-  display: grid;
+.record-toolbar,
+.record-draft-actions,
+.record-section__heading,
+.selected-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--space-2);
+}
+.record-toolbar { margin-bottom: var(--space-2); }
+.record-toolbar :deep(.record-drafts) { margin-left: auto; }
+.record-tabs,
+.record-type__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+  padding: 3px;
+  background: var(--surface-subtle-color);
+  border-radius: var(--radius-md);
+}
+.record-tabs :deep(.base-button),
+.record-type__options :deep(.base-button) {
+  flex: 1 0 auto;
+  min-width: 0;
+  margin: 0;
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-sm);
+}
+.record-type__options :deep(.base-button) { padding-inline: var(--space-1); }
+.record-page,
+.record-form,
+.record-submit,
+.record-audio-versions,
+.record-section,
+.record-location__private,
+.entry-linker,
+.optional-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+}
+.record-tools,
+.required-flow,
+.record-section--standalone,
+.record-form > .record-section,
+.record-submit,
+.record-submit__actions {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--surface-color);
+}
+.record-tools {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+.record-progress {
+  flex: 1 1 12em;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.record-progress__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-sm);
+}
+.record-progress__index {
+  display: inline-grid;
+  place-items: center;
+  width: 1.55em;
+  height: 1.55em;
+  border-radius: 50%;
+  background: var(--surface-subtle-color);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.record-progress__item--current { color: var(--text-color); font-weight: 700; }
+.record-progress__item--current .record-progress__index {
+  background: var(--accent-color);
+  color: var(--on-accent-color);
+}
+.record-progress__item--complete { color: var(--accent-color); }
+.record-progress__item--complete .record-progress__index { background: var(--accent-subtle-color); }
+.record-entry-context {
+  flex: 1 1 100%;
+  min-width: 0;
+  max-height: min(25vh, 180px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--accent-subtle-color);
+}
+.record-entry-context__label { color: var(--accent-color); font-weight: 650; }
+.selected-entry__example {
+  display: block;
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--accent-color);
+  margin-top: var(--space-1);
+}
+.record-section,
+.record-submit { padding: var(--space-3); }
+.record-parameters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr));
+  align-items: center;
+  border-block: 1px solid var(--border-color);
 }
 .record-audio-versions__actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
 }
-
-/* Keep the recording task visible without expanding professional fields. */
-.record-entry-context {
-  display: grid;
-  gap: 12rpx;
-  min-width: 0;
-  padding: 20rpx;
-  border: 1rpx solid var(--border-color);
-  border-radius: var(--radius-lg);
-  background: var(--accent-subtle-color);
-}
-
-.record-entry-context__label {
-  font-weight: 700;
-  color: var(--accent-color);
-}
-
-.record-entry-context .selected-entry {
-  flex-wrap: wrap;
-}
-
-.record-entry-context .selected-entry > view {
-  flex: 1 1 180px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.record-page,
-.record-form,
-.optional-fields {
-  display: grid;
-  gap: 24rpx;
-}
-
-.record-location,
-.record-location__private {
-  display: grid;
-  gap: 12rpx;
-}
-.record-location__private {
-  padding-top: 16rpx;
-  border-top: 1rpx solid var(--border-color);
-}
-
-.record-page__intro,
-.record-submit,
-.entry-linker {
-  padding: var(--space-3);
-  border-radius: var(--radius-lg);
-  background: var(--surface-color);
-  border: 1rpx solid var(--border-color);
-}
-
-.record-draft-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.record-page__intro {
-  display: grid;
-  gap: 12rpx;
-  background: var(--accent-subtle-color);
-  border-color: transparent;
-}
-
-.record-page__intro-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16rpx;
-}
-
-.record-page__eyebrow,
-.record-page__progress-copy {
-  color: var(--accent-color);
-  font-size: var(--font-size-xs);
-  font-weight: 700;
-  letter-spacing: 1rpx;
-}
-
-.record-page__title {
-  font-size: var(--font-size-xl);
-  font-weight: 800;
-  line-height: 1.35;
-}
-
+.record-section__title,
+.record-submit__title,
+.entry-candidate__title,
+.entry-linker__heading { font-weight: 700; }
 .record-section__help,
 .record-submit__note,
 .selected-entry__summary,
 .entry-candidate__summary,
-.entry-candidate__meta {
-  color: var(--text-secondary-color);
-  line-height: 1.6;
-}
-
-.entry-candidate:focus-visible { outline: 2px solid var(--accent-color); }
-
-.record-progress {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10rpx;
-  padding-top: 16rpx;
-  border-top: 1rpx solid var(--border-color);
-}
-
-.record-progress__item {
-  display: flex;
-  align-items: center;
-  gap: 8rpx;
-  min-width: 0;
-  color: var(--muted-color);
-}
-
-.record-progress__index,
-.record-section__index {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  border-radius: var(--radius-pill);
-  background: var(--surface-color);
-  color: var(--muted-color);
-  font-weight: 800;
-}
-
-.record-progress__index {
-  width: 34rpx;
-  height: 34rpx;
-  font-size: 20rpx;
-}
-
-.record-progress__label {
-  min-width: 0;
-  font-size: var(--font-size-xs);
-  font-weight: 700;
-}
-
-.record-progress__item--current {
-  color: var(--text-color);
-}
-
-.record-progress__item--current .record-progress__index {
-  background: var(--accent-color);
-  color: var(--on-accent-color);
-}
-
-.record-progress__item--complete,
-.record-progress__item--complete .record-progress__index {
-  color: var(--accent-color);
-}
-
-.required-flow {
-  overflow: hidden;
-  border: 1rpx solid var(--border-color);
-  border-radius: var(--radius-lg);
-  background: var(--surface-color);
-}
-
-.record-section {
-  display: grid;
-  gap: 18rpx;
-  padding: 28rpx;
-}
-
-.record-section + .record-section {
-  border-top: 1rpx solid var(--border-color);
-}
-
-.record-section--standalone {
-  border: 1rpx solid var(--border-color);
-  border-radius: var(--radius-lg);
-  background: var(--surface-color);
-}
-
-.record-section__heading {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 14rpx;
-}
-
-.record-section__index {
-  width: 46rpx;
-  height: 46rpx;
-  background: var(--surface-subtle-color);
+.entry-candidate__meta,
+.record-submit__status {
   color: var(--text-secondary-color);
   font-size: var(--font-size-sm);
-}
-
-.record-section--complete .record-section__index {
-  background: var(--accent-subtle-color);
-  color: var(--accent-color);
-}
-
-.record-section__heading-copy {
-  display: grid;
-  gap: 2rpx;
-  min-width: 0;
-}
-
-.record-section__capture {
-  --accent-color: var(--immersive-bg-strong-color);
-  --on-accent-color: var(--on-immersive-color);
-}
-
-.record-section__capture :deep(.record-primary) {
-  --surface-color: var(--on-immersive-color);
-  --accent-color: var(--immersive-bg-strong-color);
-  --text-color: var(--immersive-bg-strong-color);
-}
-
-.record-section__title,
-.entry-linker__heading,
-.selected-entry__title,
-.entry-candidate__title {
-  font-weight: 800;
-}
-
-.record-section__caption {
-  color: var(--muted-color);
-  font-size: var(--font-size-xs);
   line-height: 1.45;
+  overflow-wrap: anywhere;
 }
-
-.record-section__state {
-  padding: 5rpx 12rpx;
-  border-radius: var(--radius-pill);
-  background: var(--surface-subtle-color);
-  color: var(--muted-color);
-  font-size: 20rpx;
-  font-weight: 700;
-  white-space: nowrap;
+.record-location__private {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-color);
 }
-
-.record-section__state--complete {
-  background: var(--accent-subtle-color);
-  color: var(--accent-color);
-}
-
+.record-draft-message,
 .field-error {
   color: var(--danger-color);
-  font-size: 23rpx;
-}
-
-.record-optional {
-  overflow: hidden;
-  border: 1rpx solid var(--border-color);
-  border-radius: var(--radius-lg);
-  background: var(--surface-color);
-}
-
-.entry-linker,
-.record-submit {
-  display: grid;
-  gap: 18rpx;
-}
-
-.record-submit {
-  border-color: var(--accent-subtle-color);
-}
-
-.record-submit__title {
-  font-size: var(--font-size-lg);
-  font-weight: 800;
-}
-
-.record-submit__status {
-  color: var(--muted-color);
-  font-size: var(--font-size-xs);
-  font-weight: 700;
-}
-
-.record-submit__status--ready {
-  color: var(--success-color);
-}
-
-.selected-entry {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 18rpx;
-}
-
-.selected-entry > view {
-  flex: 1 1 0;
-  min-width: 0;
   overflow-wrap: anywhere;
+  line-height: 1.5;
 }
-
 .entry-candidate {
-  padding: 20rpx;
+  padding: var(--space-2);
   border-radius: var(--radius-md);
   background: var(--surface-subtle-color);
-  border: 1rpx solid var(--border-color);
-}
-
-.entry-candidate__summary,
-.entry-candidate__meta {
-  margin-top: 8rpx;
-  font-size: 23rpx;
-}
-.record-tools {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  padding: var(--space-2) var(--space-3);
-  background: var(--surface-color);
-  border: 1rpx solid var(--border-color);
-  border-radius: var(--radius-md);
-}
-.record-draft-actions {
-  justify-content: space-between;
-  padding-bottom: var(--space-2);
-}
-.record-draft-message {
-  color: var(--danger-color);
-  line-height: 1.6;
+  border: 1px solid var(--border-color);
   overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.entry-candidate:focus-visible { outline: 2px solid var(--accent-color); }
+.record-submit__actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+.record-submit__status--ready { color: var(--success-color); }
+.record-page--drawer .record-section,
+.record-page--drawer .record-submit { padding: var(--space-2); }
+.record-page--drawer .record-submit__actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 15;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  box-shadow: 0 -4px 14px var(--border-color);
 }
 .record-page :deep(input),
 .record-page :deep(textarea),
 .record-page :deep(.field-error) {
-  scroll-margin-top: 180rpx;
+  scroll-margin-block: 6rem;
+}
+@media (max-width: 480px) {
+  .record-tabs { flex-grow: 1; }
+  .record-toolbar { gap: 0; }
+  .record-tools { padding: var(--space-1); }
+  .record-progress { flex-basis: 10em; }
+  .record-progress__item { font-size: var(--font-size-xs); }
+}
+@media (max-height: 500px) {
+  .record-tools--entry,
+  .record-page--drawer .record-submit__actions { position: static; }
 }
 </style>
