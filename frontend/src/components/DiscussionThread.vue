@@ -173,7 +173,11 @@
 
     <view
       v-if="sheet.visible"
+      ref="replyPanel"
       class="reply-sheet"
+      role="dialog"
+      aria-label="全部回复"
+      :style="replyBounds"
     >
       <view class="reply-sheet__header">
         <BaseButton
@@ -189,6 +193,8 @@
       <PlatformScroll
         container-class="reply-sheet__scroll"
         :scroll-into-view="sheetScrollTarget"
+        :lower-threshold="80"
+        @scrolltolower="loadNextReplies"
       >
         <view class="reply-sheet__parent">
           <text class="comment-author">
@@ -305,6 +311,7 @@
             : `回复 ${sheet.parent.author_name}`"
           type="textarea"
           placeholder="写下你的回复…"
+          :autosize="{ minHeight: 44, maxHeight: 104 }"
           :disabled="sendingReply"
           :focus="replyFocused"
           @blur="replyFocused = false"
@@ -383,6 +390,7 @@ export default {
     sheetError: '',
     sheetRequestId: 0,
     sheetScrollTarget: '',
+    replyBounds: {},
     replyFocused: false,
     commentFocused: false,
     unavailableReply: null,
@@ -390,10 +398,20 @@ export default {
     editorVersion: 0,
   }),
   computed: {
+    replyPanelActive() { return this.pageActive && this.sheet.visible && this.canRead; },
     canRead() { return this.allows('comment_read'); },
     canWrite() { return this.allows('comment_write'); },
   },
   watch: {
+    // #ifdef H5
+    replyPanelActive: {
+      flush: 'post',
+      handler(active) {
+        this.releaseReplyBounds?.();
+        if (active) this.measureReplyBounds();
+      },
+    },
+    // #endif
     pageActive(active) {
       if (active) {
         this.activateEditor();
@@ -430,8 +448,46 @@ export default {
     if (this.pageActive) this.activateEditor();
     this.initializeDiscussion();
   },
-  beforeUnmount() { this.deactivateEditor(); },
+  beforeUnmount() {
+    this.releaseReplyBounds?.();
+    this.deactivateEditor();
+  },
   methods: {
+    // #ifdef H5
+    measureReplyBounds() {
+      const panel = this.$refs.replyPanel?.$el || this.$refs.replyPanel;
+      if (!panel || typeof window === 'undefined') return;
+      const pane = panel.closest?.('.pane-host');
+      const viewport = window.visualViewport;
+      const measure = () => {
+        // A fixed sheet otherwise covers the master column. On phones the keyboard
+        // can reduce only the visual viewport. Leave pinch zoom to the browser.
+        const bounds = pane?.getBoundingClientRect();
+        const visible = viewport && Math.abs(viewport.scale - 1) < 0.01;
+        const top = visible ? Math.max(0, viewport.offsetTop) : 0;
+        const height = visible ? viewport.height : window.innerHeight;
+        this.replyBounds = {
+          left: `${Math.max(0, bounds?.left || 0)}px`,
+          right: `${Math.max(0, window.innerWidth - (bounds?.right ?? window.innerWidth))}px`,
+          top: `${Math.max(top, bounds?.top || 0)}px`,
+          bottom: `${Math.max(0, window.innerHeight - Math.min(bounds?.bottom ?? Infinity, top + height))}px`,
+        };
+      };
+      const observer = pane && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+      observer?.observe(pane);
+      window.addEventListener('resize', measure);
+      viewport?.addEventListener('resize', measure);
+      viewport?.addEventListener('scroll', measure);
+      measure();
+      this.releaseReplyBounds = () => {
+        observer?.disconnect();
+        window.removeEventListener('resize', measure);
+        viewport?.removeEventListener('resize', measure);
+        viewport?.removeEventListener('scroll', measure);
+        this.releaseReplyBounds = null;
+      };
+    },
+    // #endif
     allows(action) { return stationActionEnabled(action, this.dialectId); },
     observeActions() {
       this.disposeStationActions?.();
@@ -555,6 +611,10 @@ export default {
     shortTime(value) {
       return String(value || '').replace('T', ' ').slice(5, 16);
     },
+    loadNextPage() {
+      if (!this.commentsNext || this.commentsError || !this.pageActive) return;
+      this.loadComments(true);
+    },
     async loadComments(more = false) {
       if (this.commentsLoading || !this.allows('comment_read')) return null;
       this.commentsRequestId += 1;
@@ -660,6 +720,10 @@ export default {
       this.sheetScrollTarget = '';
       this.replyFocused = false;
     },
+    loadNextReplies() {
+      if (!this.pageActive || !this.sheet.visible || !this.sheetNext || this.sheetError) return;
+      this.loadSheetReplies(true);
+    },
     async loadSheetReplies(more = false, { refreshCurrent = false } = {}) {
       if (this.sheetLoading || !this.sheet.parent || !this.allows('comment_read')) return null;
       const requestId = this.sheetRequestId;
@@ -739,7 +803,6 @@ export default {
     replyToReply(reply) {
       if (this.sendingReply || !this.allows('comment_write')) return;
       this.sheet.replyTarget = reply;
-      this.replyDraft.body = '';
       this.replyFocused = true;
     },
     async sendReply() {
@@ -1011,6 +1074,7 @@ export default {
 }
 
 .reply-sheet__header {
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -1038,6 +1102,9 @@ export default {
 
 .reply-sheet__form {
   flex-shrink: 0;
+  max-height: 65%;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
   padding: var(--space-2) var(--space-3) calc(var(--space-2) + env(safe-area-inset-bottom));
   border-top: 1px solid var(--border-color);
   background: var(--surface-color);
