@@ -21,53 +21,7 @@
       "style": {}
     },
     {
-      "path": "pages/users/me",
-      "style": {
-        "component": true
-      }
-    },
-    {
-      "path": "pages/users/onboarding",
-      "style": {}
-    },
-    {
-      "path": "pages/users/recommend-follow",
-      "style": {}
-    },
-    {
-      "path": "pages/users/details",
-      "style": {}
-    },
-    {
-      "path": "pages/users/contributions",
-      "style": {}
-    },
-    {
-      "path": "pages/users/bookmarks",
-      "style": {}
-    },
-    {
       "path": "pages/error/not-found",
-      "style": {}
-    },
-    {
-      "path": "pages/users/theme-center",
-      "style": {}
-    },
-    {
-      "path": "pages/users/theme-dress",
-      "style": {}
-    },
-    {
-      "path": "pages/users/theme-acquire",
-      "style": {}
-    },
-    {
-      "path": "pages/users/theme-member",
-      "style": {}
-    },
-    {
-      "path": "pages/users/theme-event",
       "style": {}
     }
   ],
@@ -103,7 +57,7 @@
     ]
   },
   "preloadRule": {
-    "pages/index": { "network": "wifi", "packages": ["pages/articles", "pages/recordings"] },
+    "pages/index": { "network": "wifi", "packages": ["pages/articles", "pages/recordings", "pages/users"] },
     "pages/search": { "network": "wifi", "packages": ["pages/concepts", "pages/phonology"] },
     "pages/users/me": { "network": "wifi", "packages": ["pages/login", "pages/incentives"] }
   },
@@ -122,15 +76,26 @@
       ]
     },
     {
-      "root": "pages/users/settings",
+      "root": "pages/users",
       "pages": [
-        { "path": "appearance", "style": {} },
-        { "path": "information", "style": {} },
-        { "path": "username", "style": {} },
-        { "path": "nickname", "style": {} },
-        { "path": "email", "style": {} },
-        { "path": "password", "style": {} },
-        { "path": "telephone", "style": {} }
+        { "path": "me", "style": { "component": true } },
+        { "path": "onboarding", "style": {} },
+        { "path": "recommend-follow", "style": {} },
+        { "path": "details", "style": {} },
+        { "path": "contributions", "style": {} },
+        { "path": "bookmarks", "style": {} },
+        { "path": "theme-center", "style": {} },
+        { "path": "theme-dress", "style": {} },
+        { "path": "theme-acquire", "style": {} },
+        { "path": "theme-member", "style": {} },
+        { "path": "theme-event", "style": {} },
+        { "path": "settings/appearance", "style": {} },
+        { "path": "settings/information", "style": {} },
+        { "path": "settings/username", "style": {} },
+        { "path": "settings/nickname", "style": {} },
+        { "path": "settings/email", "style": {} },
+        { "path": "settings/password", "style": {} },
+        { "path": "settings/telephone", "style": {} }
       ]
     },
     {
@@ -175,10 +140,10 @@
     {
       "root": "pages/phonology",
       "pages": [
-        { "path": "characters", "style": { "navigationBarTitleText": "逐字注音" } },
-        { "path": "filter", "style": { "navigationBarTitleText": "按音查字" } },
+        { "path": "characters", "style": { "navigationBarTitleText": "多字逐字注音" } },
+        { "path": "filter", "style": { "navigationBarTitleText": "按声韵调找字" } },
         { "path": "voice-lookup", "style": { "navigationBarTitleText": "听音找字" } },
-        { "path": "accents", "style": { "navigationBarTitleText": "口音对比" } },
+        { "path": "accents", "style": { "navigationBarTitleText": "两地口音对比" } },
         { "path": "synthesizer", "style": { "navigationBarTitleText": "合成试读" } }
       ]
     },

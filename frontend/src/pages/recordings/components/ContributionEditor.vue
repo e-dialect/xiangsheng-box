@@ -6,18 +6,61 @@
     />
     <template v-else-if="owner">
       <view
-        v-if="tab === 'correct'"
+        v-show="tab === 'correct'"
         class="station-panel"
       >
         <text class="station-title">
           {{ entry ? '词条纠错' : '补充一个词' }}
         </text>
-        <text
-          v-if="entry"
-          class="station-note"
+        <view
+          v-if="target"
+          class="correction-target"
+          role="link"
+          tabindex="0"
+          :aria-label="target.label"
+          @tap="viewEntry"
+          @keydown.enter.space.prevent="viewEntry"
         >
-          关联词条 #{{ entry }}
-        </text>
+          <view>
+            <view class="station-tools">
+              <text class="station-title">
+                {{ target.title }}
+              </text>
+              <text
+                v-if="target.accent"
+                class="station-note"
+              >
+                {{ target.accent }}
+              </text>
+            </view>
+            <text
+              v-if="target.summary"
+              class="correction-target__summary"
+            >
+              {{ target.summary }}
+            </text>
+          </view>
+          <text aria-hidden="true">
+            ›
+          </text>
+        </view>
+        <view
+          v-else-if="entry"
+          class="station-tools station-note"
+          aria-live="polite"
+        >
+          <text>词条 #{{ entry }} · {{ entryLoading ? '正在读取' : '暂时无法读取，已保留关联' }}</text>
+          <BaseButton
+            v-if="!entryLoading"
+            variant="text"
+            size="small"
+            icon="refresh"
+            title="重新读取词条"
+            aria-label="重新读取词条"
+            :disabled="posting"
+            @click="$emit('retry-entry')"
+          />
+        </view>
         <BaseButton
           v-if="!entry && features.hasCorrections"
           text="找词纠错"
@@ -66,7 +109,8 @@
         />
       </view>
       <view
-        v-else-if="tab === 'write' && canWrite"
+        v-if="canWrite"
+        v-show="tab === 'write'"
         class="station-panel"
       >
         <BaseForm :data="draft">
@@ -120,8 +164,9 @@ import { requireAuth, takeResumedEditor } from '@/services/authGuard';
 import { readAppSession } from '@/services/session';
 import { observeStationActions, refreshStationActionOnDenial, stationActionEnabled } from '@/services/capabilities';
 import { notifySuccess } from '@/services/feedback';
-import { openPage, ROUTES } from '@/services/navigation';
+import { goEntryDetail, openPage, ROUTES } from '@/services/navigation';
 import { isH5Runtime, isWechatMiniProgram } from '@/services/platform';
+import { formatDialectLabel } from '@/utils/dialectDisplay';
 import { request } from '@/utils/httpClient';
 
 const empty = () => ({
@@ -137,10 +182,12 @@ export default {
   props: {
     tab: { type: String, required: true },
     entry: { type: [String, Number], default: null },
+    entryRecord: { type: Object, default: null },
+    entryLoading: Boolean,
     features: { type: Object, required: true },
     active: Boolean,
   },
-  emits: ['busy'],
+  emits: ['busy', 'retry-entry', 'owner-change'],
   data() {
     return {
       ...empty(), owner: '', posting: false, version: 0,
@@ -148,6 +195,21 @@ export default {
   },
   computed: {
     account() { return ownerId(); },
+    target() {
+      const row = this.entryRecord;
+      if (!this.entry || String(row?.id) !== String(this.entry)) return null;
+      const title = row.display_writing?.trim();
+      if (!title) return null;
+      const accent = formatDialectLabel(row.usage_dialect);
+      const gloss = row.summary?.trim() || row.senses?.find((sense) => sense.gloss)?.gloss || '';
+      const summary = gloss === title ? '' : gloss;
+      return {
+        title,
+        accent,
+        summary,
+        label: ['查看词条', title, accent, summary].filter(Boolean).join('，'),
+      };
+    },
     action() {
       if (this.tab === 'write') return 'article_write';
       return this.entry ? 'correction' : 'entry_create';
@@ -165,7 +227,12 @@ export default {
     account: { handler: 'restore', flush: 'sync' },
     active: { handler: 'observe', immediate: true },
     tab: 'restore',
-    entry() { this.suggestion = empty().suggestion; this.restore(); },
+    entry(next, previous) {
+      // Route parameters are strings, restored drafts can carry the same ID as a number.
+      if (String(next) === String(previous)) return;
+      this.suggestion = empty().suggestion;
+      this.restore();
+    },
   },
   mounted() {
     // #ifdef H5
@@ -193,6 +260,7 @@ export default {
     restore() {
       const owner = ownerId();
       if (owner !== this.owner) {
+        if (this.owner && this.entry) this.$emit('owner-change');
         this.version += 1;
         this.posting = false;
         this.$emit('busy', false);
@@ -215,6 +283,11 @@ export default {
       };
     },
     login() { requireAuth('resume_page', { section: this.tab, entryId: this.entry }); },
+    viewEntry() {
+      if (this.active && this.tab === 'correct' && this.target && this.owner === ownerId()) {
+        goEntryDetail(this.entry);
+      }
+    },
     history() { openPage(ROUTES.records, { tab: 'corrections' }); },
     lookup() { openPage(ROUTES.search, { keywords: this.suggestion.writing.trim() }); },
     async correct() {
@@ -258,4 +331,23 @@ export default {
 </script>
 <style scoped>
 @import '@/components/home/stream.css';
+
+.correction-target {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: center;
+  border-block: 1px solid var(--border-color);
+  padding: var(--space-2) 0;
+  color: var(--accent-color);
+  cursor: pointer;
+}
+
+.correction-target__summary {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--text-color);
+}
 </style>

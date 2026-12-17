@@ -101,6 +101,19 @@ describe('personal contribution and bookmark archives', () => {
     archive.unbookmarkEntry.mockResolvedValue({ bookmarked: false });
   });
 
+  it('links my listening feedback to the clip without mixing it with evidence', async () => {
+    archive.getMyContributionHistory.mockResolvedValueOnce({
+      recent_activity: [{
+        kind: 'usage_signal', target_id: 123, label: '示例词 · 读音略不同', created_at: '2026-09-11',
+      }],
+    });
+    const wrapper = mountPage(ContributionsPage);
+    await wrapper.vm.load();
+    expect(wrapper.text()).toContain('乡音反馈');
+    await wrapper.get('.activity-label').trigger('click');
+    expect(goRecordingDetail).toHaveBeenCalledWith(123);
+  });
+
   it('keeps contribution counts secondary to a readable activity archive', async () => {
     const wrapper = mountPage(ContributionsPage);
 

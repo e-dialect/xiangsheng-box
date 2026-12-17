@@ -95,6 +95,27 @@ beforeEach(() => {
 });
 
 describe('recording submit admission', () => {
+  it.each(['recording', 'starting', 'nativeSession', 'stream', 'selectingFile'])('does not discard or navigate away during %s', async (active) => {
+    const page = pageContext();
+    page.$refs.audioCapture = { [active]: true, stopActiveSession: vi.fn() };
+    await page.switchEditor('write');
+    await page.goRecordingDrafts();
+    expect(page.editorTab).toBe('record');
+    expect(page.$refs.audioCapture.stopActiveSession).not.toHaveBeenCalled();
+    expect(goRecordingDrafts).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith({ title: '请先结束录音或完成文件选择' });
+  });
+
+  it.each(['example', 'phrase', 'other'])('omits a retained word reading type for %s', async (kind) => {
+    const page = pageContext();
+    page.updateFormField('reading_type', 'literary');
+    page.updateFormField('recording_type', kind);
+    await page.submit();
+    const [payload] = createRecording.mock.calls[0];
+    expect(payload.recording_type).toBe(kind);
+    expect(payload).not.toHaveProperty('reading_type');
+  });
+
   it('fills in local file timing even when retaining a short original', async () => {
     const page = pageContext();
     prepareRecordingAudio.mockResolvedValueOnce({ reason: 'short', originalDurationMs: 475 });

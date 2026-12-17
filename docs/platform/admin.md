@@ -12,3 +12,17 @@
 cd backend/guantou
 ENV_FILE=/dev/null SQLITE_PATH=/tmp/station-admin-check.sqlite3 .venv/bin/python manage.py test config.test_admin_station
 ```
+
+<a id="signals"></a>
+## 乡音反馈分歧
+
+从管理首页打开“乡音反馈分歧”。待核对页只列出当前授权范围内有明显分歧的词条和口音组合。每组可听对应的公开录音，按用户自选的口音比较人数。这里不展示账户名单、采录地址或个人坐标。核对权限与普通录音地点查阅权相互独立。
+
+- **按子片核对** 将这组标为待细查。先看各口音的汇总，再结合独立材料判断，避免把本人选择的口音当成采录地址。
+- **本地有并存读法** 可向读者显示并存提示，不自动创建新的标准读音。
+- **待补真人录音** 暂停通行提示，等待更多材料。用户可自主选择补录。
+- **不采用本组反馈** 隐藏本组提示，保留处理记录。误操作可在“已处理”中撤销。
+
+[统计与公开规则](../../backend/guantou/guantou/usage_signals.py)集中定义最低人数和分歧比例。词条按口音范围和不同的有效账号统计，具体录音另算。一个账号在不同录音上同时表达赞同与异议时，词条汇总只计入异议。账号停用、主方言变化、关联被替代或资料停止公开时重新判断资格。反馈不改词典主记录，不加积分。
+
+[后台处理](../../backend/guantou/guantou/admin_usage_signals.py)每次只提交当前一组，并核对页面版本和授权。反馈已发生变化时重新打开核对。若需正式修改词典，仍按[整理和审核](curation.md)执行。测试入口是 [test_usage_signals.py](../../backend/guantou/guantou/test_usage_signals.py)。

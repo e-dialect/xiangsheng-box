@@ -4,15 +4,21 @@
     <text class="box-note">
       此处同意仅用于审核试听和通过后的公开展示。研究、训练和声音合成须另行取得许可。
     </text>
-    <BaseButton
-      v-for="item in declarations"
-      :key="item.value"
-      :variant="source === item.value ? 'primary' : 'ghost'"
-      :disabled="disabled"
-      :aria-pressed="source === item.value"
-      :text="item.text"
-      @click="$emit('choose', item.value)"
-    />
+    <view
+      class="speaker-declaration__options"
+      role="group"
+      aria-label="发声人授权"
+    >
+      <BaseButton
+        v-for="item in declarations"
+        :key="item.value"
+        :variant="source === item.value ? 'primary' : 'ghost'"
+        :disabled="disabled"
+        :aria-pressed="source === item.value"
+        :text="item.text"
+        @click="$emit('choose', item.value)"
+      />
+    </view>
     <BaseField
       v-if="source && source !== 'self'"
       :model-value="speakerLabel"
@@ -45,6 +51,11 @@ export default {
 .speaker-declaration {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+.speaker-declaration__options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr));
   gap: var(--space-2);
 }
 .speaker-declaration :deep(.base-button) {

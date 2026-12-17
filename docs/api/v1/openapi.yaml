@@ -1212,6 +1212,63 @@ paths:
       security: [{}, { bearerAuth: [] }]
       responses:
         "200": { description: 关系详情, content: { application/json: { schema: { $ref: "#/components/schemas/RecordingEntryLinkV2" } } } }
+  /usage-signals/:
+    get:
+      tags: [Recordings]
+      operationId: listUsageSignals
+      summary: 按录音或词条批量查询本人反馈及可公开的乡音提示
+      description: 录音和词条编号列表二选一，每批最多 50 个正整数。无反馈的可用录音返回空状态，无可见提示的词条省略。禁止缓存。
+      security: [{}, { bearerAuth: [] }]
+      parameters:
+        - { in: query, name: recording_ids, schema: { type: string }, description: 逗号分隔的录音编号 }
+        - { in: query, name: entry_ids, schema: { type: string }, description: 逗号分隔的词条编号 }
+      responses:
+        "200":
+          description: 录音查询同时返回当前账号的主方言。汇总结果不含他人明细。
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [primary_dialect, results]
+                    properties:
+                      primary_dialect:
+                        type: object
+                        nullable: true
+                        description: 当前账号的 DialectRef，游客或未设置时为空
+                      results:
+                        type: array
+                        items: { $ref: "#/components/schemas/ClipUsageSignal" }
+                  - type: object
+                    additionalProperties: false
+                    required: [results]
+                    properties:
+                      results:
+                        type: array
+                        items: { $ref: "#/components/schemas/EntryUsageNote" }
+        "400": { description: 编号、数量或筛选组合无效 }
+    post:
+      tags: [Recordings]
+      operationId: setUsageSignal
+      summary: 确认、修改或撤回本人对当前录音的反馈
+      description: 写入时核对当前主方言和地区开关。撤回无需方言编号。反馈不修改正式词条、读音或补证。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entry_id, recording_id, kind]
+              properties:
+                entry_id: { type: integer, minimum: 1 }
+                recording_id: { type: integer, minimum: 1 }
+                dialect_id: { type: integer, minimum: 1, description: 除撤回外必填，必须与主方言相同 }
+                kind: { type: string, enum: [same_word_and_sound, same_word_diff_sound, different_word, withdraw] }
+      responses:
+        "200": { description: 最新状态, content: { application/json: { schema: { $ref: "#/components/schemas/ClipUsageSignal" } } } }
+        "400": { description: 参数有误或需核对主方言 }
+        "403": { description: 地区或平台限制 }
+        "404": { description: 无符合条件的公开关联 }
   /usage-attestations/:
     get:
       tags: [Entries]
@@ -1223,7 +1280,7 @@ paths:
     post:
       tags: [Entries]
       operationId: createUsageAttestation
-      summary: 确认我这里也这么说
+      summary: 创建有来源的地区使用补证
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/UsageAttestationV2" } } }
@@ -1852,6 +1909,38 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/EntryComment"
+    PersonalUsageSignal:
+      type: object
+      nullable: true
+      required: [dialect_id, kind]
+      properties:
+        dialect_id: { type: integer }
+        kind: { type: string, enum: [same_word_and_sound, same_word_diff_sound, different_word] }
+        recording_id: { type: integer, description: 词条查询时返回对应的录音 }
+    ClipUsageSignal:
+      type: object
+      required: [entry_id, recording_id, public_count, mine]
+      properties:
+        entry_id: { type: integer }
+        recording_id: { type: integer }
+        public_count: { type: integer, minimum: 0, description: 该段录音达到公开条件的同读人数 }
+        mine: { $ref: "#/components/schemas/PersonalUsageSignal" }
+    EntryUsageNote:
+      type: object
+      required: [entry_id, regions, mine]
+      properties:
+        entry_id: { type: integer }
+        regions:
+          type: array
+          items:
+            type: object
+            required: [dialect, status]
+            properties:
+              dialect: { $ref: "#/components/schemas/DialectRef" }
+              status: { type: string, enum: [same_word_and_sound, coexist] }
+        mine:
+          type: array
+          items: { $ref: "#/components/schemas/PersonalUsageSignal" }
     DialectRef:
       type: object
       properties:
@@ -1860,6 +1949,8 @@ components:
         code: { type: string }
         qualified_code: { type: string, description: 仅供 API、历史映射和管理工具使用 }
         path_names: { type: array, items: { type: string } }
+        common_name: { type: string, description: 经编辑确认的通俗方言名 }
+        region_name: { type: array, items: { type: string }, description: 口音对应的公开地名标签，与采录地址无关 }
         sort_order: { type: integer }
     UserRef:
       type: object

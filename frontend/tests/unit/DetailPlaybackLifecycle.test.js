@@ -6,8 +6,8 @@ import { listRecordings } from '@/services/entryRecording';
 
 import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
 import CircleDetails from '@/pages/circles/details.vue';
-import CollectionDetails from '@/pages/collections/details.vue';
-import EntryDetails from '@/pages/entries/details.vue';
+import CollectionDetails from '@/components/details/CollectionDetailBody.vue';
+import EntryDetails from '@/components/details/EntryDetailBody.vue';
 import { preload, stopAudio } from '@/utils/audio';
 
 // Select the real H5 implementation, as uni's production compiler does.
@@ -158,12 +158,12 @@ describe.each(cases)('%s detail lifecycle', (_name, component, data) => {
     }
     cards.forEach((current) => {
       const playing = start(current);
-      component.onHide.call(page.vm);
+      (component.onHide || component.methods.hideDetail).call(page.vm);
       expect(playing.pause).toHaveBeenCalledTimes(1);
       expect(current.vm.playing).toBe(false);
-      component.onHide.call(page.vm);
+      (component.onHide || component.methods.hideDetail).call(page.vm);
       const replay = start(current);
-      component.onUnload.call(page.vm);
+      (component.onUnload || component.methods.disposeDetail).call(page.vm);
       expect(replay.pause).toHaveBeenCalledTimes(1);
     });
   });
@@ -173,8 +173,8 @@ describe.each(cases)('%s detail lifecycle', (_name, component, data) => {
     start(page.findAllComponents(EntryRecordingCard)[0]);
     const destination = card(9);
     const playing = start(destination);
-    component.onHide.call(page.vm);
-    component.onUnload.call(page.vm);
+    (component.onHide || component.methods.hideDetail).call(page.vm);
+    (component.onUnload || component.methods.disposeDetail).call(page.vm);
     page.unmount();
     expect(playing.pause).not.toHaveBeenCalled();
     expect(destination.vm.playing).toBe(true);
@@ -202,7 +202,7 @@ it.each([false, true])('invalidates pending pagination while cleaning owned audi
   preload('https://example.test/preloaded.mp3');
   const preloaded = audio.at(-1);
   const version = page.vm.loadVersion;
-  EntryDetails.onUnload.call(page.vm);
+  EntryDetails.methods.disposeDetail.call(page.vm);
   expect(page.vm.loadVersion).toBe(version + 1);
   expect(ownAudio.pause).toHaveBeenCalledTimes(1);
   expect(page.findAllComponents(EntryRecordingCard)[0].vm.playing).toBe(false);

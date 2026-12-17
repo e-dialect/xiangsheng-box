@@ -182,7 +182,7 @@ export default {
     tools() {
       const modes = [];
       if (this.packs.pinyin?.content?.sound_rows?.length) {
-        modes.push({ id: 'sounds', label: '声韵调查字' });
+        modes.push({ id: 'sounds', label: '按声韵调找字' });
       }
       if (this.packs.pinyin) modes.push({ id: 'pinyin', label: '拼音方案' });
       if (this.packs.quiz && this.tool === 'quiz') modes.push({ id: 'quiz', label: '口音挑战' });
@@ -192,7 +192,7 @@ export default {
       return this.tools.some(({ id }) => id === this.tool);
     },
     pageTitle() {
-      return this.tools.find(({ id }) => id === this.tool)?.label || '按音查字';
+      return this.tools.find(({ id }) => id === this.tool)?.label || '按声韵调找字';
     },
     dialect() {
       return resolveLocalDialect({

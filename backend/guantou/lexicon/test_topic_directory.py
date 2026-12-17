@@ -156,6 +156,18 @@ class TopicDirectoryTests(TestCase):
         self.assertEqual(sky["children"][0]["preview_labels"], ["风"])
         self.assertEqual(sky["children"][0]["recorded_concept_count"], 0)
         self.assertEqual(sky["children"][1]["recorded_concept_count"], 1)
+        path = f"/lexicon/topics/{self.category.pk}/"
+        detail = self.result(
+            topic_detail(
+                self.request(path, {"shelf": "1", "q": "太阴"}), self.category.pk
+            )
+        )
+        # A filtered directory still describes the whole public box, without
+        # counting hidden recordings or recordings without publication consent.
+        self.assertEqual(detail["topic"]["recorded_concept_count"], 1)
+        self.assertEqual(detail["topic"]["concept_count"], sky["concept_count"])
+        plain = self.result(topic_detail(self.request(path, {}), self.category.pk))
+        self.assertNotIn("recorded_concept_count", plain["topic"])
         for extra in ({"dialect": "absent"}, {"dialect": self.outside.qualified_code}):
             self.assertEqual(
                 self.result(topic_list(self.request("/lexicon/topics/", extra)))[

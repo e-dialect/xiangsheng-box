@@ -1162,10 +1162,7 @@ class RecordingViewSet(viewsets.ModelViewSet):
         """Check public eligibility in one query, without reading or fetching audio."""
         from django.core.exceptions import ValidationError
         from django.core.validators import URLValidator
-        from django.db.models.functions import Length
-
-        from files.models import MediaAsset
-        from lexicon.atlas import public_audio
+        from lexicon.atlas import available_public_audio
 
         raw = request.query_params.get("ids", "").split(",", 50)
         if (
@@ -1183,28 +1180,9 @@ class RecordingViewSet(viewsets.ModelViewSet):
         ):
             return Response({"ids": []}, status=status.HTTP_400_BAD_REQUEST)
         ids = list(dict.fromkeys(map(int, raw)))
-        # Managed submissions keep an empty inline blob. Only older, unmanaged
-        # uploads play from RecordingMedia.content itself.
         clips = (
-            public_audio(getattr(request, "station_scope_ids", None))
+            available_public_audio(getattr(request, "station_scope_ids", None))
             .filter(pk__in=ids)
-            .alias(inline_size=Length("media__content"))
-            .filter(
-                Q(media__isnull=True)
-                | Q(media__managed_asset__isnull=True, inline_size__gt=0)
-                | Q(
-                    media__managed_asset__kind=MediaAsset.Kind.AUDIO,
-                    media__managed_asset__state__in=[
-                        MediaAsset.State.ATTACHED,
-                        MediaAsset.State.RETAINED,
-                    ],
-                    media__managed_asset__quarantined_at__isnull=True,
-                    media__managed_asset__object__purged_at__isnull=True,
-                    media__managed_asset__object__purge_pending_at__isnull=True,
-                    media__managed_asset__object__size__gt=0,
-                    media__managed_asset__object__content_type__startswith="audio/",
-                )
-            )
             .order_by()
             .values_list("pk", "media_id", "audio_url")
         )
@@ -2085,8 +2063,13 @@ class MyContributionHistoryView(APIView):
             attester=user, active=True
         ).select_related("dialect", "entry")
 
-        dialect_counts = {}
-        dialect_objects = {}
+        from .usage_signals import active_signals
+
+        signals = active_signals(getattr(request, "station_scope_ids", None)).filter(
+            user=user
+        )
+        dialect_counts = dict(signals.values_list("dialect_id").annotate(n=Count("pk")))
+        dialect_objects = Dialect.objects.in_bulk(dialect_counts)
         for recording in recordings:
             dialect_counts[recording.usage_dialect_id] = (
                 dialect_counts.get(recording.usage_dialect_id, 0) + 1
@@ -2139,6 +2122,30 @@ class MyContributionHistoryView(APIView):
                     or action_record.get_action_type_display(),
                     "created_at": action_record.created_at,
                     "target_id": action_record.id,
+                }
+            )
+        writing = (
+            EntryWriting.objects.filter(
+                entry_id=OuterRef("link__entry_id"),
+                is_current=True,
+                relation_type=EntryWriting.RelationType.PRIMARY,
+            )
+            .exclude(status=EntryWriting.Status.REJECTED)
+            .order_by("pk")
+            .values("writing__text")[:1]
+        )
+        for signal in (
+            signals.select_related("dialect", "link")
+            .annotate(spelling=Subquery(writing))
+            .order_by("-updated_at", "-id")[:20]
+        ):
+            label = signal.spelling or f"录音 {signal.link.recording_id}"
+            events.append(
+                {
+                    "kind": "usage_signal",
+                    "label": f"{label} · {signal.dialect.name} · {signal.get_kind_display()}",
+                    "created_at": signal.updated_at,
+                    "target_id": signal.link.recording_id,
                 }
             )
         for attestation in attestations.order_by("-attested_at")[:20]:

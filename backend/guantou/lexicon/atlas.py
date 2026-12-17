@@ -169,6 +169,41 @@ def public_audio(scope):
     return rows
 
 
+def available_public_audio(scope):
+    """Public clips with a plausible URL or available, non-quarantined media."""
+    from django.db.models.functions import Length, Trim
+    from files.models import MediaAsset
+
+    # Managed submissions keep an empty inline blob. Only older, unmanaged
+    # uploads play from RecordingMedia.content itself.
+    return (
+        public_audio(scope)
+        .alias(inline_size=Length("media__content"), clip_url=Trim("audio_url"))
+        .filter(
+            (
+                Q(media__isnull=True)
+                & (
+                    Q(clip_url__istartswith="https://")
+                    | Q(clip_url__istartswith="http://")
+                )
+            )
+            | Q(media__managed_asset__isnull=True, inline_size__gt=0)
+            | Q(
+                media__managed_asset__kind=MediaAsset.Kind.AUDIO,
+                media__managed_asset__state__in=[
+                    MediaAsset.State.ATTACHED,
+                    MediaAsset.State.RETAINED,
+                ],
+                media__managed_asset__quarantined_at__isnull=True,
+                media__managed_asset__object__purged_at__isnull=True,
+                media__managed_asset__object__purge_pending_at__isnull=True,
+                media__managed_asset__object__size__gt=0,
+                media__managed_asset__object__content_type__startswith="audio/",
+            )
+        )
+    )
+
+
 def point_expressions(point, senses, entry_dialects, readings, clips, writings):
     """Never zip independent lists of dialects, entries, variants and clips."""
     rows = []
@@ -540,6 +575,28 @@ def atlas(request):
             points[destination]["_recordings"].add(recording_id)
             points[destination]["_entries"].update(related)
             points[destination]["_audio_dialects"].add(dialect_id)
+    # Feedback can decorate an existing match only. Never acquire a new
+    # dictionary association, map location or extra point through a vote.
+    community = defaultdict(set)
+    if layer == "dialect" and points:
+        from guantou.usage_signals import public_agreement, signal_totals
+
+        displayed = {
+            pk
+            for point in points.values()
+            for pk in (
+                point["_entries"]
+                if concept is not None
+                else sorted(point["_entries"])[:3]
+            )
+        }
+        for entry_id, area_id in public_agreement(
+            signal_totals(scope, entry_ids=displayed)
+        ).values_list("entry_id", "area_id"):
+            destinations = by_dialect.get(area_id, ())
+            if area_id in entry_dialects[entry_id] and len(destinations) == 1:
+                community[destinations[0]].add(entry_id)
+
     placed = set()
     results = []
     summary_ids = set()
@@ -571,6 +628,12 @@ def atlas(request):
             _entry_summaries=point_entries[:3],
             _recording_summaries=point_recordings[:3],
         )
+        if point["id"] in community:
+            waiting = community[point["id"]].intersection(point["entry_ids"])
+            for recording_id in point_recordings:
+                waiting.difference_update(recording_entries[recording_id])
+            if waiting:
+                point["community_entry_ids"] = sorted(waiting)
         results.append(point)
     # Counts above use current reviewed claims. Fetch text only for the small
     # public summaries, never materialize every glossary in the overview.

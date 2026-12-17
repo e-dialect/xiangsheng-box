@@ -16,13 +16,13 @@
       aria-hidden="true"
     />
     <view
-      v-if="listenFeed || (title && (!compact || headword))"
+      v-if="listenFeed ? (feedTitle || pronunciationText) : (title && (!compact || headword))"
       class="recording-card__headline"
     >
       <view
-        v-if="title"
+        v-if="listenFeed || title"
         class="recording-card__title"
-        :class="{ 'recording-card__title--word': headword }"
+        :class="{ 'recording-card__title--word': headword && !listenFeed }"
         :role="titleAction ? 'link' : undefined"
         :tabindex="titleAction ? 0 : undefined"
         :title="titleAction"
@@ -30,31 +30,23 @@
         @click.stop="openTitle"
         @keydown.enter.space.stop.prevent="openTitle"
       >
-        {{ title }}
+        <RubyWordBlock
+          v-if="listenFeed"
+          :writing="feedTitle"
+          :spelling="pronunciationText"
+          :marks="feedMarks"
+          :compact="compact"
+          :unaligned="!title"
+        />
+        <template v-else>
+          {{ title }}
+        </template>
       </view>
       <text
         v-if="originalTitle"
         class="recording-card__key"
       >
         投稿写法 · {{ originalTitle }}
-      </text>
-      <InlinePhonetic
-        v-if="listenFeed && publicClip"
-        ref="inline"
-        :label="(title || typeText) + ' · ' + dialectText"
-        :recording-id="recording.id"
-        :romanization="wordReading ? '' : clipSpelling"
-        :icon-only="wordReading || (!clipSpelling && !clipIpa)"
-        :ipa="wordReading ? '' : clipIpa"
-        @play="markPlaying"
-        @stop="playing = false"
-        @error="playbackFailed = true"
-      />
-      <text
-        v-if="listenFeed && publicClip && recording.duration_ms"
-        class="recording-card__duration"
-      >
-        {{ Math.max(1, Math.round(recording.duration_ms / 1000)) }} 秒
       </text>
     </view>
     <view
@@ -65,13 +57,13 @@
         {{ dialectText }}
       </text>
       <text
-        v-if="!conciseContext || recording.recording_type !== 'word'"
+        v-if="listenFeed || !conciseContext || recording.recording_type !== 'word'"
         class="recording-card__type"
       >
         {{ typeText }}
       </text>
       <view
-        v-if="conciseContext && detailLink && !circleRow"
+        v-if="(listenFeed || conciseContext) && detailLink && !circleRow"
         class="recording-card__credit"
         role="button"
         tabindex="0"
@@ -82,6 +74,14 @@
         {{ creditText }} ›
       </view>
       <text
+        v-if="summarizeRights"
+        class="recording-card__rights"
+        :title="rightsStatement || rightsSummary"
+        :aria-label="rightsStatement || rightsSummary"
+      >
+        {{ rightsSummary }}
+      </text>
+      <text
         v-if="circleRow && (recording.recorder?.nickname || recording.recorder?.username)"
         class="recording-card__byline"
       >
@@ -90,7 +90,7 @@
     </view>
 
     <view
-      v-if="(!listenFeed || wordReading) && (pronunciationText || clipIpa)"
+      v-if="!listenFeed && (pronunciationText || clipIpa)"
       class="recording-card__pronunciation"
     >
       <text
@@ -108,18 +108,12 @@
         </text>
         <text>{{ pronunciationText }}</text>
       </template>
-      <template v-if="clipIpa">
-        <text
-          v-if="legacyReading"
-          class="recording-card__key"
-        >
-          实际 IPA
-        </text>
-        <text>{{ clipIpa }}</text>
-      </template>
+      <text v-if="formattedIpa">
+        {{ formattedIpa }}
+      </text>
     </view>
     <text
-      v-if="!conciseContext && !legacyReading && hasGloss"
+      v-if="!listenFeed && !conciseContext && !legacyReading && hasGloss"
       class="recording-card__gloss-label"
     >
       贡献者原始大意
@@ -132,57 +126,108 @@
       {{ recording.original_gloss }}
     </view>
     <text
-      v-if="readingLabel && (!circleRow || moreOpen)"
+      v-if="readingLabel && (!listenFeed || !feedMarks.length) && (!circleRow || moreOpen)"
       class="recording-card__type"
     >
       {{ readingLabel }}
     </text>
 
     <RecordingContext
+      v-if="!summarizeRights"
       :recording="recording"
       :expanded="!detailLink"
-      :concise="conciseContext || legacyReading"
+      :concise="detailLink && (listenFeed || conciseContext || legacyReading)"
     />
 
     <view
-      v-if="listenFeed && entry && (!headword || community)"
-      class="recording-card__actions listen-links"
+      v-if="listenFeed"
+      class="recording-card__console"
+      :class="{
+        'recording-card__console--hidden': !clipAvailable && !formattedIpa && !playbackMessage,
+      }"
       @click.stop
       @keydown.stop
     >
       <view
-        v-if="!headword"
-        class="listen-link"
+        v-if="publicClip"
+        class="recording-card__transport"
+        :class="{ 'recording-card__console--hidden': !clipAvailable }"
+      >
+        <InlinePhonetic
+          ref="inline"
+          icon-only
+          :label="(title || typeText) + ' · ' + dialectText"
+          :recording-id="recording.id"
+          :start-at="position"
+          @availability="clipAvailable = $event"
+          @play="markPlaying"
+          @stop="stopClip"
+          @progress="displayProgress"
+          @error="playbackFailed = true"
+        />
+        <RecordingTimeline
+          v-if="clipAvailable"
+          :duration="clipDuration"
+          :position="position"
+          :playing="playing"
+          @seek="seekClip"
+        />
+      </view>
+      <text
+        v-if="playbackMessage"
+        class="recording-card__playback-message"
+        role="status"
+        aria-live="polite"
+      >
+        {{ playbackMessage }}
+      </text>
+      <view
+        v-if="formattedIpa"
+        class="recording-card__ipa"
         role="button"
         tabindex="0"
-        :aria-label="`查看词条 ${title}`"
-        @tap="$emit('open-entry', entry.id)"
-        @keydown.enter.space.stop.prevent="$emit('open-entry', entry.id)"
+        :aria-label="'复制音标 ' + formattedIpa"
+        :title="formattedIpa"
+        @click.stop="copyIpa"
+        @keydown.enter.space.stop.prevent="copyIpa"
       >
-        看词条 ›
+        <text>/</text><view class="recording-card__ipa-body">
+          {{ ipaSymbols }}
+        </view><text>/</text>
       </view>
-      <template v-if="community">
+    </view>
+    <view
+      v-if="listenFeed && entry"
+      class="recording-card__actions listen-links"
+      @click.stop
+      @keydown.stop
+    >
+      <UsageSignalAction
+        :target="signal"
+        surface="listen"
+      >
         <view
-          class="listen-link listen-link--attest"
-          role="button"
-          :tabindex="attested ? -1 : 0"
-          :aria-disabled="String(attested)"
-          @tap="confirmLocal"
-          @keydown.enter.space.stop.prevent="confirmLocal"
-        >
-          {{ attested ? '已确认' : attestLabel }}
-        </view>
-        <view
+          v-if="community"
           class="listen-link"
           role="button"
           tabindex="0"
           :aria-label="`录下我这边的说法，${title}`"
-          @tap="$emit('continue', entry.id)"
+          @click.stop="$emit('continue', entry.id)"
           @keydown.enter.space.stop.prevent="$emit('continue', entry.id)"
         >
           我来录
         </view>
-      </template>
+        <view
+          class="listen-link"
+          role="link"
+          tabindex="0"
+          :aria-label="`查看词条 ${entry.display_writing || title}`"
+          @click.stop="$emit('open-entry', entry.id)"
+          @keydown.enter.space.stop.prevent="$emit('open-entry', entry.id)"
+        >
+          看词条 ›
+        </view>
+      </UsageSignalAction>
     </view>
     <view
       v-else-if="!listenFeed"
@@ -225,6 +270,7 @@
       />
     </view>
     <view
+      v-if="!listenFeed"
       class="recording-card__playback-status"
       role="status"
       aria-live="polite"
@@ -238,7 +284,7 @@
     </view>
 
     <view
-      v-if="!conciseContext || !detailLink || compact || (circleRow && moreOpen)"
+      v-if="!listenFeed && (!conciseContext || !detailLink || compact || (circleRow && moreOpen))"
       class="recording-card__author"
     >
       <AvatarFrame
@@ -267,19 +313,26 @@
     </view>
 
     <view
-      v-if="!listenFeed && entry && community && (!circleRow || moreOpen)"
+      v-if="!listenFeed && entry && (community || signal) && (!circleRow || moreOpen)"
       class="recording-card__community"
       @click.stop
       @keydown.stop
     >
+      <UsageSignalAction
+        v-if="signal"
+        :surface="signalSurface"
+        :target="signal"
+      />
       <BaseButton
+        v-if="!signalSurface && community"
         size="small"
         variant="ghost"
         :disabled="attested"
-        :text="attested ? '已确认本地使用' : attestLabel"
+        :text="attested ? '已确认本地使用' : '我这里也这么说'"
         @click="$emit('attest', { entryId: entry.id, dialectId: recording.usage_dialect?.id })"
       />
       <BaseButton
+        v-if="community"
         size="small"
         variant="ghost"
         text="录下我这边的说法"
@@ -290,10 +343,20 @@
 </template>
 
 <script>
+import UsageSignalAction from '@/components/UsageSignalAction.vue';
+import { signalTarget } from '@/services/usageSignals';
+import { CAPABILITIES, isCapabilityEnabled } from '@/services/capabilities';
 import voiceGlyph from '@/components/voiceGlyph';
 import recordingAudio from '@/services/recordingMedia';
 import { goRecordingDetail } from '@/services/navigation';
 import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
+import RubyWordBlock from '@/components/lexicon/RubyWordBlock.vue';
+import RecordingTimeline from '@/components/RecordingTimeline.vue';
+import { publicRecordingAvailable } from '@/services/audioPlayer';
+import { setClipboard } from '@/utils/clipboard';
+import { formatDialectLabel } from '@/utils/dialectDisplay';
+import { rubyCharacters } from '@/utils/rubyAligner';
+import { readingMarks } from '@/utils/wordRegister';
 import BaseButton from '@/components/BaseButton.vue';
 import AvatarFrame from '@/components/AvatarFrame.vue';
 import RecordingContext from '@/components/RecordingContext.vue';
@@ -305,7 +368,8 @@ import {
   onExternalStop, playManaged, stopManagedAudio,
 } from '@/utils/audio';
 import confirmedHeadword, { recordingAccent } from '@/utils/recordingPresentation';
-import { readingText } from '@/utils/pronunciationAlignment';
+import { mappedDialectLabel } from '@/utils/dialectPublicNames';
+import { formatIpa, readingText } from '@/utils/pronunciationAlignment';
 import { alternateSpelling } from '@/services/puxianSpelling';
 import { recordingReadingLabel } from '@/services/recordingReadingType';
 
@@ -319,7 +383,13 @@ const TYPE_LABELS = {
 export default {
   name: 'EntryRecordingCard',
   components: {
-    AvatarFrame, BaseButton, RecordingContext, InlinePhonetic,
+    UsageSignalAction,
+    AvatarFrame,
+    BaseButton,
+    RecordingContext,
+    InlinePhonetic,
+    RubyWordBlock,
+    RecordingTimeline,
   },
   props: {
     recording: { type: Object, required: true },
@@ -328,6 +398,8 @@ export default {
     detailLink: { type: Boolean, default: true },
     circleRow: { type: Boolean, default: false },
     listenFeed: Boolean,
+    signalSurface: { type: String, default: '' },
+    signalEntryId: { type: [Number, String], default: null },
     conciseContext: { type: Boolean, default: false },
     attested: { type: Boolean, default: false },
   },
@@ -339,6 +411,9 @@ export default {
       loadingAudio: false,
       playbackHandle: null,
       playbackFailed: false,
+      clipAvailable: null,
+      position: 0,
+      measuredDuration: 0,
       playbackRequest: 0,
       privateSource: null,
     };
@@ -356,6 +431,17 @@ export default {
         || this.recording.recorder?.username
         || '乡音贡献者';
     },
+    summarizeRights() {
+      return this.listenFeed && this.detailLink && !this.compact && this.recording.id
+        && this.recording.status === 'published' && this.recording.visibility === true;
+    },
+    rightsStatement() { return readingText(this.recording.rights_statement); },
+    rightsSummary() {
+      // Never infer reuse permission from public playback or clip visibility.
+      if (!this.rightsStatement) return '授权未注明';
+      if (this.rightsStatement === '公开引用需另外征得同意') return '引用须另获同意';
+      return this.rightsStatement.length <= 10 ? this.rightsStatement : '用途见详情';
+    },
     creditText() {
       const author = this.recording.recorder?.nickname || this.recording.recorder?.username;
       if (!author) return '录音详情';
@@ -369,6 +455,13 @@ export default {
       return link && !link.status && !['mention', 'competing'].includes(link.role)
         ? readingText(this.entry?.display_writing || this.entry?.written_form) : '';
     },
+    feedTitle() { return this.title || readingText(this.recording.original_gloss); },
+    feedMarks() {
+      if (!this.title || this.recording.recording_type !== 'word') return [];
+      const variant = this.wordReading ? this.boundVariant : null;
+      const chars = rubyCharacters(this.title);
+      return readingMarks(this.title, variant, this.recording.reading_type, false, chars);
+    },
     originalTitle() {
       const original = readingText(this.recording.original_writing);
       return original && original !== this.title && !this.legacyReading ? original : '';
@@ -379,13 +472,21 @@ export default {
     },
     dialectText() {
       const dialect = this.recording.usage_dialect;
+      const label = mappedDialectLabel(dialect);
+      if (label) return label;
+      if (this.listenFeed && dialect) return formatDialectLabel(this.recording);
       return recordingAccent(dialect, this.recording.pronunciation) || dialectLabel(dialect);
     },
     typeText() {
+      if (this.listenFeed && this.recording.recording_type === 'word') {
+        return rubyCharacters(this.title).length === 1 ? '单字实录' : '词语实录';
+      }
+      if (this.listenFeed && this.recording.recording_type === 'phrase') return '日常短语';
       return TYPE_LABELS[this.recording.recording_type] || TYPE_LABELS.other;
     },
     hasGloss() {
-      return this.recording.original_gloss && this.recording.original_gloss !== this.title;
+      const gloss = readingText(this.recording.original_gloss);
+      return gloss && gloss !== (this.listenFeed ? this.feedTitle : this.title);
     },
     readingLabel() {
       const showUnknown = !this.detailLink && !this.legacyReading;
@@ -397,11 +498,20 @@ export default {
       if (this.legacyReading || this.clipSpelling || this.clipIpa) return this.clipSpelling;
       return readingText(this.recording.original_pronunciation);
     },
-    attestLabel() { return this.listenFeed ? '我们这也这么说' : '我这里也这么说'; },
-    publicClip() {
-      return this.hasAudio && this.recording.id && this.recording.visibility === true
-        && this.recording.status === 'published';
+    signal() {
+      const target = this.signalSurface && signalTarget(this.recording, this.signalEntryId);
+      return target && isCapabilityEnabled(CAPABILITIES.USAGE_ATTESTATION) ? target : null;
     },
+    publicClip() {
+      return /^[1-9]\d*$/u.test(this.recording.id)
+        && publicRecordingAvailable(this.recording, this.recording.id);
+    },
+    clipDuration() {
+      const seconds = this.measuredDuration || Number(this.recording.duration_ms) / 1000;
+      return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+    },
+    formattedIpa() { return formatIpa(this.clipIpa); },
+    ipaSymbols() { return this.formattedIpa.slice(1, -1); },
     // A link to a headword does not specify which of its variants was spoken.
     boundVariant() {
       const { recording, primaryLink } = this;
@@ -426,6 +536,8 @@ export default {
       } : this.boundVariant;
       const alternative = alternateSpelling(writing, variant);
       return alternative?.text || readingText(clip?.pinyin)
+        || readingText(clip?.plan_romanization) || readingText(clip?.base_romanization)
+        || readingText(clip?.romanization)
         || readingText(this.boundVariant?.plan_romanization)
         || readingText(this.boundVariant?.surface_romanization)
         || readingText(this.boundVariant?.base_romanization);
@@ -453,13 +565,18 @@ export default {
       return `${label}真人录音 · ${this.title || this.typeText} · ${this.dialectText}`;
     },
     playbackMessage() {
-      if (!this.hasAudio || (this.listenFeed && !this.publicClip)) return '暂无可播放的录音';
-      return this.playbackFailed ? '录音暂时无法播放' : '';
+      if (this.playbackFailed) return '录音暂时无法播放';
+      const unavailable = !this.publicClip || this.clipAvailable === false;
+      if (!this.hasAudio || (this.listenFeed && unavailable)) {
+        return '暂无可播放的录音';
+      }
+      return '';
     },
   },
   watch: {
     recording(next, previous) {
       if (next?.id !== previous?.id) this.moreOpen = false;
+      this.measuredDuration = 0;
       this.stopPlayback();
       this.playbackFailed = false;
     },
@@ -492,13 +609,25 @@ export default {
       this.playing = true;
       this.playbackFailed = false;
     },
-    confirmLocal() {
-      if (!this.attested && this.community && this.entry) {
-        this.$emit('attest', { entryId: this.entry.id, dialectId: this.recording.usage_dialect?.id });
+    copyIpa() { setClipboard(this.clipIpa); },
+    stopClip() {
+      this.playing = false;
+      this.position = 0;
+    },
+    seekClip(seconds) {
+      // An idle selection is passed as the next audio context's start time.
+      if (!this.playing || this.$refs.inline?.seek(seconds)) this.position = seconds;
+    },
+    displayProgress({ currentTime, duration }) {
+      if (!this.playing) return;
+      if (Number.isFinite(duration) && duration > 0) this.measuredDuration = duration;
+      if (Number.isFinite(currentTime)) {
+        this.position = Math.min(Math.max(0, currentTime), this.clipDuration);
       }
     },
     stopPlayback() {
       this.$refs.inline?.stopPlayback?.();
+      this.stopClip();
       const handle = this.playbackHandle;
       this.resetPlayback();
       if (handle) stopManagedAudio(handle);
@@ -587,9 +716,6 @@ export default {
   margin-bottom: var(--space-2);
 }
 .recording-card__headline .recording-card__title { margin: 0; min-width: 0; }
-.recording-card--listen .recording-card__meta { justify-content: flex-start; }
-.recording-card--listen .recording-card__community { margin-top: var(--space-2); }
-.recording-card--listen .recording-card__headline { color: var(--on-immersive-color); }
 .recording-card__texture {
   position: absolute;
   z-index: -1;
@@ -797,27 +923,89 @@ export default {
   margin: 0;
 }
 .recording-card--listen {
-  padding: 13px 15px 6px;
+  min-width: 0;
+  padding: 15px 15px 6px;
+  --ruby-text-color: var(--on-immersive-color);
+  --ruby-muted-color: var(--on-immersive-muted-color);
+  --ruby-writing-size: clamp(30px, calc(var(--font-size-xl) * 1.75), 36px);
+  --ruby-syllable-size: var(--font-size-base);
+  --voice-foreground: var(--immersive-bg-color);
+  --voice-background: var(--immersive-accent-color);
+  --voice-diameter: 36px;
 }
 .recording-card--listen .recording-card__headline {
-  gap: 10px;
-  margin-bottom: 5px;
+  color: var(--on-immersive-color);
+  gap: var(--space-2);
+  margin-bottom: 11px;
 }
 .recording-card--listen .recording-card__title {
-  font: 800 calc(var(--font-size-xl) + 8px)/1.25 'Box Rare Han', STSong, SimSun, serif;
+  max-width: 100%;
+  font-size: var(--font-size-base);
+  font-weight: 400;
 }
-.recording-card--listen :deep(.phonetic--human) {
-  min-height: 38px;
-  padding-inline: 13px;
-  background: var(--immersive-accent-color);
-  border-color: transparent;
-  color: var(--immersive-bg-color);
-  font-weight: 700;
+.recording-card--listen .recording-card__meta {
+  justify-content: flex-start;
+  gap: 2px 7px;
+  font-size: var(--font-size-xs);
+  color: var(--on-immersive-muted-color);
+  overflow-wrap: anywhere;
 }
-.recording-card--listen :deep(.phonetic__ipa),
-.recording-card--listen :deep(.phonetic__wave),
-.recording-card--listen :deep(.phonetic__icon) { color: var(--immersive-bg-color); }
-.recording-card--listen .recording-card__credit { cursor: pointer; }
+.recording-card--listen .recording-card__type::before,
+.recording-card--listen .recording-card__credit::before,
+.recording-card__rights::before {
+  content: '·';
+  margin-inline-end: 7px;
+}
+.recording-card--listen .recording-card__credit { cursor: pointer; margin-left: 0; }
+.recording-card__rights {
+  color: var(--on-immersive-muted-color);
+  font-size: var(--font-size-xs);
+}
+.recording-card__console {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--immersive-surface-strong-color, var(--surface-subtle-color));
+  cursor: default;
+}
+.recording-card__transport {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 0 auto;
+}
+.recording-card__console--hidden { display: none; }
+.recording-card__console .recording-card__playback-message {
+  margin: 0;
+  color: var(--on-immersive-muted-color);
+  font-size: var(--font-size-sm);
+}
+.recording-card__ipa {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 42%;
+  margin-left: auto;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-color);
+  color: var(--text-secondary-color);
+  font: var(--font-size-xs)/1.5 var(--font-mono, ui-monospace, monospace);
+  white-space: nowrap;
+  cursor: copy;
+}
+.recording-card__ipa-body {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.recording-card__ipa:focus-visible { outline: 2px solid var(--immersive-accent-color); }
 .recording-card--listen .recording-card__gloss {
   margin-top: 4px;
   display: -webkit-box;
@@ -841,8 +1029,6 @@ export default {
   cursor: pointer;
   color: var(--on-immersive-color);
 }
-.listen-link--attest { color: var(--immersive-accent-color); }
-.listen-link[aria-disabled=true] { color: var(--on-immersive-muted-color); cursor: default; }
 .listen-link:focus-visible, .recording-card__credit:focus-visible {
   outline: 2px solid var(--immersive-accent-color);
 }

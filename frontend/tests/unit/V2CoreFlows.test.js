@@ -68,9 +68,13 @@ const { uploadFile } = await import('@/services/file');
 const { notifySuccess } = await import('@/services/feedback');
 const { goRecordingDetail } = await import('@/services/navigation');
 const { trackProductEvent } = await import('@/services/productAnalytics');
+const { default: request } = await import('@/utils/request');
+const {
+  observeSignal, readSignal, releaseSignal, writeSignal,
+} = await import('@/services/usageSignals');
 const RecordingFeed = (await import('@/components/home/RecordingFeed.vue')).default;
 const RecordingCreate = (await import('@/pages/recordings/create.vue')).default;
-const EntryDetails = (await import('@/pages/entries/details.vue')).default;
+const EntryDetails = (await import('@/components/details/EntryDetailBody.vue')).default;
 
 function context(Component, extra = {}) {
   return {
@@ -238,16 +242,25 @@ describe('entry detail flow', () => {
     expect(page.recordings).toHaveLength(2);
   });
 
-  it('reports a successful usage attestation without copying the dialect id', async () => {
-    entryRecording.createUsageAttestation.mockResolvedValue({ id: 9 });
-    const page = context(EntryDetails, {
-      id: 7,
-      entry: { attestation_count: 0 },
+  it('reports a recording signal without changing the entry or exposing a dialect id', async () => {
+    globalThis.uni = { getStorageSync: vi.fn(() => 1) };
+    vi.spyOn(request, 'get').mockResolvedValue({
+      results: [{
+        entry_id: 7, recording_id: 9, mine: null, public_count: 0,
+      }],
+      primary_dialect: { id: 11 },
     });
+    vi.spyOn(request, 'post').mockResolvedValue({
+      entry_id: 7, recording_id: 9, mine: { dialect_id: 11, kind: 'same_word_and_sound' },
+    });
+    const handle = observeSignal({ entryId: 7, recordingId: 9 });
+    await readSignal(handle);
+    await writeSignal(handle, 'same_word_and_sound', 'entry_detail');
+    releaseSignal(handle);
+    request.get.mockRestore();
+    request.post.mockRestore();
 
-    await page.attest({ dialectId: 11 });
-
-    expect(entryRecording.createUsageAttestation).toHaveBeenCalledWith(7, 11);
+    expect(entryRecording.createUsageAttestation).not.toHaveBeenCalled();
     expect(trackProductEvent).toHaveBeenCalledWith('evidence_submit', {
       surface: 'entry_detail',
       result: 'success',

@@ -220,6 +220,49 @@ class AtlasTests(TestCase):
             400,
         )
 
+    def test_feedback_only_decorates_a_known_silent_accent_with_the_matching_entry(
+        self,
+    ):
+        from guantou.models import UsageSignal, UsageSignalGroup
+        from user.models import UserInfo
+
+        entry, sense = self.entry(self.city)
+        unrelated, other_sense = self.entry(self.city, writing="另一词形")
+        clip = self.audio(entry, sense, dialect=self.xianyou)
+        self.audio(unrelated, other_sense, dialect=self.city)
+        link = RecordingEntryLink.objects.get(recording=clip)
+
+        def markers():
+            return {
+                row["id"]: row.get("community_entry_ids", [])
+                for row in self.result()["points"]
+            }
+
+        original = markers()
+        group = UsageSignalGroup.objects.create(entry=entry, area=self.city)
+        for i in range(3):
+            self.assertEqual(markers(), original)
+            user = User.objects.create_user(username=f"map-voter-{i}")
+            UserInfo.objects.update_or_create(
+                user=user, defaults={"primary_dialect": self.city}
+            )
+            UsageSignal.objects.create(
+                link=link,
+                group=group,
+                user=user,
+                dialect=self.city,
+                kind=UsageSignal.Kind.SAME,
+            )
+        self.assertEqual(markers(), {**original, self.place.pk: [entry.pk]})
+        self.assertFalse(
+            any(
+                "community_entry_ids" in row
+                for row in self.result(layer="recording")["points"]
+            )
+        )
+        self.audio(entry, sense, dialect=self.city)
+        self.assertEqual(markers(), original)
+
     def test_exact_mapping_deduplicates_entries_without_guessing_a_root_default(self):
         placed, _ = self.entry(self.putian)
         broad, _ = self.entry(self.root)

@@ -4,55 +4,6 @@
     class="dialect-map"
   >
     <view
-      v-if="!preview || administrativeAvailable"
-      class="dialect-map__controls"
-      role="group"
-      aria-label="地图缩放与图层"
-    >
-      <BaseButton
-        toolbar
-        icon="zoom-in"
-        title="放大地图"
-        aria-label="放大地图"
-        variant="ghost"
-        size="small"
-        :disabled="level >= levels.length - 1"
-        @click="zoomTo(level + 1)"
-      />
-      <BaseButton
-        toolbar
-        icon="zoom-out"
-        title="缩小地图"
-        aria-label="缩小地图"
-        variant="ghost"
-        size="small"
-        :disabled="level === 0"
-        @click="zoomTo(level - 1)"
-      />
-      <BaseButton
-        toolbar
-        icon="fullscreen"
-        title="恢复全图"
-        aria-label="恢复全图"
-        variant="ghost"
-        size="small"
-        :disabled="level === 0"
-        @click="zoomTo(0)"
-      />
-      <BaseButton
-        v-if="administrativeAvailable"
-        toolbar
-        icon="location"
-        data-testid="atlas-administrative-toggle"
-        title="显示或隐藏行政区界线和地名"
-        aria-label="行政区界线和地名"
-        :aria-pressed="String(showAdministrative)"
-        :variant="showAdministrative ? 'primary' : 'ghost'"
-        size="small"
-        @click="toggleAdministrative"
-      />
-    </view>
-    <view
       v-if="basemapMessage"
       class="dialect-map__basemap-status"
       :class="{ 'dialect-map__basemap-status--failed': imageFailed }"
@@ -61,172 +12,207 @@
     >
       <text>{{ basemapMessage }}</text>
       <BaseButton
-        v-if="imageFailed && retryAvailable"
+        v-if="imageFailed && imageAvailable"
         text="重试底图"
         variant="ghost"
         size="small"
         @click="retryBasemap"
       />
     </view>
-    <text
-      v-if="hasClusters"
-      class="dialect-map__hint"
-    >
-      数字表示此处有多个地点，点数字展开。
-    </text>
-    <scroll-view
-      class="dialect-map__viewport"
-      :style="{ height: height + 'px' }"
-      :scroll-x="level > 0"
-      :scroll-y="level > 0"
-      :scroll-top="panTop"
-      :scroll-left="panLeft"
-      aria-label="点位地图"
-      @scroll="trackScroll"
-    >
+    <view class="dialect-map__frame">
       <view
-        class="dialect-map__canvas"
-        :class="{ 'dialect-map__canvas--recording': layer === 'recording' }"
-        :style="canvasStyle"
+        ref="viewport"
+        class="dialect-map__viewport"
+        :style="{ aspectRatio: aspect }"
+        :class="{
+          'dialect-map__viewport--dragging': camera.isDragging,
+          'dialect-map__viewport--animated': animated,
+        }"
+        tabindex="0"
+        role="group"
+        aria-label="点位地图，方向键平移，加减键缩放，Home 恢复全图"
+        @touchstart="startTouch"
+        @touchmove.stop.prevent="moveTouch"
+        @touchend="finishTouch"
+        @touchcancel="cancelGesture"
       >
-        <image
-          v-if="imageSource"
-          :key="imageKey"
-          :data-image-key="imageKey"
-          class="dialect-map__image"
-          :src="imageSource"
-          mode="scaleToFill"
-          aria-hidden="true"
-          @load="readAspect"
-          @error="failBasemap"
-        />
-        <image
-          v-if="administrativeImage"
-          :key="administrativeImage"
-          class="dialect-map__image dialect-map__administrative"
-          :src="administrativeImage"
-          mode="scaleToFill"
-          aria-hidden="true"
-          @error="boundaryFailed = true"
-        />
-        <text
-          v-for="label in administrativeLabels"
-          :key="label.id"
-          class="dialect-map__administrative-label"
-          :class="'dialect-map__administrative-label--' + label.tier"
-          :style="markerStyle(label)"
-          aria-hidden="true"
-        >
-          {{ label.name }}
-        </text>
         <view
-          v-for="marker in markers"
-          :key="markerKey(marker)"
-          class="dialect-map__spot"
-          :class="{
-            'dialect-map__spot--selected': containsSelected(marker),
-            'dialect-map__spot--highlighted': containsHighlighted(marker),
-          }"
-          :style="markerStyle(marker)"
+          class="dialect-map__stage"
+          :style="stageStyle"
         >
-          <template v-if="marker.number">
+          <image
+            v-if="imageAvailable && !imageFailed"
+            :key="imageKey"
+            :data-image-key="imageKey"
+            class="dialect-map__image"
+            :src="background"
+            mode="aspectFit"
+            aria-hidden="true"
+            @load="readAspect"
+            @error="failBasemap"
+          />
+          <image
+            v-if="administrativeImage"
+            :key="administrativeImage"
+            class="dialect-map__image dialect-map__administrative"
+            :src="administrativeImage"
+            mode="aspectFit"
+            aria-hidden="true"
+            @error="boundaryFailed = true"
+          />
+          <text
+            v-for="label in administrativeLabels"
+            :key="label.id"
+            class="dialect-map__administrative-label"
+            :class="'dialect-map__administrative-label--' + label.tier"
+            :style="position(label, true)"
+            aria-hidden="true"
+          >
+            {{ label.name }}
+          </text>
+          <view
+            v-for="marker in markers"
+            :key="marker.key"
+            class="dialect-map__spot"
+            :class="{
+              'dialect-map__spot--selected': contains(marker, selectedId),
+              'dialect-map__spot--playing': contains(marker, activeId),
+              'dialect-map__spot--highlighted': highlighted(marker),
+              'dialect-map__spot--community': marker.communityHint && marker.points.length === 1,
+            }"
+            :style="position(marker)"
+          >
             <view
-              v-if="marker.line"
-              class="dialect-map__leader"
-              :style="marker.line"
+              class="dialect-map__anchor"
+              :style="{ backgroundColor: marker.preview?.color }"
               aria-hidden="true"
             />
             <view
-              class="dialect-map__number dialect-map__callout"
-              :class="{ 'dialect-map__number--active': containsSelected(marker)
-                || marker.preview?.pointId === activeId }"
-              :style="marker.offset"
-              role="button"
-              tabindex="0"
-              :aria-label="markerLabel(marker)"
-              :aria-pressed="String(containsSelected(marker))"
-              @click="selectMarker(marker)"
-              @keydown.enter.space.prevent="selectMarker(marker)"
-            >
-              {{ marker.number }}
-            </view>
-          </template>
-          <view
-            v-else-if="marker.preview"
-            class="dialect-map__bubble"
-            :class="{ 'dialect-map__bubble--playing': marker.preview.pointId === activeId }"
-            @click="selectMarker(marker)"
-          >
-            <view
-              class="dialect-map__town"
-              role="button"
-              tabindex="0"
-              :aria-label="markerLabel(marker)"
-              @keydown.enter.space.stop.prevent="selectMarker(marker)"
+              class="dialect-map__bubble"
+              :style="bubbleStyle(marker)"
             >
               <view
-                class="dialect-map__dot"
-                :style="{ backgroundColor: marker.preview.color }"
-              />
-              <text class="dialect-map__short">
-                {{ marker.preview.location }}
-              </text>
-            </view>
-            <view class="dialect-map__pronunciation">
-              <text class="dialect-map__short">
-                {{ marker.preview.writing }}
-              </text>
+                class="dialect-map__reading"
+                role="button"
+                tabindex="0"
+                :aria-label="markerLabel(marker)"
+                :title="communityTitle(marker)"
+                :aria-pressed="String(contains(marker, selectedId))"
+                @click.stop="selectMarker(marker)"
+              >
+                <view class="dialect-map__word">
+                  <view
+                    class="dialect-map__dot"
+                    :style="{ backgroundColor: marker.preview?.color }"
+                  />
+                  <text class="dialect-map__short">
+                    {{ marker.title }}
+                  </text>
+                  <text
+                    v-if="marker.points.length > 1 && !marker.packed"
+                    class="dialect-map__count"
+                    :class="{ 'dialect-map__count--community': marker.communityHint }"
+                  >
+                    +{{ marker.points.length - 1 }}点
+                  </text>
+                </view>
+                <text
+                  v-if="marker.packed"
+                  class="dialect-map__count"
+                  :class="{ 'dialect-map__count--community': marker.communityHint }"
+                >
+                  +{{ marker.points.length - 1 }}点
+                </text>
+                <text
+                  v-else-if="marker.caption"
+                  class="dialect-map__short dialect-map__town"
+                >
+                  {{ marker.caption }}
+                </text>
+              </view>
               <InlinePhonetic
-                v-if="marker.preview.recordingId"
+                v-if="marker.preview?.recordingId"
                 :key="marker.preview.uid"
-                compact
+                icon-only
                 :uid="marker.preview.uid"
-                :label="marker.preview.location + ' ' + marker.preview.writing"
+                :label="audioLabel(marker)"
                 :recording-id="marker.preview.recordingId"
-                :romanization="marker.preview.pinyin || (marker.preview.planned
-                  ? '本调待核' : marker.preview.ipa)"
                 size="sm"
               />
-              <text
-                v-else-if="marker.preview.pinyin || marker.preview.ipa"
-                class="dialect-map__short"
-              >
-                {{ marker.preview.pinyin || (marker.preview.planned
-                  ? '本调待核' : marker.preview.ipa) }}
-              </text>
             </view>
           </view>
-          <BaseButton
-            v-else
-            class="dialect-map__marker"
-            :aria-label="markerLabel(marker)"
-            :aria-pressed="marker.points.length === 1
-              ? String(containsSelected(marker)) : undefined"
-            :aria-expanded="marker.points.length > 1 ? String(clusterOpen(marker)) : undefined"
-            variant="ghost"
-            shape="circle"
-            size="small"
-            @click="selectMarker(marker)"
-          >
-            <text
-              class="dialect-map__pin"
-              :class="{ 'dialect-map__pin--cluster': marker.points.length > 1 }"
-              aria-hidden="true"
-            >
-              {{ marker.points.length > 1 ? marker.points.length : '•' }}
-            </text>
-          </BaseButton>
-          <text
-            v-if="marker.label && !marker.preview"
-            class="dialect-map__pin-label"
-            :style="labelStyle(marker.label)"
-            aria-hidden="true"
-          >
-            {{ marker.label.text }}
-          </text>
         </view>
       </view>
-    </scroll-view>
+      <view
+        class="dialect-map__toolbar"
+        :class="{ 'dialect-map__toolbar--narrow': width < 345 }"
+      >
+        <view class="dialect-map__tour">
+          <slot name="tour" />
+        </view>
+        <view
+          class="dialect-map__controls"
+          role="group"
+          aria-label="地图缩放与图层"
+        >
+          <BaseButton
+            toolbar
+            icon="zoom-in"
+            title="放大地图"
+            aria-label="放大地图"
+            variant="ghost"
+            size="small"
+            :disabled="camera.scale >= maxScale"
+            @click="zoomBy(1.35)"
+          />
+          <BaseButton
+            toolbar
+            icon="zoom-out"
+            title="缩小地图"
+            aria-label="缩小地图"
+            variant="ghost"
+            size="small"
+            :disabled="camera.scale <= 1"
+            @click="zoomBy(1 / 1.35)"
+          />
+          <text class="dialect-map__scale">
+            {{ camera.scale.toFixed(1) }}×
+          </text>
+          <BaseButton
+            toolbar
+            icon="fullscreen"
+            title="恢复全图"
+            aria-label="恢复全图"
+            variant="ghost"
+            size="small"
+            @click="resetCamera"
+          />
+          <BaseButton
+            v-if="administrativeAvailable"
+            toolbar
+            icon="location"
+            data-testid="atlas-administrative-toggle"
+            title="显示或隐藏行政区界线和地名"
+            aria-label="行政区界线和地名"
+            :aria-pressed="String(showAdministrative)"
+            :variant="showAdministrative ? 'primary' : 'ghost'"
+            size="small"
+            @click="toggleAdministrative"
+          />
+        </view>
+      </view>
+    </view>
+    <view
+      v-if="communityLegend"
+      class="dialect-map__legend"
+      role="note"
+    >
+      <view
+        class="dialect-map__dot"
+        aria-hidden="true"
+      />
+      <text>{{ communityLegend }}</text>
+    </view>
     <view
       v-if="attribution"
       class="dialect-map__attribution"
@@ -257,58 +243,20 @@
       <!-- #endif -->
     </view>
     <view
-      v-if="numbered"
-      class="dialect-map__legend"
-      aria-label="地点与当地写法"
-    >
-      <view
-        v-for="marker in markers"
-        :key="markerKey(marker)"
-        class="dialect-map__legend-row"
-        :class="{ 'dialect-map__legend-row--active': containsSelected(marker)
-          || marker.preview?.pointId === activeId }"
-        role="button"
-        tabindex="0"
-        :aria-label="markerLabel(marker)"
-        :aria-pressed="String(containsSelected(marker))"
-        @click="selectMarker(marker)"
-        @keydown.enter.space.prevent="selectMarker(marker)"
-      >
-        <text
-          class="dialect-map__number"
-          :style="{ borderColor: marker.preview?.color }"
-        >
-          {{ marker.number }}
-        </text>
-        <view class="dialect-map__legend-label">
-          <text>{{ marker.place }}</text>
-          <text
-            v-if="!oneSharedForm"
-            class="dialect-map__forms"
-          >
-            {{ marker.forms }}
-          </text>
-        </view>
-      </view>
-    </view>
-    <view
       v-if="overlap.length > 1"
       class="dialect-map__overlap"
+      role="group"
+      aria-label="相邻地点"
     >
-      <text class="dialect-map__overlap-title">
-        此处有 {{ overlap.length }} 个地点
-      </text>
-      <view class="dialect-map__controls">
-        <BaseButton
-          v-for="point in overlap"
-          :key="pointKey(point)"
-          :text="placeLabel(point)"
-          :aria-label="placeLabel(point, true)"
-          :variant="pointKey(point) === selectedId ? 'primary' : 'ghost'"
-          size="small"
-          @click="$emit('select', point)"
-        />
-      </view>
+      <BaseButton
+        v-for="point in overlap"
+        :key="pointKey(point)"
+        :text="placeLabel(point)"
+        :aria-label="placeLabel(point, true)"
+        :variant="pointKey(point) === selectedId ? 'primary' : 'ghost'"
+        size="small"
+        @click="$emit('select', point)"
+      />
     </view>
   </view>
 </template>
@@ -318,109 +266,40 @@ import BaseButton from '@/components/BaseButton.vue';
 import { resolveTheme } from '@/services/theme';
 import { setClipboard } from '@/utils/clipboard';
 import {
-  atlasPlaceLabel, atlasPointId, atlasPointTitle, clusterAtlasPoints, layoutAtlasLabels,
-  projectAtlasPoints, safeAtlasAttribution, validAtlasBounds,
+  atlasChoiceLabel, atlasPlaceLabel, atlasPointId, projectAtlasPoints, safeAtlasAttribution,
+  validAtlasBounds,
 } from '@/utils/dialectAtlas';
+import {
+  atlasFrame, DRAG_DISTANCE, focusCamera, MAX_SCALE, panCamera, resizeCamera,
+  touchAnchor, zoomCamera,
+} from '@/utils/atlasCamera';
+import { atlasMarkers, intersects } from '@/utils/atlasMarkers';
 import InlinePhonetic from './InlinePhonetic.vue';
 
-// Keep the map anchor at the projection. Only the numbered label moves, with
-// a leader back to its anchor if a neighbour would cover the label.
-function callouts(projected, previews, width, height) {
-  const occupied = [];
-  return projected.map(({ point, x, y }, index) => {
-    const preview = previews[atlasPointId(point)];
-    const px = width * x;
-    const py = height * y;
-    let best;
-    const consider = (left, top) => {
-      if (left < 16 || top < 16 || left > width - 16 || top > height - 16) return;
-      const distance = Math.hypot(left - px, top - py);
-      if (best && distance >= best.distance) return;
-      if (occupied.some((pos) => Math.hypot(pos.left - left, pos.top - top) < 33)) return;
-      best = { left, top, distance };
-    };
-    consider(px, py);
-    if (!best) {
-      for (let top = 18; top <= height - 16; top += 35) {
-        for (let left = 18; left <= width - 16; left += 35) consider(left, top);
-      }
-    }
-    const pos = best || { left: px, top: py, distance: 0 };
-    occupied.push(pos);
-    const dx = pos.left - px;
-    const dy = pos.top - py;
-    const forms = preview?.writings || [preview?.writing];
-    return {
-      x,
-      y,
-      points: [point],
-      preview,
-      number: index + 1,
-      place: preview?.accentTitle || point.name || preview?.location
-        || atlasPointTitle(point, 'dialect', true),
-      forms: [...new Set(forms.filter(Boolean))].join('、') || '写法待补',
-      offset: { left: `${dx}px`, top: `${dy}px`, borderColor: preview?.color },
-      line: pos.distance ? {
-        width: `${pos.distance}px`, transform: `rotate(${Math.atan2(dy, dx)}rad)`,
-      } : null,
-    };
-  });
-}
-
-function boxAt(x, y, width, height) {
-  return {
-    left: x - width / 2, right: x + width / 2, top: y - height / 2, bottom: y + height / 2,
-  };
-}
-
-function administrativeText(labels, extent, markers, width, height, level) {
-  const occupied = markers.flatMap((marker) => {
-    const x = marker.x * width;
-    const y = marker.y * height;
-    if (marker.number) {
-      return [
-        boxAt(x, y, 14, 14),
-        boxAt(x + parseFloat(marker.offset.left), y + parseFloat(marker.offset.top), 38, 38),
-      ];
-    }
-    if (marker.preview) return [boxAt(x, y, 146, 78)];
-    const pin = boxAt(x, y, 40, 40);
-    if (!marker.label) return [pin];
-    const { left, top, width: size } = marker.label;
-    return [pin, {
-      left: x + left, right: x + left + size, top: y + top, bottom: y + top + 24,
-    }];
-  });
+function administrativeText(labels, extent, markers, width, height, scale) {
+  const occupied = markers.map((marker) => marker.box);
   const priorities = {
     city: 0, district: 1, neighbor: 2, town: 3,
   };
-  const offsets = [
-    [0, 0], [0, -18], [0, 18], [-22, 0], [22, 0],
-    [-22, -18], [22, -18], [-22, 18], [22, 18], [0, -32], [0, 32],
-  ];
-  const fits = (box) => box.left >= 1 && box.top >= 1
-    && box.right <= width - 1 && box.bottom <= height - 1;
-  const intersects = (a, b) => a.left < b.right && a.right > b.left
-    && a.top < b.bottom && a.bottom > b.top;
   return projectAtlasPoints(labels, extent)
-    .filter(({ point }) => point.name && (point.level < 8 || level >= 2))
+    .filter(({ point }) => point.name && (point.level < 8 || scale >= 2))
     .sort((a, b) => priorities[a.point.tier] - priorities[b.point.tier])
     .flatMap(({ point, x, y }) => {
-      const size = Array.from(point.name).length * 13 + 8;
-      const cx = Math.max(size / 2 + 1, Math.min(width - size / 2 - 1, x * width));
-      const cy = Math.max(10, Math.min(height - 10, y * height));
-      const candidates = offsets.map(([dx, dy]) => boxAt(cx + dx, cy + dy, size, 18));
-      const available = candidates.find((box) => (
-        fits(box) && !occupied.some((other) => intersects(box, other))
-      ));
-      if (!available) return [];
-      occupied.push(available);
-      return [{
-        ...point,
-        x: (available.left + size / 2) / width,
-        y: (available.top + 9) / height,
-      }];
+      const half = (Array.from(point.name).length * 13 + 8) / 2;
+      const cx = x * width;
+      const cy = y * height;
+      const box = {
+        left: cx - half, right: cx + half, top: cy - 9, bottom: cy + 9,
+      };
+      if (box.left < 0 || box.top < 0 || box.right > width || box.bottom > height
+        || occupied.some((other) => intersects(box, other))) return [];
+      occupied.push(box);
+      return [{ ...point, x, y }];
     });
+}
+
+function layerAspect(layer) {
+  return layer?.width > 0 && layer?.height > 0 ? layer.width / layer.height : 0;
 }
 
 export default {
@@ -441,7 +320,7 @@ export default {
     markerLabels: { type: Object, default: () => ({}) },
     preview: Boolean,
   },
-  emits: ['select', 'legend-visible', 'update:administrativeVisible'],
+  emits: ['select', 'update:administrativeVisible'],
   data() {
     return {
       theme: resolveTheme(),
@@ -450,80 +329,51 @@ export default {
       imageAttempt: 0,
       administrativeOn: true,
       boundaryFailed: false,
-      levels: [1, 1.6, 2.5, 4],
-      level: 0,
       width: 320,
+      height: 340,
       imageAspect: 0,
-      panTop: 0,
-      panLeft: 0,
-      scrollTop: 0,
-      scrollLeft: 0,
+      camera: {
+        scale: 1, tx: 0, ty: 0, isDragging: false,
+      },
+      animated: false,
+      maxScale: MAX_SCALE,
       overlap: [],
     };
   },
   computed: {
-    scale() { return this.levels[this.level]; },
     extent() { return validAtlasBounds(this.bounds); },
-    height() {
+    aspect() {
       const { extent } = this;
       const boundsAspect = extent && (extent.east - extent.west) / (extent.north - extent.south);
-      const dimensions = this.administrative;
-      const layerAspect = dimensions?.height ? dimensions.width / dimensions.height : 0;
-      return Math.round(this.width / (this.imageAspect || layerAspect || boundsAspect || 1.2));
+      return this.imageAspect || layerAspect(this.basemap)
+        || layerAspect(this.administrative) || boundsAspect || 1.2;
     },
+    frame() { return atlasFrame(this.width, this.height, this.aspect); },
     projected() { return projectAtlasPoints(this.points, this.bounds); },
-    withWords() { return !!this.previews && Object.keys(this.previews).length > 0; },
-    wordPoints() {
-      if (!this.withWords) return [];
-      const places = new Map();
-      this.projected.forEach((position) => {
-        const id = atlasPointId(position.point);
-        if (this.highlightedIds.length && !this.previews[id]) return;
-        if (!places.has(id)) places.set(id, position);
-      });
-      return [...places.values()];
-    },
-    oneSharedForm() {
-      return this.numbered && this.markers.length > 1
-        && this.markers.every((marker) => marker.forms === this.markers[0].forms)
-        && (this.markers[0].preview?.writings || []).length === 1;
-    },
-    numbered() {
-      if (!this.withWords) return false;
-      const width = this.width * this.scale;
-      const height = this.height * this.scale;
-      return this.wordPoints.some(({ x, y }, index, all) => (
-        Math.min(x, 1 - x) * width < 71 || Math.min(y, 1 - y) * height < 37
-        || all.some((other, i) => i < index && Math.abs(other.x - x) * width < 144
-          && Math.abs(other.y - y) * height < 76)
-      ));
-    },
     markers() {
-      const width = this.width * this.scale;
-      const height = this.height * this.scale;
-      if (this.numbered) return callouts(this.wordPoints, this.previews, width, height);
-      if (this.withWords) {
-        return this.wordPoints.map(({ point, x, y }) => ({
-          x, y, points: [point], preview: this.previews[atlasPointId(point)],
-        }));
-      }
-      const markers = clusterAtlasPoints(this.projected, width, height);
-      const labels = layoutAtlasLabels(
-        markers,
-        width,
-        height,
-        this.selectedId,
-        (point) => this.markerLabels[atlasPointId(point)]
-          || atlasPointTitle(point, this.layer, true),
-      );
-      return markers.map((marker) => ({
-        ...marker,
-        label: marker.points.length === 1 ? labels.get(atlasPointId(marker.points[0])) : null,
-      }));
+      return atlasMarkers(this.projected, {
+        previews: this.previews,
+        activeId: this.activeId,
+        selectedId: this.selectedId,
+        viewportHeight: this.height,
+        markerLabels: this.markerLabels,
+        highlightedIds: this.highlightedIds,
+        layer: this.layer,
+        width: this.frame.stageWidth * this.camera.scale,
+        height: this.frame.stageHeight * this.camera.scale,
+        scale: this.camera.scale,
+      });
     },
-    hasClusters() { return this.markers.some(({ points }) => points.length > 1); },
-    canvasStyle() {
-      return { width: `${this.scale * 100}%`, height: `${this.height * this.scale}px` };
+    visible() { return this.markers.length > 0; },
+    communityLegend() { return this.markers.find((item) => item.communityHint)?.communityHint; },
+    stageStyle() {
+      const { tx, ty, scale } = this.camera;
+      return {
+        width: `${this.frame.stageWidth}px`,
+        height: `${this.frame.stageHeight}px`,
+        aspectRatio: this.aspect,
+        transform: `translate3d(${tx}px, ${ty}px, 0) scale(${scale})`,
+      };
     },
     background() {
       return this.theme === 'dark' ? this.basemap?.dark || this.basemap?.light : this.basemap?.light;
@@ -545,64 +395,63 @@ export default {
         labels,
         this.extent,
         this.markers,
-        this.width * this.scale,
-        this.height * this.scale,
-        this.level,
+        this.frame.stageWidth * this.camera.scale,
+        this.frame.stageHeight * this.camera.scale,
+        this.camera.scale,
       );
     },
     imageKey() { return `${this.background || ''}:${this.imageAttempt}`; },
-    retryAvailable() { return Boolean(this.background && this.extent); },
-    imageSource() {
-      return this.extent && !this.imageFailed ? this.background : '';
-    },
+    imageAvailable() { return Boolean(this.background && this.extent); },
     basemapMessage() {
-      if (!this.background || !this.extent) return '底图暂不可用，地点点位仍可选择。';
-      if (this.imageFailed) return '底图加载失败，地点点位仍可选择；也可使用下方地点列表。';
+      if (!this.imageAvailable) return '底图暂不可用，地点点位仍可选择。';
+      if (this.imageFailed) return '底图加载失败，地点点位仍可选择。';
       return this.imageLoaded ? '' : '底图加载中，地点点位可先选择。';
     },
     safeAttributionUrl() { return safeAtlasAttribution(this.attributionUrl); },
   },
   watch: {
-    numbered: {
-      immediate: true,
-      handler(value) { this.$emit('legend-visible', value); },
+    layer() { this.resetCamera(); },
+    frame(next, previous) {
+      this.move(resizeCamera(this.camera, previous, next));
+      this.cancelGesture();
     },
-    layer() {
-      this.overlap = [];
-      this.zoomTo(0);
+    visible(value) {
+      if (value) this.$nextTick(this.connect);
+      else this.disconnect?.();
     },
-    activeId(id) {
-      if (!id || !this.level) return;
-      const marker = this.markers.find((item) => item.preview?.pointId === id);
-      if (marker) {
-        this.panLeft = Math.max(0, this.width * (marker.x * this.scale - 0.5));
-        this.panTop = Math.max(0, this.height * (marker.y * this.scale - 0.5));
-      }
-    },
+    activeId(id) { this.reveal(id); },
     selectedId(id) {
       if (!this.overlap.some((point) => atlasPointId(point) === id)) this.overlap = [];
+      this.reveal(id);
     },
-    markers(current) {
-      if (this.overlap.length && !current.some(this.clusterOpen)) this.overlap = [];
+    points(points) {
+      const ids = new Set(points.map(atlasPointId));
+      this.overlap = this.overlap.filter((point) => ids.has(atlasPointId(point)));
     },
     background() {
       this.imageFailed = false;
       this.imageLoaded = false;
+      this.imageAspect = 0;
     },
     boundarySource() { this.boundaryFailed = false; },
   },
   mounted() {
+    this.move(focusCamera(this.frame));
+    this.rect = { left: 0, top: 0 };
     uni.$on?.('theme-change', this.updateTheme);
-    this.measure();
     uni.onWindowResize?.(this.measure);
+    if (this.visible) this.connect();
   },
   beforeUnmount() {
+    this.disconnect?.();
     uni.$off?.('theme-change', this.updateTheme);
     uni.offWindowResize?.(this.measure);
   },
   methods: {
     pointKey: atlasPointId,
-    placeLabel(point, full = false) { return atlasPlaceLabel(point, this.layer, full); },
+    placeLabel(point, full = false) {
+      return atlasChoiceLabel(point, this.layer, full, this.previews?.[atlasPointId(point)]);
+    },
     copyAttribution() { setClipboard(this.safeAttributionUrl); },
     toggleAdministrative() {
       this.administrativeOn = !this.showAdministrative;
@@ -615,107 +464,237 @@ export default {
       return !eventKey || eventKey === this.imageKey;
     },
     failBasemap(event) {
-      if (this.currentImageEvent(event)) {
-        this.imageFailed = true;
-        this.imageLoaded = false;
-      }
+      if (!this.currentImageEvent(event)) return;
+      this.imageFailed = true;
+      this.imageLoaded = false;
     },
     retryBasemap() {
       this.imageFailed = false;
       this.imageLoaded = false;
       this.imageAttempt += 1;
     },
-    updateTheme(change) {
-      this.theme = change?.resolved || resolveTheme();
-    },
-    measure() {
-      const width = uni.getWindowInfo?.().windowWidth;
-      if (width) this.width = Math.max(240, Math.min(width - 56, 560));
-      uni.createSelectorQuery?.().in(this).select('.dialect-map__viewport')
-        .boundingClientRect((rect) => { if (rect?.width) this.width = rect.width; })
-        .exec();
-    },
+    updateTheme(change) { this.theme = change?.resolved || resolveTheme(); },
     readAspect(event) {
       if (!this.currentImageEvent(event)) return;
-      const { detail } = event;
-      if (detail?.width > 0 && detail?.height > 0) {
-        const previousHeight = this.height;
-        this.imageAspect = detail.width / detail.height;
-        this.imageLoaded = true;
-        this.$nextTick(() => {
-          if (this.level === 0) return;
-          const nextHeight = this.height;
-          const heightRange = Math.max(1, previousHeight * (this.scale - 1));
-          const nextHeightRange = Math.max(0, nextHeight * (this.scale - 1));
-          const widthRange = Math.max(1, this.width * (this.scale - 1));
-          const centerY = Math.max(0, Math.min(1, this.scrollTop / heightRange));
-          const centerX = Math.max(0, Math.min(1, this.scrollLeft / widthRange));
-          this.panTop = centerY * nextHeightRange;
-          this.panLeft = centerX * widthRange;
-        });
-      } else {
-        this.imageLoaded = true;
-      }
+      this.imageAspect = layerAspect(event.detail);
+      this.imageLoaded = true;
     },
-    markerKey(marker) {
-      return marker.points.map(atlasPointId).join(',');
+    communityTitle(marker) {
+      if (!marker.communityHint) return '';
+      return marker.points.length > 1 ? `含“${marker.communityHint}”的地点` : marker.communityHint;
     },
     markerLabel(marker) {
-      if (marker.points.length === 1) {
-        const pin = marker.points[0];
-        const writing = marker.forms || this.markerLabels[atlasPointId(pin)];
-        return [marker.number, writing, this.placeLabel(pin, true)].filter(Boolean).join(' · ');
-      }
       const names = marker.points.slice(0, 3)
-        .map((point) => this.placeLabel(point, true)).filter(Boolean).join('；');
-      return `${marker.points.length} 个地点 · ${names}`;
+        .map((point) => atlasPlaceLabel(point, this.layer, true));
+      const action = marker.packed ? '选择相邻地点，共' : '放大查看';
+      const hint = marker.points.length > 1 ? `${action}${marker.points.length}个地点` : '';
+      return [marker.title, this.communityTitle(marker), hint, ...names].filter(Boolean).join(' · ');
     },
-    markerStyle(marker) {
-      return { left: `${marker.x * 100}%`, top: `${marker.y * 100}%` };
+    audioLabel({ preview, title }) {
+      return [preview.accentTitle || preview.location, title, preview.pinyin || preview.ipa]
+        .filter(Boolean).join(' ');
     },
-    labelStyle({ left, top, width }) {
-      return { left: `${left}px`, top: `${top}px`, width: `${width}px` };
+    position({ x, y }, label = false) {
+      const offset = label ? ' translate(-50%, -50%)' : '';
+      return {
+        left: `${x * 100}%`,
+        top: `${y * 100}%`,
+        transform: `translate3d(0, 0, 0) scale(${1 / this.camera.scale})${offset}`,
+      };
     },
-    containsSelected(marker) {
-      return marker.points.some((point) => atlasPointId(point) === this.selectedId);
+    bubbleStyle(marker) {
+      return {
+        left: `${marker.dx}px`,
+        top: `${marker.dy}px`,
+        width: `${marker.size}px`,
+      };
     },
-    containsHighlighted(marker) {
-      if (!this.highlightedIds.length) return false;
-      const highlighted = new Set(this.highlightedIds.map(String));
-      return marker.points.some((point) => highlighted.has(atlasPointId(point)));
+    contains(marker, id) {
+      return !!id && marker.points.some((point) => atlasPointId(point) === id);
     },
-    clusterOpen(marker) {
-      const openKey = this.markerKey({ points: this.overlap });
-      return this.overlap.length > 1 && openKey === this.markerKey(marker);
+    highlighted(marker) {
+      return marker.points.some((point) => this.highlightedIds.includes(atlasPointId(point)));
     },
     selectMarker(marker) {
+      if (this.ignoreClickUntil > Date.now()) return;
       const { points } = marker;
-      this.overlap = points.length > 1 && !this.clusterOpen(marker) ? points : [];
-      if (points.length === 1) this.$emit('select', points[0]);
+      this.overlap = marker.packed ? points.slice() : [];
+      if (points.length > 1) {
+        const scale = Math.min(MAX_SCALE, Math.max(2.2, this.camera.scale * 1.6));
+        this.move(focusCamera(this.frame, marker, scale), true);
+      } else this.$emit('select', points[0]);
     },
-    trackScroll({ detail }) {
-      this.scrollTop = detail.scrollTop || 0;
-      this.scrollLeft = detail.scrollLeft || 0;
+    reveal(id) {
+      if (!id || this.camera.isDragging) return;
+      const marker = this.markers.find((item) => this.contains(item, id));
+      if (!marker) return;
+      const { scale, tx, ty } = this.camera;
+      const { box } = marker;
+      if (scale > 1 || box.left + tx < 0 || box.right + tx > this.width
+        || box.top + ty < 48 || box.bottom + ty > this.height) {
+        this.move(focusCamera(this.frame, marker, scale), true);
+      }
     },
-    zoomTo(level) {
-      const nextScale = this.levels[level];
-      if (!nextScale || this.level === level) return;
+    move(next, animate = false) {
+      this.animated = animate;
+      Object.assign(this.camera, next);
+    },
+    resetCamera() {
       this.overlap = [];
-      const selected = this.projected.find(({ point }) => atlasPointId(point) === this.selectedId);
-      const viewportCenter = (position, size) => (position / size + 0.5) / this.scale;
-      const centerX = selected?.x ?? viewportCenter(this.scrollLeft, this.width);
-      const centerY = selected?.y ?? viewportCenter(this.scrollTop, this.height);
-      this.level = level;
-      const offset = (center, size) => {
-        const limit = (nextScale - 1) * size;
-        return Math.max(0, Math.min((center * nextScale - 0.5) * size, limit));
+      this.move(focusCamera(this.frame), true);
+    },
+    zoomBy(factor) {
+      const center = { x: this.width / 2, y: this.height / 2 };
+      this.move(zoomCamera(this.camera, this.frame, this.camera.scale * factor, center), true);
+    },
+    keyboard(event) {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.target !== this.viewport) {
+        if (event.target.classList?.contains('dialect-map__reading')
+          && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault();
+          event.stopPropagation();
+          this.ignoreClickUntil = 0;
+          if (!event.repeat) event.target.click();
+        }
+        return;
+      }
+      const arrows = {
+        ArrowUp: [0, 40], ArrowDown: [0, -40], ArrowLeft: [40, 0], ArrowRight: [-40, 0],
       };
-      this.$nextTick(() => {
-        this.panLeft = offset(centerX, this.width);
-        this.panTop = offset(centerY, this.height);
-        this.scrollLeft = this.panLeft;
-        this.scrollTop = this.panTop;
-      });
+      const { scale, tx, ty } = this.camera;
+      if (arrows[event.key]) {
+        const [dx, dy] = arrows[event.key];
+        this.move(panCamera(this.frame, scale, tx + dx, ty + dy), true);
+      } else if (event.key === '+' || event.key === '=') this.zoomBy(1.35);
+      else if (event.key === '-') this.zoomBy(1 / 1.35);
+      else if (event.key === 'Home' || event.key === '0') this.resetCamera();
+      else return;
+      event.preventDefault();
+    },
+    measure(callback) {
+      const apply = (rect) => {
+        if (!rect?.width || !rect?.height) return;
+        this.rect = rect;
+        this.width = rect.width;
+        this.height = rect.height;
+        if (typeof callback === 'function') callback(rect);
+      };
+      // #ifdef H5
+      if (this.viewport) {
+        apply(this.viewport.getBoundingClientRect());
+        return;
+      }
+      // #endif
+      uni.createSelectorQuery?.().in(this).select('.dialect-map__viewport')
+        .boundingClientRect(apply)
+        .exec();
+    },
+    connect() {
+      // #ifdef H5
+      const element = this.$refs.viewport?.$el || this.$refs.viewport;
+      if (element?.addEventListener) {
+        this.disconnect?.();
+        this.viewport = element;
+        const resize = window.ResizeObserver && new window.ResizeObserver(this.measure);
+        resize?.observe(element);
+        // Native registration is needed for a cancellable wheel listener
+        // and to suppress synthetic clicks before they reach audio controls.
+        element.addEventListener('wheel', this.wheel, { passive: false });
+        element.addEventListener('pointerdown', this.pointerDown);
+        element.addEventListener('keydown', this.keyboard);
+        element.addEventListener('click', this.captureClick, true);
+        this.disconnect = () => {
+          resize?.disconnect();
+          this.cancelGesture();
+          element.removeEventListener('wheel', this.wheel);
+          element.removeEventListener('pointerdown', this.pointerDown);
+          element.removeEventListener('keydown', this.keyboard);
+          element.removeEventListener('click', this.captureClick, true);
+          this.viewport = null;
+        };
+      }
+      // #endif
+      this.measure();
+    },
+    wheel(event) {
+      event.preventDefault();
+      const rect = this.viewport.getBoundingClientRect();
+      const anchor = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      const unit = [1, 16, this.height][event.deltaMode] || 1;
+      const scale = this.camera.scale * Math.exp(-event.deltaY * unit * 0.0018);
+      this.move(zoomCamera(this.camera, this.frame, scale, anchor));
+    },
+    captureClick(event) {
+      if (this.ignoreClickUntil > Date.now()) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    },
+    pointerDown(event) {
+      if (event.pointerType === 'touch' || event.button !== 0 || this.gesture) return;
+      this.ignoreClickUntil = 0;
+      this.pointer = event.pointerId;
+      this.beginGesture({ x: event.clientX, y: event.clientY });
+      // #ifdef H5
+      window.addEventListener('pointermove', this.pointerMove);
+      window.addEventListener('pointerup', this.pointerUp);
+      window.addEventListener('pointercancel', this.pointerUp);
+      window.addEventListener('blur', this.cancelGesture);
+      // #endif
+    },
+    pointerMove(event) {
+      if (event.pointerId !== this.pointer) return;
+      this.drag({ x: event.clientX, y: event.clientY });
+    },
+    pointerUp(event) {
+      if (event.pointerId === this.pointer) this.cancelGesture();
+    },
+    startTouch(event) {
+      const { touches } = event;
+      if (!touches.length) return;
+      if (touches.length === 1) this.ignoreClickUntil = 0;
+      this.beginGesture(touchAnchor(touches, this.rect));
+      if (touches.length > 1) {
+        // Re-read the offset after the surrounding page or detail pane scrolled.
+        const { gesture } = this;
+        this.measure((rect) => {
+          if (this.gesture === gesture) this.gesture.anchor = touchAnchor(touches, rect);
+        });
+      }
+    },
+    moveTouch(event) {
+      if (event.touches.length) this.drag(touchAnchor(event.touches, this.rect));
+    },
+    finishTouch(event) {
+      if (event.touches.length) this.beginGesture(touchAnchor(event.touches, this.rect));
+      else this.cancelGesture();
+    },
+    beginGesture(anchor) {
+      this.gesture = { camera: { ...this.camera }, anchor };
+      if (anchor.distance) this.camera.isDragging = true;
+    },
+    drag(target) {
+      if (!this.gesture) return;
+      const { camera, anchor } = this.gesture;
+      if (!this.camera.isDragging
+        && Math.hypot(target.x - anchor.x, target.y - anchor.y) < DRAG_DISTANCE) return;
+      this.camera.isDragging = true;
+      const ratio = anchor.distance ? target.distance / anchor.distance : 1;
+      const scale = camera.scale * ratio;
+      this.move(zoomCamera(camera, this.frame, scale, anchor, target));
+    },
+    cancelGesture() {
+      if (this.camera.isDragging) this.ignoreClickUntil = Date.now() + 350;
+      this.camera.isDragging = false;
+      this.gesture = null;
+      this.pointer = null;
+      // #ifdef H5
+      window.removeEventListener('pointermove', this.pointerMove);
+      window.removeEventListener('pointerup', this.pointerUp);
+      window.removeEventListener('pointercancel', this.pointerUp);
+      window.removeEventListener('blur', this.cancelGesture);
+      // #endif
     },
   },
 };
@@ -724,58 +703,71 @@ export default {
 <style scoped>
 .dialect-map {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
   min-width: 0;
 }
-.dialect-map__controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-.dialect-map__controls :deep(.base-button) {
-  padding-inline: 10px;
-  margin: 0;
-  max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  height: auto;
-  min-height: 36px;
-}
-.dialect-map__basemap-status {
+.dialect-map__basemap-status, .dialect-map__attribution, .dialect-map__overlap {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-1);
-  min-width: 0;
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
   color: var(--text-secondary-color);
-  background: var(--surface-subtle-color);
   font-size: var(--font-size-xs);
   line-height: 1.5;
 }
 .dialect-map__basemap-status--failed {
   color: var(--text-color);
+  padding-inline-start: var(--space-2);
   border-inline-start: 3px solid var(--warning-color);
 }
-.dialect-map__basemap-status :deep(.base-button) {
-  min-height: 56rpx;
-  margin: 0;
-}
-.dialect-map__viewport {
-  width: 100%;
-  max-width: 560px;
-  margin-inline: auto;
-  overflow: hidden;
-  border: 1rpx solid var(--border-color);
+.dialect-map__basemap-status :deep(.base-button),
+.dialect-map__overlap :deep(.base-button) { min-height: 34px; margin: 0; }
+.dialect-map__frame {
+  position: relative;
+  isolation: isolate;
+  border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   background: var(--surface-subtle-color);
-  box-sizing: border-box;
+  overflow: hidden;
 }
-.dialect-map__canvas,
-.dialect-map__overlap {
+.dialect-map__viewport {
   position: relative;
+  width: 100%;
+  height: var(--atlas-map-height, clamp(340px, 46vh, 520px));
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+  overscroll-behavior: contain;
+  cursor: grab;
 }
+@supports (aspect-ratio: 1) {
+  .dialect-map__viewport {
+    height: auto;
+    min-height: 304px;
+    max-height: var(--atlas-map-height, clamp(340px, 46vh, 520px));
+  }
+}
+.dialect-map__viewport--dragging,
+.dialect-map__viewport--dragging .dialect-map__reading {
+  cursor: grabbing;
+}
+.dialect-map__viewport:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: -2px;
+}
+.dialect-map__stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.dialect-map__viewport--animated .dialect-map__stage,
+.dialect-map__viewport--animated .dialect-map__spot,
+.dialect-map__viewport--animated .dialect-map__administrative-label {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dialect-map__viewport--dragging .dialect-map__stage { transition: none; }
 .dialect-map__image {
   position: absolute;
   inset: 0;
@@ -785,7 +777,7 @@ export default {
 }
 .dialect-map__administrative-label {
   position: absolute;
-  transform: translate(-50%, -50%);
+  transform-origin: 0 0;
   pointer-events: none;
   white-space: nowrap;
   padding: 1px 4px;
@@ -794,37 +786,82 @@ export default {
   color: var(--text-color);
   font-size: 12px;
   line-height: 16px;
-  opacity: 0.92;
+  opacity: 0.9;
 }
 .dialect-map__administrative-label--city { font-weight: 700; }
 .dialect-map__administrative-label--town,
 .dialect-map__administrative-label--neighbor { font-size: 11px; }
-.dialect-map__spot,
-.dialect-map__marker,
-.dialect-map__pin-label {
+.dialect-map__spot {
   position: absolute;
+  transform-origin: 0 0;
+  backface-visibility: hidden;
+  width: 0;
+  height: 0;
 }
-.dialect-map__spot--selected {
-  z-index: 1;
+.dialect-map__spot--highlighted { z-index: 1; }
+.dialect-map__spot--selected { z-index: 2; }
+.dialect-map__spot--playing, .dialect-map__spot:focus-within { z-index: 3; }
+.dialect-map__anchor, .dialect-map__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--accent-color);
 }
-.dialect-map__spot--highlighted {
-  z-index: 1;
+.dialect-map__anchor {
+  position: absolute;
+  left: -3px;
+  top: -3px;
+  box-shadow: 0 0 0 1px var(--surface-color);
+  pointer-events: none;
+}
+.dialect-map__legend {
+  display: flex;
+  align-items: center;
+  padding: var(--space-1) var(--space-2);
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--text-color);
+}
+.dialect-map__legend .dialect-map__dot,
+.dialect-map__spot--community .dialect-map__dot,
+.dialect-map__count--community {
+  outline: 1px solid var(--accent-color);
+  outline-offset: 2px;
+}
+.dialect-map__spot--community .dialect-map__dot {
+  margin-inline: 3px;
+}
+.dialect-map__spot--community .dialect-map__anchor::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border: 1px solid var(--accent-color);
+  border-radius: 50%;
+  opacity: 0.65;
+  pointer-events: none;
+}
+@keyframes atlas-community-pulse {
+  from { transform: scale(1); opacity: 0.65; }
+  to { transform: scale(2); opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dialect-map__spot--community .dialect-map__anchor::after {
+    animation: atlas-community-pulse 2.2s ease-out 2;
+  }
 }
 .dialect-map__bubble {
-  cursor: pointer;
   position: absolute;
-  display: grid;
-  justify-items: center;
-  width: 140px;
-  max-height: 72px;
-  padding: 2px 4px;
+  display: flex;
+  align-items: center;
+  height: 46px;
+  padding-inline: 4px;
   box-sizing: border-box;
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
+  border-radius: 12px;
+  box-shadow: 0 2px 5px var(--veil-color);
   background: var(--surface-color);
   color: var(--text-color);
-  transform: translate(-50%, -50%);
-  font-size: var(--font-size-sm);
   line-height: 1.2;
 }
 .dialect-map__spot--selected .dialect-map__bubble,
@@ -832,192 +869,99 @@ export default {
   background: var(--accent-subtle-color);
   border-color: var(--accent-color);
 }
-.dialect-map__bubble--playing {
-  transform: translate(-50%, -50%) scale(1.04);
-  box-shadow: 0 0 0 2px var(--accent-color), 0 0 12px var(--accent-subtle-color);
-}
-.dialect-map__pronunciation, .dialect-map__town {
+.dialect-map__spot--playing .dialect-map__bubble,
+.dialect-map__bubble:focus-within { outline: 2px solid var(--accent-color); }
+.dialect-map__reading {
   display: flex;
-  min-width: 0;
-  max-width: 100%;
+  flex-direction: column;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  height: 100%;
+  cursor: pointer;
+}
+.dialect-map__word {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  font-size: 14px;
   font-weight: 700;
 }
-.dialect-map__town { min-height: 24px; color: var(--text-secondary-color); cursor: pointer; }
-.dialect-map__town:focus-visible { outline: 2px solid var(--accent-color); }
-.dialect-map__dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .dialect-map__short {
+  max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.dialect-map__pronunciation :deep(.phonetic) { min-width: 0; max-width: 94px; font-weight: 400; }
-.dialect-map__marker.base-button {
-  top: 0;
-  left: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  min-width: 44px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  box-shadow: none;
-  background: transparent;
-  transform: translate(-50%, -50%);
+.dialect-map__town {
+  color: var(--text-secondary-color);
+  font-size: 11px;
 }
-.dialect-map__pin {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 25px;
-  height: 25px;
-  border-radius: 50%;
-  box-shadow: 0 0 0 2px var(--surface-color);
-  background: var(--accent-color);
-  color: var(--on-accent-color);
-  font-weight: 750;
-  font-size: 18px;
-}
-.dialect-map__pin--cluster {
-  width: 35px;
-  height: 35px;
-  font-size: 14px;
-}
-.dialect-map__canvas--recording .dialect-map__pin {
-  background: var(--text-secondary-color);
-  color: var(--surface-color);
-}
-.dialect-map__spot--selected .dialect-map__pin {
-  box-shadow: 0 0 0 3px var(--surface-color), 0 0 0 5px var(--text-color);
-}
-.dialect-map__spot--highlighted .dialect-map__pin {
-  box-shadow: 0 0 0 3px var(--surface-color), 0 0 0 5px var(--accent-color);
-}
-.dialect-map__pin-label {
-  display: block;
-  height: 26px;
-  box-sizing: border-box;
-  padding: 0 6px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  background: var(--surface-color);
+.dialect-map__count {
+  flex: none;
+  padding: 2px 4px;
+  border-radius: 8px;
+  background: var(--accent-subtle-color);
   color: var(--text-color);
-  font-size: 13px;
-  font-weight: 650;
-  line-height: 24px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  text-align: center;
+  font-size: 11px;
+}
+.dialect-map__toolbar {
+  position: absolute;
+  inset: 7px 7px auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 4px;
   pointer-events: none;
 }
-.dialect-map__spot--selected .dialect-map__pin-label {
-  border-color: var(--accent-color);
-  background: var(--accent-subtle-color);
-}
-.dialect-map__hint {
-  color: var(--text-secondary-color);
-  font-size: var(--font-size-xs);
-  line-height: 1.45;
-}
-.dialect-map__attribution {
+.dialect-map__tour, .dialect-map__controls { pointer-events: auto; }
+.dialect-map__controls {
   display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  color: var(--text-secondary-color);
-  font-size: var(--font-size-xs);
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--border-color);
+  border-radius: 20px;
+  background: var(--surface-color);
+  background: color-mix(in srgb, var(--surface-color) 88%, transparent);
+  backdrop-filter: blur(10px);
 }
-/* #ifdef H5 */
-.dialect-map__attribution a {
-  color: var(--accent-color);
+.dialect-map__controls :deep(.base-button) {
+  flex: none;
+  width: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  height: 36px;
+  margin: 0;
+  padding: 0;
 }
-/* #endif */
+.dialect-map__toolbar--narrow .dialect-map__controls :deep(.base-button) {
+  width: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  height: 32px;
+}
+.dialect-map__scale {
+  min-width: 34px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 .dialect-map__overlap {
-  display: grid;
-  gap: var(--space-1);
   padding: var(--space-2);
-  border: 1rpx solid var(--border-color);
+  border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   background: var(--surface-subtle-color);
 }
-.dialect-map__overlap-title {
-  font-weight: 700;
+/* #ifdef H5 */
+.dialect-map__attribution a { color: var(--accent-color); }
+@media (prefers-reduced-motion: reduce) {
+  .dialect-map__viewport--animated .dialect-map__stage,
+  .dialect-map__viewport--animated .dialect-map__spot,
+  .dialect-map__viewport--animated .dialect-map__administrative-label { transition: none; }
 }
-.dialect-map__leader {
-  position: absolute;
-  transform-origin: left center;
-  height: 2px;
-  background: var(--text-color);
-  box-shadow: 0 0 0 1px var(--surface-color);
-  pointer-events: none;
-}
-.dialect-map__leader::before {
-  content: '';
-  position: absolute;
-  inset: -2px auto auto -3px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--text-color);
-}
-.dialect-map__number {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  flex: none;
-  box-sizing: border-box;
-  border: 3px solid var(--accent-color);
-  border-radius: 50%;
-  background: var(--surface-color);
-  color: var(--text-color);
-  font-size: 13px;
-  font-weight: 800;
-}
-.dialect-map__callout {
-  position: absolute;
-  z-index: 2;
-  transform: translate(-50%, -50%);
-  width: 29px;
-  height: 29px;
-  box-shadow: 0 0 0 2px var(--surface-color), 0 2px 6px var(--veil-color);
-  cursor: pointer;
-}
-.dialect-map__legend {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr));
-  gap: 4px;
-}
-.dialect-map__legend-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-subtle-color);
-  cursor: pointer;
-}
-.dialect-map__legend-label {
-  display: grid;
-  min-width: 0;
-  color: var(--text-secondary-color);
-  font-size: var(--font-size-xs);
-  overflow-wrap: anywhere;
-}
-.dialect-map__forms {
-  color: var(--text-color);
-  font-size: var(--font-size-base);
-  font-weight: 700;
-}
-.dialect-map__legend-row--active { background: var(--accent-subtle-color); }
-.dialect-map__number--active,
-.dialect-map__legend-row--active,
-.dialect-map__callout:focus-visible,
-.dialect-map__legend-row:focus-visible { outline: 2px solid var(--text-color); }
+/* #endif */
 </style>

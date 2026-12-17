@@ -38,13 +38,6 @@
         />
       </view>
 
-      <RegionCompare
-        v-if="compareRequested"
-        :key="concept.id"
-        :concept-id="concept.id"
-        initially-expanded
-        @change="compareExpanded = $event"
-      />
       <ConceptComparisonMatrix
         :key="'matrix-' + concept.id"
         ref="matrix"
@@ -60,9 +53,10 @@
         @selection="loadAtlasEntries"
         @focus="setFocus"
         @load-entries="loadAtlasEntries($event, true)"
+        @load-more="load(page + 1)"
       />
       <view
-        v-if="!expressions.length || hasMore"
+        v-if="!expressions.length"
         class="concept-panel concept-panel--expressions"
         aria-label="方言词条"
       >
@@ -82,18 +76,11 @@
         >
           这个概念暂无公开的方言说法。
         </view>
-        <BaseButton
-          v-if="hasMore"
-          variant="ghost"
-          :loading="busy"
-          :text="error ? '重试加载' : '更多说法'"
-          @click="load(page + 1)"
-        />
       </view>
       <RegionCompare
-        v-if="!compareRequested"
         :key="concept.id"
         :concept-id="concept.id"
+        :initially-expanded="compareRequested"
         @change="compareExpanded = $event"
       />
       <RecommendationCards
@@ -227,7 +214,6 @@ export default {
       return this.concept?.topics?.find((item) => item.presentation?.kind === 'kinship');
     },
     canBrowseAtlas() { return this.caps.hasAtlas; },
-    view() { return this.mapFocus?.place ? 'map' : 'list'; },
   },
   onShow() {
     refreshReadingAccent();
@@ -256,6 +242,7 @@ export default {
     this.atlasEntryIds = [];
     this.readerConceptId = null;
   },
+  beforeUnmount() { this.atlasEntryIds = []; },
   methods: {
     lookup(key) { openPage(ROUTES.search, { key, mode: 'literal' }); },
     setFocus(focus) {
@@ -279,8 +266,9 @@ export default {
       if (this.atlasLoading || this.busy || !ids.length) return;
       this.atlasLoading = true;
       try {
-        // Fill the selected location progressively without making the map fetch the whole concept.
-        for (let attempt = 0; attempt < 3 && this.canBrowseAtlas; attempt += 1) {
+        // The expressions endpoint only accepts a page. Recheck the latest
+        // selection after each response, including changes made mid-request.
+        while (this.canBrowseAtlas && this.atlasEntryIds.length) {
           if (!this.hasMore && !(retryFirstPage && !this.page)) break;
           if (!needsAtlasExpressions(this.atlasEntryIds, this.expressions)) break;
           const before = this.page;
@@ -327,9 +315,15 @@ export default {
       try {
         if (page === 1) {
           if (!this.concept) {
-            this.concept = this.code
+            const concept = this.code
               ? await getConceptByCode(this.code) : await getConcept(this.id);
-            this.id = this.concept.id;
+            if (!/^[1-9][0-9]*$/u.test(concept?.id)
+              || (!this.code && String(concept.id) !== String(this.id))) {
+              this.error = true;
+              return;
+            }
+            this.concept = concept;
+            this.id = concept.id;
             this.loadRecommendations();
             this.loadReader();
           }
@@ -346,6 +340,10 @@ export default {
         this.error = true;
       } finally {
         this.busy = false;
+        // A map selection may arrive while the first or a manual page is loading.
+        if (!this.error && !this.atlasLoading && this.atlasEntryIds.length && this.hasMore) {
+          this.loadAtlasEntries(this.atlasEntryIds);
+        }
       }
     },
   },

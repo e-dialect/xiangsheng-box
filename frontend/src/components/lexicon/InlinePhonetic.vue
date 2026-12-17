@@ -4,19 +4,9 @@
     class="phonetic"
     :class="[
       `phonetic--${kind}`, `phonetic--${size}`,
-      { 'phonetic--action': actionable, 'phonetic--compact': compact },
-      { 'phonetic--stacked': stacked, 'phonetic--icon-only': iconOnly },
+      { 'phonetic--compact': compact, 'phonetic--stacked': stacked },
+      { 'phonetic--icon-only': iconOnly },
     ]"
-    :role="actionable ? 'button' : undefined"
-    :tabindex="actionable ? 0 : undefined"
-    :aria-pressed="playable ? String(phase !== 'idle') : undefined"
-    :aria-label="accessibleLabel"
-    :aria-busy="phase === 'loading' ? 'true' : undefined"
-    :title="accessibleLabel"
-    @tap.stop
-    @click.stop="activate"
-    @keydown.enter.stop.prevent="activate"
-    @keydown.space.stop.prevent="activate"
   >
     <view
       v-if="!iconOnly && (romanization || $slots.default)"
@@ -25,15 +15,24 @@
       <slot>{{ romanization }}</slot>
     </view>
     <text
-      v-if="!iconOnly && ipa"
+      v-if="!iconOnly && formattedIpa"
       class="phonetic__ipa"
     >
-      {{ ipa }}
+      {{ formattedIpa }}
     </text>
     <view
-      v-if="playable || (iconOnly && allowContributePrompt)"
+      v-if="actionable"
       class="phonetic__icon"
-      aria-hidden="true"
+      role="button"
+      tabindex="0"
+      :aria-pressed="playable ? String(phase !== 'idle') : undefined"
+      :aria-label="accessibleLabel"
+      :aria-busy="phase === 'loading' ? 'true' : undefined"
+      :title="accessibleLabel"
+      @tap.stop
+      @click.stop="activate"
+      @keydown.enter.stop.prevent="activate"
+      @keydown.space.stop.prevent="activate"
     >
       <VoiceIcon
         v-if="phase === 'idle' && playable"
@@ -46,7 +45,7 @@
       />
     </view>
     <text
-      v-if="!iconOnly && kind === 'synthetic'"
+      v-if="kind === 'synthetic'"
       class="phonetic__badge"
     >
       合成
@@ -66,6 +65,7 @@ import {
 } from 'vue';
 import TIcon from '@tdesign/uniapp/icon/icon.vue';
 import voiceGlyph from '@/components/voiceGlyph';
+import { formatIpa } from '@/utils/pronunciationAlignment';
 import audioPlayer, { phoneticSource } from '@/services/audioPlayer';
 import VoiceIcon from '@/components/VoiceIcon.vue';
 import { canPlayRecording, canPlaySpeech, forgetUnavailable } from '@/services/playbackAvailability';
@@ -82,6 +82,7 @@ export default {
     romanization: { type: String, default: '' },
     ipa: { type: String, default: '' },
     audioUrl: { type: String, default: '' },
+    startAt: { type: Number, default: 0 },
     recordingId: { type: [Number, String], default: null },
     preparedSpeech: { type: Object, default: null },
     ttsPayload: { type: Object, default: null },
@@ -93,7 +94,7 @@ export default {
     stacked: Boolean,
     allowContributePrompt: { type: Boolean, default: false },
   },
-  emits: ['request-record', 'play', 'stop', 'error', 'expired'],
+  emits: ['request-record', 'play', 'stop', 'error', 'expired', 'availability', 'progress'],
   setup(props, { emit }) {
     sequence += 1;
     const generated = `phonetic-${sequence}`;
@@ -142,7 +143,7 @@ export default {
         available.value = false;
         emit('error', error);
         notify({ title: human ? '录音播放中断' : '合成音播放中断' });
-      });
+      }, { startAt: props.startAt, onTimeUpdate: (progress) => emit('progress', progress) });
     }
     const unsubscribe = audioPlayer.subscribe((state) => {
       const next = state.uid === key.value && source.value ? state.phase : 'idle';
@@ -176,12 +177,16 @@ export default {
       available.value = Boolean(ok);
       checking.value = false;
     }, { immediate: true, flush: 'sync' });
+    watch(() => (checking.value ? null : !!source.value), (value) => {
+      emit('availability', value);
+    }, { immediate: true });
     onBeforeUnmount(() => {
       generation += 1;
       unsubscribe();
       stopPlayback();
     });
     return {
+      formattedIpa: computed(() => formatIpa(props.ipa)),
       playable: computed(() => !!source.value),
       kind,
       actionable,
@@ -189,6 +194,7 @@ export default {
       glyph: computed(() => (source.value ? voiceGlyph(phase.value, kind.value === 'synthetic') : 'microphone')),
       phase,
       activate,
+      seek: (seconds) => audioPlayer.seek(key.value, seconds),
       stopPlayback,
     };
   },
@@ -199,84 +205,59 @@ export default {
 
 <style scoped>
 .phonetic {
-  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   vertical-align: middle;
+  min-width: 0;
   max-width: 100%;
-  min-height: 32px;
-  gap: 5px;
-  padding: 4px 10px;
-  border-radius: var(--radius-pill);
-  border: 1.5px solid transparent;
+  gap: 4px 7px;
   font-size: var(--font-size-base);
   line-height: 1.35;
   color: var(--text-color);
 }
-.phonetic--compact { min-width: 0; max-width: 94px; }
-.phonetic--compact .phonetic__text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.phonetic--action { cursor: pointer; }
-.phonetic--action:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
-.phonetic--human { background: var(--accent-subtle-color); border-color: var(--accent-color); }
-.phonetic--synthetic { border: 1.5px dashed var(--border-color); }
-.phonetic--muted { padding-inline: 0; }
-.phonetic--muted:not(.phonetic--action) { pointer-events: none; }
-.phonetic--sm { font-size: var(--font-size-sm); padding-inline: 6px; }
+.phonetic--sm { font-size: var(--font-size-sm); }
 .phonetic--lg { font-size: var(--font-size-lg); }
+.phonetic--compact { gap: 3px; }
+.phonetic--stacked { flex-direction: column; justify-content: center; }
+.phonetic--icon-only { flex: none; gap: 3px; }
 .phonetic__text, .phonetic__ipa { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
-.phonetic__ipa { color: var(--text-secondary-color); font-size: 0.94em; }
-.phonetic__badge { flex: none; font-size: var(--font-size-xs); }
+.phonetic__ipa {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  color: var(--text-secondary-color);
+  font-size: 0.94em;
+}
+.phonetic__badge { flex: none; font-size: var(--font-size-xs); color: var(--muted-color); }
 .phonetic__icon {
-  display: flex;
+  box-sizing: border-box;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 1em;
-  height: 1em;
-  font-size: 1.2em;
-  color: var(--accent-color);
-}
-.phonetic--stacked {
-  justify-content: center;
-  flex-direction: column;
-  padding: 3px 2px;
-  flex: 0 0 auto;
-  gap: 3px;
-  min-width: 34px;
-  min-height: 40px;
-  border: none;
-  border-radius: var(--radius-md);
-  color: var(--accent-color);
-}
-.phonetic--stacked.phonetic--synthetic { background: var(--surface-subtle-color); }
-.phonetic--stacked .phonetic__icon { font-size: 16px; }
-.phonetic--stacked .phonetic__badge { line-height: 1.15; }
-.phonetic--icon-only {
-  justify-content: center;
-  flex: none;
-  padding: 0;
-  width: 40px;
-  min-height: 40px;
+  width: var(--voice-diameter, 40px);
+  height: var(--voice-diameter, 40px);
   border-radius: 50%;
-}
-.phonetic--icon-only.phonetic--sm { width: 34px; min-height: 34px; }
-.phonetic--icon-only.phonetic--lg { width: 46px; min-height: 46px; }
-.phonetic--icon-only.phonetic--muted { background: var(--surface-subtle-color); }
-.phonetic--icon-only.phonetic--synthetic {
-  border: 0;
   color: var(--accent-color);
+  background: var(--surface-subtle-color);
+  cursor: pointer;
+  font-size: max(16px, var(--font-size-base));
+}
+.phonetic--sm .phonetic__icon {
+  width: var(--voice-diameter, 34px);
+  height: var(--voice-diameter, 34px);
+}
+.phonetic--lg .phonetic__icon {
+  width: var(--voice-diameter, 46px);
+  height: var(--voice-diameter, 46px);
+}
+.phonetic--synthetic .phonetic__icon {
+  border: 1.5px dashed currentColor;
   background: var(--accent-subtle-color);
 }
-.phonetic--icon-only .phonetic__icon { font-size: 16px; }
-.phonetic--icon-only.phonetic--human {
-  border: 0;
-  color: var(--on-accent-color);
-  background: var(--accent-color);
+.phonetic--human .phonetic__icon {
+  color: var(--voice-foreground, var(--on-accent-color));
+  background: var(--voice-background, var(--accent-color));
 }
-.phonetic--icon-only.phonetic--human .phonetic__icon { color: inherit; }
-.phonetic--icon-only:hover { box-shadow: 0 0 0 2px var(--accent-color); }
+.phonetic__icon:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
+.phonetic__icon:hover { box-shadow: 0 0 0 2px var(--voice-background, var(--accent-color)); }
 </style>

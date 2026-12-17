@@ -118,12 +118,13 @@ test('search moves from one clue to separate same-writing results', async ({ pag
   const filterButton = page.getByRole('button', { name: '筛选', exact: true });
   const filters = page.locator('#entry-search-filters');
   const tools = initial.getByRole('group', { name: '查词工具' });
-  await expect(tools.getByRole('button', { name: '按读音找' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '读音', exact: true })).toBeVisible();
   await expect(tools.getByRole('button', { name: '各地说法' })).toBeVisible();
   await expect(page.getByRole('button', { name: '综合', pressed: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '字面', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '概念', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '更多查找方式' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '例句', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '更多查找方式' })).toHaveCount(0);
   const suggestions = page.getByLabel('搜索辅助');
   await expect(suggestions.getByText('大家在听')).toBeVisible();
   await expect(suggestions.getByRole('button', { name: '落大雨' })).toBeVisible();

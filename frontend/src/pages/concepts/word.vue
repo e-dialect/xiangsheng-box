@@ -278,7 +278,7 @@
           size="small"
           variant="text"
           icon="swap"
-          text="口音对比"
+          text="两地口音对比"
           @click="openAccents"
         />
         <BaseButton

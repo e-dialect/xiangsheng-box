@@ -45,7 +45,7 @@ const { bookmarkEntry, getEntry, listRecordings } = await import('@/services/ent
 const { requireAuth } = await import('@/services/authGuard');
 const { goRecord } = await import('@/services/navigation');
 
-const EntryDetails = (await import('@/pages/entries/details.vue')).default;
+const EntryDetails = (await import('@/components/details/EntryDetailBody.vue')).default;
 const EntryLexicon = (await import('@/components/lexicon/EntryLexicon.vue')).default;
 const ReadingDoubt = (await import('@/components/lexicon/ReadingDoubt.vue')).default;
 
@@ -379,7 +379,7 @@ describe('entry detail information hierarchy', () => {
     const wrapper = mountPage();
     await wrapper.setData({ id: entry.id, readerLookupPending: true });
     const load = vi.spyOn(wrapper.vm, 'load');
-    EntryDetails.onShow.call(wrapper.vm);
+    EntryDetails.methods.showDetail.call(wrapper.vm);
     await wrapper.vm.$nextTick();
     expect(load).not.toHaveBeenCalled();
     expect(wrapper.vm.readerLookupPending).toBe(false);
@@ -471,8 +471,9 @@ describe('entry detail information hierarchy', () => {
     expect(wrapper.text()).not.toContain('1 个义项');
     expect(wrapper.text()).not.toContain('示例词典');
     const pronunciation = wrapper.get('[data-detail-section="pronunciation"]');
-    expect(pronunciation.text()).toContain('实际连读（IPA）');
-    expect(pronunciation.text()).toContain('ka21na13');
+    expect(pronunciation.text()).toContain('实际连读');
+    expect(pronunciation.text()).toContain('/ka21na13/');
+    expect(pronunciation.text()).not.toContain('IPA');
     expect(pronunciation.text()).toContain('ga2');
     expect(pronunciation.text().match(/ga2/gu)).toHaveLength(1);
     expect(wrapper.get('#entry-evidence').get('button').text()).toBe('查依据');
@@ -567,7 +568,7 @@ describe('entry detail information hierarchy', () => {
     const item = { ...entry, book_sources: [{ title: '方言辞典', locator: '第12页' }] };
     getEntry.mockResolvedValueOnce(item);
     listRecordings.mockResolvedValueOnce({ results: [] });
-    EntryDetails.onLoad.call(wrapper.vm, { id: String(entry.id), basis: '1' });
+    EntryDetails.methods.loadDetail.call(wrapper.vm, { id: String(entry.id), basis: '1' });
     await flushPromises();
     expect(wrapper.vm.senseAnchor).toBe('entry-evidence');
     expect(wrapper.get('#entry-evidence').text()).toContain('方言辞典');
@@ -740,7 +741,7 @@ describe('entry pagination lifecycle', () => {
       resolvePage = resolve;
     }));
     const pending = wrapper.vm.loadMoreRecordings();
-    if (reason === 'unload') EntryDetails.onUnload.call(wrapper.vm);
+    if (reason === 'unload') EntryDetails.methods.disposeDetail.call(wrapper.vm);
     else {
       await wrapper.setData({ id: 22 });
       getEntry.mockResolvedValue({ ...entry, id: 22 });

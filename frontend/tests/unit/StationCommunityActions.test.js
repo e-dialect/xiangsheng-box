@@ -3,7 +3,7 @@ import {
 } from 'vitest';
 import { flushPromises, shallowMount } from '@vue/test-utils';
 import DiscussionThread from '@/components/DiscussionThread.vue';
-import ArticlePage from '@/pages/articles/details.vue';
+import ArticlePage from '@/components/details/ArticleDetailBody.vue';
 import Editor from '@/pages/recordings/components/ContributionEditor.vue';
 import ArticleStream from '@/components/home/ArticleStream.vue';
 import { hydrateCapabilities, resetCapabilitiesForTests } from '@/services/capabilities';
@@ -155,7 +155,7 @@ describe('community switches in WeChat pages', () => {
 
   it('opens article comments as a separate view without fetching them on the reading page', async () => {
     const wrapper = render(ArticlePage);
-    ArticlePage.onLoad.call(wrapper.vm, { id: 5 });
+    ArticlePage.methods.loadDetail.call(wrapper.vm, { id: 5 });
     await flushPromises();
     expect(wrapper.text()).toContain('乡土记事');
     expect(wrapper.text()).not.toContain(commentRow.body);
@@ -176,7 +176,7 @@ describe('community switches in WeChat pages', () => {
     await list.find('.station-article').trigger('tap');
     request.mockResolvedValueOnce(visible);
     const page = render(ArticlePage);
-    ArticlePage.onLoad.call(page.vm, { id: 5 });
+    ArticlePage.methods.loadDetail.call(page.vm, { id: 5 });
     await flushPromises();
     const tabs = page.get('[aria-label="切换专栏文章"]').findAllComponents({ name: 'BaseButton' });
     expect(tabs.map((tab) => tab.props('text'))).toEqual(['旧街', '新街']);
@@ -184,7 +184,7 @@ describe('community switches in WeChat pages', () => {
     expect(uni.redirectTo).toHaveBeenCalledWith({ url: '/pages/articles/details?id=8' });
     expect(uni.navigateTo).not.toHaveBeenCalled();
     const comments = render(ArticlePage);
-    ArticlePage.onLoad.call(comments.vm, { id: 8, mode: 'comments' });
+    ArticlePage.methods.loadDetail.call(comments.vm, { id: 8, mode: 'comments' });
     comments.vm.draft.body = '未提交的留言';
     comments.vm.switchArticle(5);
     expect(comments.vm.draft.body).toBe('未提交的留言');
@@ -193,7 +193,7 @@ describe('community switches in WeChat pages', () => {
 
   it('returns a cold-start article page to the article list', async () => {
     const wrapper = render(ArticlePage);
-    ArticlePage.onLoad.call(wrapper.vm, { id: 5 });
+    ArticlePage.methods.loadDetail.call(wrapper.vm, { id: 5 });
     await flushPromises();
 
     expect(wrapper.findComponent({ name: 'PageShell' }).props('backFallback'))
@@ -202,7 +202,7 @@ describe('community switches in WeChat pages', () => {
 
   it('returns a cold-start comments page to the article body', async () => {
     const wrapper = render(ArticlePage);
-    ArticlePage.onLoad.call(wrapper.vm, { id: 5, mode: 'comments' });
+    ArticlePage.methods.loadDetail.call(wrapper.vm, { id: 5, mode: 'comments' });
     await flushPromises();
 
     expect(wrapper.findComponent({ name: 'PageShell' }).props('backFallback'))
@@ -211,8 +211,8 @@ describe('community switches in WeChat pages', () => {
 
   it('preserves a denied reply and closes comment reads and likes independently', async () => {
     const wrapper = render(ArticlePage);
-    ArticlePage.onLoad.call(wrapper.vm, { id: 5, mode: 'comments' });
-    ArticlePage.onShow.call(wrapper.vm);
+    ArticlePage.methods.loadDetail.call(wrapper.vm, { id: 5, mode: 'comments' });
+    ArticlePage.methods.showDetail.call(wrapper.vm);
     await flushPromises();
     const { vm } = wrapper;
     expect(wrapper.text()).toContain(articleRow.title);
@@ -252,7 +252,7 @@ describe('community switches in WeChat pages', () => {
     expect(wrapper.text()).not.toContain(articleRow.title);
     await vm.refresh();
     expect(articleCalls('GET', 'articles/5/')).toHaveLength(1);
-    ArticlePage.onUnload.call(vm);
+    ArticlePage.methods.disposeDetail.call(vm);
   });
 
   it('drops an in-flight article list when reading closes and blocks further loads', async () => {
