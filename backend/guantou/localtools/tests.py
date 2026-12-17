@@ -10,6 +10,7 @@ from django.urls import reverse
 from guantou.legacy_import import SOURCE_SYSTEM, resolve_dialect
 from guantou.models import Dialect, Entry, LegacyImportRecord, Recording
 
+from lexicon.testing import add_test_localities
 from .models import MaterialPack, MaterialRevision
 
 EXAMPLES = Path(__file__).parent / "examples"
@@ -17,6 +18,7 @@ EXAMPLES = Path(__file__).parent / "examples"
 
 class LocalMaterialTests(TestCase):
     def setUp(self):
+        add_test_localities()
         self.root = Dialect.objects.get(code="闽", parent__isnull=True)
         self.dialect = Dialect.objects.get(code="莆仙", parent=self.root)
         self.endpoint = reverse("local-tool-packs")

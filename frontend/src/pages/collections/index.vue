@@ -1,31 +1,25 @@
 <template>
   <PageShell
-    :title="mine ? '我的集盒' : '主题集盒'"
-    :refreshable="!mine"
+    :title="pageTitle"
+    :refreshable="!mine && !official"
     :refreshing="refreshing"
     @refresh="refresh"
   >
     <view class="box-stack">
-      <view class="box-cover">
-        <text class="box-kicker">
-          乡声集盒 · 一盒一段风土
-        </text><text class="box-title">
-          把散落的乡音，收在一起
-        </text>
-        <text class="box-note">
-          从一个词出发，听见不同地方的说法。
-        </text>
-        <view class="box-actions">
-          <BaseButton
-            :variant="mine ? 'ghost' : 'primary'"
-            text="逛集盒"
-            @click="switchMode(false)"
-          /><BaseButton
-            :variant="mine ? 'primary' : 'ghost'"
-            text="我的集盒"
-            @click="switchMode(true)"
-          />
-        </view>
+      <view
+        v-if="!mine"
+        class="box-modes"
+        role="group"
+        aria-label="选择集盒类型"
+      >
+        <BaseButton
+          v-for="tab in shelfTabs"
+          :key="tab.key"
+          :text="tab.title"
+          :aria-pressed="shelf === tab.key"
+          :variant="shelf === tab.key ? 'primary' : 'ghost'"
+          @click="selectShelf(tab.key)"
+        />
       </view>
       <view
         v-if="!mine"
@@ -34,7 +28,8 @@
         <BaseField
           :model-value="searchInput"
           name="collection-search"
-          label="找主题集盒"
+          aria-role="searchbox"
+          aria-label="找集盒"
           placeholder="例如：拜年、称呼"
           confirm-type="search"
           clearable
@@ -42,12 +37,37 @@
           @confirm="searchCollections"
         />
         <BaseButton
-          text="查找集盒"
+          icon="search"
+          title="查找集盒"
+          aria-label="查找集盒"
           @click="searchCollections"
         />
       </view>
+      <view
+        v-if="!creating"
+        class="box-actions box-list-actions"
+      >
+        <BaseButton
+          v-if="mine"
+          size="small"
+          text="创建集盒"
+          @click="openMode(true, 'create')"
+        />
+        <BaseButton
+          v-else
+          size="small"
+          variant="ghost"
+          text="我的集盒"
+          @click="openMode(true)"
+        />
+      </view>
+      <OfficialShelf
+        v-if="official"
+        :filter="searchTerm"
+        :dialect="dialect"
+      />
       <BaseForm
-        v-if="mine"
+        v-if="creating"
         ref="form"
         class="box-panel"
         :data="form"
@@ -65,65 +85,60 @@
           @click="create"
         />
       </BaseForm>
-      <text
-        v-if="refreshError"
-        class="box-note"
-        role="status"
-        aria-live="polite"
-      >
-        {{ refreshError }}
-      </text>
-      <BaseLoading
-        v-if="loading && !boxes.length"
-        text="正在打开集盒…"
-      />
-      <EmptyState
-        v-else-if="error"
-        :title="error"
-        action-text="重试"
-        @action="load"
-      />
-      <template v-else>
-        <EmptyState
-          v-if="!boxes.length"
-          :title="emptyTitle"
-          :action-text="!mine && searchTerm ? '查看全部集盒' : ''"
-          @action="clearSearch"
-        />
-        <view
-          v-for="box in boxes"
-          :key="box.id"
-          class="box-panel"
-        >
-          <text class="box-kicker">
-            {{ box.is_public ? '公开集盒' : '私人珍藏' }}
-          </text>
-          <text class="box-heading">
-            {{ box.title }}
-          </text><text class="box-note">
-            {{ box.description || '等待你收进第一段乡音' }}
-          </text>
-          <BaseButton
-            variant="ghost"
-            text="打开盒子"
-            @click="goCollectionDetail(box.id)"
-          />
-        </view>
+      <template v-if="!creating && !official">
         <text
-          v-if="loadMoreError"
+          v-if="refreshError"
           class="box-note"
           role="status"
           aria-live="polite"
         >
-          {{ loadMoreError }}
+          {{ refreshError }}
         </text>
-        <BaseButton
-          v-if="next"
-          variant="ghost"
-          :text="loadMoreError ? '重试加载更多' : '更多集盒'"
-          :loading="loading"
-          @click="load('append')"
+        <BaseLoading
+          v-if="loading && !boxes.length"
+          text="正在打开集盒…"
         />
+        <EmptyState
+          v-else-if="error"
+          :title="error"
+          action-text="重试"
+          @action="load"
+        />
+        <template v-else>
+          <EmptyState
+            v-if="!boxes.length"
+            :title="emptyTitle"
+            :action-text="!mine && searchTerm ? '查看全部集盒' : ''"
+            @action="clearSearch"
+          />
+          <view
+            v-if="boxes.length"
+            class="custom-shelf"
+          >
+            <CollectionBoxCard
+              v-for="(box, index) in boxes"
+              :key="box.id"
+              :box="box"
+              :index="index + 1"
+              @open="goCollectionDetail(box.id)"
+            />
+          </view>
+          <text
+            v-if="loadMoreError"
+            class="box-note"
+            role="status"
+            aria-live="polite"
+          >
+            {{ loadMoreError }}
+          </text>
+          <BaseButton
+            v-if="next"
+            variant="ghost"
+            :text="loadMoreError ? '重试加载更多' : '更多集盒'"
+            :loading="loading"
+            @click="load('append')"
+          />
+        </template>
       </template>
     </view>
   </PageShell>
@@ -137,13 +152,17 @@ import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import { listCollections, createCollection } from '@/services/collections';
 import { pageResults } from '@/services/entryRecording';
-import { goCollectionDetail } from '@/services/navigation';
+import { goCollectionDetail, goCollections } from '@/services/navigation';
 import { requireAuth } from '@/services/authGuard';
 import { notify } from '@/services/feedback';
+import CollectionBoxCard from '@/components/collections/CollectionBoxCard.vue';
+import OfficialShelf from '@/components/collections/OfficialShelf.vue';
 
 export default {
   components: {
     PageShell,
+    CollectionBoxCard,
+    OfficialShelf,
     BaseButton,
     BaseForm,
     BaseField,
@@ -151,7 +170,11 @@ export default {
     EmptyState,
   },
   data: () => ({
+    shelf: 'official',
+    dialect: '',
+    shelfTabs: [{ key: 'official', title: '官方集盒' }, { key: 'custom', title: '自定义集盒' }],
     mine: false,
+    creating: false,
     boxes: [],
     next: null,
     page: 1,
@@ -175,6 +198,12 @@ export default {
     },
   }),
   computed: {
+    official() { return !this.mine && this.shelf === 'official'; },
+    pageTitle() {
+      if (this.creating) return '创建集盒';
+      if (this.mine) return '我的集盒';
+      return '集盒';
+    },
     emptyTitle() {
       if (this.mine) return '还没有自己的集盒';
       return this.searchTerm ? '没有找到相关集盒' : '还没有公开集盒';
@@ -182,24 +211,38 @@ export default {
   },
   onLoad(options = {}) {
     this.mine = options.mine === 'true';
+    this.shelf = options.shelf === 'custom' || options.search ? 'custom' : 'official';
+    this.dialect = options.dialect || '';
+    this.searchInput = options.search || '';
+    this.searchTerm = this.searchInput;
+    this.creating = this.mine && options.mode === 'create';
   },
   onShow() {
-    if (!this.mine || requireAuth('manage_collection')) this.load();
+    if (this.mine && !requireAuth('manage_collection')) return;
+    if (!this.creating && !this.official) this.load();
   },
   onUnload() { this.loadRequest += 1; },
   methods: {
+    selectShelf(key) {
+      if (key === this.shelf) return;
+      this.shelf = key;
+      this.searchInput = '';
+      this.searchTerm = '';
+      if (!this.official) this.load();
+    },
     goCollectionDetail,
-    switchMode(mine) {
+    openMode(mine, mode) {
       if (mine && !requireAuth('manage_collection')) return;
-      this.mine = mine;
-      this.load();
+      goCollections({ mine: mine ? 'true' : '', mode });
     },
     updateSearchInput(value) {
       this.searchInput = value;
+      if (this.official) this.searchTerm = value.trim();
       if (!value && this.searchTerm) this.searchCollections();
     },
     searchCollections() {
       this.searchTerm = String(this.searchInput || '').trim();
+      if (this.official) return;
       this.load();
     },
     clearSearch() {
@@ -270,13 +313,18 @@ export default {
 <style scoped lang="scss">
 .box-search {
   display: grid;
-  align-items: end;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   gap: var(--space-2);
 }
 
-@media (min-width: 640px) {
-  .box-search {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
+.box-modes, .custom-shelf {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.custom-shelf {
+  grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
+  gap: 18px;
 }
 </style>

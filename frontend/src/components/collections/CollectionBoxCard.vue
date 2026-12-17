@@ -1,0 +1,180 @@
+<template>
+  <view
+    role="button"
+    tabindex="0"
+    class="case"
+    :class="{ 'case--kin': kinship, 'case--selected': selected }"
+    :title="box.title"
+    :aria-label="[box.title, caption, coverage].filter(Boolean).join('，')"
+    @tap="$emit('open', box)"
+    @keydown.enter.space.stop.prevent="$emit('open', box)"
+  >
+    <view class="case__tab">
+      <text class="case__index">
+        {{ String(index).padStart(2, '0') }}
+      </text>
+      <text v-if="caption && caption !== box.title">
+        {{ caption }}
+      </text>
+    </view>
+    <view class="case__front">
+      <view class="case__line">
+        <text class="case__title">
+          {{ box.title }}
+        </text>
+        <text
+          aria-hidden="true"
+          class="case__arrow"
+        >
+          ›
+        </text>
+      </view>
+      <view
+        v-if="examples.length || summary"
+        class="case__labels"
+      >
+        <text
+          v-for="label in examples"
+          :key="label"
+          class="case__chip"
+        >
+          {{ label }}
+        </text>
+        <text
+          v-if="!examples.length"
+          class="case__summary"
+        >
+          {{ summary }}
+        </text>
+      </view>
+      <view
+        v-if="coverage"
+        class="case__progress"
+      >
+        <view
+          class="case__track"
+          aria-hidden="true"
+        >
+          <view
+            class="case__done"
+            :style="{ width: progress }"
+          />
+        </view>
+        <text>{{ coverage }}</text>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script>
+export default {
+  name: 'CollectionBoxCard',
+  props: {
+    box: { type: Object, required: true },
+    index: { type: Number, default: 1 },
+    selected: { type: Boolean, default: false },
+  },
+  emits: ['open'],
+  computed: {
+    kinship() { return this.box.presentation?.kind === 'kinship'; },
+    caption() {
+      if (this.kinship) return '亲戚计算器';
+      if (this.box.preset === 'daily-expressions') return '';
+      if (this.box.concept_count) return `${this.box.concept_count} 个概念`;
+      return this.box.is_public ? '公开' : '仅自己可见';
+    },
+    examples() {
+      const labels = this.box.preview_labels?.length
+        ? this.box.preview_labels : this.box.children?.map((child) => child.title);
+      return (labels || []).filter(Boolean).slice(0, 3);
+    },
+    summary() { return this.box.description !== this.box.title ? this.box.description : ''; },
+    coverage() {
+      const count = this.box.recorded_concept_count;
+      if (count == null || !this.box.concept_count) return '';
+      return `有录音 ${count}/${this.box.concept_count}`;
+    },
+    progress() {
+      return `${Math.min(100, (100 * this.box.recorded_concept_count) / this.box.concept_count)}%`;
+    },
+  },
+};
+</script>
+
+<style scoped>
+.case {
+  position: relative;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  outline-offset: 3px;
+}
+.case__tab {
+  position: relative; display: inline-flex; align-items: center; gap: 7px; align-self: start;
+  padding: 5px 9px 4px 11px; margin: 0 0 -1px; background: var(--accent-subtle-color);
+  font-size: var(--font-size-xs); line-height: 1.3; color: var(--accent-color);
+  border: 1px solid var(--border-color); border-bottom: 0; border-radius: 9px 5px 0 0;
+}
+.case__tab::after {
+  content: ''; position: absolute; right: -8px; top: -1px; bottom: 0; width: 15px;
+  background: inherit; border-top-right-radius: 6px; transform: skewX(22deg);
+  border: 1px solid var(--border-color); border-width: 1px 1px 0 0;
+}
+.case__index { font-variant-numeric: tabular-nums; opacity: .76; font-size: .89em; }
+.case__front {
+  display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 9px;
+  padding: 11px 13px 12px; background: var(--surface-color); border: 1px solid var(--border-color);
+  border-radius: 0 12px 12px 12px; box-shadow: 0 3px 0 var(--border-color);
+}
+.case__line, .case__progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.case__title {
+  font: 700 calc(var(--font-size-lg) * 1.08)/1.3 'Songti SC', STSong, serif;
+  color: var(--text-color);
+  overflow-wrap: anywhere;
+}
+.case__arrow { color: var(--accent-color); font-size: 1.3em; line-height: 1; }
+.case__labels { display: flex; flex-wrap: wrap; gap: 4px; }
+.case__labels, .case__progress {
+  color: var(--muted-color);
+  font-size: var(--font-size-xs);
+  line-height: 1.55;
+}
+.case__chip {
+  padding: 1px 5px;
+  color: var(--text-secondary-color);
+  background: var(--surface-subtle-color);
+  border-radius: 4px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.case__summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.case__progress { margin-top: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.case__track {
+  flex: 1;
+  background: var(--border-color);
+  border-radius: 3px;
+  height: 4px;
+  overflow: hidden;
+}
+.case__done { background: var(--accent-color); height: 100%; min-width: 0; }
+.case--kin .case__tab { background: var(--accent-color); color: var(--on-accent-color); }
+.case:active .case__front, .case:focus-visible .case__front, .case--selected .case__front {
+  border-color: var(--accent-color);
+  background: var(--accent-subtle-color);
+}
+@media (hover: hover) { .case:hover .case__front { border-color: var(--accent-color); } }
+</style>

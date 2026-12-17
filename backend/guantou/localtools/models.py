@@ -52,6 +52,14 @@ class MaterialPack(models.Model):
         on_delete=models.PROTECT,
         related_name="+",
     )
+    official_topic = models.ForeignKey(
+        "lexicon.Topic",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="presentation_packs",
+        verbose_name="官方集盒",
+    )
 
     class Meta:
         verbose_name = "地方资料包"
@@ -59,7 +67,12 @@ class MaterialPack(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["dialect", "kind"], name="localtools_one_pack_per_kind"
-            )
+            ),
+            models.CheckConstraint(
+                condition=models.Q(official_topic__isnull=True)
+                | models.Q(kind="kinship"),
+                name="localtools_official_kinship",
+            ),
         ]
 
     def __str__(self):

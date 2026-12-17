@@ -3,8 +3,20 @@
     title="消息详情"
     content-class="mail-detail-content"
   >
+    <EmptyState
+      v-if="!mailOwner"
+      title="登录后查看消息"
+      action-text="登录"
+      @action="signIn"
+    />
+    <EmptyState
+      v-else-if="unavailable"
+      title="当前账号无法查看这则消息"
+      action-text="查看我的消息"
+      @action="openInbox"
+    />
     <BaseLoading
-      v-if="loading"
+      v-else-if="loading"
       text="正在读取消息…"
     />
     <EmptyState
@@ -15,14 +27,14 @@
       @action="retry"
     />
     <view
-      v-else
+      v-else-if="email"
       class="message-layout"
     >
       <view class="mail-card">
         <view class="mail-header">
           <image
-            v-if="email.from.avatar"
-            :src="email.from.avatar"
+            v-if="correspondent?.avatar"
+            :src="correspondent.avatar"
             class="avatar"
             mode="aspectFill"
           />
@@ -35,20 +47,45 @@
           </view>
           <view class="sender-info">
             <view class="sender-label">
-              来自
+              {{ sent ? '发给' : '来自' }}
             </view>
             <view class="nickname">
-              {{ email.from.nickname || '乡声集盒' }}
+              {{ correspondent?.nickname || '乡声集盒' }}
             </view>
+          </view>
+          <view
+            v-if="neighbors.previous || neighbors.next"
+            class="mail-switch"
+            role="group"
+            aria-label="切换消息"
+          >
+            <BaseButton
+              toolbar
+              variant="ghost"
+              icon="chevron-left"
+              title="上一封"
+              aria-label="上一封"
+              :disabled="!neighbors.previous"
+              @click="switchMail('previous')"
+            />
+            <BaseButton
+              toolbar
+              variant="ghost"
+              icon="chevron-right"
+              title="下一封"
+              aria-label="下一封"
+              :disabled="!neighbors.next"
+              @click="switchMail('next')"
+            />
           </view>
         </view>
 
         <view class="mail-meta">
           <text
             class="status-badge"
-            :class="{ read: !email.unread }"
+            :class="{ read: sent || !email.unread }"
           >
-            {{ email.unread ? '未读消息' : '已读消息' }}
+            {{ sent ? '已发送' : email.unread ? '未读消息' : '已读消息' }}
           </text>
           <text class="time">
             {{ email.time }}
@@ -87,12 +124,9 @@
         v-if="canReply"
         class="reply-card"
       >
-        <view class="reply-copy">
-          想继续聊聊？回复时会自动带上收件人和原消息标题。
-        </view>
         <BaseButton
           block
-          variant="ghost"
+          :variant="email.target?.url ? 'ghost' : 'primary'"
           text="回复这则消息"
           @click="reply"
         />
@@ -107,7 +141,11 @@ import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import PageShell from '@/components/PageShell.vue';
 import { getMailDetails } from '@/services/mail';
-import { goMailSend, openPage } from '@/services/navigation';
+import { goMailSend, openPage, ROUTES } from '@/services/navigation';
+import { requireAuth } from '@/services/authGuard';
+import { membershipSession } from '@/services/circleMembership';
+import { carryMailSequence, matchesMailbox, takeMailSequence } from './mailSequence';
+import mailboxSession from './mailboxSession';
 
 const TARGET_COPY = {
   entry: ['这则消息关联到一个词条。', '查看相关词条'],
@@ -120,31 +158,39 @@ export default {
   components: {
     BaseButton, BaseLoading, EmptyState, PageShell,
   },
+  mixins: [mailboxSession],
   data() {
     return {
       loading: true,
       error: '',
       mailId: 0,
-      email: {
-        from: { id: 0, nickname: '', avatar: '' },
-        to: { id: 0, nickname: '', avatar: '' },
-        time: '',
-        title: '',
-        content: '',
-        unread: false,
-        target: null,
-      },
+      email: null,
+      openedBy: '',
+      unavailable: false,
     };
   },
   computed: {
+    neighbors() {
+      const scope = this.sequence;
+      if (!this.email || !scope || this.mailOwner !== scope.owner
+        || !matchesMailbox(this.email, scope) || scope.session !== membershipSession()) return {};
+      const i = scope.ids.indexOf(this.mailId);
+      if (i < 0) return {};
+      return { previous: scope.ids[i - 1], next: scope.ids[i + 1] };
+    },
+    sent() {
+      return String(this.email?.from?.id) === this.mailOwner
+        && String(this.email?.to?.id) !== this.mailOwner;
+    },
+    correspondent() { return this.sent ? this.email?.to : this.email?.from; },
     senderInitial() {
-      return String(this.email.from?.nickname || '乡').trim().slice(0, 1) || '乡';
+      return String(this.correspondent?.nickname || '乡').trim().slice(0, 1) || '乡';
     },
     canReply() {
-      return Number(this.email.from?.id) > 0;
+      return !this.sent && Number(this.email?.from?.id) > 0;
     },
     targetCopy() {
-      return TARGET_COPY[this.email.target?.type] || ['这则消息附带了可继续查看的内容。', '查看相关内容'];
+      return TARGET_COPY[this.email?.target?.type] || ['这则消息附带了可继续查看的内容。', '查看相关内容'];
     },
     targetDescription() {
       return this.targetCopy[0];
@@ -155,29 +201,72 @@ export default {
   },
   onLoad(options) {
     this.mailId = Number(options.id || 0);
-    this.load(this.mailId);
+    this.sequence = takeMailSequence(this.mailId);
+    this.openedBy = this.sequence?.owner || '';
   },
+  onShow() { this.showMailbox(); },
+  onHide() { this.hideMailbox(); },
+  onUnload() { this.hideMailbox(); },
   methods: {
-    retry() {
+    signIn() { requireAuth('resume_page', { section: 'mailDetail', mailId: this.mailId }); },
+    openInbox() { openPage(ROUTES.mails, {}, { replace: true }); },
+    switchMail(direction) {
+      if (!this.currentMailRequest() || this.loading
+        || !['previous', 'next'].includes(direction)
+        || this.sequence?.session !== membershipSession()) return;
+      const id = this.neighbors[direction];
+      if (!id) return;
+      const { ids, unread } = this.sequence;
+      carryMailSequence(id, {
+        ...this.sequence,
+        ids: unread ? ids.filter((item) => item !== this.mailId) : ids,
+      });
+      openPage(ROUTES.mailDetail, { id }, { replace: true, sibling: true });
+    },
+    clearMail() {
+      this.email = null;
+      this.loading = false;
+      this.error = '';
+      this.unavailable = false;
+    },
+    loadMail() {
+      if (!Number.isSafeInteger(this.mailId) || this.mailId < 1
+        || (this.sequence && this.sequence.session !== membershipSession())
+        || (this.openedBy && this.openedBy !== this.mailOwner)) {
+        this.unavailable = true;
+        return;
+      }
+      this.openedBy = this.mailOwner;
       this.load(this.mailId);
     },
+    retry() { if (this.currentMailRequest() && !this.loading) this.loadMail(); },
     openTarget() {
-      if (this.email.target?.url) openPage(this.email.target.url);
+      if (this.currentMailRequest() && this.email?.target?.url) openPage(this.email.target.url);
     },
     reply() {
-      if (!this.canReply) return;
-      const title = this.email.title ? `回复：${this.email.title}` : '回复消息';
-      goMailSend(this.email.from.id, { title });
+      if (!this.currentMailRequest() || !this.canReply) return;
+      goMailSend(this.email.from.id, { title: '回复消息' });
     },
     async load(id) {
+      const version = this.mailVersion;
       this.loading = true;
       this.error = '';
       try {
-        this.email = await getMailDetails(id);
+        const email = await getMailDetails(id);
+        if (!this.currentMailRequest(version)) return;
+        if ((this.sequence && this.sequence.session !== membershipSession())
+          || String(email?.id) !== String(id)
+          || ![email.from?.id, email.to?.id].some((userId) => String(userId) === this.mailOwner)) {
+          this.unavailable = true;
+          return;
+        }
+        this.email = email;
       } catch (error) {
-        this.error = error.message || '消息加载失败';
+        if (!this.currentMailRequest(version)) return;
+        if ([401, 403, 404].includes(error.statusCode)) this.unavailable = true;
+        else this.error = '请稍后重试';
       } finally {
-        this.loading = false;
+        if (this.currentMailRequest(version)) this.loading = false;
       }
     },
   },
@@ -230,7 +319,14 @@ export default {
   font-weight: 900;
 }
 
+.mail-switch {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-1);
+}
+
 .sender-info {
+  overflow-wrap: anywhere;
   min-width: 0;
   flex: 1;
 }
@@ -322,10 +418,4 @@ export default {
   padding: var(--space-3);
 }
 
-.reply-copy {
-  margin-bottom: var(--space-2);
-  color: var(--muted-color);
-  font-size: var(--font-size-sm);
-  line-height: 1.6;
-}
 </style>
