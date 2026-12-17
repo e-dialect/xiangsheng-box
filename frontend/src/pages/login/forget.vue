@@ -154,7 +154,7 @@ import {
   requestPasswordResetCode,
   resetPassword,
 } from '@/services/user';
-import { notify, notifySuccess } from '@/services/feedback';
+import { confirm, notify, notifySuccess } from '@/services/feedback';
 import { applyFieldErrors, readableErrorMessage } from '@/utils/apiError';
 import { goBack, openPage, ROUTES } from '@/services/navigation';
 import { openSecondStep, previousForm, returnAfterPasswordReset } from './formNavigation';
@@ -235,16 +235,18 @@ export default {
         this.skipLookup = settings?.enabled !== false;
       } catch { /* Normal verification can continue without an account lookup. */ }
     },
-    copyRecovery() {
+    async copyRecovery() {
       if (!this.alternateRecovery) return;
-      uni.showModal({
+      const { recoveryUrl, formGeneration } = this;
+      const approved = await confirm({
         title: '复制找回链接',
         content: '仅复制网址，请在浏览器中打开。链接中不含账号信息。',
         confirmText: '复制',
-        success: ({ confirm }) => {
-          if (confirm) uni.setClipboardData({ data: this.recoveryUrl });
-        },
       });
+      if (approved && this.alternateRecovery && this.formGeneration === formGeneration
+        && this.recoveryUrl === recoveryUrl) {
+        uni.setClipboardData({ data: recoveryUrl });
+      }
     },
     returnToAccountStep() {
       goBack(ROUTES.loginForget);

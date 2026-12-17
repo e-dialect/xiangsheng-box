@@ -8,7 +8,7 @@
 
 前端新增小程序图标样式筛选，仅处理 TDesign 的图标伪元素，不修改原始字体。使用运行时拼接的新图标名时，在 `frontend/build/miniIconStyles.mjs` 加入对应动态名称。标准字号、适老字号与主题色从页面壳传入 TDesign。
 
-相关约定见[读音与分享](READING_PRESENTATION.md)。
+[地区站接入 PR](https://github.com/e-dialect/xiangsheng-box/pull/786) 同时将备用找回链接的复制确认接入共用反馈层。取消或离开页面后不写入剪贴板。相关约定见[读音与分享](READING_PRESENTATION.md)。
 
 ## 2026-11-25 · 讨论回复面板
 
