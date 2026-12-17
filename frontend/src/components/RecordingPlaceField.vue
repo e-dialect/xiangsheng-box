@@ -147,7 +147,7 @@ export default {
 .recording-place,
 .recording-place__choices {
   display: grid;
-  gap: 12rpx;
+  gap: var(--space-2);
   justify-items: start;
 }
 .recording-place__choices,
@@ -161,9 +161,9 @@ export default {
 .recording-place__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8rpx;
+  gap: var(--space-1);
 }
 .recording-place__list {
-  max-height: 360rpx;
+  max-height: min(12rem, 40vh);
 }
 </style>
