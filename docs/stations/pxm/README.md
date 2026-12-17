@@ -8,7 +8,7 @@
 | 方言限定码 | `闽.莆仙`，范围含该节点下的口音。主口音用于优先显示，不自动缩小听音范围 |
 | 对比与投稿 | 可按需查询获准公开的其他地区资料。投稿和管理分别校验目标地区权限 |
 | 标音与试听 | 默认拼音采用本站的调号写法，见[标音处理](../../../frontend/src/utils/pronunciationAlignment.js)。个人转写只影响显示。逐字音、连读 IPA 和实录各自保留。只有材料充分时才展示试听与推读 |
-| 历史资料 | 自测、证书和奖励等业务的[数据归属与待办](migration.md#pending) |
+| 历史资料 | [旧功能与新入口](legacy-features.md) · [切换与回退](migration.md#cutover) · [数据归属与待办](migration.md#pending) |
 
 <a id="accents"></a>
 ## 口音和地点

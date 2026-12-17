@@ -9,6 +9,7 @@
 - [ ] **让口音目录和题目按方言分别加载。** [前端题目](../frontend/src/utils/accentClues.js)按资料根匹配，[目录查询](../backend/guantou/lexicon/accents.py)仍依赖现有调查资料。增加新目录时需要隔离同名地点、题目和示例，确认切换方言后不会沿用上一组材料。
 - [ ] **核对运营配置在页面中的实际作用。** 逐项对照[站点版本](../backend/guantou/siteconfig/README.md)、[前端服务](../frontend/src/services/README.md)和[首页](../frontend/src/pages/index.vue)。说明哪些内容由后台配置、哪些由页面固定。没有资料或被关闭的功能不应出现可点击的空入口。
 - [ ] **按客户端补真人验收。** 参照[页面巡检](platform/visual-checks.md)检查微信分享回到当前对象、登录取消与继续、录音授权、折叠屏展开和键盘操作。在对应 PR 留结论和环境，避免把某次结果写成长期保证。
+- [ ] **用独立材料核对分歧处理的后续动作。** [乡音反馈](platform/admin.md#signals)可保留按子片核对和待补录状态。后续若增加征集通知，先明确订阅、停收、频率和匿名保护，再接入录音审核结果。避免依据点击数自动生成地区变体。
 
 ## 分站
 

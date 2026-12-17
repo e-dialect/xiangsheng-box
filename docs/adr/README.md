@@ -9,6 +9,10 @@
 - [0003 响应结构](0003-api-response-conventions.md)记录统一错误、分页与展开的设计。
 - [0005 通用界面组件](0005-tdesign-ui-foundation.md)说明 TDesign 与业务组件的分工。
 
+## 待确认的分站决策
+
+[0008 兴化语记单向迁入乡声集盒](0008-hinghwa-xiangsheng-cutover.md)是分站切换草案。[迁移核验与待拆分清单](../stations/pxm/migration.md#checks)留在分站目录。正式切换需另行确认资料范围、回退窗口和验收记录。
+
 ## 历史决定
 
 [0001 方言层级与读音](0001-dialect-pronunciation-model.md)和[0002 铭牌与资料主张](0002-nameplate-as-attestation.md)的对象设计由 0006、0007 取代。[0004 账号删除与匿名化](0004-core-content-retention.md)保留了旧模型的决策背景，涉及当前数据时应核对相应模型、权限和撤回流程。
