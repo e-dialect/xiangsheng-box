@@ -18,7 +18,7 @@ from .queries import (
 def recorded_concepts(scope, topic_ids):
     # Join only accepted whole-word clips. Like the concept atlas, never
     # attribute an ambiguous whole-entry recording to a specific meaning.
-    from .atlas import public_audio
+    from .atlas import available_public_audio
 
     members = public_topic_memberships().filter(topic_id__in=topic_ids)
     other_senses = EntrySense.objects.filter(
@@ -37,7 +37,9 @@ def recorded_concepts(scope, topic_ids):
             sense__entry__recording_links__is_current=True,
             sense__entry__recording_links__status=RecordingEntryLink.Status.ACCEPTED,
             sense__entry__recording_links__role=RecordingEntryLink.Role.PRIMARY,
-            sense__entry__recording_links__recording__in=public_audio(scope).filter(
+            sense__entry__recording_links__recording__in=available_public_audio(
+                scope
+            ).filter(
                 recording_type__in=[
                     Recording.RecordingType.WORD,
                     Recording.RecordingType.PHRASE,

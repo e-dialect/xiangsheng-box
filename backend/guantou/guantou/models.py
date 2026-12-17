@@ -2530,6 +2530,87 @@ class UsageAttestation(models.Model):
         verbose_name_plural = "本地使用确认"
 
 
+class UsageSignalGroup(models.Model):
+    """One moderation queue item per lexical entry and public accent."""
+
+    class Decision(models.TextChoices):
+        OPEN = "open", "待核对"
+        SUBREGIONS = "subregions", "按子片核对"
+        COEXIST = "coexist", "本地有并存读法"
+        AUDIO = "audio", "待补真人录音"
+        DISMISS = "dismiss", "不采用本组反馈"
+
+    entry = models.ForeignKey(
+        Entry,
+        on_delete=models.CASCADE,
+        related_name="signal_groups",
+        verbose_name="对应词条",
+    )
+    area = models.ForeignKey(
+        Dialect, on_delete=models.PROTECT, related_name="+", verbose_name="公开口音范围"
+    )
+    decision = models.CharField(
+        max_length=16,
+        choices=Decision.choices,
+        default=Decision.OPEN,
+        verbose_name="处理方式",
+    )
+    reviewed_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="核对人",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True, verbose_name="核对时间")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("entry", "area"), name="unique_entry_signal_area"
+            )
+        ]
+        verbose_name = "乡音反馈分歧"
+        verbose_name_plural = verbose_name
+
+    @property
+    def revision(self):
+        return f"{self.decision}:{self.reviewed_at}:{self.total}:{self.dissent}:{self.latest}"
+
+    def __str__(self):
+        return f"词条 {self.entry_id} · {self.area.name}"
+
+
+class UsageSignal(models.Model):
+    """A reversible self-report, never a dictionary attestation or a recording."""
+
+    class Kind(models.TextChoices):
+        SAME = "same_word_and_sound", "我也这么说"
+        SOUND = "same_word_diff_sound", "读音略不同"
+        WORD = "different_word", "用别的词"
+
+    link = models.ForeignKey(
+        RecordingEntryLink, on_delete=models.CASCADE, related_name="+"
+    )
+    group = models.ForeignKey(
+        UsageSignalGroup, on_delete=models.CASCADE, related_name="signals"
+    )
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+    dialect = models.ForeignKey(Dialect, on_delete=models.PROTECT, related_name="+")
+    kind = models.CharField(max_length=24, choices=Kind.choices)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("link", "user"), name="unique_signal_per_person"
+            )
+        ]
+        verbose_name = "个人乡音反馈"
+        verbose_name_plural = verbose_name
+
+
 class CuratorGrant(models.Model):
     """Time-limited lexical or dialect-scoped curation authority."""
 

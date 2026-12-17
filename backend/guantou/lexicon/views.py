@@ -742,5 +742,9 @@ def topic_detail(request, pk):
         request,
         concepts,
         concept_data,
-        {"topic": public_topic_data([topic], scope)[0]},
+        {
+            "topic": public_topic_data(
+                [topic], scope, shelf=request.GET.get("shelf") == "1"
+            )[0]
+        },
     )

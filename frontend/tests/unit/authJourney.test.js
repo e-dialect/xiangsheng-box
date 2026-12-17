@@ -190,6 +190,17 @@ describe('auth journey', () => {
     });
   });
 
+  it('returns a guest to the original recording for an explicit usage confirmation', () => {
+    expect(resolveAuthDestination({
+      action: 'attest_usage',
+      context: { page: 'listen', entryId: 27, recordingId: 13 },
+    })).toEqual({
+      kind: 'url',
+      route: 'pages/recordings/details',
+      url: '/pages/recordings/details?id=13',
+    });
+  });
+
   it('returns V2 recording and attestation intents to the Entry context', () => {
     expect(resolveAuthDestination({
       action: 'record_recording',
