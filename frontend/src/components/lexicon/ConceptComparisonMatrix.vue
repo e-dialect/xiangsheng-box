@@ -37,12 +37,9 @@
         />
       </view>
       <BaseButton
-        v-if="queue.length"
+        v-if="!showAtlas && queue.length"
+        v-bind="tourControl"
         size="small"
-        :text="tour ? '停止' : '巡音'"
-        :title="tour ? '停止巡音' : '连播各地说法'"
-        :aria-label="tour ? '停止巡音' : '巡音连播各地说法'"
-        :icon="tour ? 'stop-circle' : 'play-circle'"
         @click="toggleTour"
       />
       <text
@@ -71,9 +68,19 @@
         :highlighted-ids="highlightedIds"
         @points="points = $event"
         @selection="$emit('selection', $event)"
-        @focus="$emit('focus', $event)"
+        @focus="focusPoint"
         @load-entries="$emit('load-entries', $event)"
-      />
+      >
+        <template #tour>
+          <BaseButton
+            v-if="queue.length"
+            v-bind="tourControl"
+            size="small"
+            class="matrix__tour"
+            @click="toggleTour"
+          />
+        </template>
+      </LexiconAtlas>
       <view
         v-if="showWords"
         class="matrix__rows matrix__overview"
@@ -151,16 +158,11 @@
                 hide-attribution
               />
               <text
-                v-if="!node.item.pinyin"
-                class="matrix__note"
+                v-if="pronunciationNote(node.item)"
+                class="matrix__note matrix__ipa"
+                @click.stop
               >
-                {{ missingSpelling(node.item) }}
-              </text>
-              <text
-                v-if="node.item.soundDifference"
-                class="matrix__note"
-              >
-                {{ node.item.soundDifference }}
+                {{ pronunciationNote(node.item) }}
               </text>
             </view>
             <view
@@ -208,10 +210,20 @@
         </view>
       </scroll-view>
     </view>
+    <BaseButton
+      v-if="more"
+      class="matrix__more"
+      variant="ghost"
+      :loading="busy"
+      :disabled="busy"
+      :text="error ? '重试加载地区说法' : '加载更多地区说法'"
+      @click="$emit('load-more')"
+    />
   </view>
 </template>
 
 <script>
+import { formatIpa } from '@/utils/pronunciationAlignment';
 import readingTree from '@/utils/readingTree';
 import { readingPlace } from '@/utils/readingContext';
 import { writingContext } from '@/services/writingTabs';
@@ -257,7 +269,7 @@ export default {
     more: Boolean,
     error: Boolean,
   },
-  emits: ['selection', 'focus', 'load-entries'],
+  emits: ['selection', 'focus', 'load-entries', 'load-more'],
   data() {
     instance += 1;
     return {
@@ -352,6 +364,14 @@ export default {
         },
       ]));
     },
+    tourControl() {
+      return {
+        text: this.tour ? '停止' : '巡音',
+        title: this.tour ? '停止巡音' : '连播各地说法',
+        ariaLabel: this.tour ? '停止巡音' : '巡音连播各地说法',
+        icon: this.tour ? 'stop-circle' : 'play-circle',
+      };
+    },
     queue() {
       const places = new Set();
       return this.visibleRows.filter((row) => {
@@ -401,8 +421,19 @@ export default {
         if (node.branch && node.selected) delete this.expanded[node.key];
       });
     },
-    missingSpelling(row) {
-      return row.planned ? '本调待核' : row.ipa || (row.recordingId ? '' : '标音待补');
+    focusPoint(focus) {
+      if (focus.place && focus.layer === 'dialect') {
+        this.detail = true;
+        if (this.selected && !this.previews[focus.place]) this.selected = '';
+        if (this.active && !this.active.pointIds.includes(focus.place)) this.stopPlayback();
+      }
+      this.$emit('focus', focus);
+    },
+    pronunciationNote(row) {
+      if (row.soundDifference) return row.soundDifference;
+      if (!row.pinyin && row.planned) return '本调待核';
+      if (row.ipa && row.ipa !== row.pinyin) return formatIpa(row.ipa);
+      return !row.pinyin && !row.recordingId ? '标音待补' : '';
     },
     audioLabel(row) {
       return [this.pointLabel(row), row.writing, row.pinyin].filter(Boolean).join(' ');
@@ -498,6 +529,16 @@ export default {
   gap: var(--space-1);
 }
 .matrix__controls { justify-content: space-between; }
+.matrix__controls:empty { display: none; }
+.matrix__tour, .matrix__more { margin: 0; }
+.matrix__tour { padding-inline: 10px; min-height: 36px; }
+.matrix__ipa {
+  display: block;
+  font-family: var(--font-mono, monospace);
+  font-weight: 400;
+  cursor: text;
+  user-select: text;
+}
 .matrix__views { display: inline-flex; align-items: center; gap: var(--space-1); }
 .matrix__views :deep(.base-button) { margin: 0; min-height: 34px; }
 .matrix__filters { max-width: 100%; order: 2; width: 100%; }
@@ -561,7 +602,6 @@ export default {
 .matrix__actions { grid-column: 2; grid-row: 2; justify-content: flex-end; max-width: 128px; }
 .matrix__actions :deep(.base-button) { margin: 0; padding-inline: 9px; }
 .matrix__actions:empty { display: none; }
-.matrix__rows { order: -1; }
 .matrix__node:last-child .matrix__row { border-bottom: 0; }
 .matrix__row:focus-within { background: var(--accent-subtle-color); }
 /* Measure the actual detail pane. A tablet can have a full search pane beside it. */
@@ -569,7 +609,6 @@ export default {
 .matrix { container-type: inline-size; }
 @container (min-width: 630px) {
   .matrix__body--map { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
-  .matrix__body--map .matrix__rows { order: 1; }
 }
 /* #endif */
 </style>

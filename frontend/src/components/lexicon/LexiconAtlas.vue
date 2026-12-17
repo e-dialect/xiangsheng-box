@@ -22,6 +22,10 @@
       >
         {{ layerExplanation }}
       </text>
+      <slot
+        v-if="!hasMap"
+        name="tour"
+      />
       <BaseLoading
         v-if="busy"
         text="正在读取地点…"
@@ -34,7 +38,7 @@
       />
       <template v-else-if="atlas">
         <DialectMap
-          v-if="points.length"
+          v-if="hasMap"
           :key="layer"
           v-model:administrative-visible="administrativeOn"
           :points="points"
@@ -49,8 +53,11 @@
           :active-id="layer === 'dialect' ? activeId : ''"
           :highlighted-ids="layer === 'dialect' ? highlightedIds : []"
           @select="choosePoint"
-          @legend-visible="hasMapLabels = $event"
-        />
+        >
+          <template #tour>
+            <slot name="tour" />
+          </template>
+        </DialectMap>
         <text
           v-else
           class="atlas-note"
@@ -68,7 +75,7 @@
         </view>
         <view class="atlas-actions">
           <BaseButton
-            v-if="points.length && !inlinePlaces && !hasMapLabels"
+            v-if="points.length && !inlinePlaces"
             text="地点列表"
             variant="ghost"
             size="small"
@@ -84,7 +91,7 @@
           />
         </view>
         <view
-          v-if="(inlinePlaces || placesOpen) && !hasMapLabels"
+          v-if="inlinePlaces || placesOpen"
           class="atlas-actions atlas-places"
           role="group"
           aria-label="切换地点"
@@ -229,8 +236,8 @@ import {
 import { recordingAccent } from '@/utils/recordingPresentation';
 import { readingLocation } from '@/utils/dialectTree';
 import {
-  atlasPlaceLabel, atlasPointId, atlasPointTitle,
-  needsAtlasExpressions, withReadingLabels,
+  atlasChoiceLabel, atlasPointId, atlasPointTitle,
+  needsAtlasExpressions, projectAtlasPoints, withReadingLabels,
 } from '@/utils/dialectAtlas';
 import ConceptExpressions from './ConceptExpressions.vue';
 import DialectMap from './DialectMap.vue';
@@ -272,7 +279,6 @@ export default {
       busy: false,
       failed: false,
       placesOpen: false,
-      hasMapLabels: false,
       point: null,
       unplaced: false,
     };
@@ -280,6 +286,10 @@ export default {
   computed: {
     atlas() { return this.cache[this.layer]; },
     attribution() { return this.atlas?.attribution || this.atlas?.basemap?.attribution || ''; },
+    hasMap() {
+      return !this.busy && !this.failed
+        && projectAtlasPoints(this.points, this.atlas?.bounds).length > 0;
+    },
     inlinePlaces() { return this.points.length > 1 && this.points.length <= 6; },
     points() {
       const points = this.atlas?.points || [];
@@ -402,7 +412,9 @@ export default {
   beforeUnmount() { this.requestId += 1; },
   methods: {
     pointKey: atlasPointId,
-    placeLabel(point, full = false) { return atlasPlaceLabel(point, this.layer, full); },
+    placeLabel(point, full = false) {
+      return atlasChoiceLabel(point, this.layer, full, this.previews?.[atlasPointId(point)]);
+    },
     dialectLabel(dialect) { return `口音：${readingLocation(dialect, true) || '待补'}`; },
     openEntry: goEntryDetail,
     openRecording: goRecordingDetail,
@@ -496,6 +508,7 @@ export default {
 .atlas-panel,
 .atlas-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   min-width: 0;
 }
