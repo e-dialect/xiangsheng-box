@@ -133,7 +133,7 @@
         />
         <view
           class="collection-box__reader"
-          :class="{ 'collection-box__reader--wide': wideList && current }"
+          :class="{ 'collection-box__reader--wide': current || restoring }"
         >
           <scroll-view
             :scroll-y="wideList"
@@ -191,7 +191,7 @@
               />
             </view>
             <BaseButton
-              v-if="nextPage"
+              v-if="nextPage && !restoring"
               :text="pageFailed ? '重试加载' : '加载更多'"
               :loading="paging"
               variant="ghost"
@@ -199,8 +199,18 @@
               @click="loadPage(nextPage)"
             />
           </scroll-view>
+          <EmptyState
+            v-if="restoring && pageFailed"
+            title="上次阅读的位置暂时无法载入"
+            action-text="重试加载"
+            @action="loadPage(nextPage)"
+          />
+          <BaseLoading
+            v-else-if="restoring"
+            text="正在恢复阅读位置…"
+          />
           <CollectionConceptPanel
-            v-if="current"
+            v-else-if="current"
             :key="current.id"
             ref="currentPlayer"
             class="collection-box__current"
@@ -315,10 +325,20 @@ export default {
         && !this.isKinship && this.preset !== 'daily-expressions';
     },
     wideList() { return this.canSplitList && this.activeMode === 'list'; },
+    selectedConcept() {
+      return this.visibleConcepts.find((item) => item.code === this.selection);
+    },
+    restoring() {
+      return Boolean(this.wideList && !this.loading && this.selection
+        && !this.selectedConcept && this.nextPage);
+    },
+    restorePage() {
+      return this.restoring && !this.paging && !this.pageFailed ? this.nextPage : null;
+    },
     current() {
-      if (!this.wideList || this.loading) return null;
-      return this.visibleConcepts.find((item) => item.code === this.selection)
-        || this.visibleConcepts[0] || null;
+      // Never write a temporary first row back to the route during restoration.
+      if (!this.wideList || this.loading || this.restoring) return null;
+      return this.selectedConcept || this.visibleConcepts[0] || null;
     },
     title() {
       if (this.topic?.title) return this.topic.title;
@@ -342,12 +362,17 @@ export default {
   },
   watch: {
     routeKey: { immediate: true, handler: 'load' },
+    restorePage(page) {
+      if (page) this.loadPage(page);
+    },
     current(concept) {
       if (concept && !this.expanded[concept.id]) this.loadExpressions(concept.id);
       if (concept) rememberTopicSelection(this.topicId, this.activeMode, concept.code);
     },
     activeMode() {
-      if (this.topic && !this.isKinship) rememberTopicSelection(this.topicId, this.activeMode);
+      if (this.topic && !this.isKinship) {
+        rememberTopicSelection(this.topicId, this.activeMode, this.selection);
+      }
       this.stopPlayback();
       this.publishMetadata();
     },
@@ -467,8 +492,11 @@ export default {
         if (response.topic?.id == null || !Array.isArray(response.results)) {
           throw new Error('Invalid topic');
         }
+        const seen = new Set(this.concepts.map((concept) => concept.id));
+        const added = response.results.filter((concept) => !seen.has(concept.id));
+        if (response.next && !added.length) throw new Error('Topic page did not advance');
         if (page === 1) this.topic = response.topic;
-        this.concepts = [...this.concepts, ...response.results];
+        this.concepts = [...this.concepts, ...added];
         this.nextPage = response.next ? page + 1 : null;
       } catch (error) {
         if (generation !== this.generation) return;

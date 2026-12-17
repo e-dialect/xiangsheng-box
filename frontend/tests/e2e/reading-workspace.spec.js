@@ -73,20 +73,34 @@ for (const width of [375, 840, 1440]) {
   });
 }
 
-test('official list keeps the coverage and opens the selected source entry', async ({ page }, testInfo) => {
+test('official list restores later pages after Back and a failed page without losing the selection', async ({ page }, testInfo) => {
   await fixture(page, 840);
-  await page.route('**/lexicon/topics/17/**', (route) => route.fulfill({
-    json: {
-      topic: {
-        id: 17, title: '四季的天气', concept_count: 4, recorded_concept_count: 3,
+  const requested = [];
+  const expressions = [];
+  let returning = false;
+  let retry = false;
+  await page.route('**/lexicon/topics/17/**', (route) => {
+    const current = Number(new URL(route.request().url()).searchParams.get('page'));
+    requested.push(current);
+    if (returning && current === 2 && !retry) {
+      retry = true;
+      return route.fulfill({ status: 503, json: { detail: '暂时无法读取' } });
+    }
+    return route.fulfill({
+      json: {
+        topic: {
+          id: 17, title: '四季的天气', concept_count: 4, recorded_concept_count: 3,
+        },
+        results: words.map((label, i) => ({
+          id: i + 1, code: 'weather-' + i, label, definition: meanings[i],
+        })).slice(current - 1, current),
+        next: current < words.length ? current + 1 : null,
       },
-      results: words.map((label, i) => ({
-        id: i + 1, code: 'weather-' + i, label, definition: meanings[i],
-      })),
-    },
-  }));
+    });
+  });
   await page.route('**/concepts/*/expressions/**', (route) => {
     const i = Number(new URL(route.request().url()).pathname.split('/').at(-3)) - 1;
+    expressions.push(i);
     return route.fulfill({
       json: { results: [{
         id: i + 10, entry_id: 21 + i, writing: words[i], region, gloss: meanings[i],
@@ -96,14 +110,73 @@ test('official list keeps the coverage and opens the selected source entry', asy
   });
   await page.goto('/pages/search?detail=collection&detail_topic_id=17');
   await expect(page.locator('.box-cover-card')).toContainText('有录音 3/4');
-  await page.locator('.collection-box__list').getByText('冬雪').click();
+  const list = page.locator('.collection-box__list');
+  for (let i = 1; i < words.length; i += 1) {
+    await list.getByRole('button', { name: '加载更多' }).click();
+    await expect(list.getByText(words[i])).toBeVisible();
+  }
+  await list.getByText('冬雪').click();
+  await expect(page).toHaveURL(/detail_concept=weather-3/u);
   await expect(page.locator('.concept-reader__title')).toHaveText('冬雪');
   await expect(page.locator('.concept-reader .reader-nav')).toContainText('打开词条');
   await capture(page, testInfo, 'official-840');
   await page.getByRole('button', { name: '打开词条' }).click();
   await expect(page).toHaveURL(/detail_id=24/);
   await expect(page).toHaveURL(/detail_reading=54/);
+  await expect(page.locator('.entry-hero')).toBeVisible();
+  returning = true;
+  requested.length = 0;
+  expressions.length = 0;
+  await page.goBack();
+  const resume = page.getByRole('button', { name: '重试加载' });
+  await expect(resume).toBeVisible();
+  await expect(page).toHaveURL(/detail_concept=weather-3/u);
+  await expect(page.locator('.concept-reader__title')).toHaveCount(0);
+  expect(expressions).toEqual([]);
+  await resume.click();
+  await expect(page.locator('.concept-reader__title')).toHaveText('冬雪');
+  await expect(list.getByRole('button', { name: /冬雪/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.concept-reader .reader-nav')).toContainText('打开词条');
+  expect(requested).toEqual([1, 2, 2, 3, 4]);
+  expect(expressions).toEqual([3]);
+  await expect(page).toHaveURL(/detail_concept=weather-3/u);
 });
+
+for (const choose of [false, true]) {
+  const action = choose ? 'respects an explicit choice during restoration'
+    : 'falls back only after the saved concept has disappeared from all pages';
+  test('official list ' + action, async ({ page }) => {
+    await fixture(page, 840);
+    let release;
+    const pause = new Promise((resolve) => { release = resolve; });
+    const list = page.locator('.collection-box__list');
+    const title = page.locator('.concept-reader__title');
+    const target = choose ? 'weather-3' : 'retired';
+    await page.route('**/lexicon/topics/17/**', async (route) => {
+      const current = Number(new URL(route.request().url()).searchParams.get('page'));
+      if (current === 2) await pause;
+      return route.fulfill({
+        json: {
+          topic: { id: 17, title: '四季的天气', concept_count: words.length },
+          results: words.map((label, i) => ({ id: i + 1, code: 'weather-' + i, label }))
+            .slice((current - 1) * 2, current * 2),
+          next: current === 1 ? 2 : null,
+        },
+      });
+    });
+    await page.goto('/pages/search?detail=collection&detail_topic_id=17&detail_concept=' + target);
+    try {
+      await expect(list.getByText('夏风')).toBeVisible();
+      await expect(title).toHaveCount(0);
+      if (choose) await list.getByText('夏风').click();
+    } finally {
+      release();
+    }
+    await expect(list.getByText('冬雪')).toBeVisible();
+    await expect(title).toHaveText(choose ? '夏风' : '春雨');
+    await expect(page).toHaveURL(choose ? /detail_concept=weather-1/u : /detail_concept=weather-0/u);
+  });
+}
 
 test('wide reader loads the next comment page near the lower edge exactly once', async ({ page }) => {
   await fixture(page, 840);

@@ -10,7 +10,7 @@
 
 ## 双栏阅读和返回
 
-[详情正文](../../components/details/CollectionDetailBody.vue)与[集盒标题](../../components/collections/CollectionHeaderCard.vue)负责当前集盒。宽屏左边选目录，右边显示当前词，窄屏用[前后切换条](../../components/collections/CollectionReaderNav.vue)连续阅读。跳到词条再返回时，先核对目录里的真实编号，再复原选中项。官方集盒首屏按需读取录音覆盖情况，只统计对应概念的合格公开录音。不能据此推断某个读法有可播录音。
+[详情正文](../../components/details/CollectionDetailBody.vue)与[集盒标题](../../components/collections/CollectionHeaderCard.vue)负责当前集盒。宽屏左边选目录，右边显示当前词，窄屏用[前后切换条](../../components/collections/CollectionReaderNav.vue)连续阅读。跳到词条再返回时，先核对目录里的真实编号，再复原选中项。官方集盒按公开概念编码逐页定位。定位期间可以主动改选，失败后从中断页重试，只有确认翻到末页仍找不到时才选第一项。官方集盒首屏按需读取录音覆盖情况，只统计对应概念的合格公开录音。不能据此推断某个读法有可播录音。
 
 ## 常见问题
 
