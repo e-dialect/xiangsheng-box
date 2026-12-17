@@ -18,6 +18,7 @@ export default defineConfig({
         find: /^@tdesign\/uniapp\/.+$/,
         replacement: resolve(__dirname, 'tests/stubs/TDesign.vue'),
       },
+      { find: 'station-materials.json', replacement: resolve(__dirname, 'profiles/empty-materials.json') },
       { find: '@', replacement: resolve(__dirname, 'src') },
     ],
   },

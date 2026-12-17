@@ -1,10 +1,12 @@
 import { reactive } from 'vue';
-import { APP_NAME } from '@/const/branding';
+import { APP_NAME, HINGHWA_CREDIT, HINGHWA_NAME } from '@/const/branding';
 import { BASE_URL } from '@/const/urls';
 import { appRoutePath, ROUTES } from '@/services/navigation';
 
 const endpoint = '/site-settings/product-profile';
 const localDialect = '闽.莆仙';
+const compiledName = import.meta.env.VITE_PRODUCT_NAME || '';
+const compiledCredit = import.meta.env.VITE_PRODUCT_CREDIT || '';
 const homeSectionKeys = ['tools', 'featured', 'entries', 'recordings', 'collections'];
 const defaultHomeSections = ['tools', 'featured'];
 
@@ -21,28 +23,34 @@ function orderedKeys(value, fallback, known) {
   return [...new Set(value.filter((key) => known.includes(key)))];
 }
 const profileKey = /^[a-z][a-z0-9-]{0,39}$/;
+const compiledStation = profileKey.test(import.meta.env.VITE_BOX_STATION || '')
+  ? import.meta.env.VITE_BOX_STATION : '';
 
-const betaHosts = new Map([
-  ['box.test.edialect.top', 'box'],
-  ['pxm.test.edialect.top', 'pxm'],
+const stationDialect = import.meta.env.VITE_PRODUCT_DIALECT || (compiledStation === 'pxm' ? localDialect : '');
+
+const fallbackHosts = new Map([
+  ['box.test.example.invalid', 'box'],
+  ['pxm.test.example.invalid', 'pxm'],
+  ['pxm.example.invalid', 'pxm'],
 ]);
 
-const betaFallbacks = {
+const stationFallbacks = {
   box: { name: '乡声集盒内测版', local_tools_dialect: localDialect },
   pxm: {
-    name: '兴化语记 2.0 内测版',
-    credit: 'powered by 乡声集盒',
+    name: HINGHWA_NAME,
+    credit: HINGHWA_CREDIT,
     default_dialect: localDialect,
     local_tools_dialect: localDialect,
   },
 };
 
 export function fallbackProductProfile(hostname = '', compiledKey = '') {
-  const key = betaHosts.get(hostname.toLowerCase()) ?? compiledKey;
-  const beta = Object.prototype.hasOwnProperty.call(betaFallbacks, key) ? betaFallbacks[key] : null;
+  const key = compiledStation || fallbackHosts.get(hostname.toLowerCase()) || compiledKey;
+  const fallback = Object.prototype.hasOwnProperty.call(stationFallbacks, key)
+    ? stationFallbacks[key] : null;
   return {
-    key: beta ? key : 'general',
-    name: APP_NAME,
+    key: fallback ? key : 'general',
+    name: compiledName || APP_NAME,
     credit: '',
     default_dialect: '',
     local_tools_dialect: '',
@@ -51,15 +59,19 @@ export function fallbackProductProfile(hostname = '', compiledKey = '') {
     featured: [],
     version: null,
     switchTargets: [],
-    ...beta,
+    ...fallback,
+    ...(compiledStation ? {
+      key: compiledStation,
+      name: compiledStation === 'pxm' ? HINGHWA_NAME : compiledName || fallback?.name || APP_NAME,
+      credit: compiledStation === 'pxm' ? HINGHWA_CREDIT : compiledCredit || '',
+      default_dialect: stationDialect,
+      local_tools_dialect: stationDialect || fallback?.local_tools_dialect || '',
+    } : {}),
   };
 }
 
 function configuredClientKey() {
-  let key = '';
-  // #ifdef MP-WEIXIN
-  if (typeof window === 'undefined') key = import.meta.env.VITE_BOX_PRODUCT_PROFILE || '';
-  // #endif
+  const key = import.meta.env.VITE_BOX_PRODUCT_PROFILE || compiledStation;
   return profileKey.test(key) ? key : '';
 }
 
@@ -110,37 +122,42 @@ export async function loadProductProfile() {
   if (requestInFlight) return requestInFlight;
   const h5 = typeof window !== 'undefined';
   const configuredKey = configuredClientKey();
+  const fixedStation = Boolean(compiledStation);
   if (!h5 && !configuredKey) return productProfile;
 
   requestInFlight = (async () => {
     try {
       const response = await uni.request({
         method: 'GET',
-        url: `${BASE_URL}${endpoint}${h5 ? '' : `/${configuredKey}`}`,
+        url: `${BASE_URL}${endpoint}${configuredKey ? `/${configuredKey}` : ''}`,
         dataType: 'json',
         timeout: 3500,
       });
       const profile = response?.data?.profile;
       if (response?.statusCode === 200 && typeof profile?.key === 'string'
-        && profileKey.test(profile.key) && typeof profile.name === 'string' && profile.name) {
+        && profileKey.test(profile.key) && typeof profile.name === 'string' && profile.name
+        && (!fixedStation || profile.key === compiledStation)) {
         const targets = response.data.switch_targets;
         Object.assign(productProfile, {
-          key: profile.key,
-          name: profile.name,
-          credit: profile.credit || '',
-          default_dialect: profile.default_dialect || '',
-          local_tools_dialect: profile.local_tools_dialect || '',
+          key: fixedStation ? compiledStation : profile.key,
+          name: profile.key === 'pxm' ? HINGHWA_NAME : (fixedStation && compiledName) || profile.name,
+          credit: profile.key === 'pxm' ? HINGHWA_CREDIT : (fixedStation && compiledCredit) || profile.credit || '',
+          default_dialect: fixedStation ? stationDialect : (profile.default_dialect || ''),
+          local_tools_dialect: (fixedStation && stationDialect) || profile.local_tools_dialect || '',
           home_sections: orderedKeys(profile.home_sections, defaultHomeSections, homeSectionKeys),
           enabled_tools: orderedKeys(profile.enabled_tools, toolIds, toolIds),
           featured: Array.isArray(profile.featured) ? profile.featured : [],
           version: profile.version,
-          switchTargets: h5 && Array.isArray(targets) ? targets.filter(validTarget) : [],
+          switchTargets: !fixedStation && h5 && Array.isArray(targets)
+            ? targets.filter(validTarget).map((target) => (
+              target.key === 'pxm' ? { ...target, name: HINGHWA_NAME } : target
+            )) : [],
         });
         loaded = true;
         syncProductTitle();
       }
     } catch {
-      // The registered beta hosts keep their built-in identities if the API is down.
+      // Registered station hosts keep their built-in identities if the API is down.
     }
     return productProfile;
   })();
@@ -151,23 +168,28 @@ export async function loadProductProfile() {
   }
 }
 
-export const LOCAL_TOOLS_ROUTE = '/pages/tools/local';
-
 function publicQueryKeys(path) {
   const keys = {
     [ROUTES.search]: [
       'keywords', 'key', 'q', 'dialect', 'dialect_id', 'usage_dialect_id', 'dialect_scope', 'scope',
-      'recorded', 'has_recording', 'has_evidence', 'status', 'sort',
+      'recorded', 'has_recording', 'has_evidence', 'status', 'sort', 'mode', 'sound_scope',
       'writing_type', 'source_type', 'ipa', 'romanization', 'source', 'concept',
     ],
-    [ROUTES.entryDetail]: ['id'],
+    [ROUTES.entryDetail]: ['id', 'sense', 'reading', 'basis'],
+    [ROUTES.writtenForm]: ['writing', 'entry', 'reading', 'concept', 'point'],
+    [ROUTES.concepts]: ['q', 'source_id', 'topic_id', 'mode', 'view', 'concept', 'dialect'],
+    [ROUTES.conceptDetail]: ['id', 'code', 'view', 'mode', 'place', 'layer', 'compare'],
+    [ROUTES.dialectAtlas]: ['place', 'layer'],
+    [ROUTES.accents]: ['tab', 'left', 'right'],
+    [ROUTES.synthesizer]: ['accent'],
     [ROUTES.recordingDetail]: ['id'],
-    [ROUTES.collectionDetail]: ['id'],
-    [ROUTES.record]: ['entry_id', 'sense_id'],
-    [ROUTES.collections]: ['search'],
+    [ROUTES.collectionDetail]: ['id', 'topic_id', 'preset', 'mode', 'dialect', 'concept'],
+    [ROUTES.record]: ['entry_id', 'sense_id', 'pron_id', 'tab'],
+    [ROUTES.collections]: ['search', 'shelf'],
+    [ROUTES.articleDetail]: ['id'],
     [ROUTES.circleDetail]: ['id'],
     [ROUTES.userDetail]: ['id'],
-    [LOCAL_TOOLS_ROUTE]: ['dialect', 'tool', 'quiz'],
+    [ROUTES.phonologyFilter]: ['dialect', 'tool', 'quiz'],
   };
   return keys[path] || [];
 }
@@ -175,7 +197,7 @@ function publicQueryKeys(path) {
 export function productSwitchUrl(target, location, base = '/', params = null) {
   if (!validTarget(target)) return null;
   const path = appRoutePath(location.pathname, base);
-  if (path !== '/' && path !== LOCAL_TOOLS_ROUTE && !Object.values(ROUTES).includes(path)) {
+  if (path !== '/' && !Object.values(ROUTES).includes(path)) {
     return new URL(base, target.origin).href;
   }
   const safePath = path === ROUTES.notFound || path.startsWith('/pages/login/') ? '/' : path;

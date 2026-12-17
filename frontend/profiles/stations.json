@@ -1,0 +1,38 @@
+{
+  "box": {
+    "name": "乡声集盒",
+    "credit": "",
+    "dialect": "",
+    "appid": "wx0000000000000001",
+    "api": {
+      "test": "https://api.test.example.invalid",
+      "production": "https://api.example.invalid"
+    },
+    "h5": {
+      "test": "https://box.test.example.invalid/",
+      "production": "https://box.example.invalid/"
+    },
+    "icon": "https://cos.example.invalid/website/默认封面.png"
+  },
+  "pxm": {
+    "name": "兴化语记",
+    "separate_mini_api": true,
+    "fixed_endpoints": ["test"],
+    "credit": "由乡声集盒提供技术支持",
+    "dialect": "闽.莆仙",
+    "appid": "wx0000000000000002",
+    "api": {
+      "test": "https://api.pxm.test.example.invalid",
+      "production": "https://api.pxm.example.invalid"
+    },
+    "h5": {
+      "test": "https://pxm.test.example.invalid/",
+      "production": "https://pxm.example.invalid/"
+    },
+    "icon": "https://cos.example.invalid/website/默认封面.png",
+    "mini_api": {
+      "test": "https://mp-api.pxm.test.example.invalid",
+      "production": "https://mp-api.pxm.example.invalid"
+    }
+  }
+}

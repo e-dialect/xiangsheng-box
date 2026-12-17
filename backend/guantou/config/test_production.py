@@ -9,6 +9,29 @@ from django.test import SimpleTestCase
 
 
 class ProductionBoundaryTests(SimpleTestCase):
+
+    def test_managed_cos_does_not_need_legacy_write_credentials(self):
+        private = dict(
+            HINGHWA_MANAGED_MEDIA_ENABLED="true",
+            HINGHWA_MEDIA_COS_BUCKET="isolated",
+            HINGHWA_MEDIA_COS_REGION="ap-test",
+            HINGHWA_MEDIA_COS_SECRET_ID="test-id",
+            HINGHWA_MEDIA_COS_SECRET_KEY="test-key",
+            COS_SECRET_ID="",
+            COS_SECRET_KEY="",
+            COS_BUCKET="",
+            COS_REGION="",
+        )
+        result = self._load(private)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for override in (
+            {"HINGHWA_MEDIA_COS_SECRET_ID": ""},
+            {"COS_BUCKET": "isolated"},
+            {"HINGHWA_MEDIA_PRIVATE_ROOT": "/tmp/unsafe"},
+        ):
+            with self.subTest(override=override):
+                self.assertNotEqual(self._load({**private, **override}).returncode, 0)
+
     def _load(self, overrides=None, *, paths_only=False, file_overrides=None):
         with tempfile.TemporaryDirectory() as directory:
             envfile = os.path.join(directory, "empty.env")
@@ -99,14 +122,14 @@ print(json.dumps({
 
     def test_dual_beta_origins_extend_explicit_production_hosts(self):
         sites = {
-            "https://box.test.edialect.top": "box",
-            "https://pxm.test.edialect.top": "pxm",
+            "https://box.test.example.invalid": "box",
+            "https://pxm.test.example.invalid": "pxm",
         }
         result = self._load({"BOX_PRODUCT_PROFILE_ORIGINS": json.dumps(sites)})
         self.assertEqual(result.returncode, 0, result.stderr)
         payload = json.loads(result.stdout)
-        self.assertIn("box.test.edialect.top", payload["hosts"])
-        self.assertIn("pxm.test.edialect.top", payload["hosts"])
+        self.assertIn("box.test.example.invalid", payload["hosts"])
+        self.assertIn("pxm.test.example.invalid", payload["hosts"])
         self.assertEqual(payload["cors"], ["https://box.example.invalid", *sites])
         self.assertEqual(payload["csrf"], ["https://box.example.invalid"])
         invalid = self._load(
