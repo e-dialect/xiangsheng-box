@@ -1,13 +1,23 @@
 <template>
-  <view class="appearance">
+  <view
+    class="appearance"
+    :class="{ 'appearance--compact': compact }"
+  >
     <view class="appearance__heading">
       <text
         role="heading"
         aria-level="2"
       >
-        配色
+        {{ compact ? '外观与颜色主题' : '配色' }}
       </text>
-      <text class="appearance__value">
+      <slot
+        v-if="compact"
+        name="action"
+      />
+      <text
+        v-else
+        class="appearance__value"
+      >
         {{ accentName }}
       </text>
     </view>
@@ -33,12 +43,13 @@
           class="appearance__ink"
           :style="{ background: `var(--accent-preview-${item.value})` }"
         />
-        <text>
+        <text v-if="!compact">
           {{ item.label }}
         </text>
       </view>
     </view>
     <view
+      v-if="!compact"
       class="appearance__custom"
       role="button"
       tabindex="0"
@@ -51,7 +62,7 @@
       <text>{{ editing ? '取消' : '调色' }}</text>
     </view>
     <view
-      v-if="editing"
+      v-if="!compact && editing"
       class="picker"
     >
       <BaseField
@@ -152,6 +163,7 @@ import {
 export default {
   name: 'QuickAppearance',
   components: { BaseButton, BaseField },
+  props: { compact: Boolean },
   data() {
     return {
       accents: ACCENT_OPTIONS,
@@ -313,5 +325,27 @@ export default {
 }
 @media (max-width: 375px) {
   .appearance__palette { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.appearance--compact {
+  gap: 5px;
+  padding: 10px 14px 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.appearance--compact .appearance__heading {
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.appearance--compact .appearance__palette { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.appearance--compact .appearance__swatch { padding: 0; }
+.appearance--compact .appearance__ink { width: 23px; height: 23px; }
+.appearance--compact .appearance__option {
+  min-height: 36px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.appearance--compact .appearance__row { gap: 8px; }
+.appearance--compact .appearance__segments {
+  grid-template-columns: minmax(0, 1.45fr) repeat(2, minmax(0, 1fr));
 }
 </style>

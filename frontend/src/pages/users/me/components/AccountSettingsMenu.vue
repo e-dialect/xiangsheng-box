@@ -38,30 +38,6 @@
           role="heading"
           aria-level="3"
         >
-          公开身份
-        </view>
-        <t-cell
-          title="个人资料与隐私"
-          description="管理他人可见的头像、昵称和资料"
-          arrow
-          hover
-          aria-label="个人资料与隐私，管理他人可见的头像、昵称和资料"
-          role="button"
-          tabindex="0"
-          @click="$emit('profile')"
-          @keydown.enter.space.prevent="$emit('profile')"
-        />
-      </view>
-
-      <view
-        v-if="!appearanceOnly"
-        class="account-settings__group"
-      >
-        <view
-          class="account-settings__title"
-          role="heading"
-          aria-level="3"
-        >
           账户与安全
         </view>
         <t-cell
@@ -155,7 +131,7 @@ export default {
     wechatBound: { type: Boolean, default: false },
     wechatBusy: { type: Boolean, default: false },
   },
-  emits: ['appearance', 'profile', 'email', 'password', 'wechat', 'logout'],
+  emits: ['appearance', 'email', 'password', 'wechat', 'logout'],
   computed: {
     passwordAction() {
       return this.hasPassword ? '修改密码' : '设置密码';
@@ -176,10 +152,6 @@ export default {
 </script>
 
 <style scoped>
-.account-settings {
-  margin-top: var(--space-4);
-}
-
 .account-settings__heading {
   margin-bottom: var(--space-2);
   font-size: var(--font-size-base);

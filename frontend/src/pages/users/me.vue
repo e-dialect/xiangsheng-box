@@ -3,16 +3,19 @@
     title="我的账户"
     active="me"
   >
-    <view class="account-page">
-      <template v-if="loggedIn">
+    <view
+      class="account-page"
+      :class="{ 'account-page--split': accountReady && !layoutState.detailTarget }"
+    >
+      <view class="account-identity">
         <view
-          v-if="loading"
+          v-if="loggedIn && loading"
           class="state-card"
         >
           正在读取你的乡音档案…
         </view>
         <view
-          v-else-if="loadError"
+          v-else-if="loggedIn && loadError"
           class="state-card"
         >
           <view>{{ loadError }}</view>
@@ -24,350 +27,354 @@
             重试
           </BaseButton>
         </view>
-        <template v-else>
-          <view
-            class="hero"
-            @click.self="toUserInfoPage"
-          >
-            <image
-              v-if="avatar"
-              :src="avatar"
-              class="avatar avatar--image pressable"
-              mode="aspectFill"
-              role="button"
-              title="编辑头像"
-              aria-label="编辑头像"
-              tabindex="0"
-              @keydown.enter.space.prevent="toUserInfoPage"
-              @tap="toUserInfoPage"
-            />
-            <view
-              v-else
-              class="avatar avatar--fallback pressable"
-              role="button"
-              title="编辑头像"
-              aria-label="编辑头像"
-              tabindex="0"
-              @keydown.enter.space.prevent="toUserInfoPage"
-              @tap="toUserInfoPage"
-            >
-              {{ avatarFallback }}
-            </view>
-            <view
-              class="hero-copy"
-              @click.self="toUserInfoPage"
-            >
-              <view
-                class="name pressable"
-                @click="toUserInfoPage"
-              >
-                {{ nickname || '未填写昵称' }}
-              </view>
-              <view
-                v-if="username"
-                class="handle pressable"
-                @click="toUserInfoPage"
-              >
-                乡声号 {{ username }}
-              </view>
-              <view
-                v-if="primaryDialect"
-                class="accent-link pressable"
-                role="button"
-                tabindex="0"
-                :aria-label="`修改常用口音，当前${locationText}`"
-                @click="choosePrimaryDialect"
-                @keydown.enter.space.prevent="choosePrimaryDialect"
-              >
-                <view
-                  class="accent-star"
-                  aria-hidden="true"
-                />
-                <text>常用口音 · {{ locationText }}</text>
-              </view>
-              <BaseButton
-                v-else
-                class="accent-choice"
-                size="small"
-                variant="ghost"
-                text="选填主方言"
-                @click="choosePrimaryDialect"
-              />
-            </view>
-            <view class="profile-actions">
-              <BaseButton
-                size="small"
-                :variant="unreadMailsCount ? 'primary' : 'ghost'"
-                :text="unreadMailsCount > 0 ? `消息 ${unreadMailsCount}` : '消息'"
-                @click="toMailsPage"
-              />
-              <BaseButton
-                size="small"
-                variant="ghost"
-                text="编辑资料"
-                @click="toUserInfoPage"
-              />
-              <BaseButton
-                variant="ghost"
-                size="small"
-                text="我的文件"
-                @click="toFiles"
-              />
-            </view>
-            <view class="activity-meta">
-              <text>{{ followingCount }} 关注 · {{ followerCount }} 粉丝</text>
-              <BaseButton
-                size="small"
-                variant="ghost"
-                text="贡献履历"
-                aria-label="查看贡献履历"
-                @click="toContributionHistory"
-              />
-            </view>
-          </view>
-
-          <!-- #ifdef H5 -->
-          <view
-            v-if="hasAdmin"
-            class="curation-link"
-          >
-            <BaseButton
-              block
-              text="管理后台"
-              @click="openAdmin"
-            />
-          </view>
-          <!-- #endif -->
-          <view
-            v-if="curationSummary && !hasAdmin"
-            class="curation-link"
-          >
-            <BaseButton
-              block
-              :text="curationActionText"
-              @click="toCuration"
-            />
-          </view>
-
-          <AccountActivity
-            v-if="showActivity"
-            :key="id"
-            :owner="id"
-            :entries="entriesCount"
-            :recordings="recordingsCount"
+        <view
+          v-else-if="loggedIn"
+          class="hero"
+        >
+          <image
+            v-if="avatar"
+            :src="avatar"
+            class="avatar avatar--image"
+            mode="aspectFill"
+            aria-hidden="true"
           />
-
-          <view class="archive-menu">
-            <view class="section-kicker menu-kicker">
-              收藏与关注
+          <view
+            v-else
+            class="avatar avatar--fallback"
+            aria-hidden="true"
+          >
+            {{ avatarFallback }}
+          </view>
+          <view class="hero-copy">
+            <view class="name">
+              {{ nickname || '未填写昵称' }}
             </view>
-            <t-cell
-              title="我的集盒"
-              arrow
-              hover
-              custom-style="padding: var(--space-3); background: transparent;"
-              aria-label="查看我的集盒"
-              role="button"
-              tabindex="0"
-              @click="goCollections({ mine: true })"
-              @keydown.enter="goCollections({ mine: true })"
-              @keydown.space.prevent="goCollections({ mine: true })"
+            <view
+              v-if="username"
+              class="handle"
+            >
+              乡声号 {{ username }}
+            </view>
+          </view>
+          <view
+            class="accent-link pressable"
+            role="button"
+            :tabindex="dialectBusy ? -1 : 0"
+            :aria-label="`优先展示口音，${locationText || '未设置'}`"
+            :aria-busy="dialectBusy"
+            aria-haspopup="dialog"
+            :aria-expanded="dialectPickerVisible"
+            @click="choosePrimaryDialect"
+            @keydown.enter.space.prevent="choosePrimaryDialect"
+          >
+            <view
+              class="accent-star"
+              aria-hidden="true"
             />
-            <t-cell
-              title="录音草稿"
-              note="仅存本机"
-              arrow
-              hover
-              custom-style="padding: var(--space-3); background: transparent;"
-              aria-label="查看录音草稿"
-              role="button"
-              tabindex="0"
-              @click="goRecordingDrafts"
-              @keydown.enter="goRecordingDrafts"
-              @keydown.space.prevent="goRecordingDrafts"
+            <text>优先展示口音</text>
+            <text class="accent-link__value">
+              {{ dialectBusy ? '请稍候…' : (locationText || '选择') }}
+            </text>
+            <text aria-hidden="true">
+              ›
+            </text>
+          </view>
+          <view class="profile-actions">
+            <BaseButton
+              size="small"
+              :variant="unreadMailsCount ? 'primary' : 'ghost'"
+              :text="unreadMailsCount > 0 ? `消息 ${unreadMailsCount}` : '消息'"
+              @click="toMailsPage"
             />
-            <t-cell
-              title="词条收藏"
-              note="仅自己可见"
-              arrow
-              hover
-              custom-style="padding: var(--space-3); background: transparent;"
-              aria-label="查看词条收藏"
-              role="button"
-              tabindex="0"
-              @click="toBookmarks"
-              @keydown.enter="toBookmarks"
-              @keydown.space.prevent="toBookmarks"
+            <BaseButton
+              size="small"
+              variant="ghost"
+              text="编辑资料"
+              @click="toUserInfoPage"
             />
+            <BaseButton
+              variant="ghost"
+              size="small"
+              text="我的文件"
+              @click="toFiles"
+            />
+          </view>
+          <view class="activity-meta">
+            <text>{{ followingCount }} 关注 · {{ followerCount }} 粉丝</text>
+            <BaseButton
+              size="small"
+              variant="ghost"
+              text="贡献履历"
+              aria-label="查看贡献履历"
+              @click="toContributionHistory"
+            />
+          </view>
+        </view>
+        <template v-else>
+          <view class="guest-profile immersive-shell">
+            <view class="guest-profile__meta">
+              <view class="guest-title">
+                我的乡音
+              </view>
+              <view class="guest-eyebrow">
+                还没有登录
+              </view>
+            </view>
+            <view class="guest-copy">
+              登录后可以录乡音、收藏词条，随时查看自己的投稿。
+            </view>
+            <BaseButton
+              class="guest-action guest-primary login-button"
+              block
+              variant="light"
+              @click="openLoginFromMine"
+            >
+              登录或创建账户
+            </BaseButton>
+          </view>
+        </template>
+        <QuickAppearance compact>
+          <template #action>
+            <BaseButton
+              variant="text"
+              size="small"
+              text="更多装扮 ›"
+              aria-label="更多装扮"
+              @click="openThemes"
+            />
+          </template>
+        </QuickAppearance>
+        <template v-if="!loggedIn">
+          <view class="guest-shortcuts">
             <t-cell
-              title="关注方言"
-              :note="`${followedDialects.length} 个`"
+              class="guest-shortcut pressable"
+              title="听乡音"
               arrow
               hover
               :bordered="false"
-              custom-style="padding: var(--space-3); background: transparent;"
-              :aria-label="`查看关注方言，当前 ${followedDialects.length} 个`"
+              custom-style="min-height: 56px; padding: 10px;"
+              aria-label="先去听乡音"
               role="button"
               tabindex="0"
-              @click="toCircleList"
-              @keydown.enter="toCircleList"
-              @keydown.space.prevent="toCircleList"
+              @click="toHome"
+              @keydown.enter.space.prevent="toHome"
             />
-          </view>
-
-          <view
-            v-if="followedDialects.length"
-            class="dialect-follow"
-          >
-            <view class="section-kicker">
-              关注的方言
-            </view>
-            <view class="chip-row">
-              <view
-                v-for="dialect in followedDialects"
-                :key="dialect.id"
-                class="dialect-badge"
-              >
-                {{ dialectCardLabel(dialect) }}
-              </view>
-            </view>
-          </view>
-
-          <view
-            v-if="!caps.hasHeritage"
-            class="contribution-stats"
-            aria-label="贡献概览"
-          >
-            <view
-              v-for="item in contributionMetrics"
-              :key="item.label"
-              class="social-stat"
-            >
-              <text class="number">
-                {{ item.value }}
-              </text>
-              <text class="label">
-                {{ item.label }}
-              </text>
-            </view>
-          </view>
-
-          <AccountSettingsMenu
-            :username="username"
-            :original-account="originalAccount"
-            :has-password="hasPassword"
-            :email="email"
-            :show-wechat="showWechatMenu"
-            :wechat-bound="wechatBound"
-            :wechat-busy="isBinding"
-            @appearance="toAppearance"
-            @profile="toUserInfoPage"
-            @email="toEmailPage"
-            @password="toChangePasswordPage"
-            @wechat="onWechatMenuTap"
-            @logout="exit"
-          />
-
-          <view class="account-section">
-            <view class="section-kicker">
-              录音与授权
-            </view>
-            <view class="account-section__copy">
-              每段录音可填写引用授权。精确位置仅在你主动授权并提交时保存。
-            </view>
-            <BaseButton
-              class="account-section__action"
-              size="small"
-              variant="ghost"
-              text="录一段并设置授权"
-              @click="toCreate"
-            />
-          </view>
-
-          <view class="account-section">
-            <view class="section-kicker">
-              产品改进统计
-            </view>
-            <view class="account-section__copy">
-              只统计听、查、录、补证和整理任务是否成功。不记录搜索原词、录音内容、账号编号或设备位置。原始事件最长保留 90 天，之后只留日汇总。
-            </view>
-          </view>
-
-          <view
-            v-if="!curationSummary && !hasAdmin"
-            class="account-section"
-          >
-            <view class="section-kicker">
-              申请成为整理员
-            </view>
-            <view class="account-section__copy">
-              熟悉本地写法、读音或资料来源？可申请词条或地区整理权限。授权范围和期限会公开记录。
-            </view>
-            <BaseButton
-              class="account-section__action"
-              size="small"
-              :text="curationActionText"
-              @click="toCuration"
+            <t-cell
+              class="guest-shortcut pressable"
+              title="查词条"
+              arrow
+              hover
+              :bordered="false"
+              custom-style="min-height: 56px; padding: 10px;"
+              aria-label="先去查词条"
+              role="button"
+              tabindex="0"
+              @click="toSearch"
+              @keydown.enter.space.prevent="toSearch"
             />
           </view>
         </template>
-      </template>
+      </view>
 
-      <template v-else>
-        <view class="guest-profile immersive-shell">
-          <view class="guest-profile__meta">
-            <view class="guest-title">
-              我的乡音
-            </view>
-            <view class="guest-eyebrow">
-              还没有登录
+      <view
+        v-if="accountReady"
+        class="account-activity"
+      >
+        <view
+          v-if="!caps.hasHeritage"
+          class="contribution-stats"
+          aria-label="贡献概览"
+        >
+          <view
+            v-for="item in contributionMetrics"
+            :key="item.label"
+            class="social-stat"
+          >
+            <text class="number">
+              {{ item.value }}
+            </text>
+            <text class="label">
+              {{ item.label }}
+            </text>
+          </view>
+        </view>
+        <AccountActivity
+          v-if="showActivity"
+          :key="id"
+          :owner="id"
+          :entries="entriesCount"
+          :recordings="recordingsCount"
+        />
+
+        <view class="archive-menu">
+          <view class="section-kicker menu-kicker">
+            收藏与关注
+          </view>
+          <t-cell
+            title="我的集盒"
+            arrow
+            hover
+            custom-style="padding: var(--space-3); background: transparent;"
+            aria-label="查看我的集盒"
+            role="button"
+            tabindex="0"
+            @click="goCollections({ mine: true })"
+            @keydown.enter="goCollections({ mine: true })"
+            @keydown.space.prevent="goCollections({ mine: true })"
+          />
+          <t-cell
+            title="录音草稿"
+            note="仅存本机"
+            arrow
+            hover
+            custom-style="padding: var(--space-3); background: transparent;"
+            aria-label="查看录音草稿"
+            role="button"
+            tabindex="0"
+            @click="goRecordingDrafts"
+            @keydown.enter="goRecordingDrafts"
+            @keydown.space.prevent="goRecordingDrafts"
+          />
+          <t-cell
+            title="词条收藏"
+            note="仅自己可见"
+            arrow
+            hover
+            custom-style="padding: var(--space-3); background: transparent;"
+            aria-label="查看词条收藏"
+            role="button"
+            tabindex="0"
+            @click="toBookmarks"
+            @keydown.enter="toBookmarks"
+            @keydown.space.prevent="toBookmarks"
+          />
+          <t-cell
+            title="关注方言"
+            :note="`${followedDialects.length} 个`"
+            arrow
+            hover
+            :bordered="false"
+            custom-style="padding: var(--space-3); background: transparent;"
+            :aria-label="`查看关注方言，当前 ${followedDialects.length} 个`"
+            role="button"
+            tabindex="0"
+            @click="toCircleList"
+            @keydown.enter="toCircleList"
+            @keydown.space.prevent="toCircleList"
+          />
+
+          <view
+            v-if="followedDialects.length"
+            class="chip-row"
+          >
+            <view
+              v-for="dialect in followedDialects"
+              :key="dialect.id"
+              class="dialect-badge pressable"
+              role="link"
+              tabindex="0"
+              :aria-label="`查看${dialectCardLabel(dialect)}方言圈`"
+              :aria-busy="circlePending === dialect.id"
+              @click="openDialectCircle(dialect)"
+              @keydown.enter.space.prevent="openDialectCircle(dialect)"
+            >
+              {{ dialectCardLabel(dialect) }}
+              <text aria-hidden="true">
+                {{ circlePending === dialect.id ? '…' : '›' }}
+              </text>
             </view>
           </view>
-          <view class="guest-copy">
-            登录后可以录乡音、收藏词条，随时查看自己的投稿。
+        </view>
+        <!-- #ifdef H5 -->
+        <view
+          v-if="hasAdmin"
+          class="curation-link"
+        >
+          <BaseButton
+            block
+            text="管理后台"
+            @click="openAdmin"
+          />
+        </view>
+        <!-- #endif -->
+        <view
+          v-if="curationSummary && !hasAdmin"
+          class="curation-link"
+        >
+          <BaseButton
+            block
+            :text="curationActionText"
+            @click="toCuration"
+          />
+        </view>
+        <view
+          v-if="!curationSummary && !hasAdmin"
+          class="account-section"
+        >
+          <view class="section-kicker">
+            申请成为整理员
+          </view>
+          <view class="account-section__copy">
+            熟悉本地写法、读音或资料来源？可申请词条或地区整理权限。授权范围和期限会公开记录。
           </view>
           <BaseButton
-            class="guest-action guest-primary login-button"
-            block
-            variant="light"
-            @click="openLoginFromMine"
-          >
-            登录或创建账户
-          </BaseButton>
-        </view>
-        <view class="guest-shortcuts">
-          <t-cell
-            class="guest-shortcut pressable"
-            title="听乡音"
-            arrow
-            hover
-            :bordered="false"
-            custom-style="min-height: 56px; padding: 10px;"
-            aria-label="先去听乡音"
-            role="button"
-            tabindex="0"
-            @click="toHome"
-            @keydown.enter.space.prevent="toHome"
-          />
-          <t-cell
-            class="guest-shortcut pressable"
-            title="查词条"
-            arrow
-            hover
-            :bordered="false"
-            custom-style="min-height: 56px; padding: 10px;"
-            aria-label="先去查词条"
-            role="button"
-            tabindex="0"
-            @click="toSearch"
-            @keydown.enter.space.prevent="toSearch"
+            class="account-section__action"
+            size="small"
+            :text="curationActionText"
+            @click="toCuration"
           />
         </view>
-      </template>
+        <view class="account-section">
+          <view class="section-kicker">
+            录音与授权
+          </view>
+          <view class="account-section__copy">
+            每段录音可填写引用授权。精确位置仅在你主动授权并提交时保存。
+          </view>
+          <BaseButton
+            class="account-section__action"
+            size="small"
+            variant="ghost"
+            text="录一段并设置授权"
+            @click="toCreate"
+          />
+        </view>
+
+        <view class="account-section">
+          <view class="section-kicker">
+            产品改进统计
+          </view>
+          <view class="account-section__copy">
+            只统计听、查、录、补证和整理任务是否成功。不记录搜索原词、录音内容、账号编号或设备位置。原始事件最长保留 90 天，之后只留日汇总。
+          </view>
+        </view>
+      </view>
+
       <AccountSettingsMenu
-        v-if="!loggedIn || loading || loadError"
-        appearance-only
+        class="account-panel"
+        :appearance-only="!accountReady"
+        :username="username"
+        :original-account="originalAccount"
+        :has-password="hasPassword"
+        :email="email"
+        :show-wechat="showWechatMenu"
+        :wechat-bound="wechatBound"
+        :wechat-busy="isBinding"
         @appearance="toAppearance"
+        @email="toEmailPage"
+        @password="toChangePasswordPage"
+        @wechat="onWechatMenuTap"
+        @logout="exit"
+      />
+      <DialectSelector
+        v-if="accountReady && dialectOptions.length"
+        v-model:visible="dialectPickerVisible"
+        :value="primaryDialect?.id || ''"
+        :dialects="dialectOptions"
+        :default-dialect="primaryDialect"
+        :owner-scope="id"
+        title="优先展示口音"
+        @change="savePrimaryDialect"
       />
     </view>
   </AppShell>
@@ -376,16 +383,22 @@
 <script>
 import TCell from '@tdesign/uniapp/cell/cell.vue';
 import AppShell from '@/components/AppShell.vue';
+import DialectSelector from '@/components/DialectSelector.vue';
+import QuickAppearance from '@/components/QuickAppearance.vue';
+import { layoutState } from '@/services/layoutState';
+import { listAllDialects, listCircles } from '@/services/guantou';
 import BaseButton from '@/components/BaseButton.vue';
 import confirmDialog from '@/components/ConfirmDialog';
 import { notify, notifySuccess } from '@/services/feedback';
 import { openLoginFromMine } from '@/services/authJourney';
-import { getCurationSummary } from '@/services/entryRecording';
+import { getCurationSummary, pageResults } from '@/services/entryRecording';
 import { CAPABILITIES, isCapabilityEnabled } from '@/services/capabilities';
 import {
   goCollections,
   goRecordingDrafts,
   goCircleList,
+  goCircleDetail,
+  goThemeCenter,
   goContributionHistory,
   goCurationWorkbench,
   goCuratorApplication,
@@ -407,6 +420,7 @@ import {
   bindingWechat as bindingWechatService,
   cancelBindingWechat as cancelBindingWechatService,
   clearUserInfo,
+  changeUserInfo,
   getUserInfo,
 } from '@/services/user';
 // #ifdef H5
@@ -418,13 +432,25 @@ import AccountActivity from './me/components/AccountActivity.vue';
 
 export default {
   components: {
-    AppShell, BaseButton, TCell, AccountSettingsMenu, AccountActivity,
+    AppShell,
+    BaseButton,
+    TCell,
+    AccountSettingsMenu,
+    AccountActivity,
+    DialectSelector,
+    QuickAppearance,
   },
   setup() { return { caps: useDialectCapabilities() }; },
   data() {
     return {
       id: '',
+      layoutState,
       profileVersion: 0,
+      dialectBusy: false,
+      dialectOptions: [],
+      dialectPickerVisible: false,
+      circlePending: null,
+      circleVersion: 0,
       visible: true,
       avatar: '',
       nickname: '',
@@ -452,6 +478,9 @@ export default {
     };
   },
   computed: {
+    accountReady() {
+      return Boolean(this.loggedIn && this.id && !this.loading && !this.loadError);
+    },
     avatarFallback() {
       const displayName = String(this.nickname || '').trim()
         || String(this.username || '').trim();
@@ -461,6 +490,7 @@ export default {
       return this.caps.hasHeritage || this.caps.hasRewards;
     },
     locationText() {
+      if (!this.primaryDialect) return '';
       return readingLocation(this.primaryDialect) || dialectCardLabel(this.primaryDialect);
     },
     sessionOwner() {
@@ -497,6 +527,7 @@ export default {
   },
   watch: {
     sessionOwner() {
+      this.resetDialectActions();
       this.id = '';
       this.avatar = '';
       this.nickname = '';
@@ -524,7 +555,10 @@ export default {
     this.loggedIn = Boolean(readAppSession().id);
     if (this.loggedIn) this.getInfo();
   },
-  onHide() { this.visible = false; },
+  onHide() {
+    this.visible = false;
+    this.resetDialectActions();
+  },
   onUnload() { this.profileVersion += 1; },
   methods: {
     dialectCardLabel,
@@ -544,8 +578,75 @@ export default {
     toUserInfoPage() {
       goUserInformation();
     },
-    choosePrimaryDialect() {
-      openPage(ROUTES.userInformation, { choose_dialect: 1 });
+    openThemes() { goThemeCenter(); },
+    resetDialectActions() {
+      this.dialectOptions = [];
+      this.dialectPickerVisible = false;
+      this.dialectBusy = false;
+      this.circlePending = null;
+    },
+    currentProfile(version) {
+      return this.visible && this.accountReady && version === this.profileVersion
+        && String(this.id) === String(readAppSession().id);
+    },
+    async choosePrimaryDialect() {
+      const version = this.profileVersion;
+      if (this.dialectBusy || !this.currentProfile(version)) return;
+      this.dialectBusy = true;
+      try {
+        const options = await listAllDialects();
+        if (!this.currentProfile(version)) return;
+        if (!options?.length) throw new Error();
+        this.dialectOptions = options;
+        this.dialectPickerVisible = true;
+      } catch {
+        if (this.currentProfile(version)) notify({ title: '口音列表暂时无法读取，请重试' });
+      } finally {
+        if (this.currentProfile(version)) this.dialectBusy = false;
+      }
+    },
+    async savePrimaryDialect({ value }) {
+      const version = this.profileVersion;
+      if (this.dialectBusy || !this.currentProfile(version)) return;
+      const dialect = this.dialectOptions.find((item) => String(item.id) === String(value));
+      if (!dialect || String(dialect.id) === String(this.primaryDialect?.id)) return;
+      this.dialectBusy = true;
+      try {
+        const { user } = await changeUserInfo(this.id, { primary_dialect_id: dialect.id });
+        if (!this.currentProfile(version)) return;
+        if (String(user?.id) !== String(this.id)
+          || String(user.primary_dialect?.id) !== String(dialect.id)) {
+          throw new Error('未能确认保存结果，请刷新资料');
+        }
+        this.primaryDialect = user.primary_dialect;
+        this.followedDialects = user.followed_dialects || this.followedDialects;
+        notifySuccess('已更新优先展示口音');
+      } catch (error) {
+        if (this.currentProfile(version)) notify({ title: error?.message || '口音保存失败，请重试' });
+      } finally {
+        if (this.currentProfile(version)) this.dialectBusy = false;
+      }
+    },
+    async openDialectCircle(dialect) {
+      const version = this.profileVersion;
+      if (!this.currentProfile(version) || !dialect?.id
+        || this.circlePending === dialect.id) return;
+      this.circlePending = dialect.id;
+      this.circleVersion += 1;
+      const request = this.circleVersion;
+      const current = () => this.currentProfile(version) && this.circleVersion === request;
+      try {
+        // A point can belong to a broader circle. Resolve the circle before navigating.
+        const result = await listCircles({ dialect_id: dialect.id, page_size: 1 }, true);
+        if (!current()) return;
+        const [circle] = pageResults(result);
+        if (circle?.id) goCircleDetail(circle.id);
+        else notify({ title: '这个口音暂无可查看的方言圈' });
+      } catch {
+        if (current()) notify({ title: '暂时打不开方言圈，请重试' });
+      } finally {
+        if (current()) this.circlePending = null;
+      }
     },
     openLoginFromMine,
     toSearch() {
@@ -576,6 +677,7 @@ export default {
       else goCuratorApplication();
     },
     async getInfo() {
+      this.resetDialectActions();
       const id = resolveSessionUserId();
       this.profileVersion += 1;
       const version = this.profileVersion;
@@ -737,12 +839,31 @@ export default {
 .account-page {
   color: var(--dress-home-bg-color, var(--text-color));
   background: var(--dress-home-bg-background, transparent);
-  max-width: 680px;
+  max-width: 40rem;
   min-width: 0;
   margin-inline: auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
+}
+.account-page, .account-identity, .account-activity { align-content: start; }
+.account-identity, .account-activity {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+@media (min-width: 960px) {
+  .account-page--split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    grid-template-rows: auto 1fr;
+    align-items: start;
+    gap: 18px 24px;
+    max-width: 1120px;
+    padding-block: 10px;
+  }
+  .account-page--split .account-activity { grid-column: 2; grid-row: 1 / 3; }
+  .account-page--split .account-panel { grid-column: 1; }
 }
 .state-card, .hero, .archive-menu, .account-section,
 .guest-shortcut, .contribution-stats {
@@ -782,18 +903,23 @@ export default {
   font-size: var(--font-size-sm);
 }
 .handle { margin-top: 3px; }
-.accent-choice { margin-top: 7px; }
 .accent-link {
-  display: flex;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 6px;
-  min-height: 36px;
+  min-height: 44px;
+  padding: 2px 10px;
+  border-radius: var(--radius-md);
+  background: var(--accent-subtle-color);
   font-weight: 600;
   font-size: var(--font-size-sm);
   color: var(--accent-color);
 }
+.accent-link__value { text-align: right; color: var(--text-color); }
 .accent-star {
-  flex: 0 0 15px;
+  width: 15px;
   height: 15px;
   background: currentColor;
   clip-path: polygon(50% 0, 64% 34%, 100% 38%, 72% 62%, 81% 100%, 50% 79%,
@@ -831,9 +957,15 @@ export default {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
+.chip-row { padding: 0 12px 12px; }
 .dialect-badge {
   display: inline-flex;
-  padding: 5px 10px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  min-height: 36px;
+  max-width: 100%;
+  box-sizing: border-box;
   border-radius: var(--radius-pill);
   font-size: var(--font-size-xs);
   background: var(--accent-subtle-color);
@@ -843,6 +975,7 @@ export default {
 .menu-kicker { margin: 14px 14px 0; }
 .account-section__copy { font-size: var(--font-size-sm); }
 .pressable { cursor: pointer; }
+.accent-link:hover, .dialect-badge:hover { box-shadow: inset 0 0 0 1px var(--accent-color); }
 .pressable:active { opacity: 0.72; }
 .pressable:focus-visible { outline: 2px solid var(--accent-color); outline-offset: -2px; }
 .contribution-stats {
