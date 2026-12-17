@@ -6,7 +6,13 @@ from pathlib import Path
 
 from tools.materials.dialect_seed import seed_dialects
 
-SEED_JSON = Path(seed_dialects.__file__).resolve().parent / "dialects.json"
+def demo_tree():
+    return [
+        _record("root", "示例", "示例根"),
+        _record("a", "甲", "示例甲", parent="root", sort_order=10),
+        _record("b", "乙", "示例乙", parent="root", sort_order=20),
+    ]
+
 ALLOWED_FIELDS = {
     "key",
     "code",
@@ -71,30 +77,30 @@ class LoadRecordsTest(unittest.TestCase):
 class ValidateRecordsTest(unittest.TestCase):
     def test_topological_ordering_with_shuffled_input(self):
         records = [
-            _record("youyang", "游洋", "游洋", parent="xianyou"),
-            _record("xianyou", "仙游", "仙游", parent="puxian"),
-            _record("puxian", "莆仙", "莆仙片", parent="min"),
-            _record("min", "闽", "闽语"),
+            _record("sample", "样区C", "样区C", parent="group"),
+            _record("group", "样区B", "样区B", parent="branch"),
+            _record("branch", "样区A", "样区A片", parent="root-lang"),
+            _record("root-lang", "样区E", "样区O"),
         ]
         ordered, failed = seed_dialects.validate_records(records)
         self.assertEqual(
             [record["key"] for record in ordered],
-            ["min", "puxian", "xianyou", "youyang"],
+            ["root-lang", "branch", "group", "sample"],
         )
         self.assertEqual(failed, [])
 
     def test_chinese_sibling_codes_form_qualified_path(self):
         records = [
-            _record("min", "闽", "闽语"),
-            _record("puxian", "莆仙", "莆仙片", parent="min"),
-            _record("xianyou", "仙游", "仙游", parent="puxian"),
-            _record("youyang", "游洋", "游洋", parent="xianyou"),
+            _record("root-lang", "样区E", "样区O"),
+            _record("branch", "样区A", "样区A片", parent="root-lang"),
+            _record("group", "样区B", "样区B", parent="branch"),
+            _record("sample", "样区C", "样区C", parent="group"),
         ]
         ordered, failed = seed_dialects.validate_records(records)
         self.assertEqual(failed, [])
         self.assertEqual(
-            seed_dialects.qualified_codes(ordered)["youyang"],
-            "闽.莆仙.仙游.游洋",
+            seed_dialects.qualified_codes(ordered)["sample"],
+            "样区E.样区A.样区B.样区C",
         )
 
     def test_required_fields_are_validated(self):
@@ -179,8 +185,8 @@ class ValidateRecordsTest(unittest.TestCase):
         records = [
             _record("p1", "片一", "片一"),
             _record("p2", "片二", "片二"),
-            _record("a", "城关", "城关（片一）", parent="p1"),
-            _record("b", "城关", "城关（片二）", parent="p2"),
+            _record("a", "样区D", "样区D（片一）", parent="p1"),
+            _record("b", "样区D", "样区D（片二）", parent="p2"),
         ]
         ordered, failed = seed_dialects.validate_records(records)
         self.assertEqual(len(ordered), 4)
@@ -203,13 +209,13 @@ class ValidateRecordsTest(unittest.TestCase):
         self.assertEqual({item["reason"] for item in failed}, {"父级引用成环"})
 
     def test_known_qualified_parent_resolves_external_parent(self):
-        records = [_record("a", "游洋", "游洋", parent="闽.莆仙.仙游")]
+        records = [_record("a", "样区C", "样区C", parent="样区E.样区A.样区B")]
         ordered, failed = seed_dialects.validate_records(
-            records, known_parent_qualified=["闽.莆仙.仙游"]
+            records, known_parent_qualified=["样区E.样区A.样区B"]
         )
         self.assertEqual(failed, [])
         self.assertEqual(
-            seed_dialects.qualified_codes(ordered)["a"], "闽.莆仙.仙游.游洋"
+            seed_dialects.qualified_codes(ordered)["a"], "样区E.样区A.样区B.样区C"
         )
 
     def test_child_of_invalid_record_fails(self):
@@ -223,25 +229,12 @@ class ValidateRecordsTest(unittest.TestCase):
 
 
 class SeedFileTest(unittest.TestCase):
-    def test_seed_file_is_v1_only_and_contains_key_path(self):
-        records = seed_dialects.load_records(SEED_JSON)
-        self.assertEqual(len(records), 56)
+    def test_synthetic_tree(self):
+        records = demo_tree()
         self.assertTrue(all(set(record) <= ALLOWED_FIELDS for record in records))
         ordered, failed = seed_dialects.validate_records(records)
-        self.assertEqual(failed, [])
-        qualified = seed_dialects.qualified_codes(ordered)
-        required = {
-            "闽.莆仙",
-            "闽.莆仙.莆田",
-            "闽.莆仙.莆田.城里",
-            "闽.莆仙.莆田.江口",
-            "闽.莆仙.莆田.湄洲",
-            "闽.莆仙.仙游",
-            "闽.莆仙.仙游.城关",
-            "闽.莆仙.仙游.游洋",
-            "闽.莆仙.仙游.枫亭",
-        }
-        self.assertTrue(required.issubset(set(qualified.values())))
+        self.assertFalse(failed)
+        self.assertEqual(set(seed_dialects.qualified_codes(ordered).values()), {"示例", "示例.甲", "示例.乙"})
 
 
 class SeedRecordsOrmTest(unittest.TestCase):
@@ -306,13 +299,13 @@ class SeedRecordsOrmTest(unittest.TestCase):
         records = [
             _record("p1", "片一", "片一"),
             _record("p2", "片二", "片二"),
-            _record("a", "城关", "城关一", parent="p1"),
-            _record("b", "城关", "城关二", parent="p2"),
+            _record("a", "样区D", "样区D一", parent="p1"),
+            _record("b", "样区D", "样区D二", parent="p2"),
         ]
         ordered, _ = seed_dialects.validate_records(records)
         report = seed_dialects.seed_records(ordered, self.dialect_model)
         self.assertEqual(report, {"created": 4, "skipped": 0, "failed": []})
-        self.assertEqual(self.dialect_model.objects.filter(code="城关").count(), 2)
+        self.assertEqual(self.dialect_model.objects.filter(code="样区D").count(), 2)
 
     def test_sibling_code_conflict_matches_in_dry_run_and_real_run(self):
         root = self.dialect_model.objects.create(name="根", code="根")
@@ -340,15 +333,15 @@ class SeedRecordsOrmTest(unittest.TestCase):
         self.assertEqual(self.dialect_model.objects.get(name="已有").code, "旧")
 
     def test_parent_reference_by_existing_qualified_code(self):
-        root = self.dialect_model.objects.create(name="闽语", code="闽")
+        root = self.dialect_model.objects.create(name="样区O", code="样区E")
         puxian = self.dialect_model.objects.create(
-            name="莆仙片", code="莆仙", parent=root
+            name="样区A片", code="样区A", parent=root
         )
         xianyou = self.dialect_model.objects.create(
-            name="仙游", code="仙游", parent=puxian
+            name="样区B", code="样区B", parent=puxian
         )
         known = seed_dialects.existing_qualified_codes(self.dialect_model)
-        records = [_record("youyang", "游洋", "游洋", parent="闽.莆仙.仙游")]
+        records = [_record("sample", "样区C", "样区C", parent="样区E.样区A.样区B")]
         ordered, failed = seed_dialects.validate_records(
             records, known_parent_qualified=known
         )
@@ -357,27 +350,8 @@ class SeedRecordsOrmTest(unittest.TestCase):
         report = seed_dialects.seed_records(ordered, self.dialect_model)
         self.assertEqual(report, {"created": 1, "skipped": 0, "failed": []})
         self.assertEqual(
-            self.dialect_model.objects.get(code="游洋").parent_id, xianyou.id
+            self.dialect_model.objects.get(code="样区C").parent_id, xianyou.id
         )
-
-    def test_bundled_seed_imports_with_stable_order_and_qualified_code(self):
-        records = seed_dialects.load_records(SEED_JSON)
-        ordered, failed = seed_dialects.validate_records(records)
-        self.assertEqual(failed, [])
-
-        report = seed_dialects.seed_records(ordered, self.dialect_model)
-        repeated = seed_dialects.seed_records(ordered, self.dialect_model)
-
-        self.assertEqual(report, {"created": 56, "skipped": 0, "failed": []})
-        self.assertEqual(repeated, {"created": 0, "skipped": 56, "failed": []})
-        youyang = self.dialect_model.objects.get(code="游洋")
-        self.assertEqual(youyang.qualified_code, "闽.莆仙.仙游.游洋")
-        min_root = self.dialect_model.objects.get(code="闽")
-        self.assertEqual(
-            list(min_root.children.values_list("code", flat=True)),
-            ["莆仙", "闽东", "闽南"],
-        )
-
 
 if __name__ == "__main__":
     unittest.main()

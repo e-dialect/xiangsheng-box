@@ -6,7 +6,7 @@
 数据约定（与 v1 契约 docs/api/v1/openapi.yaml 的 ``DialectWrite`` 对齐）：
 
 - ``code`` 是同级唯一的短码，默认使用社区熟悉的中文简称，从根到叶拼接成
-  限定码（qualified code），例如 ``闽.莆仙.仙游.游洋``。``code`` 不允许
+  限定码（qualified code），例如 ``示例.分支.子区.点甲``。``code`` 不允许
   包含点号、斜杠和空白，长度不超过 32。
 - ``key`` 是源文件内的 source key，作为无歧义的父级引用标识；``parent``
   既可以引用同文件内某条记录的 ``key``，也可以引用已落库节点的完整限定码
@@ -16,7 +16,7 @@
 用法（在仓库根目录执行，使用后端虚拟环境）::
 
     backend/guantou/.venv/bin/python -m tools.materials.dialect_seed.seed_dialects \
-        --input tools/materials/dialect_seed/dialects.json [--dry-run]
+        --input path/to/authorized-dialects.json [--dry-run]
 
 脚本只依赖 Django ORM，通过 ``DJANGO_SETTINGS_MODULE`` 引导后端配置，
 不进入 Django app 运行路径。纯数据校验/排序函数不依赖 Django，可直接单测。
@@ -28,6 +28,7 @@ import json
 import os
 import re
 import sys
+from collections import defaultdict
 from pathlib import Path
 
 # 与 v1 契约 DialectWrite.code 的 pattern 一致：不含点号、斜杠和空白。
@@ -242,7 +243,9 @@ def qualified_codes(ordered):
     return result
 
 
-def _resolve_qualified_code(dialect_model, qualified, planned_by_qualified):
+def _resolve_qualified_code(
+    dialect_model, qualified, planned_by_qualified, aliases=None
+):
     """按限定码解析父级：先查本次计划节点，再逐级在库中下钻。"""
     if qualified in planned_by_qualified:
         return planned_by_qualified[qualified]
@@ -250,7 +253,8 @@ def _resolve_qualified_code(dialect_model, qualified, planned_by_qualified):
     for segment in qualified.split(_QUALIFIED_SEPARATOR):
         current = dialect_model.objects.filter(parent=current, code=segment).first()
         if current is None:
-            return None
+            matches = (aliases or {}).get(qualified, [])
+            return matches[0] if len(matches) == 1 else None
     return current
 
 
@@ -258,7 +262,7 @@ def existing_qualified_codes(dialect_model):
     """收集库中所有节点的限定码，供父级引用校验使用。"""
     nodes = {
         node["id"]: node
-        for node in dialect_model.objects.values("id", "parent_id", "code")
+        for node in dialect_model.objects.values("id", "parent_id", "code", "aliases")
     }
     qualified = set()
     for node in nodes.values():
@@ -268,6 +272,7 @@ def existing_qualified_codes(dialect_model):
             segments.append(current["code"])
             current = nodes.get(current["parent_id"])
         qualified.add(_QUALIFIED_SEPARATOR.join(reversed(segments)))
+        qualified.update(node["aliases"] or [])
     return qualified
 
 
@@ -282,15 +287,24 @@ def seed_records(ordered, dialect_model, dry_run=False):
     resolved = {}
     planned_by_qualified = {}
     qualified_by_key = qualified_codes(ordered)
+    aliases = defaultdict(list)
+    for obj in dialect_model.objects.exclude(aliases=[]):
+        for alias in obj.aliases or []:
+            aliases[alias].append(obj)
 
     for record in ordered:
         parent = None
+        old_nodes = {
+            alias: old
+            for alias in record["aliases"]
+            if (old := _resolve_qualified_code(dialect_model, alias, {})) is not None
+        }
         parent_ref = record["parent"]
         if parent_ref:
             parent = resolved.get(parent_ref)
             if parent is None:
                 parent = _resolve_qualified_code(
-                    dialect_model, parent_ref, planned_by_qualified
+                    dialect_model, parent_ref, planned_by_qualified, aliases
                 )
             if parent is None:
                 report["failed"].append(
@@ -298,6 +312,14 @@ def seed_records(ordered, dialect_model, dry_run=False):
                 )
                 continue
             if isinstance(parent, _PlannedNode):
+                if old_nodes:
+                    report["failed"].append(
+                        {
+                            "name": record["name"],
+                            "reason": f"旧路径仍有节点，需先核对并迁移: {', '.join(old_nodes)}",
+                        }
+                    )
+                    continue
                 # 父级尚未落库时，库中不可能存在它的同级子节点；
                 # 跨分支同码是 v1 的合法情况，不做全局 code 预检。
                 report["created"] += 1
@@ -316,6 +338,25 @@ def seed_records(ordered, dialect_model, dry_run=False):
         existing = dialect_model.objects.filter(
             parent=parent, code=record["code"]
         ).first()
+        path = qualified_by_key[record["key"]]
+        historical = list(aliases.get(path, []))
+        if historical and (
+            len(historical) != 1 or existing not in (None, historical[0])
+        ):
+            report["failed"].append(
+                {"name": record["name"], "reason": f"历史限定码存在冲突: {path}"}
+            )
+            continue
+        existing = existing or (historical[0] if historical else None)
+        old_paths = [alias for alias, old in old_nodes.items() if old != existing]
+        if old_paths:
+            report["failed"].append(
+                {
+                    "name": record["name"],
+                    "reason": f"旧路径仍有节点，需先核对并迁移: {', '.join(old_paths)}",
+                }
+            )
+            continue
         if existing is not None:
             if existing.name != record["name"]:
                 report["failed"].append(
@@ -399,8 +440,8 @@ def main(argv=None):
     )
     parser.add_argument(
         "--input",
-        default=str(Path(__file__).resolve().parent / "dialects.json"),
-        help="方言点源数据文件（.json/.csv），默认使用随脚本提供的 dialects.json",
+        required=True,
+        help="方言点源数据文件（.json/.csv），须自备已获授权的输入",
     )
     parser.add_argument("--dry-run", action="store_true", help="只打印不落库")
     args = parser.parse_args(argv)
