@@ -16,6 +16,26 @@ const dialect = {
 };
 
 describe('public content share cards', () => {
+  it('shares only public selections from the accent catalog, for any dialect', () => {
+    const left = '示例语.北片.甲点';
+    const right = '示例语.南片.乙点';
+    const page = { publicShareOptions: () => ({ left, right, token: 'sensitive' }) };
+    const result = publicPageShareMessage(ROUTES.accents, { left: 'unknown' }, page);
+    expect(result.path).toBe(ROUTES.accents + '?left=' + encodeURIComponent(left)
+      + '&right=' + encodeURIComponent(right));
+    expect(result.title).not.toContain('莆仙');
+    const speech = publicPageShareMessage(ROUTES.synthesizer, { text: 'private' }, {
+      publicShareOptions: () => ({ accent: left }),
+    });
+    expect(speech.path).toBe(ROUTES.synthesizer + '?accent=' + encodeURIComponent(left));
+    expect(publicPageShareMessage(ROUTES.accents, { left, right }).path).toBe(ROUTES.accents);
+    for (const invalid of ['x&token=secret', 'a..b', 'dialect/recording', 'a'.repeat(121)]) {
+      expect(publicPageShareMessage(ROUTES.accents, {}, {
+        publicShareOptions: () => ({ left: invalid, right }),
+      }).path).toBe(ROUTES.accents);
+    }
+  });
+
   it('uses the Entry meaning when the writing is missing and opens that Entry', () => {
     expect(entryShareMessage({
       id: 12, visibility: true, summary: '走路', usage_dialect: dialect,

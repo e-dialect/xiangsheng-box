@@ -2,7 +2,7 @@ import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
 
-import { toLoginPage } from '@/routers/login';
+import { goLogin } from '@/services/navigation';
 import { clearInterceptIntent, peekInterceptIntent, saveInterceptIntent } from '@/services/authGuard';
 import {
   cancelLogin,
@@ -10,8 +10,9 @@ import {
   resolveAuthDestination,
 } from '@/services/authJourney';
 
-vi.mock('@/routers/login', () => ({
-  toLoginPage: vi.fn(),
+vi.mock('@/services/navigation', async (original) => ({
+  ...await original(),
+  goLogin: vi.fn(),
 }));
 
 vi.mock('@/services/authGuard', () => ({
@@ -83,7 +84,7 @@ describe('auth journey', () => {
       context: { page: 'mine' },
       voluntary: true,
     });
-    expect(toLoginPage).toHaveBeenCalledTimes(1);
+    expect(goLogin).toHaveBeenCalledTimes(1);
   });
 
   it('clears a cancelled intent and relaunches public search', () => {

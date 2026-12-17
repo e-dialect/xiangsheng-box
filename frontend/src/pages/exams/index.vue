@@ -11,12 +11,6 @@
         <view class="exam-copy">
           莆仙话 · 20 道随机题，每题 5 分。自测成绩仅供练习参考。
         </view>
-        <view
-          v-if="legacyLink"
-          class="legacy-note"
-        >
-          旧版答题入口已更新，可以在这里重新自测。
-        </view>
         <BaseButton
           class="certificate-entry"
           variant="ghost"
@@ -262,7 +256,6 @@ export default {
       playingIndex: -1,
       active: true,
       wechat: isWechatMiniProgram(),
-      legacyLink: false,
     };
   },
   computed: {
@@ -277,8 +270,7 @@ export default {
     },
   },
   watch: { currentIndex() { this.stopAudio(); } },
-  onLoad(query = {}) {
-    this.legacyLink = query.legacy === '1';
+  onLoad() {
     this.load();
   },
   onShow() {
@@ -505,11 +497,6 @@ export default {
   color: var(--text-secondary-color);
   font-size: var(--font-size-sm);
   line-height: 1.7;
-}
-.legacy-note {
-  color: var(--text-secondary-color);
-  font-size: var(--font-size-sm);
-  line-height: 1.6;
 }
 .exam-progress,
 .question-nav {

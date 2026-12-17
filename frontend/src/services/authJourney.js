@@ -3,7 +3,9 @@ import {
   HISTORY_TABS, readTrail, rememberReturn, returnToTask, unavailableReturn,
 } from '@/services/authOrigin';
 import { notify } from '@/services/feedback';
-import { toLoginPage } from '@/routers/login';
+import {
+  goBack, goLogin, openPage, routeDestination, ROUTES,
+} from '@/services/navigation';
 import {
   clearInterceptIntent,
   clearResumedTask,
@@ -11,12 +13,6 @@ import {
   peekInterceptIntent,
   saveInterceptIntent,
 } from '@/services/authGuard';
-import {
-  goBack,
-  openPage,
-  routeDestination,
-  ROUTES,
-} from '@/services/navigation';
 
 export const AUTH_DESTINATION_KINDS = {
   DEFAULT: 'default',
@@ -153,7 +149,7 @@ export function openLoginFromMine() {
     context: { page: 'mine' },
     voluntary: true,
   });
-  toLoginPage();
+  goLogin();
 }
 
 export function canReturnToGuestPage() {

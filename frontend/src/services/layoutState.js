@@ -1,16 +1,10 @@
 import { reactive, shallowReactive } from 'vue';
+import { PANEL_PATHS } from '@/routers/pages';
+
+export { PANEL_PATHS };
 
 // The open pane is scoped to a real page instance. Hidden pages on the Uni
 // stack keep their own scroll, selection and return history.
-export const PANEL_PATHS = Object.freeze({
-  entry: '/pages/entries/details',
-  concept: '/pages/concepts/details',
-  word: '/pages/concepts/word',
-  collection: '/pages/collections/details',
-  recording: '/pages/recordings/details',
-  article: '/pages/articles/details',
-  record: '/pages/recordings/create',
-});
 const sharedKeys = {
   entry: ['id', 'sense', 'reading', 'basis', 'comment', 'root'],
   concept: ['id', 'code', 'place', 'layer', 'compare', 'view', 'point', 'writing'],

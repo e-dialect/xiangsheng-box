@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import emptyMaterials from '../../profiles/empty-materials.json';
 import { alignedSyllables } from '@/utils/pronunciationAlignment';
 import { bookSourceLine, briefBookGloss } from '@/utils/lexiconPresentation';
-import { readingExamples } from '@/pages/phonology/observedPronunciations';
+import { readingExamples } from '@/pages/phonology/services/observedPronunciations';
 
 // All question keys, places, syllables and source records here are invented.
 const questions = ['first', 'second', 'third'].map((key) => ({
@@ -29,12 +29,34 @@ describe('optional station materials', () => {
     expect(nextAccentQuestion(points)).toBeNull();
   });
 
+  it('matches a survey by its own root and ignores other regions with the same local names', async () => {
+    vi.resetModules();
+    const root = '示例.甲话';
+    vi.doMock('station-materials.json', () => ({ default: { ...pack, accentRoot: root } }));
+    try {
+      const { buildAccentProfiles } = await import('@/utils/accentClues');
+      const { initialComparison, pointName } = await import('@/pages/phonology/services/accentExperience');
+      const local = dialects.map((point) => ({ ...point, code: root + '.' + point.label }));
+      const catalog = { root, dialects: [...dialects, ...local, { code: root + '外.甲' }] };
+      const profiles = buildAccentProfiles(catalog);
+      expect(profiles.map((row) => row.code)).toEqual(['示例.甲话.甲', '示例.甲话.乙']);
+      expect(profiles[0].clues.first.option).toBe('a');
+      expect(pointName(profiles[1])).toBe('乙');
+      expect(initialComparison(catalog)).toEqual(local.map((row) => row.code));
+      expect(initialComparison(catalog, { left: dialects[0].code })[0]).toBe('');
+      expect(buildAccentProfiles({ ...catalog, root: '示例.乙话' })).toEqual([]);
+    } finally {
+      vi.doUnmock('station-materials.json');
+      vi.resetModules();
+    }
+  });
+
   it('compares, ranks and matches audio evidence using an operator-provided pack', async () => {
     vi.resetModules();
     vi.doMock('station-materials.json', () => ({ default: pack }));
     try {
       const { buildAccentProfiles, nextAccentQuestion, rankAccentProfiles } = await import('@/utils/accentClues');
-      const { attestedExample, comparisonRows } = await import('@/pages/phonology/accentExperience');
+      const { attestedExample, comparisonRows } = await import('@/pages/phonology/services/accentExperience');
       const points = buildAccentProfiles({ dialects });
       expect(nextAccentQuestion(points)).toEqual(questions[0]);
       expect(comparisonRows(...points).map(({ relation }) => relation)).toEqual(Array(3).fill('different'));

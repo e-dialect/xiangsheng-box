@@ -2,8 +2,7 @@ import {
   afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 
-import { toIndexPage } from '@/routers';
-import { toLoginPage } from '@/routers/login';
+import { goHome, goLogin } from '@/services/navigation';
 import { clearInterceptIntent, peekInterceptIntent, stageResumedTask } from '@/services/authGuard';
 import { toDialectOnboarding } from '@/services/dialectOnboarding';
 import {
@@ -13,12 +12,10 @@ import {
 import { afterThemeLogin } from '@/services/themeApi';
 import rawRequest from '@/utils/rawRequest';
 
-vi.mock('@/routers', () => ({
-  toIndexPage: vi.fn(),
-}));
-
-vi.mock('@/routers/login', () => ({
-  toLoginPage: vi.fn(),
+vi.mock('@/services/navigation', async (original) => ({
+  ...await original(),
+  goHome: vi.fn(),
+  goLogin: vi.fn(),
 }));
 
 vi.mock('@/services/authGuard', () => ({
@@ -95,7 +92,7 @@ describe('post-login dialect branch', () => {
     await afterLogin({ id: 7, token: 'token' }, { isNew: true });
 
     expect(toDialectOnboarding).toHaveBeenCalledWith('new_user', true);
-    expect(toIndexPage).not.toHaveBeenCalled();
+    expect(goHome).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -125,7 +122,7 @@ describe('post-login dialect branch', () => {
     await afterLogin({ id: 7, token: 'token' });
 
     expect(uni.redirectTo).toHaveBeenCalledWith({ url: '/pages/entries/details?id=42' });
-    expect(toIndexPage).not.toHaveBeenCalled();
+    expect(goHome).not.toHaveBeenCalled();
   });
 
   it('retains an authenticated session and retries the original task after profile loading fails', async () => {
@@ -197,7 +194,7 @@ describe('post-login dialect branch', () => {
     await first;
     expect(pendingLoginProfileKey()).toBe(secondKey);
     expect(uni.getStorageSync('token')).toBe('same-token');
-    expect(toLoginPage).not.toHaveBeenCalled();
+    expect(goLogin).not.toHaveBeenCalled();
     expect(uni.redirectTo).toHaveBeenCalledTimes(1);
   });
 
@@ -212,7 +209,7 @@ describe('post-login dialect branch', () => {
     expect(getApp().globalData.userInfo).toBeUndefined();
     expect(stageResumedTask).not.toHaveBeenCalled();
     expect(clearInterceptIntent).not.toHaveBeenCalled();
-    expect(toLoginPage).toHaveBeenCalled();
+    expect(goLogin).toHaveBeenCalled();
   });
 
   it('ignores a password response after the user cancelled the form', async () => {
@@ -275,6 +272,6 @@ describe('post-login dialect branch', () => {
     await afterLogin({ id: 7, token: 'token' });
 
     expect(toDialectOnboarding).not.toHaveBeenCalled();
-    expect(toIndexPage).toHaveBeenCalledWith(true);
+    expect(goHome).toHaveBeenCalledWith(true);
   });
 });

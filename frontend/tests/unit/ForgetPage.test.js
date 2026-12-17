@@ -1,4 +1,4 @@
-import { takeRecoveredUsername } from '@/pages/login/formNavigation';
+import { takeRecoveredUsername } from '@/services/login/formNavigation';
 import { mount } from '@vue/test-utils';
 import {
   afterEach, beforeEach, describe, expect, it, vi,

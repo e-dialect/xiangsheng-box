@@ -307,7 +307,7 @@ import {
 import { readAppSession, resolveSessionUserId } from '@/services/session';
 import { changeUserInfo, getUserInfo } from '@/services/user';
 import { dialectBreadcrumb } from '@/utils/dialectTree';
-import visibleProfileName from '@/pages/users/profileIdentity';
+import visibleProfileName from '@/services/users/profileIdentity';
 
 const app = getApp();
 // 微信头像只能写在原生 button[open-type=chooseAvatar] 上，因此保留小程序条件编译。

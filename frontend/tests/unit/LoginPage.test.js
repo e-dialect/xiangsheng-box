@@ -11,7 +11,7 @@ import {
 import { cancelLogin } from '@/services/authJourney';
 import { clearInterceptIntent, peekInterceptIntent } from '@/services/authGuard';
 import { loginWithPhone, requestPhoneCode } from '@/services/phoneAuth';
-import { toForgetPage, toRegisterPage } from '@/routers/login';
+import { goLoginForget, goLoginRegister } from '@/services/navigation';
 
 vi.mock('@/services/authGuard', () => ({
   keepCancelledEditor: vi.fn(),
@@ -38,10 +38,11 @@ vi.mock('@/services/phoneAuth', () => ({
   requestPhoneCode: vi.fn(),
 }));
 
-vi.mock('@/routers/login', () => ({
-  toForgetPage: vi.fn(),
-  toRegisterPage: vi.fn(),
-  toWechatRegisterPage: vi.fn(),
+vi.mock('@/services/navigation', async (original) => ({
+  ...await original(),
+  goLoginForget: vi.fn(),
+  goLoginRegister: vi.fn(),
+  goLoginWechatRegister: vi.fn(),
 }));
 
 vi.mock('@/services/user', () => ({ clearUserInfo: vi.fn() }));
@@ -98,7 +99,7 @@ describe('login page intent', () => {
     await wrapper.vm.passwordLogin();
     expect(normalLogin).toHaveBeenCalledWith('member', 'example-password', expect.any(Object));
     wrapper.vm.forgotPassword();
-    expect(toForgetPage).toHaveBeenCalledOnce();
+    expect(goLoginForget).toHaveBeenCalledOnce();
   });
 
   it('explains the intercepted action and lets the guest return to search', async () => {
@@ -131,8 +132,8 @@ describe('login page intent', () => {
 
     textButtons.find((component) => component.props('ariaLabel') === '忘记密码').vm.$emit('click');
     textButtons.find((component) => component.props('ariaLabel') === '用户注册').vm.$emit('click');
-    expect(toForgetPage).toHaveBeenCalledTimes(1);
-    expect(toRegisterPage).toHaveBeenCalledTimes(1);
+    expect(goLoginForget).toHaveBeenCalledTimes(1);
+    expect(goLoginRegister).toHaveBeenCalledTimes(1);
   });
 
   it('uses distinct copy for voluntary login', async () => {

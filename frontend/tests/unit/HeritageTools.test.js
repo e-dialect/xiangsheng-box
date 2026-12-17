@@ -2,7 +2,7 @@ import { flushPromises, shallowMount } from '@vue/test-utils';
 import {
   afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
-import Editor from '@/pages/recordings/ContributionEditor.vue';
+import Editor from '@/pages/recordings/components/ContributionEditor.vue';
 import Records from '@/pages/incentives/records.vue';
 import ArticleStream from '@/components/home/ArticleStream.vue';
 import PhraseStream from '@/components/home/PhraseStream.vue';

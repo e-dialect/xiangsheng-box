@@ -14,7 +14,7 @@
         v-else-if="needsLogin"
         title="登录后查看我的文件"
         action-text="去登录"
-        @action="toLoginPage"
+        @action="goLogin()"
       />
       <EmptyState
         v-else-if="failed && !files.length"
@@ -197,7 +197,7 @@ import BaseButton from '@/components/BaseButton.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import PageShell from '@/components/PageShell.vue';
-import { toLoginPage } from '@/routers/login';
+import { goLogin } from '@/services/navigation';
 import {
   cancelConfirmation, confirm, notifySuccess, notifyError,
 } from '@/services/feedback';
@@ -257,7 +257,7 @@ export default {
   methods: {
     mediaActions,
     mediaState,
-    toLoginPage,
+    goLogin,
     titleFor(file) {
       if (file.purpose === 'avatar') return '头像图片';
       return file.kind === 'audio' ? '录音' : '图片';

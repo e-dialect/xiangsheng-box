@@ -2,7 +2,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import {
   afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
-import { startMailSequence } from '@/pages/mails/mailSequence';
+import { startMailSequence } from '@/pages/mails/services/mailSequence';
 import { getMailDetails } from '@/services/mail';
 import { hydrateAppSessionFromStorage } from '@/services/session';
 import { requireAuth } from '@/services/authGuard';

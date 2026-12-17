@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import {
   describe, expect, it, vi,
 } from 'vitest';
-import ConceptPreview from '@/pages/search/ConceptPreview.vue';
+import ConceptPreview from '@/pages/search/components/ConceptPreview.vue';
 import { getDialectAtlas } from '@/services/lexicon';
 
 vi.mock('station-materials.json', () => import('../fixtures/stationExample'));

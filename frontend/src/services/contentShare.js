@@ -8,6 +8,7 @@ import { canUseNativeMiniProgramShare, isQQMiniProgram } from '@/services/platfo
 import { recordingAccent } from '@/utils/recordingPresentation';
 import { readingPlace } from '@/utils/readingContext';
 import { readingLocation } from '@/utils/dialectTree';
+import { publicAccentCode } from '@/utils/accentCode';
 import { hanCharacters, schemeSpelling } from '@/utils/pronunciationAlignment';
 import { briefBookGloss } from '@/utils/lexiconPresentation';
 import { BASE_URL } from '@/const/urls';
@@ -285,20 +286,19 @@ export function publicPageShareMessage(route, options = {}, page = {}) {
     // Only accept resolved catalogue choices from the page. Raw query text,
     // recordings, profile settings, answers and results stay on this device.
     const choices = vm.publicShareOptions?.() || {};
-    const valid = (value) => typeof value === 'string'
-      && /^闽\.莆仙\.(?:莆田|仙游|山里)\.(?:界外\.)?[\u3400-\u9fff]{1,16}$/u.test(value);
     if (route === ROUTES.synthesizer) {
-      const params = valid(choices.accent) ? { accent: choices.accent } : {};
-      const label = params.accent ? `｜${readingLocation({ qualified_code: params.accent })}` : '';
-      return pageMessage(route, params, `语音合成${label}`);
+      const params = publicAccentCode(choices.accent) ? { accent: choices.accent } : {};
+      const place = params.accent && readingLocation({ qualified_code: params.accent });
+      return pageMessage(route, params, place ? `语音合成｜${place}` : '语音合成');
     }
-    if (choices.tab === 'quiz') return pageMessage(route, { tab: 'quiz' }, '你说的是哪种莆仙话？');
-    if (valid(choices.left) && valid(choices.right)) {
-      const label = [choices.left, choices.right]
-        .map((code) => readingLocation({ qualified_code: code })).join(' 和 ');
-      return pageMessage(route, { left: choices.left, right: choices.right }, `${label}，读法有什么不同？`);
+    if (choices.tab === 'quiz') return pageMessage(route, { tab: 'quiz' }, '你说的是哪种口音？');
+    const { left, right } = choices;
+    if (left !== right && publicAccentCode(left) && publicAccentCode(right)) {
+      const names = [left, right].map((code) => readingLocation({ qualified_code: code }));
+      const title = names.every(Boolean) ? `${names.join(' 和 ')}，读法有什么不同？` : '口音对比';
+      return pageMessage(route, { left, right }, title);
     }
-    return pageMessage(route, {}, '莆仙口音对比');
+    return pageMessage(route, {}, '口音对比');
   }
   if (route === ROUTES.articles) return pageMessage(route, {}, '乡土专栏');
   if (route === ROUTES.writtenForm) return writtenFormShare(vm) || defaultContentShareMessage();

@@ -124,7 +124,7 @@ import BaseField from '@/components/BaseField.vue';
 import BaseForm from '@/components/BaseForm.vue';
 import PageShell from '@/components/PageShell.vue';
 import AccountSettingPanel from '@/pages/users/settings/components/AccountSettingPanel.vue';
-import visibleProfileName from '@/pages/users/profileIdentity';
+import visibleProfileName from '@/services/users/profileIdentity';
 import { notify, notifySuccess } from '@/services/feedback';
 import {
   goBack,

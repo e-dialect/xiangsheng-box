@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('station-materials.json', () => import('../fixtures/stationExample'));
 
 import { wordReadings } from '@/components/lexicon/wordPresentation';
-import ReadingIndex from '@/pages/search/ReadingIndex.vue';
+import ReadingIndex from '@/pages/search/components/ReadingIndex.vue';
 import { readingPlace } from '@/utils/readingContext';
 import { readingFamilies, readingNavigator } from '@/utils/readingFamilies';
 import { readingRoot, selectionPriority } from '@/utils/regionalReadings';

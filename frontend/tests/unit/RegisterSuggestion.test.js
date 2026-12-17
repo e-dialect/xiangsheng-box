@@ -6,7 +6,7 @@ import { ref } from 'vue';
 import { requireAuth, takeResumedEditor } from '@/services/authGuard';
 import { stationActionEnabled } from '@/services/capabilities';
 import { request } from '@/utils/httpClient';
-import RegisterSuggestion from '@/pages/concepts/RegisterSuggestion.vue';
+import RegisterSuggestion from '@/pages/concepts/components/RegisterSuggestion.vue';
 
 const account = ref(7);
 vi.mock('@/services/session', () => ({ readAppSession: () => ({ id: account.value }) }));

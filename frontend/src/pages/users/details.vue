@@ -363,7 +363,7 @@ import {
 import { getUserInfo } from '@/services/user';
 import { dialectCardLabel } from '@/utils/dialectTree';
 import { stopAudio } from '@/utils/audio';
-import visibleProfileName from './profileIdentity';
+import visibleProfileName from '@/services/users/profileIdentity';
 
 export default {
   components: {

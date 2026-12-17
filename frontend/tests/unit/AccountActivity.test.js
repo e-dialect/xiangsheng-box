@@ -2,7 +2,7 @@ import { flushPromises, shallowMount } from '@vue/test-utils';
 import {
   afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
-import AccountActivity from '@/pages/users/me/AccountActivity.vue';
+import AccountActivity from '@/pages/users/me/components/AccountActivity.vue';
 import { heritage } from '@/services/heritage';
 import { stationActionEnabled } from '@/services/capabilities';
 import { openPage, ROUTES } from '@/services/navigation';

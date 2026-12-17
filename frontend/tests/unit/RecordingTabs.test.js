@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import {
   afterEach, beforeEach, expect, it, vi,
 } from 'vitest';
-import RecordingTabs from '@/pages/recordings/RecordingTabs.vue';
+import RecordingTabs from '@/pages/recordings/components/RecordingTabs.vue';
 import Details from '@/pages/recordings/details.vue';
 import { listRecordings } from '@/services/entryRecording';
 import { canPlayRecording } from '@/services/playbackAvailability';

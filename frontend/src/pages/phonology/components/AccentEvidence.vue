@@ -218,10 +218,10 @@ import BaseButton from '@/components/BaseButton.vue';
 import { openPage, ROUTES } from '@/services/navigation';
 import { accentByCode } from '@/services/accentCatalog';
 import { readingLocation } from '@/utils/dialectTree';
-import { accentPointLabel, pointName } from './accentExperience';
+import { accentPointLabel, pointName } from '../services/accentExperience';
 import {
   observedSurvey, pairMeasurements, nearestMeasurements, readingExamples,
-} from './observedPronunciations';
+} from '../services/observedPronunciations';
 
 const metrics = [
   { id: 'identical', text: '声韵和调类' },

@@ -172,7 +172,7 @@
             text="去登录"
             size="small"
             variant="ghost"
-            @click="toLoginPage"
+            @click="goLogin()"
           />
         </view>
         <text
@@ -343,9 +343,8 @@ import PageShell from '@/components/PageShell.vue';
 import EntryPhoneticGroup from '@/components/lexicon/EntryPhoneticGroup.vue';
 import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
 import { groupEntryPhonetics } from '@/utils/entryPhoneticGrouper';
-import { toLoginPage } from '@/routers/login';
 import {
-  goEntryDetail, openPage, ROUTES,
+  goEntryDetail, goLogin, openPage, ROUTES,
 } from '@/services/navigation';
 import { CITY_DIALECT, openCitySpeech } from '@/services/citySpeech';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
@@ -359,7 +358,7 @@ import {
   checkedTranslation, lookupTranslation, recognizeTranslation,
   translationCapabilities, voiceSearchCapabilities,
 } from '@/services/translation';
-import PhoneMatches from './PhoneMatches.vue';
+import PhoneMatches from './components/PhoneMatches.vue';
 
 const VOICE_MODES = [
   { id: 'mandarin', label: '普通话语音' },
@@ -537,7 +536,7 @@ export default {
   methods: {
     goEntryDetail,
     openCitySpeech,
-    toLoginPage,
+    goLogin,
     goQuiz() { openPage(ROUTES.accents, { tab: 'quiz' }); },
     shortLabel(site) {
       return site.label.replace(/\s*·\s*/gu, '');

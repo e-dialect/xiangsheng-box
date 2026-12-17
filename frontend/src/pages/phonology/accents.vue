@@ -1,7 +1,7 @@
 <template>
   <PageShell
-    title="莆仙口音"
-    :back-fallback="routes.heritage"
+    title="口音对比"
+    :back-fallback="routes.search"
     :scroll-into-view="scrollTarget"
   >
     <view
@@ -90,7 +90,7 @@
       <EmptyState
         v-else-if="loadError || !profiles.length"
         title="口音目录暂不可用"
-        description="当前站点还没有可供对照的莆仙口音。"
+        description="当前范围还没有可供对照的口音。"
         action-text="重新加载"
         @action="load"
       />
@@ -452,7 +452,7 @@
                 @click="openCitySpeech('', personalEvidence.code)"
               />
               <BaseButton
-                v-if="personalEvidence.character_count"
+                v-if="personalEvidence.character_count && caps.hasVoiceLookup"
                 text="语音查词"
                 size="small"
                 variant="ghost"
@@ -514,16 +514,17 @@ import { goRecordingDetail, openPage, ROUTES } from '@/services/navigation';
 import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
 import { resolveSessionUserId } from '@/services/session';
-import { ACCENT_QUESTIONS, buildAccentProfiles } from '@/utils/accentClues';
+import { ACCENT_QUESTIONS, accentPoints, buildAccentProfiles } from '@/utils/accentClues';
 import { readingLocation } from '@/utils/dialectTree';
+import { readAccentCode } from '@/utils/accentCode';
 import { inZone, isZone } from '@/utils/puxianTaxonomy';
 import { clearReadingAccent, primaryAccent, setReadingAccent } from '@/utils/readingPreference';
 import {
   attestedExample, comparisonRows, initialComparison, microzoneName, pointName,
-  queryCode, quizExampleSpecs, samples, subzoneName, zoneName,
-} from './accentExperience';
-import AccentQuiz from './AccentQuiz.vue';
-import AccentEvidence from './AccentEvidence.vue';
+  quizExampleSpecs, samples, subzoneName, zoneName,
+} from './services/accentExperience';
+import AccentQuiz from './components/AccentQuiz.vue';
+import AccentEvidence from './components/AccentEvidence.vue';
 
 const tabs = [
   { key: 'compare', label: '比口音' },
@@ -786,8 +787,8 @@ export default {
     },
     resetPair(options) {
       this.infoCode = '';
-      const left = queryCode(options.left);
-      const right = queryCode(options.right);
+      const left = readAccentCode(options.left);
+      const right = readAccentCode(options.right);
       this.leftZone = isZone(left) ? left : '';
       if (!options.left && isZone(this.preference)) this.leftZone = this.preference.qualified_code;
       this.rightZone = isZone(right) ? right : '';
@@ -801,8 +802,9 @@ export default {
       try {
         const [catalog, all] = await Promise.all([loadAccentCatalog(), listAllDialects()]);
         if (generation !== this.generation) return;
-        this.catalog = catalog;
+        this.catalog = { ...catalog, dialects: accentPoints(catalog) };
         this.all = all;
+        if (!this.catalog.dialects.length) return;
         this.resetPair(this.request);
         this.loadVoices();
         const characters = [...new Set(Object.values(samples))].join('');
@@ -882,8 +884,8 @@ export default {
       this.onlyDiff = false;
     },
     openPersonalLookup() {
-      if (this.personalEvidence) {
-        openPage(ROUTES.translate, { mode: 'puxian', accent: this.personalEvidence.code });
+      if (this.personalEvidence?.character_count && this.caps.hasVoiceLookup) {
+        openPage(ROUTES.voiceLookup, { accent: this.personalEvidence.code });
       }
     },
     selectPersonalPoint(point) {

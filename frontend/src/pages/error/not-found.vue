@@ -74,10 +74,10 @@
 <script>
 import BaseButton from '@/components/BaseButton.vue';
 import PageShell from '@/components/PageShell.vue';
-import { toIndexPage } from '@/routers';
-import { goSearch } from '@/services/navigation';
+import { goHome, goSearch } from '@/services/navigation';
+import { ROUTES } from '@/routers/pages';
 
-const NOT_FOUND_ROUTE = '/pages/error/not-found';
+const NOT_FOUND_ROUTE = ROUTES.notFound;
 
 function decodePath(value) {
   try {
@@ -116,9 +116,7 @@ export default {
       const path = pathnameOnly(explicitPath || historyPath);
       return path === NOT_FOUND_ROUTE ? '' : path;
     },
-    goHome() {
-      toIndexPage();
-    },
+    goHome: () => goHome(),
   },
 };
 </script>

@@ -1,5 +1,6 @@
-import { toIndexPage } from '@/routers';
-import { toLoginPage } from '@/routers/login';
+import {
+  goHome, goLogin, goSearch, openPage, ROUTES,
+} from '@/services/navigation';
 import {
   clearInterceptIntent,
   peekInterceptIntent,
@@ -18,7 +19,6 @@ import {
   toDialectOnboarding,
 } from '@/services/dialectOnboarding';
 import { readTrail, returnToTask } from '@/services/authOrigin';
-import { goSearch, openPage, ROUTES } from '@/services/navigation';
 import { isWechatMiniProgram } from '@/services/platform';
 import { hydrateAppSessionFromStorage } from '@/services/session';
 import { getWechatCode } from '@/services/wechatBridge';
@@ -45,7 +45,7 @@ export function resumeInterruptedPageAfterLogin(userId = uni.getStorageSync('id'
     const editor = intent.context.editor || ['dm', 'content_feedback', 'record_recording'].includes(intent.action);
     returnToTask(destination, readTrail(intent), { reuse: !editor });
   } else {
-    toIndexPage(true);
+    goHome(true);
   }
   return true;
 }
@@ -86,7 +86,7 @@ function expireSession(token, message, returnToLogin = false) {
   uni.removeStorageSync('auth_pending_profile');
   hydrateAppSessionFromStorage();
   afterThemeLogout();
-  if (editor || returnToLogin) toLoginPage();
+  if (editor || returnToLogin) goLogin();
   uni.showToast({ title: message || '登录已过期，请重新登录', icon: 'error' });
 }
 
@@ -118,7 +118,7 @@ export async function retryLoginProfile(key = pendingLoginProfileKey()) {
     const reason = pending.isNew ? ONBOARDING_REASONS.NEW_USER : ONBOARDING_REASONS.MISSING_DIALECT;
     toDialectOnboarding(reason, true);
   } else if (!resumeInterruptedPageAfterLogin(user.id)) {
-    toIndexPage(true);
+    goHome(true);
   }
   return true;
 }
@@ -173,7 +173,7 @@ export async function registerWithWechatCode(code, options = {}) {
   if (isCurrent()) await afterLogin(res, { ...options, isNew: true });
 }
 
-export async function mpLogin(onFallback = toLoginPage, options = {}) {
+export async function mpLogin(onFallback = () => goLogin(), options = {}) {
   const { isCurrent = () => true } = options;
   if (!isWechatMiniProgram()) {
     if (isCurrent()) onFallback();

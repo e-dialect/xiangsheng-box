@@ -2,7 +2,7 @@ import { isWechatMiniProgram } from '@/services/platform';
 import { BASE_URL } from '@/const/urls';
 import { currentEditorIntent, saveInterceptIntent } from '@/services/authGuard';
 import { livePages } from '@/services/authOrigin';
-import { toLoginPage } from '@/routers/login';
+import { goLogin } from '@/services/navigation';
 import {
   hideLoading as hideGlobalLoading,
   notifyError as notifyGlobalError,
@@ -144,7 +144,7 @@ function notifyError(error, options) {
       delete state.contribution;
       delete state.id;
     }
-    toLoginPage();
+    goLogin();
   }, 1000);
 }
 

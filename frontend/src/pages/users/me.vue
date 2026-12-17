@@ -412,9 +412,9 @@ import {
 // #ifdef H5
 import { BASE_URL } from '@/const/urls';
 // #endif
-import visibleProfileName from './profileIdentity';
-import AccountSettingsMenu from './settings/components/AccountSettingsMenu.vue';
-import AccountActivity from './me/AccountActivity.vue';
+import visibleProfileName from '@/services/users/profileIdentity';
+import AccountSettingsMenu from './me/components/AccountSettingsMenu.vue';
+import AccountActivity from './me/components/AccountActivity.vue';
 
 export default {
   components: {

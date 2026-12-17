@@ -1,8 +1,9 @@
 import request from '@/utils/request';
-import { goCollectionDetail, openPage, ROUTES } from '@/services/navigation';
+import { goCollectionDetail, openPage } from '@/services/navigation';
+import { ROUTES } from '@/routers/pages';
 
-export const LEXICON_ROUTE = '/pages/concepts/index';
-export const CONCEPT_ROUTE = '/pages/concepts/details';
+export const LEXICON_ROUTE = ROUTES.concepts;
+export const CONCEPT_ROUTE = ROUTES.conceptDetail;
 
 const readOptions = { loading: false };
 

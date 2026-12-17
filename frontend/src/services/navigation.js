@@ -1,65 +1,7 @@
-import { closeDetailPane, PANEL_PATHS, presentDetail } from '@/services/layoutState';
+import { closeDetailPane, presentDetail } from '@/services/layoutState';
+import { PANEL_PATHS, ROUTES } from '@/routers/pages';
 
-export const ROUTES = Object.freeze({
-  home: '/pages/index',
-  voiceLookup: '/pages/phonology/voice-lookup',
-  synthesizer: '/pages/phonology/synthesizer',
-  accents: '/pages/phonology/accents',
-  articles: '/pages/articles/index',
-  articleDetail: PANEL_PATHS.article,
-  records: '/pages/incentives/records',
-  rewards: '/pages/incentives/rewards',
-  media: '/pages/media/index',
-  concepts: '/pages/concepts/index',
-  conceptDetail: PANEL_PATHS.concept,
-  writtenForm: PANEL_PATHS.word,
-  dialectAtlas: '/pages/concepts/atlas',
-  search: '/pages/search',
-  record: PANEL_PATHS.record,
-  recordingDetail: PANEL_PATHS.recording,
-  recordingDrafts: '/pages/recordings/drafts',
-  collections: '/pages/collections/index',
-  collectionDetail: PANEL_PATHS.collection,
-  entryDetail: PANEL_PATHS.entry,
-  mine: '/pages/users/me',
-  login: '/pages/login/login',
-  characterReadings: '/pages/phonology/characters',
-  phonologyFilter: '/pages/phonology/filter',
-  exams: '/pages/exams/index',
-  examCertificate: '/pages/exams/certificate',
-  examReport: '/pages/exams/report',
-  circleList: '/pages/circles/index',
-  circleDetail: '/pages/circles/details',
-  userDetail: '/pages/users/details',
-  onboarding: '/pages/users/onboarding',
-  recommendFollow: '/pages/users/recommend-follow',
-  contributionHistory: '/pages/users/contributions',
-  entryBookmarks: '/pages/users/bookmarks',
-  curationWorkbench: '/pages/curation/index',
-  entryReview: '/pages/curation/entry-review',
-  curationActionDetail: '/pages/curation/action-detail',
-  curatorApplication: '/pages/curation/apply',
-  loginRegister: '/pages/login/register',
-  loginWechatRegister: '/pages/login/register/wechat',
-  loginForget: '/pages/login/forget',
-  wechatConfirm: '/pages/login/wechat-confirm',
-  notFound: '/pages/error/not-found',
-  mails: '/pages/mails/index',
-  mailDetail: '/pages/mails/details',
-  mailSend: '/pages/mails/send',
-  appearanceSettings: '/pages/users/settings/appearance',
-  userInformation: '/pages/users/settings/information',
-  userNickname: '/pages/users/settings/nickname',
-  userUsername: '/pages/users/settings/username',
-  userEmail: '/pages/users/settings/email',
-  userPhone: '/pages/users/settings/telephone',
-  userPassword: '/pages/users/settings/password',
-  themeCenter: '/pages/users/theme-center',
-  themeDress: '/pages/users/theme-dress',
-  themeAcquire: '/pages/users/theme-acquire',
-  themeMember: '/pages/users/theme-member',
-  themeEvent: '/pages/users/theme-event',
-});
+export { ROUTES, registeredPagePaths } from '@/routers/pages';
 
 function queryString(params = {}) {
   const pairs = Object.entries(params)
@@ -70,13 +12,6 @@ function queryString(params = {}) {
 
 export function pageUrl(path, params = {}) {
   return `${path}${queryString(params)}`;
-}
-
-export function registeredPagePaths(catalog) {
-  return [
-    ...catalog.pages.map(({ path }) => `/${path}`),
-    ...(catalog.subPackages || []).flatMap(({ root, pages }) => pages.map(({ path }) => `/${root}/${path}`)),
-  ];
 }
 
 // H5 history paths include the deployment mount; pages.json routes do not.

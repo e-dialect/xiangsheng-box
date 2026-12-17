@@ -84,8 +84,8 @@
 <script>
 import BaseButton from '@/components/BaseButton.vue';
 import PageShell from '@/components/PageShell.vue';
-import AuthJourney from '@/pages/login/components/AuthJourney.vue';
-import visibleProfileName from '@/pages/users/profileIdentity';
+import AuthJourney from '@/components/login/AuthJourney.vue';
+import visibleProfileName from '@/services/users/profileIdentity';
 import { peekInterceptIntent, saveInterceptIntent } from '@/services/authGuard';
 import {
   mpLogin, pendingLoginProfileKey, registerWithWechatCode, resumeInterruptedPageAfterLogin,

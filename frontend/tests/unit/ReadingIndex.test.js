@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
-import ReadingIndex from '@/pages/search/ReadingIndex.vue';
+import ReadingIndex from '@/pages/search/components/ReadingIndex.vue';
 import { correctedSpelling, wordReadings } from '@/components/lexicon/wordPresentation';
 
 describe('character reading index', () => {

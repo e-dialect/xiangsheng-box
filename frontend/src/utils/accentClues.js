@@ -1,4 +1,17 @@
 import materials from 'station-materials.json';
+import { publicAccentCode } from './accentCode';
+
+// Packs predating the root field belong to the original Puxian survey.
+// A new pack cannot silently supply homonymous localities in another survey.
+export const ACCENT_ROOT = materials.accentRoot ?? '闽.莆仙';
+const prefix = `${ACCENT_ROOT}.`;
+
+export function accentPoints(catalog) {
+  if (!publicAccentCode(ACCENT_ROOT) || (catalog?.root && catalog.root !== ACCENT_ROOT)) return [];
+  return (catalog?.dialects || []).filter(({ code }) => (
+    publicAccentCode(code) && code.startsWith(prefix)
+  ));
+}
 
 export const ACCENT_QUESTIONS = materials.questions || [];
 const SLICE_OPTIONS = materials.sliceOptions || {};
@@ -9,7 +22,7 @@ const MISSING_CLUE_NOTES = materials.missingClueNotes || {};
 const REGION_NOTE = '片区常见读法，具体地点可能有差别。';
 
 function localCode(point) {
-  return point?.code.slice('闽.莆仙.'.length);
+  return point?.code?.startsWith(prefix) ? point.code.slice(prefix.length) : '';
 }
 
 export function missingClueNote(point, key) {
@@ -17,7 +30,7 @@ export function missingClueNote(point, key) {
 }
 
 export function buildAccentProfiles(catalog) {
-  return (catalog?.dialects || []).filter(({ code }) => code?.startsWith('闽.莆仙.')).map((point) => {
+  return accentPoints(catalog).map((point) => {
     const pointKey = localCode(point);
     const defaults = point.is_unsplit ? {} : SLICE_OPTIONS[point.slice_key] || {};
     const documented = POINT_OPTIONS[pointKey] || {};

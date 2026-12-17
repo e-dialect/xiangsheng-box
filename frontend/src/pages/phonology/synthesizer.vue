@@ -273,6 +273,7 @@ import {
 } from '@/services/citySpeech';
 import { primaryAccent } from '@/utils/readingPreference';
 import { resolveDialect } from '@/services/guantou';
+import { readAccentCode } from '@/utils/accentCode';
 import { ROUTES } from '@/services/navigation';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
 import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
@@ -305,14 +306,6 @@ const exampleStyles = [
   { value: 'connected', label: '连贯朗读' },
 ];
 const city = { id: 'putian-city', dialect_code: CITY_DIALECT, label: '莆田 · 城里' };
-
-function sharedCode(value) {
-  if (typeof value !== 'string' || value.length > 512) return '';
-  try {
-    const code = decodeURIComponent(value);
-    return /^闽\.莆仙(?:\.[\p{Script=Han}\d]{1,32}){0,6}$/u.test(code) ? code : '';
-  } catch { return ''; }
-}
 
 const errorsByStatus = {
   400: '请检查输入格式后重试。',
@@ -409,7 +402,7 @@ export default {
     activeSite() { return this.allSites.find((site) => site.dialect_code === this.dialectCode); },
     siteLabel() {
       const path = this.dialectCode.split('.').slice(2).join(' · ');
-      return this.activeSite?.label || this.selectedLabel || path || '莆仙';
+      return this.activeSite?.label || this.selectedLabel || path || '选择口音';
     },
     notations() {
       if (this.isCity) return notations;
@@ -471,7 +464,7 @@ export default {
   onLoad(options = {}) {
     const draft = takeCitySpeechDraft();
     const preference = primaryAccent();
-    const queryCode = sharedCode(options.accent);
+    const queryCode = readAccentCode(options.accent);
     this.dialectCode = draft?.citation ? CITY_DIALECT
       : (draft?.dialectCode || queryCode || preference?.qualified_code || CITY_DIALECT);
     if (options.accent && !queryCode && !draft?.dialectCode && !draft?.citation) {
@@ -531,7 +524,7 @@ export default {
         this.catalogLoading = false;
       }
       const code = this.dialectCode;
-      if (!this.activeSite && this.verifiedCode !== code && sharedCode(code)) {
+      if (!this.activeSite && this.verifiedCode !== code && readAccentCode(code)) {
         try {
           const dialect = await resolveDialect(code);
           if (this.dialectCode === code && dialect?.qualified_code) {

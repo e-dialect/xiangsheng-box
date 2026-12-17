@@ -217,7 +217,7 @@ import {
 import { isH5Runtime, isWechatMiniProgram } from '@/services/platform';
 import { openPage, pageUrl, ROUTES } from '@/services/navigation';
 import { heritage, heritageDraftOwner, signedIn } from '@/services/heritage';
-import ArticleReader from './ArticleReader.vue';
+import ArticleReader from './components/ArticleReader.vue';
 
 export default {
   components: {

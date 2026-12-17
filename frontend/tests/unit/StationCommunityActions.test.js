@@ -4,7 +4,7 @@ import {
 import { flushPromises, shallowMount } from '@vue/test-utils';
 import DiscussionThread from '@/components/DiscussionThread.vue';
 import ArticlePage from '@/pages/articles/details.vue';
-import Editor from '@/pages/recordings/ContributionEditor.vue';
+import Editor from '@/pages/recordings/components/ContributionEditor.vue';
 import ArticleStream from '@/components/home/ArticleStream.vue';
 import { hydrateCapabilities, resetCapabilitiesForTests } from '@/services/capabilities';
 import { requireAuth } from '@/services/authGuard';

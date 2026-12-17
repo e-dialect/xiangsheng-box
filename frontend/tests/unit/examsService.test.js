@@ -85,15 +85,6 @@ describe('regional exam API and privacy boundary', () => {
       sequence: 2,
       scores: [20, 25, 25, 20],
     });
-    expect(exams.legacyExamDestination('/PuxianExam')).toEqual({ route: '/pages/exams/index', params: { legacy: '1' } });
-    expect(exams.legacyExamDestination('/users/certificate/PLPT0123456789ABCDEF0123')).toEqual({
-      route: '/pages/exams/certificate', params: { id: 'PLPT0123456789ABCDEF0123', legacy: '1' },
-    });
-    expect(exams.legacyExamDestination('/users/certificate/PLPT1234567890')).toEqual({
-      route: '/pages/exams/certificate',
-      params: { id: 'PLPT1234567890', legacy: '1' },
-    });
-    expect(exams.legacyExamDestination('/users/certificate/not-a-cert')).toBeNull();
   });
 
   it('limits certificate QR contents to the current web origin, mount and public number', () => {

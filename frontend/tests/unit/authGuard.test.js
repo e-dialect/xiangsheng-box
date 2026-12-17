@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/routers/login', () => ({
-  toLoginPage: vi.fn(),
+vi.mock('@/services/navigation', async (original) => ({
+  ...await original(),
+  goLogin: vi.fn(),
 }));
 
-const { toLoginPage } = await import('@/routers/login');
+const { goLogin } = await import('@/services/navigation');
 const authGuard = await import('@/services/authGuard');
 
 let storage;
@@ -32,7 +33,7 @@ describe('authGuard', () => {
 
   it('allows unprotected actions without login', () => {
     expect(authGuard.requireAuth('read_public_entry')).toBe(true);
-    expect(toLoginPage).not.toHaveBeenCalled();
+    expect(goLogin).not.toHaveBeenCalled();
   });
 
   it('stores intercept intent and redirects protected anonymous actions', () => {
@@ -42,7 +43,7 @@ describe('authGuard', () => {
       title: '请先登录',
       icon: 'none',
     }));
-    expect(toLoginPage).toHaveBeenCalledTimes(1);
+    expect(goLogin).toHaveBeenCalledTimes(1);
     expect(authGuard.peekInterceptIntent()).toMatchObject({
       action: 'record_recording',
       context: { page: 'test' },
@@ -53,7 +54,7 @@ describe('authGuard', () => {
     installUniMock('token-value');
 
     expect(authGuard.requireAuth('record_recording')).toBe(true);
-    expect(toLoginPage).not.toHaveBeenCalled();
+    expect(goLogin).not.toHaveBeenCalled();
   });
 
   it('makes private editor state available only to its owner and consumes it once', () => {

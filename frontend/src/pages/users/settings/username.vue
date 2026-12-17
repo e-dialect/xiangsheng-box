@@ -47,7 +47,7 @@ import { notify, notifySuccess } from '@/services/feedback';
 import { goBack, goLogin, ROUTES } from '@/services/navigation';
 import { resolveSessionUserId } from '@/services/session';
 import { changeUserInfo } from '@/services/user';
-import visibleProfileName from '@/pages/users/profileIdentity';
+import visibleProfileName from '@/services/users/profileIdentity';
 
 const app = getApp();
 

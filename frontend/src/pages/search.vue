@@ -934,9 +934,9 @@ import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
 import { preferVariant, selectionPriority } from '@/utils/regionalReadings';
 import { readingFamilies } from '@/utils/readingFamilies';
 import { entryRegisterRows, inheritReadingRegisters } from '@/utils/readingRegisterEvidence';
-import ReadingIndex from './search/ReadingIndex.vue';
-import ResultHeadword from './search/ResultHeadword.vue';
-import ConceptPreview from './search/ConceptPreview.vue';
+import ReadingIndex from './search/components/ReadingIndex.vue';
+import ResultHeadword from './search/components/ResultHeadword.vue';
+import ConceptPreview from './search/components/ConceptPreview.vue';
 
 const SEARCH_MODES = [
   {

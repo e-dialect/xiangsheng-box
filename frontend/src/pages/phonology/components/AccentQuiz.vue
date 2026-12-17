@@ -294,7 +294,7 @@ import { ACCENT_QUESTIONS, nextAccentQuestion, rankAccentProfiles } from '@/util
 import { isZone } from '@/utils/puxianTaxonomy';
 import {
   clueLabels, groupedSuggestions, pointName, profileCheck, samples, synthesizeAttestedExample,
-} from './accentExperience';
+} from '../services/accentExperience';
 
 export default {
   name: 'AccentQuiz',

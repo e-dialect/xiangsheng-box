@@ -1,4 +1,4 @@
-import { toLoginPage } from '@/routers/login';
+import { goLogin } from '@/services/navigation';
 import { publicTrail, livePages } from '@/services/authOrigin';
 import { isH5Runtime } from '@/services/platform';
 import { notify } from '@/services/feedback';
@@ -204,7 +204,7 @@ export function requireAuth(action, context = {}) {
   if (isLoggedIn()) return true;
   saveInterceptIntent({ action, context });
   notify({ title: '请先登录' });
-  toLoginPage();
+  goLogin();
   return false;
 }
 

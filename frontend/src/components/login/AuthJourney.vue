@@ -3,13 +3,13 @@
     <view class="auth-journey__hero">
       <view class="auth-journey__meta">
         <text class="auth-journey__eyebrow">
-          {{ eyebrow }}
+          {{ brandLabel }}
         </text>
         <view
           class="auth-journey__mark"
           aria-hidden="true"
         >
-          {{ mark }}
+          {{ brandMark }}
         </view>
       </view>
 
@@ -55,16 +55,13 @@
 </template>
 
 <script>
-import { productProfile } from '@/services/productProfile';
+import { hasStationDialect, productProfile } from '@/services/productProfile';
 
 export default {
   name: 'AuthJourney',
   props: {
-    eyebrow: {
-      type: String,
-      default: () => (productProfile.key === 'pxm' ? productProfile.name : '乡声通行证'),
-    },
-    mark: { type: String, default: () => (productProfile.key === 'pxm' ? '兴' : '乡') },
+    eyebrow: { type: String, default: '' },
+    mark: { type: String, default: '' },
     title: { type: String, required: true },
     lead: { type: String, required: true },
     step: { type: Number, default: 0 },
@@ -72,6 +69,10 @@ export default {
     stepLabel: { type: String, default: '' },
   },
   computed: {
+    brandLabel() {
+      return this.eyebrow || (hasStationDialect() ? productProfile.name : '乡声通行证');
+    },
+    brandMark() { return this.mark || Array.from(productProfile.name)[0]; },
     safeStep() {
       if (this.stepTotal <= 0) return 0;
       return Math.min(Math.max(Number(this.step) || 1, 1), this.stepTotal);

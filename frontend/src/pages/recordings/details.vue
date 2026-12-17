@@ -246,7 +246,7 @@ import {
 } from '@/services/pageShare';
 import { carryRecordingTabs, takeRecordingTabs } from '@/services/recordingTabs';
 import { membershipSession } from '@/services/circleMembership';
-import RecordingTabs from './RecordingTabs.vue';
+import RecordingTabs from './components/RecordingTabs.vue';
 
 export default {
   components: {

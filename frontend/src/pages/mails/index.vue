@@ -193,11 +193,10 @@ import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import PageShell from '@/components/PageShell.vue';
 import { requireAuth } from '@/services/authGuard';
-import { openPage, ROUTES } from '@/services/navigation';
-import { toMailDetailsPage } from '@/routers/mail';
+import { goMailDetail, openPage, ROUTES } from '@/services/navigation';
 import { listNotifications, markNotificationsRead } from '@/services/mail';
-import { opensMail, startMailSequence } from './mailSequence';
-import mailboxSession from './mailboxSession';
+import { opensMail, startMailSequence } from './services/mailSequence';
+import mailboxSession from './services/mailboxSession';
 
 const FILTER_OPTIONS = Object.freeze([
   { key: 'all', label: '全部' },
@@ -370,7 +369,7 @@ export default {
           this.filter,
           VERB_FILTERS[this.filter],
         );
-        toMailDetailsPage(item.id);
+        goMailDetail(item.id);
         return;
       }
       if (item.unread) {

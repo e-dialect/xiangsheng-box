@@ -144,8 +144,8 @@ import { getMailDetails } from '@/services/mail';
 import { goMailSend, openPage, ROUTES } from '@/services/navigation';
 import { requireAuth } from '@/services/authGuard';
 import { membershipSession } from '@/services/circleMembership';
-import { carryMailSequence, matchesMailbox, takeMailSequence } from './mailSequence';
-import mailboxSession from './mailboxSession';
+import { carryMailSequence, matchesMailbox, takeMailSequence } from './services/mailSequence';
+import mailboxSession from './services/mailboxSession';
 
 const TARGET_COPY = {
   entry: ['这则消息关联到一个词条。', '查看相关词条'],

@@ -7,11 +7,8 @@ import {
   vi,
 } from 'vitest';
 
-vi.mock('@/routers', () => ({ toIndexPage: vi.fn() }));
-
-vi.mock('@/services/navigation', async (original) => ({ ...await original(), goSearch: vi.fn() }));
-const { goSearch } = await import('@/services/navigation');
-const { toIndexPage } = await import('@/routers');
+vi.mock('@/services/navigation', async (original) => ({ ...await original(), goHome: vi.fn(), goSearch: vi.fn() }));
+const { goHome, goSearch } = await import('@/services/navigation');
 const { default: NotFoundPage } = await import('@/pages/error/not-found.vue');
 
 function mountPage() {
@@ -89,6 +86,6 @@ describe('not-found recovery page', () => {
     expect(actions[1].attributes('aria-label')).toBe('返回首页');
 
     await actions[1].trigger('click');
-    expect(toIndexPage).toHaveBeenCalledOnce();
+    expect(goHome).toHaveBeenCalledOnce();
   });
 });

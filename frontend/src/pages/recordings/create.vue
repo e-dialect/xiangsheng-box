@@ -648,9 +648,9 @@ import { CAPABILITIES, ensureCapability } from '@/services/capabilities';
 import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
 import { loadAccentCatalog } from '@/services/accentCatalog';
 import { playManaged, stopManagedAudio } from '@/utils/audio';
-import ContributionEditor from './ContributionEditor.vue';
-import PrivatePlacePicker from './PrivatePlacePicker.vue';
-import { prepareRecordingAudio, removePreparedAudio } from './audioPreparation';
+import ContributionEditor from './components/ContributionEditor.vue';
+import PrivatePlacePicker from './components/PrivatePlacePicker.vue';
+import { prepareRecordingAudio, removePreparedAudio } from './services/audioPreparation';
 
 function emptyAudio() {
   return {

@@ -3,7 +3,7 @@ import { flushPromises, shallowMount } from '@vue/test-utils';
 import {
   afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
-import SearchResultAudio from '@/pages/search/SearchResultAudio.vue';
+import SearchResultAudio from '@/pages/search/components/SearchResultAudio.vue';
 import request from '@/utils/request';
 import recordingAudio from '@/services/recordingMedia';
 import { playManaged, stopManagedAudio } from '@/utils/audio';

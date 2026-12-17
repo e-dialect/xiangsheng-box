@@ -32,7 +32,7 @@ const guards = new WeakMap();
 export function axisForPage(path = currentRoute()) {
   const value = normalize(path);
   if ([ROUTES.record, ROUTES.recordingDrafts].includes(value)) return 'record';
-  if (/^\/pages\/(?:users|login|mails|curation|incentives)\//.test(value)) return 'me';
+  if (/^\/pages\/(?:users|login|mails|curation|incentives|media)\//.test(value)) return 'me';
   if (value === ROUTES.search || /^\/pages\/(?:entries|collections|concepts|phonology)\//.test(value)) {
     return 'search';
   }

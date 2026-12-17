@@ -172,19 +172,3 @@ export function examReportMessage(shareId) {
     query: `id=${encodeURIComponent(shareId)}`,
   };
 }
-
-export function legacyExamDestination(path) {
-  const pathname = String(path || '').replace(/\?.*$/, '').replace(/\/$/, '') || '/';
-  if (/^\/(?:PuxianExam|Quiz)(?:\/.*)?$/i.test(pathname)
-    || /^\/pages\/(?:quizzes|exams)(?:\/.*)?$/i.test(pathname)) {
-    return { route: ROUTES.exams, params: { legacy: '1' } };
-  }
-  const certificate = /^\/(?:pages\/)?users\/certificate\/(PLPT(?:[0-9]{10}|[A-F0-9]{20}))\/?$/i.exec(pathname);
-  if (certificate) {
-    return {
-      route: ROUTES.examCertificate,
-      params: { id: certificate[1].toUpperCase(), legacy: '1' },
-    };
-  }
-  return null;
-}

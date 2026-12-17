@@ -36,7 +36,7 @@ vi.mock('@/services/recordingLocation', async (importOriginal) => ({
   ...await importOriginal(), requestRecordingLocation: vi.fn(),
 }));
 vi.mock('@/services/accentCatalog', () => ({ loadAccentCatalog: vi.fn() }));
-vi.mock('@/pages/recordings/audioPreparation', () => ({
+vi.mock('@/pages/recordings/services/audioPreparation', () => ({
   prepareRecordingAudio: vi.fn(),
   removePreparedAudio: vi.fn(),
 }));
@@ -54,7 +54,7 @@ const { notify, notifySuccess } = await import('@/services/feedback');
 const { uploadFile } = await import('@/services/file');
 const { requestRecordingLocation } = await import('@/services/recordingLocation');
 const { loadAccentCatalog } = await import('@/services/accentCatalog');
-const { prepareRecordingAudio, removePreparedAudio } = await import('@/pages/recordings/audioPreparation');
+const { prepareRecordingAudio, removePreparedAudio } = await import('@/pages/recordings/services/audioPreparation');
 const { goRecordingDrafts, goRecordingDetail } = await import('@/services/navigation');
 const RecordingCreate = (await import('@/pages/recordings/create.vue')).default;
 

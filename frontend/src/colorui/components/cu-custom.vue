@@ -18,7 +18,7 @@
         <text
           v-if="backHome"
           class="cuIcon-home"
-          @tap="toIndexPage(true)"
+          @tap="goHome(true)"
         />
         <slot name="backText" />
       </view>
@@ -40,7 +40,7 @@
 </template>
 
 <script>
-import { toIndexPage } from '@/routers';
+import { goHome } from '@/services/navigation';
 
 const app = getApp();
 export default {
@@ -91,7 +91,7 @@ export default {
    * 组件的方法列表
    */
   methods: {
-    toIndexPage,
+    goHome,
     BackPage() {
       const pages = getCurrentPages();
       if (pages.length > 1) {
@@ -99,7 +99,7 @@ export default {
           delta: 1,
         });
       } else {
-        toIndexPage();
+        goHome();
       }
     },
   },

@@ -6,7 +6,7 @@ import {
 import BaseButton from '@/components/BaseButton.vue';
 import RecordingPrivateLocation from '@/components/RecordingPrivateLocation.vue';
 import RecordingPlaceField from '@/components/RecordingPlaceField.vue';
-import PrivatePlacePicker from '@/pages/recordings/PrivatePlacePicker.vue';
+import PrivatePlacePicker from '@/pages/recordings/components/PrivatePlacePicker.vue';
 import rawRequest from '@/utils/rawRequest';
 import RecordingDetail from '@/pages/recordings/details.vue';
 import { confirm } from '@/services/feedback';

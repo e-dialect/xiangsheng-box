@@ -4,7 +4,7 @@ import ReadingHeadword from '@/components/lexicon/ReadingHeadword.vue';
 import DialectMap from '@/components/lexicon/DialectMap.vue';
 import { mergeAccentReadings } from '@/utils/lexicalReadings';
 import { createKinshipEngine } from '@/utils/localtools/kinshipEngine.mjs';
-import { observedSurvey, pairMeasurements } from '@/pages/phonology/observedPronunciations';
+import { observedSurvey, pairMeasurements } from '@/pages/phonology/services/observedPronunciations';
 
 // These spellings, text, places, and measurements are invented for component tests.
 afterEach(() => vi.unstubAllGlobals());

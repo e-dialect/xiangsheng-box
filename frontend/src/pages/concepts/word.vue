@@ -348,7 +348,7 @@ import { readingPlace } from '@/utils/readingContext';
 import { writtenFormShare } from '@/services/contentShare';
 import { showWechatShareMenu } from '@/services/pageShare';
 import { isWechatMiniProgram } from '@/services/platform';
-import RegisterSuggestion from './RegisterSuggestion.vue';
+import RegisterSuggestion from './components/RegisterSuggestion.vue';
 
 function comparableIpa(value) {
   return (value || '').normalize('NFC').replace(/(^|[0-9\s])[ǾØ]/gu, '$1').replace(/\s+/gu, '');

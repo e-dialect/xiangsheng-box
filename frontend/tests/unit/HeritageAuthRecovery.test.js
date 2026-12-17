@@ -3,7 +3,7 @@ import {
 } from 'vitest';
 import { flushPromises, shallowMount } from '@vue/test-utils';
 import ArticlePage from '@/pages/articles/details.vue';
-import Editor from '@/pages/recordings/ContributionEditor.vue';
+import Editor from '@/pages/recordings/components/ContributionEditor.vue';
 import Records from '@/pages/incentives/records.vue';
 import { peekInterceptIntent, peekResumedTask } from '@/services/authGuard';
 import { cancelLogin, resolveAuthDestination } from '@/services/authJourney';

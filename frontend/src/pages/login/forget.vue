@@ -145,7 +145,7 @@
 <script>
 import rawRequest from '@/utils/rawRequest';
 import TButton from '@tdesign/uniapp/button/button.vue';
-import AuthJourney from '@/pages/login/components/AuthJourney.vue';
+import AuthJourney from '@/components/login/AuthJourney.vue';
 import PageShell from '@/components/PageShell.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';
@@ -157,7 +157,7 @@ import {
 import { confirm, notify, notifySuccess } from '@/services/feedback';
 import { applyFieldErrors, readableErrorMessage } from '@/utils/apiError';
 import { goBack, openPage, ROUTES } from '@/services/navigation';
-import { openSecondStep, previousForm, returnAfterPasswordReset } from './formNavigation';
+import { openSecondStep, previousForm, returnAfterPasswordReset } from '@/services/login/formNavigation';
 import getCodeMixin from './mixin/getCodeMixin';
 
 export default {

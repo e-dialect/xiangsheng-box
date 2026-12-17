@@ -167,8 +167,8 @@
 </template>
 
 <script>
-import AuthJourney from '@/pages/login/components/AuthJourney.vue';
-import { prepareGuestBack } from '@/pages/login/formNavigation';
+import AuthJourney from '@/components/login/AuthJourney.vue';
+import { prepareGuestBack } from '@/services/login/formNavigation';
 import PageShell from '@/components/PageShell.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';
@@ -189,7 +189,7 @@ import {
 import { listAllDialects } from '@/services/guantou';
 import { entryTitle, primaryEntryLink } from '@/services/entryRecording';
 import { resumeInterruptedPageAfterLogin } from '@/services/login';
-import { productProfile } from '@/services/productProfile';
+import { hasStationDialect, productProfile } from '@/services/productProfile';
 import { clearUserInfo } from '@/services/user';
 import { markRaw } from 'vue';
 import { onExternalStop, playManaged, stopAudio } from '@/utils/audio';
@@ -252,10 +252,7 @@ export default {
           ? '昵称和主方言会组成你的基础方言身份。'
           : '你的账号还没有主方言，补全后才能继续贡献。';
       }
-      if (import.meta.env.VITE_BOX_STATION === 'pxm') {
-        return '可以按熟悉的乡镇或口音细选，也可以直接选择莆仙话。';
-      }
-      return import.meta.env.VITE_PRODUCT_DIALECT
+      return hasStationDialect()
         ? '可直接选择本站地区，也可以继续选择更具体的地点。'
         : '设置后仍可浏览和贡献其他方言。';
     },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodePCM16Wave, encodeWave, prepareSignal } from '@/pages/recordings/audioPreparationSignal';
+import { decodePCM16Wave, encodeWave, prepareSignal } from '@/pages/recordings/services/audioPreparationSignal';
 
 const rate = 16000;
 const tone = (frequency, time) => Math.sin(2 * Math.PI * frequency * time);

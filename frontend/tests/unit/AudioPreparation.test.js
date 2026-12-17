@@ -2,8 +2,8 @@ import { Blob } from 'node:buffer';
 import {
   afterEach, describe, expect, it, vi,
 } from 'vitest';
-import { prepareRecordingAudio, removePreparedAudio } from '@/pages/recordings/audioPreparation';
-import { decodePCM16Wave, encodeWave } from '@/pages/recordings/audioPreparationSignal';
+import { prepareRecordingAudio, removePreparedAudio } from '@/pages/recordings/services/audioPreparation';
+import { decodePCM16Wave, encodeWave } from '@/pages/recordings/services/audioPreparationSignal';
 
 const sampleRate = 16000;
 const pcm = Float32Array.from({ length: sampleRate * 4 }, (_, index) => {

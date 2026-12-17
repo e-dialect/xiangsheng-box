@@ -1,10 +1,13 @@
+import { readAccentCode } from '@/utils/accentCode';
 import materials from 'station-materials.json';
 import { canonicalDialectCode, readingLocation } from '@/utils/dialectTree';
 import { inZone, isZone, taxonomyFor } from '@/utils/puxianTaxonomy';
 import { legacyIpaKey, schemeSpelling } from '@/utils/pronunciationAlignment';
 import { accentByCode, asDialect } from '@/services/accentCatalog';
 import { CITY_DIALECT, synthesizeAccentSpeech, synthesizeCitySpeech } from '@/services/citySpeech';
-import { ACCENT_QUESTIONS, compareAccentProfiles, missingClueNote } from '@/utils/accentClues';
+import {
+  ACCENT_QUESTIONS, ACCENT_ROOT, accentPoints, compareAccentProfiles, missingClueNote,
+} from '@/utils/accentClues';
 
 export const samples = materials.samples || {};
 
@@ -85,16 +88,11 @@ export async function synthesizeAttestedExample(example) {
   return { url: result.url, expiresAt: Date.now() + 1000 * (Number(result.expires_in) || 60) };
 }
 
-export function queryCode(input) {
-  if (typeof input !== 'string' || input.length > 240) return '';
-  try { return decodeURIComponent(input); } catch { return ''; }
-}
-
 export function pointName(point) {
   if (!point) return '';
   const code = canonicalDialectCode(point.code || point.qualified_code);
-  if (code.startsWith('闽.莆仙.') && !isZone(code)) {
-    return code.split('.').slice(2).join(' · ');
+  if (code.startsWith(`${ACCENT_ROOT}.`) && !isZone(code)) {
+    return code.slice(ACCENT_ROOT.length + 1).split('.').join(' · ');
   }
   return readingLocation(asDialect(point) || { qualified_code: code });
 }
@@ -121,8 +119,8 @@ export function accentPointLabel(point) {
 }
 
 export function initialComparison(catalog, options = {}, primary = null) {
-  const points = catalog.dialects;
-  const by = (key) => accentByCode(catalog, queryCode(key));
+  const points = accentPoints(catalog);
+  const by = (key) => accentByCode({ dialects: points }, readAccentCode(key));
   const town = by(materials.defaultLeft);
   const basin = by(materials.defaultRight);
   const requestedRight = by(options.right);
@@ -185,7 +183,7 @@ export function profileCheck(result, profile, points, answers) {
   }
   const recorded = accentByCode({ dialects: points }, code);
   if (!recorded) {
-    if (code !== '闽.莆仙' && !code?.startsWith('闽.莆仙.')) return '';
+    if (code !== ACCENT_ROOT && !code?.startsWith(`${ACCENT_ROOT}.`)) return '';
     return points.some((point) => point.code.startsWith(`${code}.`))
       ? '主方言只选到了较大的范围，还不能逐点核对。' : '当前目录里暂无这个主方言点的可比资料。';
   }

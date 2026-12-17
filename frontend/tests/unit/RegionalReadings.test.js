@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils';
 import { readingFamilies } from '@/utils/readingFamilies';
 import { resolveRegionalReading, selectionPriority } from '@/utils/regionalReadings';
 import { wordReadings } from '@/components/lexicon/wordPresentation';
-import ReadingIndex from '@/pages/search/ReadingIndex.vue';
+import ReadingIndex from '@/pages/search/components/ReadingIndex.vue';
 import ReadingSeries from '@/components/lexicon/ReadingSeries.vue';
 
 vi.mock('station-materials.json', () => import('../fixtures/stationExample'));

@@ -223,8 +223,8 @@
               role="button"
               tabindex="0"
               :aria-label="registrationLabel"
-              @click="toRegisterPage()"
-              @keydown.enter.space.prevent="toRegisterPage()"
+              @click="goLoginRegister()"
+              @keydown.enter.space.prevent="goLoginRegister()"
             >
               {{ registrationLabel }}
             </t-button>
@@ -238,8 +238,8 @@
               role="button"
               tabindex="0"
               aria-label="微信注册"
-              @click="toWechatRegisterPage()"
-              @keydown.enter.space.prevent="toWechatRegisterPage()"
+              @click="goLoginWechatRegister()"
+              @keydown.enter.space.prevent="goLoginWechatRegister()"
             >
               微信注册
             </t-button>
@@ -255,7 +255,7 @@
 import TTabPanel from '@tdesign/uniapp/tab-panel/tab-panel.vue';
 import TTabs from '@tdesign/uniapp/tabs/tabs.vue';
 import TButton from '@tdesign/uniapp/button/button.vue';
-import AuthJourney from '@/pages/login/components/AuthJourney.vue';
+import AuthJourney from '@/components/login/AuthJourney.vue';
 // #ifdef H5 || APP-PLUS
 import WechatBridgeLogin from '@/pages/login/components/WechatBridgeLogin.vue';
 // #endif
@@ -271,11 +271,12 @@ import {
   mpLogin, normalLogin,
   pendingLoginProfileKey, retryLoginProfile,
 } from '@/services/login';
-import { toForgetPage, toRegisterPage, toWechatRegisterPage } from '@/routers/login';
+import {
+  goLoginForget, goLoginRegister, goLoginWechatRegister, ROUTES,
+} from '@/services/navigation';
 import { applyFieldErrors, readableErrorMessage } from '@/utils/apiError';
 import { loginWithPhone, requestPhoneCode } from '@/services/phoneAuth';
-import { ROUTES } from '@/services/navigation';
-import { prepareGuestBack, takeRecoveredUsername } from './formNavigation';
+import { prepareGuestBack, takeRecoveredUsername } from '@/services/login/formNavigation';
 import profileRecovery from './mixin/profileRecovery';
 
 const PHONE_CODE_LOGIN_ENABLED = import.meta.env.VITE_PHONE_CODE_LOGIN_ENABLED === 'true';
@@ -299,8 +300,8 @@ export default {
     return {
       wechatLoginAvailable: isCapabilityEnabled(CAPABILITIES.WECHAT_AUTH),
       accountLoginSelected: false,
-      toRegisterPage,
-      toWechatRegisterPage,
+      goLoginRegister,
+      goLoginWechatRegister,
       phoneCodeLoginEnabled: PHONE_CODE_LOGIN_ENABLED,
       intent: null,
       loginMode: PHONE_CODE_LOGIN_ENABLED ? 'phone' : 'password',
@@ -402,7 +403,7 @@ export default {
   },
   methods: {
     forgotPassword() {
-      toForgetPage();
+      goLoginForget();
     },
     async retryProfile() {
       if (this.submitting) return;

@@ -1,10 +1,11 @@
-import { appRoutePath, ROUTES } from '@/services/navigation';
+import { appRoutePath } from '@/services/navigation';
+import { ROUTES } from '@/routers/pages';
 import { productEventPayload, PRODUCT_EVENTS } from '@/services/productAnalytics';
 import { BASE_URL } from '@/const/urls';
 import { readPublicSearchFilters } from '@/services/publicSearchFilters';
 
 const SHARE_MARKER = 'share_kind';
-const QUIZ_ROUTE = '/pages/phonology/filter';
+const QUIZ_ROUTE = ROUTES.phonologyFilter;
 const SHARE_TYPES = new Set(['collection', 'entry', 'recording', 'search', 'quiz']);
 const SEARCH_MODES = new Set(['all', 'literal', 'concept', 'sound', 'example']);
 

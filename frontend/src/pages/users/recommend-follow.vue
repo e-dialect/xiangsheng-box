@@ -175,9 +175,8 @@ import BaseButton from '@/components/BaseButton.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import DialectSelector from '@/components/DialectSelector.vue';
-import AuthJourney from '@/pages/login/components/AuthJourney.vue';
-import { goOnboarding } from '@/services/navigation';
-import { toIndexPage } from '@/routers';
+import AuthJourney from '@/components/login/AuthJourney.vue';
+import { goHome, goOnboarding } from '@/services/navigation';
 import {
   followDialect,
   followUser,
@@ -314,10 +313,10 @@ export default {
         title: failed ? `${jobs.length - failed} 项已保存，${failed} 项失败` : '关注已保存',
         icon: failed ? 'none' : 'success',
       });
-      toIndexPage(true, { tab: 'today' });
+      goHome(true);
     },
     skip() {
-      toIndexPage(true, { tab: 'today' });
+      goHome(true);
     },
   },
 };

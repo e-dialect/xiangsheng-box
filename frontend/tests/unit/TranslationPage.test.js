@@ -3,7 +3,7 @@ import {
   afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import TranslationPage from '@/pages/phonology/voice-lookup.vue';
-import PhoneMatches from '@/pages/phonology/PhoneMatches.vue';
+import PhoneMatches from '@/pages/phonology/components/PhoneMatches.vue';
 import request from '@/utils/request';
 import { upload } from '@/utils/httpClient';
 
