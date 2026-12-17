@@ -16,6 +16,7 @@ from .reading_scheme import plan_values, citation_plan
 from lexicon.models import RegisterSuggestion
 from .register_review import review_suggestion
 from .admin_pronunciation_register import ReadingRegisterForm
+from . import admin_usage_signals  # noqa: F401
 from .pronunciation_register import (
     reading_register_editor_state,
     store_reading_register,

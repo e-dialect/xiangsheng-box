@@ -116,7 +116,10 @@ export function resolveAuthDestination(intent) {
     });
   }
 
-  if (intent.action === 'attest_usage' && context.entryId) {
+  if (intent.action === 'attest_usage' && validGuestObjectId(context.entryId)) {
+    if (validGuestObjectId(context.recordingId)) {
+      return routeDestination(ROUTES.recordingDetail, { id: context.recordingId });
+    }
     return routeDestination(ROUTES.entryDetail, { id: context.entryId });
   }
 
