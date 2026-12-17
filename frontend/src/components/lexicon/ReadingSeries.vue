@@ -1,0 +1,79 @@
+<template>
+  <view
+    v-if="family && (inferred || points.length > 1)"
+    class="series"
+    role="group"
+    aria-label="同一读法的各地记录"
+  >
+    <view
+      v-if="inferred"
+      class="series__local"
+    >
+      <ReadingHeadword
+        :writing="family.lead.writing"
+        :entry="family.lead.entry"
+        :variant="family.lead.variant"
+        :stratum-conflict="family.lead.stratumConflict"
+        :projection="family.selection"
+        :context-dialect="contextDialect"
+        hide-attribution
+        hide-source
+        compact
+      />
+      <text class="series__region">
+        {{ family.selection.region }}
+      </text>
+    </view>
+    <ReadingPointTabs
+      :rows="points"
+      :active-key="activeKey"
+      id-prefix="word-reading-point"
+      label="同一读法的口音"
+      panel-id="word-reading-panel"
+      @choose="$emit('choose', $event)"
+    />
+  </view>
+</template>
+
+<script>
+import ReadingPointTabs from './ReadingPointTabs.vue';
+import readingTab from './readingTab';
+import ReadingHeadword from './ReadingHeadword.vue';
+
+export default {
+  components: { ReadingHeadword, ReadingPointTabs },
+  props: {
+    family: { type: Object, default: null },
+    activeKey: { type: String, default: '' },
+    showProjection: Boolean,
+    contextDialect: { type: Object, default: null },
+  },
+  emits: ['choose'],
+  computed: {
+    inferred() { return this.showProjection && this.family?.selection.inferred; },
+    points() {
+      if (!this.family) return [];
+      const { lead, members } = this.family;
+      return [lead, ...members.filter((other) => other.key !== lead.key)]
+        .map((sound) => readingTab({
+          ...sound, value: sound, local: this.contextDialect, detailed: true,
+        }));
+    },
+  },
+};
+</script>
+
+<style scoped>
+.series { display: grid; gap: var(--space-2); min-width: 0; }
+.series__local {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: space-between;
+  padding: 12px;
+  background: var(--accent-subtle-color);
+  border-radius: var(--radius-md);
+}
+.series__region { color: var(--text-secondary-color); font-size: var(--font-size-sm); }
+</style>
