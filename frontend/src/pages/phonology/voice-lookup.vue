@@ -175,7 +175,7 @@
             @click="goLogin()"
           />
         </view>
-        <text
+        <view
           v-else-if="capabilityError"
           class="translate-note"
         >
@@ -186,7 +186,7 @@
             text="重试"
             @click="loadCapabilities"
           />
-        </text>
+        </view>
         <text
           v-else
           class="translate-note"

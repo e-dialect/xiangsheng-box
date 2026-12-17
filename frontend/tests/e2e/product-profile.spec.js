@@ -31,8 +31,7 @@ test('both beta hosts keep their brand through refresh, switching, and public na
   await expect(brand(page)).toHaveText(pxmName);
   await expect(page.locator('.entry-search__bar input')).toHaveValue('行');
   await expect(page.getByRole('button', { name: '选择搜索地区', exact: true })).toContainText('搜索范围：莆仙话');
-  await page.getByRole('button', { name: '更多查找', exact: true }).click();
-  await expect(page.getByRole('button', { name: '查各地说法', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '概念', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '切换站点' }).click();
   await page.getByText(boxName, { exact: true }).click();
   await expect(page).toHaveURL(new URL('/pages/search?keywords=%E8%A1%8C&dialect=%E9%97%BD.%E8%8E%86%E4%BB%99&dialect_scope=subtree', box).href);

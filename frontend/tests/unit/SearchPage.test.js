@@ -806,6 +806,7 @@ describe('search controls and reading cards', () => {
           ReadingStratumBadge: false,
           ResultHeadword: false,
           ReadingHeadword: false,
+          RubyWordBlock: false,
         },
       },
       data: () => data,
@@ -855,8 +856,8 @@ describe('search controls and reading cards', () => {
     const shell = wrapper.getComponent(SearchPage.components.AppShell);
     expect(shell.props('scopeLabel')).toBe('莆仙话');
     expect(wrapper.findComponent(SearchPage.components.OfficialShelf).exists()).toBe(true);
-    expect(wrapper.findAll('.search-mode').map((row) => row.text())).toEqual(['综合', '字面', '概念']);
-    expect(button('逐字注音')).toBeDefined();
+    expect(wrapper.findAll('.search-mode').map((row) => row.text())).toEqual(['综合', '字面', '概念', '读音', '例句']);
+    expect(button('多字逐字注音')).toBeDefined();
     expect(button('合成试读')).toBeUndefined();
     const quickSearch = vi.spyOn(wrapper.vm, 'quickSearch').mockImplementation(() => {});
     await button('月亮').trigger('click');
@@ -864,18 +865,15 @@ describe('search controls and reading cards', () => {
     expect(wrapper.find('#entry-search-tools').exists()).toBe(false);
     expect(wrapper.find('#entry-search-filters').exists()).toBe(false);
 
-    const tools = wrapper.get('[aria-label="更多查找方式"]');
-    expect(tools.attributes('aria-expanded')).toBe('false');
-    await tools.trigger('click');
-    expect(tools.attributes('aria-expanded')).toBe('true');
-    expect(wrapper.get('#entry-search-tools').text()).toContain('逐字注音');
-    expect(wrapper.get('#entry-search-tools').text()).toContain('浏览集盒');
-    expect(wrapper.find('.search-lenses').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="更多查找方式"]').exists()).toBe(false);
+    expect(wrapper.get('.search-lenses').text()).toContain('按声韵调找字');
+    expect(wrapper.findAll('.search-lenses')).toHaveLength(1);
     expect(wrapper.get('[aria-label="搜索"]').attributes('title')).toBe('搜索');
 
     await wrapper.get('[aria-label="筛选"]').trigger('click');
     expect(wrapper.find('#entry-search-tools').exists()).toBe(false);
     expect(wrapper.find('#entry-search-filters').exists()).toBe(true);
+    expect(wrapper.findAll('.search-lenses')).toHaveLength(1);
     expect(wrapper.find('#entry-search-expert-filters').exists()).toBe(false);
     await button('更多筛选条件').trigger('click');
     expect(wrapper.get('#entry-search-expert-filters').text()).toContain('整理状态');
@@ -1045,19 +1043,18 @@ describe('search controls and reading cards', () => {
     });
   });
 
-  it('opens sound search from the shortcut and offers specialist modes in more search', async () => {
+  it('keeps specialist modes visible beside an independent cross-accent filter', async () => {
     useDialectCapabilities.mockReturnValue({});
     const wrapper = mountSearch();
     const button = (label) => wrapper.findAll('button').find((item) => item.text() === label);
-    await button('按读音找').trigger('click');
+    await wrapper.get('#mode-sound').trigger('tap');
     expect(wrapper.vm.searchMode).toBe('sound');
     expect(wrapper.vm.focusSearch).toBe(true);
-    expect(button('只看跨口音')).toBeUndefined();
-    await wrapper.get('[aria-label="更多查找方式"]').trigger('click');
+    expect(button('只看跨口音')).toBeDefined();
     const soundFilter = wrapper.findAll('button').find((item) => item.text() === '只看跨口音');
     await soundFilter.trigger('click');
     expect(wrapper.vm.filters.soundScope).toBe('cross_accent');
-    await button('按例句找').trigger('click');
+    await wrapper.get('#mode-example').trigger('keydown', { key: 'Enter' });
     expect(wrapper.vm.searchMode).toBe('example');
     expect(wrapper.vm.filters.soundScope).toBe('');
     wrapper.unmount();
@@ -1251,13 +1248,26 @@ describe('search controls and reading cards', () => {
     }));
     const wrapper = mountSearch({ searched: true, entries });
     const rows = wrapper.findAll('.entry-result');
-    expect(rows.map((row) => row.classes().includes('entry-result--wide')))
-      .toEqual([false, true, true, true]);
+    expect(rows.every((row) => row.find('.entry-result__content > .entry-result__body').exists()))
+      .toBe(true);
     expect(rows.map((row) => row.findAll('.headword__pair').map((pair) => (
       pair.get('.headword__writing').text()
     )).join(''))).toEqual(entries.map((entry) => entry.display_writing));
-    expect(rows.map((row) => row.find('.headword__pairs--aligned-row').exists()))
-      .toEqual([false, true, true, false]);
+    expect(wrapper.find('.headword__pairs--aligned-row').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('offers annotation for both whole-word hits and misses without duplicating the action', async () => {
+    const filters = { ...SearchPage.data().filters, keyword: '月娘' };
+    const wrapper = mountSearch({ filters, searched: true });
+    expect(wrapper.get('.search-annotate').text()).toContain('查看「月娘」的逐字本调与文白注音');
+    await wrapper.setData({
+      entries: [{ id: 2, display_writing: '月娘', summary: '月亮' }],
+    });
+    expect(wrapper.findAll('.search-annotate')).toHaveLength(1);
+    wrapper.vm.filters.keyword = '月！';
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.search-annotate').exists()).toBe(false);
     wrapper.unmount();
   });
 

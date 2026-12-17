@@ -2,7 +2,7 @@ import {
   afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { flushPromises, shallowMount } from '@vue/test-utils';
-import ArticlePage from '@/pages/articles/details.vue';
+import ArticlePage from '@/components/details/ArticleDetailBody.vue';
 import Editor from '@/pages/recordings/components/ContributionEditor.vue';
 import Records from '@/pages/incentives/records.vue';
 import { peekInterceptIntent, peekResumedTask } from '@/services/authGuard';
@@ -57,8 +57,13 @@ async function render(component, path, params) {
     props: { tab: 'write', active: true, features: { ready: true, hasArticleWrite: true } },
   } : {});
   wrappers.push([wrapper, component]);
-  component.onLoad?.call(wrapper.vm, params);
-  component.onShow?.call(wrapper.vm);
+  if (component === ArticlePage) {
+    wrapper.vm.loadDetail(params);
+    wrapper.vm.showDetail();
+  } else {
+    component.onLoad?.call(wrapper.vm, params);
+    component.onShow?.call(wrapper.vm);
+  }
   await flushPromises();
   return wrapper.vm;
 }
@@ -105,7 +110,8 @@ beforeEach(() => {
 afterEach(() => {
   while (wrappers.length) {
     const [wrapper, component] = wrappers.pop();
-    component.onUnload?.call(wrapper.vm);
+    if (component === ArticlePage) wrapper.vm.disposeDetail();
+    else component.onUnload?.call(wrapper.vm);
     wrapper.unmount();
   }
   resetCapabilitiesForTests();
@@ -160,7 +166,7 @@ describe('heritage draft recovery after login', () => {
 
     current.draft.body = '尚未提交';
     signOut();
-    ArticlePage.onShow.call(current);
+    ArticlePage.methods.showDetail.call(current);
     expect(current.draft.body).toBe('');
   });
 

@@ -26,21 +26,16 @@
               @blur="focusSearch = false"
               @confirm="search()"
             />
-            <view
+            <BaseButton
               v-if="caps.hasVoiceLookup || caps.hasVoiceModel"
-              class="search-mic"
-              role="button"
-              tabindex="0"
+              variant="ghost"
+              size="small"
+              toolbar
+              icon="microphone"
               aria-label="听音找字"
               title="听音找字"
-              @tap="openVoice"
-              @keydown.enter.space.prevent="openVoice"
-            >
-              <view
-                class="search-mic__icon"
-                aria-hidden="true"
-              />
-            </view>
+              @click="openVoice"
+            />
           </view>
           <BaseButton
             block
@@ -52,19 +47,34 @@
           />
         </view>
         <view class="entry-search__toolbar">
-          <view
-            v-for="mode in searchModes.slice(0, 3)"
-            :key="mode.id"
-            class="search-mode"
-            :class="{ 'search-mode--active': mode.id === searchMode }"
-            role="button"
-            tabindex="0"
-            :aria-pressed="mode.id === searchMode"
-            @tap="selectMode(mode.id)"
-            @keydown.enter.space.prevent="selectMode(mode.id)"
+          <scroll-view
+            class="search-mode-strip"
+            scroll-x
+            :show-scrollbar="false"
+            :scroll-into-view="'mode-' + searchMode"
           >
-            {{ mode.short }}
-          </view>
+            <view
+              class="search-modes"
+              role="group"
+              aria-label="搜索方式"
+            >
+              <view
+                v-for="mode in searchModes"
+                :id="'mode-' + mode.id"
+                :key="mode.id"
+                class="search-mode"
+                :class="{ 'search-mode--active': mode.id === searchMode }"
+                role="button"
+                tabindex="0"
+                :title="mode.label"
+                :aria-pressed="mode.id === searchMode"
+                @tap="selectMode(mode.id)"
+                @keydown.enter.space.prevent="selectMode(mode.id)"
+              >
+                {{ mode.short }}
+              </view>
+            </view>
+          </scroll-view>
           <BaseButton
             :variant="openSections.includes('advanced') ? 'primary' : 'ghost'"
             size="small"
@@ -76,29 +86,18 @@
             aria-controls="entry-search-filters"
             @click="toggleSection('advanced')"
           />
-          <BaseButton
-            :variant="openSections.includes('tools') ? 'primary' : 'ghost'"
-            size="small"
-            toolbar
-            icon="more"
-            title="更多查找方式"
-            aria-label="更多查找方式"
-            :aria-expanded="openSections.includes('tools')"
-            aria-controls="entry-search-tools"
-            @click="toggleSection('tools')"
-          />
         </view>
         <view
-          v-if="searchMode !== 'all' || appliedFilterLabels.length"
+          v-if="searchMode === 'sound' || appliedFilterLabels.length"
           class="entry-search__active"
         >
           <BaseButton
-            v-if="searchMode !== 'all'"
-            variant="ghost"
+            v-if="searchMode === 'sound'"
             size="small"
-            :text="searchModeChip"
-            :aria-label="`取消${activeSearchMode.label}，恢复综合搜索`"
-            @click="selectMode('all')"
+            :variant="filters.soundScope === 'cross_accent' ? 'primary' : 'ghost'"
+            :aria-pressed="filters.soundScope === 'cross_accent'"
+            text="只看跨口音"
+            @click="toggleSoundScope"
           />
           <text v-if="appliedFilterLabels.length">
             已筛选：{{ appliedFilterLabels.join('、') }}
@@ -126,89 +125,6 @@
           :text="suggestionLabel(entry)"
           @click="goEntryDetail(entry.id)"
         />
-      </view>
-      <view
-        v-if="openSections.includes('tools')"
-        id="entry-search-tools"
-        class="entry-search__panel entry-search__tools"
-        aria-label="更多查找"
-      >
-        <view class="entry-search__tool-group">
-          <text class="entry-search__tool-label">
-            搜索方式
-          </text>
-          <view class="filter-choice">
-            <BaseButton
-              v-for="mode in searchModes.slice(3)"
-              :key="mode.id"
-              size="small"
-              :variant="mode.id === searchMode ? 'primary' : 'ghost'"
-              :aria-pressed="mode.id === searchMode"
-              :text="mode.label"
-              @click="selectMode(mode.id)"
-            />
-            <BaseButton
-              v-if="searchMode === 'sound'"
-              size="small"
-              :variant="filters.soundScope === 'cross_accent' ? 'primary' : 'ghost'"
-              :aria-pressed="filters.soundScope === 'cross_accent'"
-              text="只看跨口音"
-              @click="toggleSoundScope"
-            />
-          </view>
-        </view>
-        <view class="filter-choice">
-          <BaseButton
-            variant="ghost"
-            size="small"
-            text="浏览集盒"
-            @click="browseTopics"
-          />
-          <BaseButton
-            variant="ghost"
-            size="small"
-            text="各地说法"
-            @click="browseConcepts"
-          />
-          <BaseButton
-            v-if="caps.hasAtlas"
-            variant="ghost"
-            size="small"
-            text="方言地图"
-            @click="atlas"
-          />
-          <BaseButton
-            v-if="caps.hasCharacterReadings"
-            variant="ghost"
-            size="small"
-            text="逐字注音"
-            @click="openCharacterReadings"
-          />
-          <BaseButton
-            v-if="caps.hasReadingScheme"
-            variant="ghost"
-            size="small"
-            text="按音查字"
-            @click="openSoundLookup"
-          />
-          <BaseButton
-            v-if="caps.hasTtsVoices"
-            variant="ghost"
-            size="small"
-            icon="voice-synthetic"
-            text="合成"
-            title="打开语音合成工具"
-            aria-label="打开语音合成工具"
-            @click="synthesizer"
-          />
-          <BaseButton
-            v-if="canChooseAccent"
-            variant="ghost"
-            size="small"
-            text="口音对比"
-            @click="openAccentSettings"
-          />
-        </view>
       </view>
       <DialectSelector
         v-model:visible="dialectPickerVisible"
@@ -415,13 +331,19 @@
         />
       </view>
 
-      <BaseButton
-        v-if="canAnnotate && !entries.length && !directMeaning"
-        variant="light"
-        size="small"
-        text="逐字注音与文白读 ›"
-        @click="openCharacterReadings"
-      />
+      <view
+        v-if="canAnnotate"
+        class="search-annotate"
+        tabindex="0"
+        role="button"
+        @tap="openCharacterReadings"
+        @keydown.enter.space.prevent="openCharacterReadings"
+      >
+        <text>查看「{{ filters.keyword.trim() }}」的逐字本调与文白注音</text>
+        <text aria-hidden="true">
+          ›
+        </text>
+      </view>
       <ConceptPreview
         v-if="!loading && directMeaning"
         :concept="directMeaning"
@@ -458,6 +380,10 @@
           @switch-language="characterPreview.scopeKey = $event.key"
           @choose="openSound"
         />
+        <UsageSignalNote
+          v-if="signalNotesVisible && characterNoteId"
+          :entry-id="characterNoteId"
+        />
       </view>
       <view
         v-else-if="!loading && characterGroup"
@@ -469,6 +395,10 @@
           :related-entries="characterGroup.entries"
           :title="characterGroup.label"
           @open="openResult(characterGroup)"
+        />
+        <UsageSignalNote
+          v-if="signalNotesVisible && characterGroup.entries.length === 1"
+          :entry-id="characterGroup.entry.id"
         />
       </view>
 
@@ -530,7 +460,6 @@
           :dialect="scopeCode"
         />
         <view
-          v-if="!openSections.includes('tools')"
           class="search-lenses"
           role="group"
           aria-label="查词工具"
@@ -540,21 +469,21 @@
               v-if="caps.hasReadingScheme"
               variant="light"
               size="small"
-              text="声母 · 韵母 · 声调"
+              text="按声韵调找字"
               @click="openSoundLookup"
             />
             <BaseButton
               v-if="caps.hasCharacterReadings"
               variant="light"
               size="small"
-              text="逐字注音"
+              text="多字逐字注音"
               @click="openCharacterReadings"
             />
             <BaseButton
               v-if="canChooseAccent"
               variant="light"
               size="small"
-              text="口音对比"
+              text="两地口音对比"
               @click="openAccentSettings"
             />
             <BaseButton
@@ -575,13 +504,6 @@
               @click="synthesizer"
             />
             <BaseButton
-              v-if="!caps.hasReadingScheme"
-              variant="light"
-              size="small"
-              text="按读音找"
-              @click="startSoundSearch"
-            />
-            <BaseButton
               variant="light"
               size="small"
               text="各地说法"
@@ -599,17 +521,6 @@
         <text class="entry-results__summary-title">
           {{ resultSummary }}
         </text>
-        <view
-          v-if="canAnnotate && (entries.length || directMeaning)"
-          role="button"
-          tabindex="0"
-          class="search-annotate"
-          aria-label="查看逐字本调与文白读"
-          @tap="openCharacterReadings"
-          @keydown.enter.space.prevent="openCharacterReadings"
-        >
-          逐字注音
-        </view>
         <BaseButton
           v-if="keywordShare"
           class="entry-results__share"
@@ -738,8 +649,7 @@
           v-for="group in remainingGroups"
           :key="group.key"
           class="entry-result"
-          :class="{ 'entry-result--wide': group.wide,
-                    'entry-result--selected': selectedResult(group) }"
+          :class="{ 'entry-result--selected': selectedResult(group) }"
           @tap="openResult(group)"
         >
           <view class="entry-result__content">
@@ -750,7 +660,7 @@
                 :variant="headwordVariants[group.entry.id]"
                 :projection="group.projection"
                 :allow-speech="caps.hasCityTts"
-                :keep-aligned-row="group.keepAlignedRow"
+                :location="group.location"
                 :detail-label="`查看${group.entries.length > 1 ? '写法' : '词条'}：${group.label}`"
                 :description-id="`result-meaning-${group.entry.id}`"
                 @open="openResult(group)"
@@ -772,12 +682,6 @@
               >
                 {{ group.gloss }}
               </text>
-              <text
-                v-if="group.location"
-                class="entry-result__location"
-              >
-                {{ group.location }}
-              </text>
               <view
                 v-if="group.readingMatch"
                 class="entry-result__reading"
@@ -785,6 +689,11 @@
               >
                 {{ group.readingMatch }}
               </view>
+              <UsageSignalNote
+                v-if="signalNotesVisible && (!group.revision
+                  || group.revision.entry_id === group.entry.id)"
+                :entry-id="group.entry.id"
+              />
             </view>
             <text
               class="entry-result__chevron"
@@ -851,7 +760,7 @@
         </view>
       </view>
       <view
-        v-if="searched && !loading && !openSections.includes('tools')"
+        v-if="searched && !loading"
         class="entry-search__footer"
       >
         <BaseButton
@@ -861,9 +770,10 @@
           @click="browseTopics"
         />
         <BaseButton
+          v-if="caps.hasReadingScheme"
           variant="ghost"
           size="small"
-          text="按声韵调查字"
+          text="按声韵调找字"
           @click="openSoundLookup"
         />
       </view>
@@ -890,6 +800,7 @@ import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import DialectSelector from '@/components/DialectSelector.vue';
 import DailyEntry from '@/components/DailyEntry.vue';
+import UsageSignalNote from '@/components/UsageSignalNote.vue';
 import {
   buildEntrySearchParams,
   entrySearchMode,
@@ -907,6 +818,7 @@ import { readSoundLookupSearch } from '@/services/localTools';
 import {
   goCollections, goEntryDetail, goHome, goRecord, openPage, pageUrl, ROUTES,
 } from '@/services/navigation';
+import { requestAnnotation } from '@/services/characterLookup';
 import { hanCharacters, schemeSpelling } from '@/utils/pronunciationAlignment';
 import CompactReadings from '@/components/lexicon/CompactReadings.vue';
 import OfficialShelf from '@/components/collections/OfficialShelf.vue';
@@ -949,10 +861,10 @@ const SEARCH_MODES = [
     id: 'concept', short: '概念', label: '按意思找', hint: '意思', placeholder: '输入要查的意思',
   },
   {
-    id: 'sound', label: '按读音找', hint: '方言拼音或国际音标', placeholder: '输入方言拼音或国际音标',
+    id: 'sound', short: '读音', label: '按读音找', hint: '方言拼音或国际音标', placeholder: '输入方言拼音或国际音标',
   },
   {
-    id: 'example', label: '按例句找', hint: '例句中的词或短语', placeholder: '输入一句话里的几个字',
+    id: 'example', short: '例句', label: '按例句找', hint: '例句中的词或短语', placeholder: '输入一句话里的几个字',
   },
 ];
 
@@ -1052,6 +964,7 @@ export default {
     EmptyState,
     DialectSelector,
     DailyEntry,
+    UsageSignalNote,
     TCell,
     TPicker,
     TPickerItem,
@@ -1072,6 +985,7 @@ export default {
       exampleWriting: '',
       revisedWritings: [],
       characterPreview: null,
+      signalNotesVisible: true,
       searchMode: 'all',
       searchModes: SEARCH_MODES,
       focusSearch: false,
@@ -1148,7 +1062,6 @@ export default {
         const { entry } = group;
         const gloss = briefBookGloss(entry.summary, entry.book_sources)
           || entry.concepts?.[0]?.label;
-        const { length } = Array.from(group.label);
         const leadReading = this.headwordVariants[entry.id];
         const projection = this.headwordSelections[entry.id];
         const location = readingPlace(
@@ -1167,15 +1080,9 @@ export default {
           revision: this.revisedWritings.find((item) => item.writing === group.label
             && (entry.in_writing_index || item.entry_id === entry.id)),
           gloss: gloss === group.label ? '' : gloss,
-          wide: length >= 3 || (length === 2 && (
-            (leadReading?.plan_romanization?.length || 0) > 12
-          )),
-          keepAlignedRow: length >= 3 && length <= 4,
           location,
           projection,
           readingMatch,
-          fallbackReading: leadReading?.base_romanization
-            || leadReading?.surface_romanization || leadReading?.ipa,
         };
       });
     },
@@ -1190,9 +1097,7 @@ export default {
     },
     canAnnotate() {
       const text = this.filters.keyword.trim();
-      const count = hanCharacters(text).length;
-      return this.caps.hasCharacterReadings && count >= 2 && count <= 32 && !this.hasExample
-        && !this.loading && !this.entries.some((entry) => entry.display_writing === text);
+      return this.caps.hasCharacterReadings && hanCharacters(text).length >= 2;
     },
     hasExample() {
       return Boolean(this.exampleWriting && this.exampleWriting === this.appliedFilters?.keyword
@@ -1218,6 +1123,12 @@ export default {
       return wordReadings(preview.results, preview.senses, this.previewAccent).filter((sound) => (
         sound.variant?.id && this.isDialectInSearchScope(sound.dialect)
       ));
+    },
+    characterNoteId() {
+      const id = this.characterSounds[0]?.entry?.id;
+      // A character index can combine several unrelated dictionary entries.
+      return id && this.characterSounds.every((row) => row.entry?.id === id
+        && (row.originals || []).every((source) => source.id === id)) ? id : null;
     },
     activeSoundKey() {
       const pane = layoutState.detailTarget;
@@ -1311,10 +1222,6 @@ export default {
     },
     activeSearchMode() {
       return SEARCH_MODES.find((mode) => mode.id === this.searchMode) || SEARCH_MODES[0];
-    },
-    searchModeChip() {
-      const soundScope = this.filters.soundScope === 'cross_accent' ? ' · 只看跨口音' : '';
-      return `${this.activeSearchMode.label}${soundScope} ×`;
     },
     showDailyEntry() {
       return !layoutState.isSplitView && this.browseScopeReady && !this.pendingSiteScope
@@ -1507,11 +1414,16 @@ export default {
     },
   },
   onShow() {
+    this.signalNotesVisible = true;
     this.history = searchHistory();
     refreshReadingAccent();
   },
-  onHide() { audioPlayer.stop(); },
+  onHide() {
+    this.signalNotesVisible = false;
+    audioPlayer.stop();
+  },
   onUnload() {
+    this.signalNotesVisible = false;
     this.searchRequestId += 1;
     audioPlayer.stop();
     clearTimeout(this.suggestTimer);
@@ -1592,7 +1504,7 @@ export default {
     openAccentSettings() {
       this.rememberResultPosition();
       const code = this.readingAccentLabel ? this.readingAccent.qualified_code : undefined;
-      openPage(ROUTES.accents, { left: code });
+      openPage(ROUTES.accents, { left: code }, { searchTool: true });
     },
     suggestionLabel(entry) {
       const label = entryTitle(entry);
@@ -1733,14 +1645,11 @@ export default {
       this.openConcept(this.directMeaning.id, this.directMeaning.code);
     },
     browseTopics() { openLexiconTopics(); },
-    startSoundSearch() {
-      this.selectMode('sound');
-      this.focusSearch = true;
-    },
     selectMode(mode, { submit = true } = {}) {
       if (this.searchMode === mode) return undefined;
       this.filters.soundScope = '';
       this.searchMode = mode;
+      if (!this.filters.keyword.trim()) this.focusSearch = true;
       this.suggestions = [];
       this.suggestSequence += 1;
       clearTimeout(this.suggestTimer);
@@ -1809,7 +1718,8 @@ export default {
     goCollections,
     openSoundLookup() {
       const { dialect } = this.productSwitchParams;
-      openPage(ROUTES.phonologyFilter, { tool: 'sounds', dialect: dialect === 'all' ? '' : dialect });
+      const params = { tool: 'sounds', dialect: dialect === 'all' ? '' : dialect };
+      openPage(ROUTES.phonologyFilter, params, { searchTool: true });
     },
     shareKeyword() {
       // #ifdef H5 || APP-PLUS
@@ -2083,7 +1993,9 @@ export default {
       this.sourcePickerVisible = false;
     },
     openCharacterReadings() {
-      openPage(ROUTES.characterReadings, { text: this.filters.keyword });
+      const text = this.filters.keyword.trim();
+      requestAnnotation(text);
+      openPage(ROUTES.characterReadings, { text }, { searchTool: true });
     },
   },
 };
@@ -2100,8 +2012,7 @@ export default {
   overflow-wrap: anywhere;
 }
 
-.entry-search__controls,
-.entry-search__tool-group {
+.entry-search__controls {
   display: grid;
   min-width: 0;
   gap: var(--space-2);
@@ -2118,7 +2029,6 @@ export default {
   padding-block: 0;
 }
 
-.entry-search__toolbar,
 .entry-search__active,
 .entry-search__example,
 .entry-search__suggestions,
@@ -2133,7 +2043,6 @@ export default {
 
 .entry-search__active,
 .entry-search__query-note,
-.entry-search__tool-label,
 .filter-stack__summary,
 .filter-group__label {
   color: var(--text-secondary-color);
@@ -2291,11 +2200,22 @@ export default {
   box-shadow: inset 3px 0 0 var(--accent-color);
 }
 .search-annotate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
   cursor: pointer;
   color: var(--accent-color);
+  background: var(--accent-subtle-color);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
   font-weight: 600;
   font-size: var(--font-size-sm);
-  padding-block: 8px;
+  line-height: 1.6;
+}
+.search-annotate:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
 }
 .entry-result + .entry-result {
   border-top: 1px solid var(--border-color);
@@ -2303,7 +2223,7 @@ export default {
 
 .entry-result__content {
   display: grid;
-  grid-template-columns: minmax(36%, max-content) minmax(84px, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-2);
   min-height: 54px;
@@ -2313,17 +2233,14 @@ export default {
 .entry-result__example-title {
   font: 700 var(--font-size-xl)/1.4 'Box Rare Han', 'Songti SC', STSong, serif;
 }
-.entry-result__preview { display: flex; align-items: center; }
-.entry-result--wide .entry-result__content {
-  grid-template-columns: minmax(0, 1fr) auto;
-  row-gap: var(--space-1);
-}
-
-.entry-result--wide .entry-result__body {
+.entry-result__body,
+.entry-result__content > .entry-result__location {
   grid-column: 1 / -1;
   grid-row: 2;
+  overflow-wrap: anywhere;
 }
-
+.entry-result__body:empty { display: none; }
+.entry-result:hover { background: var(--accent-subtle-color); }
 .entry-result__chevron {
   grid-column: -2 / -1;
   grid-row: 1;
@@ -2351,10 +2268,7 @@ export default {
   color: var(--text-color);
   font-size: var(--font-size-base);
   line-height: 1.5;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .entry-result__location,
@@ -2388,46 +2302,34 @@ export default {
 .search-input :deep(.t-input) { padding: 6px 8px; }
 .search-input :deep(.t-form__item) { margin-bottom: 0; }
 .search-input :deep(.base-field) { min-width: 0; }
-.search-mic {
-  display: inline-flex;
+.entry-search__toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1);
+  align-items: center;
+}
+.search-mode-strip { min-width: 0; width: 100%; white-space: nowrap; }
+.search-modes { display: flex; align-items: center; gap: 2px; }
+.search-mode {
+  flex: 1 0 auto;
+  display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  box-sizing: border-box;
+  min-height: 38px;
   cursor: pointer;
-  color: var(--accent-color);
-}
-.search-mic:focus-visible, .search-mode:focus-visible {
-  outline: 2px solid var(--accent-color);
-  outline-offset: -3px;
-}
-.search-mic__icon {
-  width: 15px;
-  height: 10px;
-  border: 1.6px solid currentColor;
-  border-top: 0;
-  border-radius: 0 0 8px 8px;
-  position: relative;
-}
-.search-mic__icon::before, .search-mic__icon::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  background: currentColor;
-}
-.search-mic__icon::before { width: 7px; height: 12px; border-radius: 5px; top: -5px; }
-.search-mic__icon::after { height: 3px; width: 1.6px; bottom: -4px; }
-.entry-search__toolbar { gap: 3px; justify-content: space-between; }
-.search-mode {
-  cursor: pointer;
-  padding: 9px 6px;
+  padding: 4px 8px;
+  border-radius: 24px;
   font-size: var(--font-size-sm);
-  color: var(--muted-color);
-  border-bottom: 2px solid transparent;
+  color: var(--text-secondary-color);
 }
-.search-mode--active { color: var(--accent-color); font-weight: 700; border-color: currentColor; }
-.entry-search__toolbar :deep(.base-button) { padding-inline: 8px; min-height: 32px; border: none; }
+.search-mode:hover { background: var(--accent-subtle-color); }
+.search-mode--active, .search-mode--active:hover {
+  background: var(--accent-color);
+  color: var(--on-accent-color);
+  font-weight: 650;
+}
+.search-mode:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
 .search-discover, .search-lenses, .character-samples {
   display: grid;
   grid-template-columns: minmax(0,1fr);

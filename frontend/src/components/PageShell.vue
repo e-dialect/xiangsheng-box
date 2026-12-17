@@ -32,8 +32,8 @@
         variant="ghost"
         toolbar
         icon="arrow-left"
-        title="返回"
-        aria-label="返回"
+        :title="fromSearch ? '返回查词条' : '返回'"
+        :aria-label="fromSearch ? '返回查词条' : '返回'"
         @click="handleBack"
       />
       <view
@@ -47,7 +47,7 @@
           aria-level="1"
           :title="title"
         >
-          {{ title }}
+          {{ fromSearch && rail ? '查词条 › ' : '' }}{{ title }}
         </text>
         <DialectScopeChip
           v-if="showScope"
@@ -88,13 +88,14 @@
     <PlatformScroll
       v-if="scroll"
       variant="page-shell"
+      :lower-threshold="pane ? 80 : 1"
       :refreshable="refreshable"
       :refreshing="refreshing"
       :scroll-into-view="scrollIntoView"
       :container-class="contentClass"
       @refresh="$emit('refresh')"
       @scroll="onScroll"
-      @scrolltolower="$emit('scrolltolower')"
+      @scrolltolower="reachBottom"
     >
       <slot />
     </PlatformScroll>
@@ -147,7 +148,10 @@ export default {
     NavigationRail,
     HomeTabBar,
   },
-  inject: { pane: { from: 'detailPane', default: null } },
+  inject: {
+    pane: { from: 'detailPane', default: null },
+    paneEnd: { from: 'detailPaneEnd', default: null },
+  },
   props: {
     refreshable: { type: Boolean, default: false },
     refreshing: { type: Boolean, default: false },
@@ -186,6 +190,7 @@ export default {
     return {
       active: axisForPage(this.pane?.path),
       shareRoute: '',
+      fromSearch: false,
       linkId: '',
       resolvedTheme: resolveTheme(),
       accent: getAccentPreference(),
@@ -248,6 +253,10 @@ export default {
     const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
     const current = pages[pages.length - 1];
     const route = this.pane?.path || `/${String(current?.route || '').replace(/^\//u, '')}`;
+    const previous = pages[pages.length - 2];
+    const tools = [ROUTES.characterReadings, ROUTES.accents, ROUTES.phonologyFilter];
+    this.fromSearch = !this.pane && tools.includes(route)
+      && (`/${String(previous?.route || '').replace(/^\//u, '')}`) === ROUTES.search;
     if (destinations.has(route)) {
       this.shareRoute = route;
       this.linkId = this.pane?.params?.id || current?.options?.id || current?.$page?.options?.id || '';
@@ -261,6 +270,10 @@ export default {
     uni.$off('theme-change', this.handleThemeChange);
   },
   methods: {
+    reachBottom() {
+      if (this.paneEnd) this.paneEnd();
+      else this.$emit('scrolltolower');
+    },
     requestRefresh() {
       if (this.refreshable && !this.refreshing) this.$emit('refresh');
     },
@@ -307,7 +320,7 @@ export default {
 
 .page-shell--pane { padding-inline: 0; }
 .page-shell--rail {
-  --rail-width: 76px;
+  --rail-width: 72px;
   padding-left: calc(var(--rail-width) + env(safe-area-inset-left));
 }
 .shell-rail {
@@ -327,6 +340,14 @@ export default {
   .page-shell--rail { --rail-width: 188px; }
 }
 
+@media (min-width: 560px) and (max-width: 767px) {
+  .page-shell:not(.page-shell--wide) .shell-content {
+    width: 100%;
+    max-width: 640px;
+    margin-inline: auto;
+  }
+}
+.page-shell--pane .shell-content { padding-inline: clamp(12px, 1.6vw, 24px); }
 .shell-grain {
   position: absolute;
   inset: 0;

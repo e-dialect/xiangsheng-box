@@ -26,6 +26,7 @@
   <!-- #ifndef H5 -->
   <scroll-view
     scroll-y
+    :lower-threshold="lowerThreshold"
     :refresher-enabled="refreshable"
     :refresher-triggered="refreshing"
     :scroll-into-view="scrollIntoView"
@@ -45,6 +46,7 @@
 export default {
   name: 'PlatformScroll',
   props: {
+    lowerThreshold: { type: Number, default: 1 },
     refreshable: { type: Boolean, default: false },
     refreshing: { type: Boolean, default: false },
     restoreScrollTop: { type: Number, default: 0 },
@@ -200,10 +202,12 @@ export default {
       if (!target) return;
       this.$emit('scroll', { scrollTop: target.scrollTop });
       const remaining = target.scrollHeight - target.clientHeight - target.scrollTop;
-      if (remaining <= 1 && !this.reachedLowerBoundary) {
+      if (remaining <= this.lowerThreshold && (!this.reachedLowerBoundary
+        || target.scrollHeight !== this.lowerHeight)) {
+        this.lowerHeight = target.scrollHeight;
         this.reachedLowerBoundary = true;
         this.$emit('scrolltolower');
-      } else if (remaining > 1) {
+      } else if (remaining > this.lowerThreshold) {
         this.reachedLowerBoundary = false;
       }
     },

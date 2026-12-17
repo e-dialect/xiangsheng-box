@@ -1,6 +1,6 @@
 <template>
   <PageShell
-    title="口音对比"
+    title="两地口音对比"
     :back-fallback="routes.search"
     :scroll-into-view="scrollTarget"
   >
