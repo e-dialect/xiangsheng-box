@@ -45,7 +45,10 @@
               v-for="dialect in selectedDialects"
               :key="dialect.id"
               class="dialect-row selected"
+              :role="dialect.id === primaryDialect?.id ? undefined : 'button'"
+              :tabindex="dialect.id === primaryDialect?.id ? undefined : 0"
               @tap="toggleDialect(dialect.id)"
+              @keydown.enter.space.stop.prevent="toggleDialect(dialect.id)"
             >
               <view class="choice-mark">
                 ●
@@ -110,7 +113,11 @@
             v-for="candidate in candidates"
             :key="candidate.id"
             :class="['creator-row', isAuthorSelected(candidate.id) ? 'selected' : '']"
+            role="checkbox"
+            tabindex="0"
+            :aria-checked="String(isAuthorSelected(candidate.id))"
             @tap="toggleAuthor(candidate.id)"
+            @keydown.enter.space.stop.prevent="toggleAuthor(candidate.id)"
           >
             <image
               v-if="candidate.avatar"

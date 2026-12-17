@@ -92,6 +92,7 @@
           v-for="entry in entries"
           :key="entry.id"
           class="bookmark-card"
+          @click="removingId === null && goEntryDetail(entry.id)"
         >
           <view class="bookmark-card__head">
             <view :class="['status-badge', entry.status]">
@@ -118,7 +119,11 @@
               {{ entry.evidence_count }} 份依据
             </view>
           </view>
-          <view class="bookmark-card__actions">
+          <view
+            class="bookmark-card__actions"
+            @click.stop
+            @keydown.stop
+          >
             <BaseButton
               size="small"
               :disabled="removingId !== null"
@@ -355,6 +360,7 @@ export default {
 }
 
 .bookmark-card {
+  cursor: pointer;
   min-width: 0;
   padding: var(--space-3);
   border: 1px solid var(--border-color);

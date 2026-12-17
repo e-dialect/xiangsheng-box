@@ -16,6 +16,13 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 from user.models import UserInfo, WechatLoginRequest
+from user.preview_wechat import (
+    authorize_imported_exchange,
+    authorize_native_exchange,
+    digest as imported_digest,
+    mini_program_identity,
+    require_wechat_allowed,
+)
 from user.tokens import generate_token, get_request_user
 from user.view.wechat import OpenId, bind_verified_wechat
 from user.wechat_launch import WechatLaunchUnavailable, launch_url, mini_program_code
@@ -165,6 +172,7 @@ def confirm(request, action="legacy"):
             return _error(request, "请先验证已有账号", 401)
         if owner.pk != data.get("account_id"):
             return _error(request, "当前账号已变化，请重新验证", 409)
+        require_wechat_allowed(owner)
     code = data.get("jscode")
     if not isinstance(code, str) or not code.strip() or len(code) > 256:
         return _error(request, "缺少有效的微信登录凭证", 400)
@@ -185,7 +193,7 @@ def confirm(request, action="legacy"):
             if conflict:
                 transaction.set_rollback(True)
                 return _error(request, conflict, 409)
-        info = UserInfo.objects.select_related("user").filter(wechat=openid).first()
+        info, imported = mini_program_identity(openid)
         is_new = info is None
         if is_new and action == "bound":
             transaction.set_rollback(True)
@@ -197,14 +205,22 @@ def confirm(request, action="legacy"):
             user = User(username=f"wx_{secrets.token_hex(16)}")
             user.set_unusable_password()
             user.save()
-            UserInfo.objects.create(user=user, wechat=openid, nickname=user.username)
+            UserInfo.objects.create(
+                user=user, wechat=openid, nickname=f"乡友 {user.pk}"
+            )
         elif not info.user.is_active:
             transaction.set_rollback(True)
             return _error(request, "此账号无法登录", 403)
         else:
             user = info.user
         WechatLoginRequest.objects.filter(pk=login.pk).update(
-            user=user, openid_digest=_digest(openid), is_new=is_new
+            user=user,
+            openid_digest=(
+                imported_digest(settings.APP_ID, openid)
+                if imported
+                else _digest(openid)
+            ),
+            is_new=is_new,
         )
 
     logger.info("wechat_bridge confirmed channel=%s", login.channel)
@@ -231,10 +247,21 @@ def exchange(request):
         if not claimed:
             return _error(request, "登录请求已失效，请重新发起", 410)
         info = UserInfo.objects.select_related("user").filter(pk=login.user_id).first()
+        if info is not None:
+            require_wechat_allowed(info.user)
         if (
             info is None
             or not info.user.is_active
-            or not secrets.compare_digest(_digest(info.wechat), login.openid_digest)
+            or not (
+                (
+                    info.wechat
+                    and secrets.compare_digest(
+                        _digest(info.wechat), login.openid_digest
+                    )
+                    and authorize_native_exchange(info)
+                )
+                or authorize_imported_exchange(info, login.openid_digest)
+            )
         ):
             return _error(request, "微信账号绑定已变化，请重新发起登录", 410)
         user = info.user

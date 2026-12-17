@@ -5,7 +5,7 @@
       role="heading"
       aria-level="2"
     >
-      账户设置
+      {{ appearanceOnly ? '设置' : '账户设置' }}
     </view>
     <view class="account-settings__groups">
       <view class="account-settings__group">
@@ -14,22 +14,25 @@
           role="heading"
           aria-level="3"
         >
-          个性化
+          显示偏好
         </view>
         <t-cell
-          title="主题中心"
-          :description="`当前主题：${themeLabel}`"
+          title="外观设置"
+          description="明暗、配色、字号和主题"
           arrow
           hover
-          :aria-label="`主题中心，当前主题 ${themeLabel}`"
+          aria-label="外观设置，调整明暗、配色、字号和主题"
           role="button"
           tabindex="0"
-          @click="$emit('theme')"
-          @keydown.enter.space.prevent="$emit('theme')"
+          @click="$emit('appearance')"
+          @keydown.enter.space.prevent="$emit('appearance')"
         />
       </view>
 
-      <view class="account-settings__group">
+      <view
+        v-if="!appearanceOnly"
+        class="account-settings__group"
+      >
         <view
           class="account-settings__title"
           role="heading"
@@ -50,7 +53,10 @@
         />
       </view>
 
-      <view class="account-settings__group">
+      <view
+        v-if="!appearanceOnly"
+        class="account-settings__group"
+      >
         <view
           class="account-settings__title"
           role="heading"
@@ -59,6 +65,7 @@
           账户与安全
         </view>
         <t-cell
+          v-if="username"
           title="登录用户名"
           :description="username"
         />
@@ -74,11 +81,12 @@
           @keydown.enter.space.prevent="$emit('email')"
         />
         <t-cell
-          :title="hasPassword ? '修改密码' : '设置密码'"
-          :description="hasPassword ? '更新登录密码' : '设置后可用用户名和密码登录'"
+          v-if="!originalAccount || hasPassword"
+          :title="passwordAction"
+          :description="passwordNote"
           arrow
           hover
-          :aria-label="hasPassword ? '修改密码，更新登录密码' : '设置密码，启用用户名登录'"
+          :aria-label="`${passwordAction}，${passwordNote}`"
           role="button"
           tabindex="0"
           @click="$emit('password')"
@@ -103,7 +111,10 @@
         </view>
       </view>
 
-      <view class="account-settings__group">
+      <view
+        v-if="!appearanceOnly"
+        class="account-settings__group"
+      >
         <view
           class="account-settings__title"
           role="heading"
@@ -135,15 +146,24 @@ export default {
   name: 'AccountSettingsMenu',
   components: { TCell, BaseButton },
   props: {
-    themeLabel: { type: String, required: true },
+    appearanceOnly: Boolean,
     username: { type: String, default: '' },
+    originalAccount: { type: Boolean, default: false },
     hasPassword: { type: Boolean, default: true },
     email: { type: String, default: '' },
     showWechat: { type: Boolean, default: false },
     wechatBound: { type: Boolean, default: false },
     wechatBusy: { type: Boolean, default: false },
   },
-  emits: ['theme', 'profile', 'email', 'password', 'wechat', 'logout'],
+  emits: ['appearance', 'profile', 'email', 'password', 'wechat', 'logout'],
+  computed: {
+    passwordAction() {
+      return this.hasPassword ? '修改密码' : '设置密码';
+    },
+    passwordNote() {
+      return this.hasPassword ? '更新登录密码' : '设置后可用用户名和密码登录';
+    },
+  },
   methods: {
     activateActionFromKeyboard(event, action) {
       // #ifdef H5
@@ -168,7 +188,7 @@ export default {
 
 .account-settings__groups {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   align-items: start;
   gap: var(--space-3);
 }
@@ -234,9 +254,4 @@ export default {
   line-height: 1.5;
 }
 
-@media (min-width: 640px) {
-  .account-settings__groups {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
 </style>

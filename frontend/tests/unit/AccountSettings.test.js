@@ -1,7 +1,31 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { flushPromises, mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  beforeEach, describe, expect, it, vi,
+} from 'vitest';
+
+import {
+  goBack,
+  goCircleList,
+  goContributionHistory,
+  goEntryBookmarks,
+  goHome,
+  goLogin,
+  goMailSend,
+  goSearch,
+  goThemeCenter,
+  goUserEmail,
+  goUserInformation,
+} from '@/services/navigation';
+import { notify, notifySuccess } from '@/services/feedback';
+import * as themeCenter from '@/services/themeCenter';
+import Appearance from '@/pages/users/settings/appearance.vue';
+import {
+  bindingWechat, cancelBindingWechat, clearUserInfo, changeUserInfo, getUserInfo,
+} from '@/services/user';
+import request from '@/utils/request';
+import confirmDialog from '@/components/ConfirmDialog';
 
 vi.mock('@/services/navigation', async (importOriginal) => {
   const actual = await importOriginal();
@@ -119,27 +143,8 @@ vi.mock('@/components/ConfirmDialog', () => ({
   default: vi.fn(async () => true),
 }));
 
-import {
-  goBack,
-  goCircleList,
-  goContributionHistory,
-  goEntryBookmarks,
-  goHome,
-  goLogin,
-  goMailSend,
-  goSearch,
-  goThemeCenter,
-  goUserEmail,
-  goUserInformation,
-} from '@/services/navigation';
-import { notify, notifySuccess } from '@/services/feedback';
-import * as themeCenter from '@/services/themeCenter';
-import { bindingWechat, cancelBindingWechat, clearUserInfo, changeUserInfo, getUserInfo } from '@/services/user';
-import request from '@/utils/request';
-import confirmDialog from '@/components/ConfirmDialog';
-
 const accountProfile = {
-  id: 7, nickname: '采集者', username: 'collector', telephone: '13900000001',
+  id: 7, nickname: '采集者', username: 'collector', telephone: `13${'1'.repeat(9)}`,
 };
 const app = {
   globalData: {
@@ -152,6 +157,7 @@ globalThis.getApp = vi.fn(() => app);
 const accountPages = [
   'src/pages/users/me.vue',
   'src/pages/users/details.vue',
+  'src/pages/users/settings/appearance.vue',
   'src/pages/users/settings/information.vue',
   'src/pages/users/settings/username.vue',
   'src/pages/users/settings/nickname.vue',
@@ -181,6 +187,7 @@ function mountForm(Page) {
       stubs: {
         PageShell: { template: '<main><slot /></main>' },
         AppShell: { template: '<main><slot /></main>' },
+        slider: true,
         TCell: {
           name: 'TCell',
           props: [
@@ -245,7 +252,9 @@ describe('account UI tokens', () => {
     expect(mine).toContain('AccountSettingsMenu');
     expect(mine).toContain('申请成为整理员');
     expect(mine).toContain('管理与审核');
-    expect(mine).toContain('主题中心');
+    expect(mine).not.toContain('主题中心');
+    expect(mine).not.toContain('QuickAppearance');
+    expect(mine).toContain('ROUTES.appearanceSettings');
     expect(mine).toContain('邮箱');
     expect(mine).not.toContain('网页演示绑定微信');
     expect(details).toContain('私信');
@@ -411,7 +420,7 @@ describe('password settings form', () => {
   it('requires all fields and matching confirmation before submit', async () => {
     const wrapper = mountForm(PasswordPage);
     await wrapper.vm.savePassword();
-    expect(wrapper.vm.oldError).toBe('请输入原密码');
+    expect(wrapper.vm.oldError).toBe('请输入当前密码');
     expect(request.put).not.toHaveBeenCalled();
 
     wrapper.vm.oldPassword = 'old-pass';
@@ -544,15 +553,20 @@ describe('mine page logout', () => {
     };
   });
 
-  it('refreshes the current theme summary when returning to the account page', async () => {
-    const wrapper = mountForm(MePage);
+  it('keeps the theme center and controls inside the appearance settings', async () => {
+    const wrapper = mountForm(Appearance);
     await flushPromises();
     const activeTheme = vi.spyOn(themeCenter, 'getActiveTheme').mockReturnValue({ name: '夜色' });
     try {
       wrapper.vm.$options.onShow.call(wrapper.vm);
       await flushPromises();
-      const theme = wrapper.get('.account-settings').findAllComponents({ name: 'TCell' })[0];
-      expect(theme.props('description')).toBe('当前主题：夜色');
+      const theme = wrapper.get('.theme-link').getComponent({ name: 'TCell' });
+      expect(theme.props('title')).toBe('主题中心');
+      expect(theme.props('description')).toBe('当前主题 · 夜色');
+      expect(wrapper.find('.appearance__palette').exists()).toBe(true);
+      await theme.trigger('click');
+      expect(goThemeCenter).toHaveBeenCalledTimes(1);
+      wrapper.unmount();
     } finally {
       activeTheme.mockRestore();
     }
@@ -567,29 +581,30 @@ describe('mine page logout', () => {
     expect(wrapper.find('.guest-profile').exists()).toBe(true);
     const shortcuts = wrapper.get('.guest-shortcuts').findAllComponents({ name: 'TCell' });
     expect(shortcuts).toHaveLength(2);
+    shortcuts.forEach((cell) => expect(cell.props('description')).toBeFalsy());
     expect(shortcuts[0].props()).toMatchObject({
       title: '听乡音',
-      description: '先逛逛',
       ariaLabel: '先去听乡音',
     });
     expect(shortcuts[1].props()).toMatchObject({
       title: '查词条',
-      description: '找一找',
       ariaLabel: '先去查词条',
     });
-    const theme = wrapper.get('.guest-theme').getComponent({ name: 'TCell' });
+    const theme = wrapper.get('.account-settings').getComponent({ name: 'TCell' });
     expect(theme.props()).toMatchObject({
-      title: '主题中心',
-      note: '默认方言主题',
-      ariaLabel: '打开主题中心，当前 默认方言主题',
+      title: '外观设置',
+      description: '明暗、配色、字号和主题',
     });
+    expect(wrapper.find('.appearance__palette').exists()).toBe(false);
+    uni.navigateTo = vi.fn();
 
     await shortcuts[0].trigger('click');
     await shortcuts[1].trigger('click');
     await theme.trigger('click');
     expect(goHome).toHaveBeenCalledTimes(1);
     expect(goSearch).toHaveBeenCalledTimes(1);
-    expect(goThemeCenter).toHaveBeenCalledTimes(1);
+    expect(goThemeCenter).not.toHaveBeenCalled();
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/users/settings/appearance' });
     app.globalData.id = 7;
   });
 
@@ -648,7 +663,9 @@ describe('mine page logout', () => {
 
   it('shows the actual username, recovery email, password state and WeChat status', async () => {
     getUserInfo.mockResolvedValueOnce({
-      user: { id: 7, username: 'wx_collector', email: 'c@example.com', has_password: false, wechat: true },
+      user: {
+        id: 7, username: 'wx_collector', email: 'c@example.invalid', has_password: false, wechat: true,
+      },
       contribution: {},
     });
     const wrapper = mountForm(MePage);
@@ -656,12 +673,36 @@ describe('mine page logout', () => {
     const settings = wrapper.get('.account-settings');
     const cells = settings.findAllComponents({ name: 'TCell' });
     expect(cells.find((cell) => cell.props('title') === '登录用户名').props('description')).toBe('wx_collector');
-    expect(cells.find((cell) => cell.props('title') === '邮箱').props('description')).toContain('c@example.com');
+    expect(cells.find((cell) => cell.props('title') === '邮箱').props('description')).toContain('c@example.invalid');
     expect(settings.text()).toContain('设置密码');
     expect(settings.text()).toContain('已绑定');
     await wrapper.setData({ hasPassword: true, wechatBound: false });
     expect(settings.text()).toContain('修改密码');
     expect(settings.text()).toContain('未绑定，可在微信小程序中绑定');
+  });
+
+  it('offers original accounts an optional dialect without exposing the internal login name', async () => {
+    const username = `preview_wx_${'a'.repeat(32)}`;
+    getUserInfo.mockResolvedValueOnce({
+      user: {
+        id: 7, username, original_account: true, has_password: false,
+      },
+      contribution: {},
+    });
+    uni.navigateTo = vi.fn();
+    const wrapper = mountForm(MePage);
+    await flushPromises();
+    expect(wrapper.text()).not.toMatch(/原账号|测试账号/);
+    expect(wrapper.text()).not.toContain(username);
+    expect(wrapper.text()).not.toContain('设置密码');
+    const choose = wrapper.findAllComponents({ name: 'BaseButton' })
+      .find((button) => button.props('text') === '选填主方言');
+    choose.vm.$emit('click');
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/users/settings/information?choose_dialect=1' });
+    await wrapper.setData({ primaryDialect: { id: 3, name: '四川话' }, hasPassword: true });
+    expect(wrapper.text()).toContain('四川话');
+    expect(wrapper.text()).toContain('修改密码');
+    expect(wrapper.text()).not.toContain('选填主方言');
   });
 
   it('asks before binding WeChat when mini-program auth is available', async () => {
@@ -696,7 +737,7 @@ describe('mine page logout', () => {
         id: 7,
         nickname: '采集者',
         username: 'collector',
-        email: 'c@example.com',
+        email: 'c@example.invalid',
         wechat: true,
       },
       contribution: { recordings_total: 0, senses_total: 0, entries_total: 0 },

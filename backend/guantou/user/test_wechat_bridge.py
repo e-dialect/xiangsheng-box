@@ -283,6 +283,23 @@ class WechatBridgeTests(TestCase):
         )
         self.assertTrue(qr_call.args[0].endswith("/wxa/getwxacodeunlimit"))
         self.assertEqual(qr_call.kwargs["json"]["scene"], request_id)
+        self.assertTrue(qr_call.kwargs["json"]["check_path"])
+        self.assertEqual(qr_call.kwargs["json"]["env_version"], "release")
+        self.assertEqual(link_call.kwargs["json"]["env_version"], "release")
         self.assertEqual(
             qr_call.kwargs["json"]["page"], link_call.kwargs["json"]["path"]
         )
+
+    @override_settings(WECHAT_BRIDGE_MINI_VERSION="trial")
+    def test_trial_bridge_never_launches_the_existing_release_program(self):
+        request_id = "1" * 32
+        with patch("user.wechat_launch._wechat_request") as send:
+            send.return_value.json.return_value = {"url_link": LAUNCH_URL}
+            send.return_value.content = b"\xff\xd8\xfftrial"
+            launch_url(request_id, timezone.now() + timedelta(minutes=5))
+            mini_program_code(request_id)
+        link, qr = [call.args[1] for call in send.call_args_list]
+        self.assertFalse(qr["check_path"])
+        self.assertEqual(link["env_version"], "trial")
+        self.assertEqual(qr["env_version"], "trial")
+        self.assertEqual(link["path"], qr["page"])

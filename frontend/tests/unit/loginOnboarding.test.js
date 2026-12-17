@@ -1,4 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach, beforeEach, describe, expect, it, vi,
+} from 'vitest';
+
+import { toIndexPage } from '@/routers';
+import { toLoginPage } from '@/routers/login';
+import { clearInterceptIntent, peekInterceptIntent, stageResumedTask } from '@/services/authGuard';
+import { toDialectOnboarding } from '@/services/dialectOnboarding';
+import {
+  afterLogin, getLoginStatus,
+  normalLogin, pendingLoginProfileKey, retryLoginProfile,
+} from '@/services/login';
+import { afterThemeLogin } from '@/services/themeApi';
+import rawRequest from '@/utils/rawRequest';
 
 vi.mock('@/routers', () => ({
   toIndexPage: vi.fn(),
@@ -15,12 +28,8 @@ vi.mock('@/services/authGuard', () => ({
   peekInterceptIntent: vi.fn(() => null),
 }));
 
-vi.mock('@/services/dialectOnboarding', () => ({
-  needsDialectOnboarding: vi.fn((user) => !user.primary_dialect),
-  ONBOARDING_REASONS: {
-    MISSING_DIALECT: 'missing_dialect',
-    NEW_USER: 'new_user',
-  },
+vi.mock('@/services/dialectOnboarding', async (original) => ({
+  ...await original(),
   toDialectOnboarding: vi.fn(),
 }));
 
@@ -36,14 +45,6 @@ vi.mock('@/utils/rawRequest', () => ({
     put: vi.fn(),
   },
 }));
-
-import { toIndexPage } from '@/routers';
-import { toLoginPage } from '@/routers/login';
-import { clearInterceptIntent, peekInterceptIntent, stageResumedTask } from '@/services/authGuard';
-import { toDialectOnboarding } from '@/services/dialectOnboarding';
-import { afterLogin, getLoginStatus, normalLogin, pendingLoginProfileKey, retryLoginProfile } from '@/services/login';
-import { afterThemeLogin } from '@/services/themeApi';
-import rawRequest from '@/utils/rawRequest';
 
 describe('post-login dialect branch', () => {
   beforeEach(() => {
@@ -61,6 +62,29 @@ describe('post-login dialect branch', () => {
     globalThis.getCurrentPages = vi.fn(() => []);
     globalThis.getApp = vi.fn().mockReturnValue({ globalData: {} });
   });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('resumes a bookmark after password verification without a second login path', async () => {
+    rawRequest.post.mockResolvedValueOnce({ id: 7, token: 'test-token' });
+    rawRequest.get.mockResolvedValueOnce({
+      user: { id: 7, has_password: false, primary_dialect: { id: 3 } },
+    });
+    peekInterceptIntent.mockReturnValueOnce({ action: 'bookmark_entry', context: { entryId: 42 } });
+    await normalLogin('legacy', 'legacy-test-password');
+    expect(rawRequest.post).toHaveBeenCalledWith('/login', {
+      username: 'legacy', password: 'legacy-test-password',
+    }, { auth: false, visitor: false });
+    expect(uni.getStorageSync('token')).toBe('test-token');
+    expect(uni.redirectTo).toHaveBeenCalledWith({ url: '/pages/entries/details?id=42' });
+  });
+
+  it('does not replay a password or reveal upstream errors', async () => {
+    rawRequest.post.mockRejectedValueOnce({ statusCode: 401, message: 'private upstream message' });
+    await expect(normalLogin('legacy', 'wrong-test-password')).resolves.toBeNull();
+    expect(rawRequest.post).toHaveBeenCalledTimes(1);
+    expect(uni.showToast).toHaveBeenCalledWith({ title: '用户名或密码错误', icon: 'error' });
+    expect(uni.getStorageSync('token')).toBeUndefined();
+  });
 
   it('sends a new user without a primary dialect to welcome onboarding', async () => {
     rawRequest.get.mockResolvedValue({
@@ -72,6 +96,22 @@ describe('post-login dialect branch', () => {
 
     expect(toDialectOnboarding).toHaveBeenCalledWith('new_user', true);
     expect(toIndexPage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['bookmark_entry', { entryId: 42 }, '/pages/entries/details?id=42'],
+    ['record_recording', { entryId: 42, draftId: 'draft-7' }, '/pages/recordings/create?entry_id=42'],
+  ])('resumes %s for an original account with no primary dialect', async (action, context, url) => {
+    peekInterceptIntent.mockReturnValueOnce({ action, context });
+    rawRequest.get.mockResolvedValueOnce({
+      user: {
+        id: 7, has_password: false, original_account: true, primary_dialect: null,
+      },
+    });
+    await afterLogin({ id: 7, token: 'test-token' });
+    expect(stageResumedTask).toHaveBeenCalledWith({ action, context }, 7);
+    expect(uni.redirectTo).toHaveBeenCalledWith({ url });
+    expect(toDialectOnboarding).not.toHaveBeenCalled();
   });
 
   it('recovers the bookmarked entry on an existing account after a cold bridge return', async () => {
@@ -96,7 +136,9 @@ describe('post-login dialect branch', () => {
     const key = pendingLoginProfileKey();
     expect(onProfileRetry).toHaveBeenCalledWith(key);
     expect(uni.redirectTo).toHaveBeenCalledWith({ url: `/pages/login/login?profile_retry=${key}` });
-    rawRequest.get.mockResolvedValueOnce({ user: { id: 7, has_password: true, primary_dialect: { id: 3 } } });
+    rawRequest.get.mockResolvedValueOnce({
+      user: { id: 7, has_password: true, primary_dialect: { id: 3 } },
+    });
     peekInterceptIntent.mockReturnValueOnce({ action: 'bookmark_entry', context: { entryId: 42 } });
     await expect(retryLoginProfile()).resolves.toBe(true);
     expect(uni.redirectTo).toHaveBeenLastCalledWith({ url: '/pages/entries/details?id=42' });
@@ -104,7 +146,7 @@ describe('post-login dialect branch', () => {
 
   it('clears the previous owner immediately even if the new account profile is unavailable', async () => {
     const state = getApp().globalData;
-    Object.assign(state, { id: 9, userInfo: { id: 9, email: 'previous@example.test' }, contribution: { private: true } });
+    Object.assign(state, { id: 9, userInfo: { id: 9, email: 'previous@example.invalid' }, contribution: { private: true } });
     uni.setStorageSync('id', 9);
     uni.setStorageSync('token', 'old');
     rawRequest.get.mockRejectedValueOnce(new Error('network'));
@@ -112,14 +154,18 @@ describe('post-login dialect branch', () => {
     expect(state).toEqual({ id: 7 });
     await login;
     expect(state).toEqual({ id: 7 });
-    rawRequest.get.mockResolvedValueOnce({ user: { id: 7, has_password: false, primary_dialect: { id: 3 } } });
+    rawRequest.get.mockResolvedValueOnce({
+      user: { id: 7, has_password: false, primary_dialect: { id: 3 } },
+    });
     await expect(retryLoginProfile()).resolves.toBe(true);
     expect(state.userInfo.has_password).toBe(false);
   });
 
   it('cannot restart a cancelled profile after a late theme response', async () => {
     let releaseTheme;
-    afterThemeLogin.mockImplementationOnce(() => new Promise((resolve) => { releaseTheme = resolve; }));
+    afterThemeLogin.mockImplementationOnce(() => new Promise((resolve) => {
+      releaseTheme = resolve;
+    }));
     const onProfilePending = vi.fn();
     const login = afterLogin({ id: 7, token: 'new' }, { onProfilePending });
     const key = pendingLoginProfileKey();
@@ -137,7 +183,9 @@ describe('post-login dialect branch', () => {
 
   it('ignores a stale public response for an earlier login to the same account', async () => {
     let releaseProfile;
-    rawRequest.get.mockImplementationOnce(() => new Promise((resolve) => { releaseProfile = resolve; }));
+    rawRequest.get.mockImplementationOnce(() => new Promise((resolve) => {
+      releaseProfile = resolve;
+    }));
     const first = afterLogin({ id: 7, token: 'same-token' });
     const firstKey = pendingLoginProfileKey();
     await vi.waitFor(() => expect(rawRequest.get).toHaveBeenCalledOnce());
@@ -184,11 +232,31 @@ describe('post-login dialect branch', () => {
     expect(toDialectOnboarding).not.toHaveBeenCalled();
   });
 
+  it.each(['success', 'expired'])('discards an old refresh %s between separate account writes', async (outcome) => {
+    uni.setStorageSync('id', 7);
+    uni.setStorageSync('token', 'old');
+    let finish;
+    rawRequest.put.mockReturnValueOnce(new Promise((resolve, reject) => {
+      finish = () => {
+        if (outcome === 'success') resolve({ id: 7, token: 'renewed' });
+        else reject(Object.assign(new Error('expired'), { statusCode: 401 }));
+      };
+    }));
+    const oldRefresh = getLoginStatus();
+    uni.setStorageSync('id', 12);
+    finish();
+    await expect(oldRefresh).resolves.toBe(false);
+    expect(uni.getStorageSync('id')).toBe(12);
+    expect(uni.getStorageSync('token')).toBe('old');
+  });
+
   it('keeps the newer session when an old refresh is rejected', async () => {
     uni.setStorageSync('id', 7);
     uni.setStorageSync('token', 'old');
     let rejectRequest;
-    rawRequest.put.mockImplementationOnce(() => new Promise((_, reject) => { rejectRequest = reject; }));
+    rawRequest.put.mockImplementationOnce(() => new Promise((_, reject) => {
+      rejectRequest = reject;
+    }));
     const oldRefresh = getLoginStatus();
     uni.setStorageSync('id', 12);
     uni.setStorageSync('token', 'new');

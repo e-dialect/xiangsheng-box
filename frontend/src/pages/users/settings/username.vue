@@ -6,8 +6,8 @@
     <AccountSettingPanel
       eyebrow="公开身份"
       mark="号"
-      title="设置你的乡声号"
-      description="用户名是识别账号的稳定标识，也用于账号密码登录。"
+      title="设置用户名"
+      description="用户名用于登录，请选择容易记住的名字。"
     >
       <BaseForm
         ref="form"
@@ -47,6 +47,7 @@ import { notify, notifySuccess } from '@/services/feedback';
 import { goBack, goLogin, ROUTES } from '@/services/navigation';
 import { resolveSessionUserId } from '@/services/session';
 import { changeUserInfo } from '@/services/user';
+import visibleProfileName from '@/pages/users/profileIdentity';
 
 const app = getApp();
 
@@ -77,8 +78,11 @@ export default {
     };
   },
   computed: {
+    originalAccount() {
+      return app.globalData.userInfo?.original_account === true;
+    },
     currentUsername() {
-      return app.globalData.userInfo?.username || '';
+      return visibleProfileName(app.globalData.userInfo?.username);
     },
   },
   onShow() {
@@ -102,7 +106,8 @@ export default {
       this.saving = true;
       try {
         const userInfo = { ...app.globalData.userInfo, username };
-        await changeUserInfo(resolveSessionUserId(), userInfo);
+        const fields = this.originalAccount ? { username } : userInfo;
+        await changeUserInfo(resolveSessionUserId(), fields);
         app.globalData.userInfo = userInfo;
         notifySuccess('修改成功');
         goBack(ROUTES.userInformation);

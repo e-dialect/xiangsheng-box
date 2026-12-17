@@ -189,6 +189,7 @@ import {
 import { listAllDialects } from '@/services/guantou';
 import { entryTitle, primaryEntryLink } from '@/services/entryRecording';
 import { resumeInterruptedPageAfterLogin } from '@/services/login';
+import { productProfile } from '@/services/productProfile';
 import { clearUserInfo } from '@/services/user';
 import { markRaw } from 'vue';
 import { onExternalStop, playManaged, stopAudio } from '@/utils/audio';
@@ -229,7 +230,8 @@ export default {
       return this.reason === ONBOARDING_REASONS.NEW_USER;
     },
     pageTitle() {
-      return this.isNewUser ? '欢迎加入乡声集盒' : '补选主方言';
+      const { name } = productProfile;
+      return this.isNewUser ? `欢迎加入${name}` : '补选主方言';
     },
     journeyStep() {
       return this.isNewUser ? this.step + 2 : this.step;
@@ -250,7 +252,12 @@ export default {
           ? '昵称和主方言会组成你的基础方言身份。'
           : '你的账号还没有主方言，补全后才能继续贡献。';
       }
-      return '设置后仍可浏览和贡献其他方言。';
+      if (import.meta.env.VITE_BOX_STATION === 'pxm') {
+        return '可以按熟悉的乡镇或口音细选，也可以直接选择莆仙话。';
+      }
+      return import.meta.env.VITE_PRODUCT_DIALECT
+        ? '可直接选择本站地区，也可以继续选择更具体的地点。'
+        : '设置后仍可浏览和贡献其他方言。';
     },
     selectedDialect() {
       return this.dialects.find((dialect) => dialect.id === this.selectedDialectId) || null;

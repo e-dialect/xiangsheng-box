@@ -72,6 +72,7 @@ export async function loadUserInfo(isCurrent = () => true) {
     app.globalData.userInfo = res.user;
     app.globalData.contribution = res.contribution;
     app.globalData.id = res.user.id;
+    hydrateAppSessionFromStorage(app.globalData);
     return res.user;
   });
 }
@@ -223,7 +224,7 @@ export async function normalLogin(username, password, options = {}) {
     const res = await rawRequest.post('/login', {
       username,
       password,
-    }, { auth: false });
+    }, { auth: false, visitor: false });
     if (options.isCurrent && !options.isCurrent()) return null;
     await afterLogin(res, options);
     return res;
@@ -232,13 +233,13 @@ export async function normalLogin(username, password, options = {}) {
     switch (err.statusCode) {
       case 401:
         uni.showToast({
-          title: err.message || '用户名或密码错误',
+          title: '用户名或密码错误',
           icon: 'error',
         });
         break;
       default:
         uni.showToast({
-          title: err.message || '登录失败',
+          title: err.statusCode === 429 ? '尝试次数过多，请稍后再试' : '暂时无法登录，请稍后重试',
         });
     }
     return null;
@@ -250,21 +251,25 @@ export async function normalLogin(username, password, options = {}) {
  * @returns {Promise<boolean>} 是否登录成功
  */
 export async function getLoginStatus() {
-  hydrateAppSessionFromStorage();
+  const owner = hydrateAppSessionFromStorage();
   let token = uni.getStorageSync('token');
-  if (!token || pendingLoginProfile()) {
+  let storedId = uni.getStorageSync('id');
+  const sameOwner = () => String(storedId || '') === String(uni.getStorageSync('id') || '');
+  if (!token || (storedId && !owner) || pendingLoginProfile()) {
     return false;
   }
 
   try {
     const res = await rawRequest.put('/login', {});
-    if (token !== uni.getStorageSync('token')) return false;
+    if (!sameOwner() || token !== uni.getStorageSync('token')) return false;
+    if (storedId && String(storedId) !== String(res.id)) return false;
     token = res.token;
-    uni.setStorageSync('token', res.token);
-    uni.setStorageSync('id', res.id);
+    storedId = res.id;
+    uni.setStorageSync('token', token);
+    uni.setStorageSync('id', storedId);
     return Boolean(await loadUserInfo());
   } catch (error) {
-    if (error.statusCode === 401) expireSession(token, error.message);
+    if (error.statusCode === 401 && sameOwner()) expireSession(token, error.message);
     return false;
   }
 }

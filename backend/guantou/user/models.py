@@ -1,5 +1,5 @@
 from django.contrib.auth.models import User
-from django.db import models
+from django.db import models, transaction
 
 
 class UserInfo(models.Model):
@@ -48,6 +48,33 @@ class UserInfo(models.Model):
     points_now = models.IntegerField(default=0, verbose_name="当前积分")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="更新时间")
+
+    def save(self, *args, **kwargs):
+        from files.assets import (
+            AssetConflict,
+            bind_avatar_url,
+            managed_url_id,
+            retire_replaced_reference,
+        )
+        from files.models import MediaReference
+        from utils.exceptions.types.bad_request import BadRequestException
+
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None and "avatar" not in update_fields:
+            return super().save(*args, **kwargs)
+        is_managed = managed_url_id(self.avatar) is not None
+        if self._state.adding and not is_managed:
+            return super().save(*args, **kwargs)
+        with transaction.atomic():
+            User.objects.select_for_update().only("pk").get(pk=self.user_id)
+            if is_managed:
+                try:
+                    bind_avatar_url(self.avatar, self.user_id)
+                except AssetConflict as exc:
+                    raise BadRequestException(str(exc)) from exc
+            else:
+                retire_replaced_reference(MediaReference.Kind.AVATAR, self.user_id)
+            return super().save(*args, **kwargs)
 
     def __str__(self):
         return self.user.username

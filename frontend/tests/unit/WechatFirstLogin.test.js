@@ -6,7 +6,9 @@ import BaseButton from '@/components/BaseButton.vue';
 import LoginPage from '@/pages/login/login.vue';
 import WechatConfirm from '@/pages/login/wechat-confirm.vue';
 import { isCapabilityEnabled } from '@/services/capabilities';
-import { mpLogin, normalLogin, registerWithWechatCode } from '@/services/login';
+import {
+  mpLogin, normalLogin, registerWithWechatCode,
+} from '@/services/login';
 import { peekInterceptIntent, saveInterceptIntent } from '@/services/authGuard';
 import { confirmBridge, getWechatCode } from '@/services/wechatBridge';
 import { isWechatMiniProgram } from '@/services/platform';
@@ -114,6 +116,20 @@ describe('WeChat-first login', () => {
     wrapper.unmount();
   });
 
+  it('identifies an original account without displaying the generated username', async () => {
+    const wrapper = showConfirm();
+    const username = `preview_wx_${'c'.repeat(32)}`;
+    await wrapper.setData({
+      native: true,
+      stage: 'bind',
+      account: { id: 7, username, nickname: '采录者', original_account: true },
+    });
+    expect(wrapper.text()).toContain('采录者');
+    expect(wrapper.text()).not.toContain(username);
+    expect(rawRequest.put).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
   it('creates a native account only when selected and obtains a fresh WeChat credential', async () => {
     const wrapper = showConfirm();
     await wrapper.setData({ native: true, stage: 'choose' });
@@ -215,6 +231,17 @@ describe('WeChat-first login', () => {
 
     expect(wrapper.get('.password-form').isVisible()).toBe(true);
     expect(wrapper.text()).toContain('你刚才想录制乡音');
+  });
+
+  it('retains the WeChat default and opens the same password form on fallback', async () => {
+    const wrapper = mountLogin();
+    expect(findButton(wrapper, '微信一键登录').props('variant')).toBe('primary');
+    mpLogin.mockImplementationOnce((onFallback) => onFallback());
+    await wrapper.vm.startWechatLogin();
+    await flushPromises();
+    expect(wrapper.get('.password-form').isVisible()).toBe(true);
+    expect(wrapper.text()).not.toMatch(/原账号|测试账号/);
+    wrapper.unmount();
   });
 
   it('keeps existing account options when WeChat auth is unavailable', async () => {

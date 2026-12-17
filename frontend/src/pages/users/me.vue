@@ -25,153 +25,144 @@
           </BaseButton>
         </view>
         <template v-else>
-          <view class="hero">
+          <view
+            class="hero"
+            @click.self="toUserInfoPage"
+          >
             <image
               v-if="avatar"
               :src="avatar"
               class="avatar avatar--image pressable"
               mode="aspectFill"
               role="button"
+              title="编辑头像"
               aria-label="编辑头像"
+              tabindex="0"
+              @keydown.enter.space.prevent="toUserInfoPage"
               @tap="toUserInfoPage"
             />
             <view
               v-else
               class="avatar avatar--fallback pressable"
               role="button"
+              title="编辑头像"
               aria-label="编辑头像"
+              tabindex="0"
+              @keydown.enter.space.prevent="toUserInfoPage"
               @tap="toUserInfoPage"
             >
               {{ avatarFallback }}
             </view>
-            <view class="hero-copy">
-              <view class="name">
-                {{ nickname || '未填写昵称' }}
-              </view>
-              <view class="handle">
-                乡声号 {{ username || '未设置' }}
-              </view>
-              <view class="bio">
-                {{ bioText }}
-              </view>
-              <view class="meta-row">
-                <view
-                  v-if="primaryDialect"
-                  class="dialect-badge"
-                >
-                  {{ locationText }}
-                </view>
-                <view
-                  v-else
-                  class="meta"
-                >
-                  未填写方言点
-                </view>
-              </view>
-            </view>
-          </view>
-
-          <view class="social-stats">
-            <view class="social-stat">
-              <view class="number">
-                {{ recordingsCount }}
-              </view>
-              <view class="label">
-                录音
-              </view>
-            </view>
-            <view class="social-stat">
-              <view class="number">
-                {{ followingCount }}
-              </view>
-              <view class="label">
-                关注
-              </view>
-            </view>
-            <view class="social-stat">
-              <view class="number">
-                {{ followerCount }}
-              </view>
-              <view class="label">
-                粉丝
-              </view>
-            </view>
-          </view>
-
-          <view class="profile-actions">
-            <view class="action-slot">
-              <BaseButton
-                variant="ghost"
-                size="small"
-                block
-                @click="toUserInfoPage"
-              >
-                编辑资料
-              </BaseButton>
-            </view>
-            <view class="action-slot">
-              <BaseButton
-                variant="ghost"
-                size="small"
-                block
-                @click="toMailsPage"
-              >
-                {{ unreadMailsCount > 0 ? `消息 ${unreadMailsCount}` : '消息' }}
-              </BaseButton>
-            </view>
-          </view>
-
-          <view
-            v-if="followedDialects.length"
-            class="dialect-follow"
-          >
-            <view class="section-kicker">
-              关注的方言
-            </view>
-            <view class="chip-row">
-              <view
-                v-for="dialect in followedDialects"
-                :key="dialect.id"
-                class="dialect-badge"
-              >
-                {{ dialectCardLabel(dialect) }}
-              </view>
-            </view>
-          </view>
-
-          <view class="works">
             <view
-              class="contribution-stats"
-              aria-label="贡献概览"
+              class="hero-copy"
+              @click.self="toUserInfoPage"
             >
               <view
-                v-for="item in contributionMetrics"
-                :key="item.label"
-                class="contribution-stat"
+                class="name pressable"
+                @click="toUserInfoPage"
               >
-                <text class="number">
-                  {{ item.value }}
-                </text>
-                <text class="label">
-                  {{ item.label }}
-                </text>
+                {{ nickname || '未填写昵称' }}
               </view>
+              <view
+                v-if="username"
+                class="handle pressable"
+                @click="toUserInfoPage"
+              >
+                乡声号 {{ username }}
+              </view>
+              <view
+                v-if="primaryDialect"
+                class="accent-link pressable"
+                role="button"
+                tabindex="0"
+                :aria-label="`修改常用口音，当前${locationText}`"
+                @click="choosePrimaryDialect"
+                @keydown.enter.space.prevent="choosePrimaryDialect"
+              >
+                <view
+                  class="accent-star"
+                  aria-hidden="true"
+                />
+                <text>常用口音 · {{ locationText }}</text>
+              </view>
+              <BaseButton
+                v-else
+                class="accent-choice"
+                size="small"
+                variant="ghost"
+                text="选填主方言"
+                @click="choosePrimaryDialect"
+              />
             </view>
+            <view class="profile-actions">
+              <BaseButton
+                size="small"
+                :variant="unreadMailsCount ? 'primary' : 'ghost'"
+                :text="unreadMailsCount > 0 ? `消息 ${unreadMailsCount}` : '消息'"
+                @click="toMailsPage"
+              />
+              <BaseButton
+                size="small"
+                variant="ghost"
+                text="编辑资料"
+                @click="toUserInfoPage"
+              />
+              <BaseButton
+                variant="ghost"
+                size="small"
+                text="我的文件"
+                @click="toFiles"
+              />
+            </view>
+            <view class="activity-meta">
+              <text>{{ followingCount }} 关注 · {{ followerCount }} 粉丝</text>
+              <BaseButton
+                size="small"
+                variant="ghost"
+                text="贡献履历"
+                aria-label="查看贡献履历"
+                @click="toContributionHistory"
+              />
+            </view>
+          </view>
+
+          <!-- #ifdef H5 -->
+          <view
+            v-if="hasAdmin"
+            class="curation-link"
+          >
             <BaseButton
               block
-              variant="ghost"
-              text="查看贡献履历"
-              @click="toContributionHistory"
+              text="管理后台"
+              @click="openAdmin"
+            />
+          </view>
+          <!-- #endif -->
+          <view
+            v-if="curationSummary && !hasAdmin"
+            class="curation-link"
+          >
+            <BaseButton
+              block
+              :text="curationActionText"
+              @click="toCuration"
             />
           </view>
 
+          <AccountActivity
+            v-if="showActivity"
+            :key="id"
+            :owner="id"
+            :entries="entriesCount"
+            :recordings="recordingsCount"
+          />
+
           <view class="archive-menu">
             <view class="section-kicker menu-kicker">
-              档案导航
+              收藏与关注
             </view>
             <t-cell
               title="我的集盒"
-              note="按词条收集各地乡音"
               arrow
               hover
               custom-style="padding: var(--space-3); background: transparent;"
@@ -184,7 +175,7 @@
             />
             <t-cell
               title="录音草稿"
-              note="仅保存在当前设备"
+              note="仅存本机"
               arrow
               hover
               custom-style="padding: var(--space-3); background: transparent;"
@@ -224,15 +215,52 @@
             />
           </view>
 
+          <view
+            v-if="followedDialects.length"
+            class="dialect-follow"
+          >
+            <view class="section-kicker">
+              关注的方言
+            </view>
+            <view class="chip-row">
+              <view
+                v-for="dialect in followedDialects"
+                :key="dialect.id"
+                class="dialect-badge"
+              >
+                {{ dialectCardLabel(dialect) }}
+              </view>
+            </view>
+          </view>
+
+          <view
+            v-if="!caps.hasHeritage"
+            class="contribution-stats"
+            aria-label="贡献概览"
+          >
+            <view
+              v-for="item in contributionMetrics"
+              :key="item.label"
+              class="social-stat"
+            >
+              <text class="number">
+                {{ item.value }}
+              </text>
+              <text class="label">
+                {{ item.label }}
+              </text>
+            </view>
+          </view>
+
           <AccountSettingsMenu
-            :theme-label="themeLabel"
             :username="username"
+            :original-account="originalAccount"
             :has-password="hasPassword"
             :email="email"
             :show-wechat="showWechatMenu"
             :wechat-bound="wechatBound"
             :wechat-busy="isBinding"
-            @theme="toThemeCenter"
+            @appearance="toAppearance"
             @profile="toUserInfoPage"
             @email="toEmailPage"
             @password="toChangePasswordPage"
@@ -245,7 +273,7 @@
               录音与授权
             </view>
             <view class="account-section__copy">
-              每段录音独立保存授权说明；设备位置不会随录音上传。你可以在录音时填写引用范围。
+              每段录音可填写引用授权。精确位置仅在你主动授权并提交时保存。
             </view>
             <BaseButton
               class="account-section__action"
@@ -261,21 +289,19 @@
               产品改进统计
             </view>
             <view class="account-section__copy">
-              只统计听、查、录、补证和整理任务是否成功；不记录搜索原词、录音内容、账号编号或设备位置。原始事件最长保留 90 天，之后只留日汇总。
+              只统计听、查、录、补证和整理任务是否成功。不记录搜索原词、录音内容、账号编号或设备位置。原始事件最长保留 90 天，之后只留日汇总。
             </view>
           </view>
 
-          <view class="account-section">
+          <view
+            v-if="!curationSummary && !hasAdmin"
+            class="account-section"
+          >
             <view class="section-kicker">
-              {{ curationSummary ? '管理与审核' : '申请成为整理员' }}
+              申请成为整理员
             </view>
             <view class="account-section__copy">
-              <template v-if="curationSummary">
-                当前有 {{ curatorPending }} 项待办。词条整理与地区整理按授权范围显示，不进入 Django 系统后台。
-              </template>
-              <template v-else>
-                熟悉本地方言写法、读音或资料来源？可申请词条整理或地区整理权限；授权范围和期限会公开记录。
-              </template>
+              熟悉本地写法、读音或资料来源？可申请词条或地区整理权限。授权范围和期限会公开记录。
             </view>
             <BaseButton
               class="account-section__action"
@@ -290,32 +316,15 @@
       <template v-else>
         <view class="guest-profile immersive-shell">
           <view class="guest-profile__meta">
+            <view class="guest-title">
+              我的乡音
+            </view>
             <view class="guest-eyebrow">
-              还没有登录 · 也可以先逛
+              还没有登录
             </view>
-            <view
-              class="guest-mark"
-              aria-hidden="true"
-            >
-              乡
-            </view>
-          </view>
-          <view class="guest-title">
-            把自己的乡音带进来
           </view>
           <view class="guest-copy">
-            登录后，录音、收藏和贡献履历都会稳稳留在你的档案里。公开乡音无需登录，先听也完全可以。
-          </view>
-          <view class="guest-benefits">
-            <text>
-              录下乡音
-            </text>
-            <text>
-              收藏词条
-            </text>
-            <text>
-              查看履历
-            </text>
+            登录后可以录乡音、收藏词条，随时查看自己的投稿。
           </view>
           <BaseButton
             class="guest-action guest-primary login-button"
@@ -325,57 +334,41 @@
           >
             登录或创建账户
           </BaseButton>
-          <view class="guest-shortcuts">
-            <t-cell
-              class="guest-shortcut pressable"
-              title="听乡音"
-              description="先逛逛"
-              arrow
-              hover
-              :bordered="false"
-              custom-style="min-height: 56px; padding: var(--space-3);"
-              aria-label="先去听乡音"
-              role="button"
-              tabindex="0"
-              @click="toHome"
-              @keydown.enter.space.prevent="toHome"
-            />
-            <t-cell
-              class="guest-shortcut pressable"
-              title="查词条"
-              description="找一找"
-              arrow
-              hover
-              :bordered="false"
-              custom-style="min-height: 56px; padding: var(--space-3);"
-              aria-label="先去查词条"
-              role="button"
-              tabindex="0"
-              @click="toSearch"
-              @keydown.enter.space.prevent="toSearch"
-            />
-          </view>
         </view>
-        <view class="menu guest-theme">
-          <view class="section-kicker menu-kicker">
-            主题
-          </view>
+        <view class="guest-shortcuts">
           <t-cell
-            class="guest-theme__action"
-            title="主题中心"
-            :note="themeLabel"
+            class="guest-shortcut pressable"
+            title="听乡音"
             arrow
             hover
             :bordered="false"
-            custom-style="min-height: 48px; padding: var(--space-3) 0 0; background: transparent;"
-            :aria-label="`打开主题中心，当前 ${themeLabel}`"
+            custom-style="min-height: 56px; padding: 10px;"
+            aria-label="先去听乡音"
             role="button"
             tabindex="0"
-            @click="toThemeCenter"
-            @keydown.enter.space.prevent="toThemeCenter"
+            @click="toHome"
+            @keydown.enter.space.prevent="toHome"
+          />
+          <t-cell
+            class="guest-shortcut pressable"
+            title="查词条"
+            arrow
+            hover
+            :bordered="false"
+            custom-style="min-height: 56px; padding: 10px;"
+            aria-label="先去查词条"
+            role="button"
+            tabindex="0"
+            @click="toSearch"
+            @keydown.enter.space.prevent="toSearch"
           />
         </view>
       </template>
+      <AccountSettingsMenu
+        v-if="!loggedIn || loading || loadError"
+        appearance-only
+        @appearance="toAppearance"
+      />
     </view>
   </AppShell>
 </template>
@@ -398,35 +391,45 @@ import {
   goCuratorApplication,
   goHome,
   goMails,
+  openPage,
+  ROUTES,
   goRecord,
   goSearch,
   goEntryBookmarks,
-  goThemeCenter,
   goUserEmail,
   goUserInformation,
   goUserPassword,
 } from '@/services/navigation';
-import { resolveSessionUserId } from '@/services/session';
-import { getActiveTheme } from '@/services/themeCenter';
-import { dialectCardLabel } from '@/utils/dialectTree';
+import { readAppSession, resolveSessionUserId } from '@/services/session';
+import { useDialectCapabilities } from '@/services/dialectCapabilities';
+import { dialectCardLabel, readingLocation } from '@/utils/dialectTree';
 import {
   bindingWechat as bindingWechatService,
   cancelBindingWechat as cancelBindingWechatService,
   clearUserInfo,
   getUserInfo,
 } from '@/services/user';
+// #ifdef H5
+import { BASE_URL } from '@/const/urls';
+// #endif
+import visibleProfileName from './profileIdentity';
 import AccountSettingsMenu from './settings/components/AccountSettingsMenu.vue';
+import AccountActivity from './me/AccountActivity.vue';
 
 export default {
   components: {
-    AppShell, BaseButton, TCell, AccountSettingsMenu,
+    AppShell, BaseButton, TCell, AccountSettingsMenu, AccountActivity,
   },
+  setup() { return { caps: useDialectCapabilities() }; },
   data() {
     return {
       id: '',
+      profileVersion: 0,
+      visible: true,
       avatar: '',
       nickname: '',
       username: '',
+      originalAccount: false,
       primaryDialect: null,
       recordingsCount: 0,
       sensesCount: 0,
@@ -437,7 +440,6 @@ export default {
       unreadMailsCount: 0,
       followedDialects: [],
       email: '',
-      themeLabel: getActiveTheme().name,
       hasPassword: true,
       wechatBound: false,
       canUseWechatAuth: isCapabilityEnabled(CAPABILITIES.WECHAT_AUTH),
@@ -446,6 +448,7 @@ export default {
       loadError: '',
       loggedIn: Boolean(uni.getStorageSync('token')),
       curationSummary: null,
+      hasAdmin: false,
     };
   },
   computed: {
@@ -454,12 +457,14 @@ export default {
         || String(this.username || '').trim();
       return displayName.slice(0, 1) || '乡';
     },
-    locationText() {
-      return dialectCardLabel(this.primaryDialect);
+    showActivity() {
+      return this.caps.hasHeritage || this.caps.hasRewards;
     },
-    bioText() {
-      const dialect = this.locationText;
-      return `在「${dialect}」记录乡音`;
+    locationText() {
+      return readingLocation(this.primaryDialect) || dialectCardLabel(this.primaryDialect);
+    },
+    sessionOwner() {
+      return String(readAppSession().id);
     },
     contributionMetrics() {
       return [
@@ -487,20 +492,43 @@ export default {
     },
     curationActionText() {
       if (!this.curationSummary) return '提交整理员申请';
-      return `进入工作台${this.curatorPending ? `（${this.curatorPending}）` : ''}`;
+      return `管理与审核 · ${this.curatorPending ? `${this.curatorPending} 项待办` : '进入工作台'}`;
+    },
+  },
+  watch: {
+    sessionOwner() {
+      this.id = '';
+      this.avatar = '';
+      this.nickname = '';
+      this.username = '';
+      this.primaryDialect = null;
+      this.originalAccount = false;
+      this.followedDialects = [];
+      this.email = '';
+      this.unreadMailsCount = 0;
+      this.curationSummary = null;
+      this.hasAdmin = false;
+      this.loadError = '';
+      this.profileVersion += 1;
+      this.loggedIn = Boolean(this.sessionOwner);
+      this.loading = this.loggedIn;
+      if (this.visible && this.loggedIn) this.getInfo();
     },
   },
   beforeMount() {
-    this.getInfo();
+    if (!this.profileVersion) this.getInfo();
   },
   onShow() {
-    this.themeLabel = getActiveTheme().name;
+    this.visible = true;
     this.canUseWechatAuth = isCapabilityEnabled(CAPABILITIES.WECHAT_AUTH);
-    this.loggedIn = Boolean(uni.getStorageSync('token'));
+    this.loggedIn = Boolean(readAppSession().id);
     if (this.loggedIn) this.getInfo();
   },
+  onHide() { this.visible = false; },
+  onUnload() { this.profileVersion += 1; },
   methods: {
     dialectCardLabel,
+    toFiles() { openPage(ROUTES.media); },
     toMailsPage() {
       goMails();
     },
@@ -510,11 +538,14 @@ export default {
     toEmailPage() {
       goUserEmail();
     },
-    toThemeCenter() {
-      goThemeCenter();
+    toAppearance() {
+      openPage(ROUTES.appearanceSettings);
     },
     toUserInfoPage() {
       goUserInformation();
+    },
+    choosePrimaryDialect() {
+      openPage(ROUTES.userInformation, { choose_dialect: 1 });
     },
     openLoginFromMine,
     toSearch() {
@@ -533,12 +564,23 @@ export default {
     toContributionHistory() {
       goContributionHistory();
     },
+    // #ifdef H5
+    openAdmin() {
+      if (this.hasAdmin) {
+        window.open(`${BASE_URL.replace(/\/$/u, '')}/admin/`, '_blank', 'noopener,noreferrer');
+      }
+    },
+    // #endif
     toCuration() {
       if (this.curationSummary) goCurationWorkbench();
       else goCuratorApplication();
     },
     async getInfo() {
       const id = resolveSessionUserId();
+      this.profileVersion += 1;
+      const version = this.profileVersion;
+      const current = () => version === this.profileVersion
+        && String(readAppSession().id) === String(id);
       if (!id) {
         this.loading = false;
         if (!uni.getStorageSync('token')) this.loggedIn = false;
@@ -546,12 +588,20 @@ export default {
       }
       this.loading = true;
       this.loadError = '';
+      this.curationSummary = null;
+      this.hasAdmin = false;
       try {
         const userInfo = await getUserInfo(id, true);
+        if (!current()) return;
+        if (String(userInfo.user.id) !== String(id)) throw new Error('账户已更换，请重新查看');
         this.id = userInfo.user.id;
+        // #ifdef H5
+        this.hasAdmin = Boolean(userInfo.user.admin_links?.some((item) => item.path === '/admin/'));
+        // #endif
         this.avatar = userInfo.user.avatar;
-        this.username = userInfo.user.username || '';
-        this.nickname = userInfo.user.nickname || userInfo.user.username;
+        this.originalAccount = userInfo.user.original_account === true;
+        this.username = visibleProfileName(userInfo.user.username);
+        this.nickname = visibleProfileName(userInfo.user.nickname) || this.username;
         this.primaryDialect = userInfo.user.primary_dialect;
         this.recordingsCount = userInfo.contribution.recordings_total
           ?? userInfo.contribution.recordings ?? 0;
@@ -569,18 +619,19 @@ export default {
         this.email = userInfo.user.email || '';
         this.wechatBound = Boolean(userInfo.user.wechat);
         this.hasPassword = userInfo.user.has_password !== false;
-        await this.loadCurationSummary();
+        if (userInfo.user.can_curate !== false) this.loadCurationSummary(current);
       } catch (error) {
-        this.loadError = error?.message || '档案加载失败，请检查网络后重试';
+        if (current()) this.loadError = error?.message || '资料加载失败，请检查网络后重试';
       } finally {
-        this.loading = false;
+        if (current()) this.loading = false;
       }
     },
-    async loadCurationSummary() {
+    async loadCurationSummary(current) {
       try {
-        this.curationSummary = await getCurationSummary();
+        const summary = await getCurationSummary();
+        if (current()) this.curationSummary = summary;
       } catch (error) {
-        this.curationSummary = null;
+        if (current()) this.curationSummary = null;
       }
     },
     async exit() {
@@ -686,355 +737,120 @@ export default {
 .account-page {
   color: var(--dress-home-bg-color, var(--text-color));
   background: var(--dress-home-bg-background, transparent);
+  max-width: 680px;
+  min-width: 0;
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
 }
-
-.state-card,
-.guest-theme {
-  padding: var(--space-4);
+.state-card, .hero, .archive-menu, .account-section,
+.guest-shortcut, .contribution-stats {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
   background: var(--surface-color);
-  box-sizing: border-box;
+  overflow: hidden;
 }
-
-.state-card {
+.hero, .account-section, .state-card { padding: 14px; }
+.state-card, .account-section__copy { color: var(--text-secondary-color); line-height: 1.65; }
+.state-action, .account-section__action { margin-top: 12px; }
+.hero {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  background: linear-gradient(145deg, var(--accent-subtle-color), var(--surface-color) 62%);
+}
+.avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-color);
+  color: var(--dress-avatar-frame-color, var(--accent-color));
+  border: var(--dress-avatar-frame-border-width, 1px) solid
+    var(--dress-avatar-frame-border-color, var(--border-color));
+}
+.avatar--fallback {
+  display: grid;
+  place-items: center;
+  font: 800 30px/1 STSong, SimSun, serif;
+}
+.name, .handle, .accent-link, .dialect-badge, .number { overflow-wrap: anywhere; }
+.name { font-size: var(--font-size-xl); font-weight: 800; }
+.handle, .activity-meta, .label {
   color: var(--text-secondary-color);
+  font-size: var(--font-size-sm);
 }
-
-.state-action {
-  margin-top: var(--space-3);
+.handle { margin-top: 3px; }
+.accent-choice { margin-top: 7px; }
+.accent-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  font-weight: 600;
+  font-size: var(--font-size-sm);
+  color: var(--accent-color);
 }
-
+.accent-star {
+  flex: 0 0 15px;
+  height: 15px;
+  background: currentColor;
+  clip-path: polygon(50% 0, 64% 34%, 100% 38%, 72% 62%, 81% 100%, 50% 79%,
+    19% 100%, 28% 62%, 0 38%, 36% 34%);
+}
+.profile-actions, .activity-meta, .chip-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.profile-actions, .activity-meta { justify-content: space-between; }
+.activity-meta { border-top: 1px solid var(--border-color); padding-top: 10px; }
 .guest-profile {
-  position: relative;
-  max-width: 620rpx;
-  margin: 24rpx auto 0;
-  padding: 38rpx 34rpx 32rpx;
-  border: 1rpx solid var(--immersive-border-color);
+  padding: 18px;
+  border: 1px solid var(--immersive-border-color);
   border-radius: var(--radius-lg);
-  background:
-    radial-gradient(circle at 88% 4%, var(--immersive-glow-color), transparent 32%),
-    linear-gradient(
-      150deg,
-      var(--immersive-bg-strong-color),
-      var(--immersive-bg-soft-color) 58%,
-      var(--immersive-bg-color)
-    );
-  box-shadow: 0 24rpx 70rpx var(--immersive-veil-color);
+  background: radial-gradient(circle at 88% 4%, var(--immersive-glow-color), transparent 34%),
+    linear-gradient(150deg, var(--immersive-bg-strong-color), var(--immersive-bg-soft-color) 70%);
   color: var(--on-immersive-color);
-  box-sizing: border-box;
 }
-
 .guest-profile__meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
+  flex-wrap: wrap;
+  gap: 6px;
 }
-
-.guest-eyebrow {
-  color: var(--immersive-accent-color);
-  font-size: 19rpx;
-  font-weight: 800;
-  letter-spacing: 3rpx;
-}
-
-.guest-mark {
-  width: 58rpx;
-  height: 58rpx;
-  border: 1rpx solid var(--immersive-border-color);
-  border-radius: var(--radius-pill);
-  background: var(--immersive-surface-color);
-  color: var(--on-immersive-color);
-  font-family: STSong, SimSun, serif;
-  font-size: 28rpx;
-  font-weight: 900;
-  line-height: 58rpx;
-  text-align: center;
-}
-
-.guest-title {
-  max-width: 480rpx;
-  margin-top: 26rpx;
-  font-family: STSong, SimSun, serif;
-  font-size: 44rpx;
-  font-weight: 900;
-  letter-spacing: 1rpx;
-  line-height: 1.2;
-}
-
-.guest-copy {
-  margin-top: 16rpx;
-  color: var(--on-immersive-muted-color);
-  font-size: 24rpx;
-  line-height: 1.65;
-}
-
-.guest-benefits {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-1);
-  margin-top: 24rpx;
-  padding: 16rpx 18rpx;
-  border: 1rpx solid var(--immersive-border-color);
-  border-radius: var(--radius-md);
-  background: var(--immersive-surface-color);
-  color: var(--on-immersive-muted-color);
-  font-size: 20rpx;
-  letter-spacing: 1rpx;
-}
-
-.guest-action {
-  margin-top: 26rpx;
-}
-
-.guest-primary {
-  border-color: transparent;
-  background: var(--on-immersive-color);
-  color: var(--immersive-bg-strong-color);
-}
-
+.guest-eyebrow { color: var(--immersive-accent-color); font-size: var(--font-size-sm); }
+.guest-title { font: 800 calc(var(--font-size-xl) + 6px)/1.3 STSong, SimSun, serif; }
+.guest-copy { margin: 10px 0 15px; color: var(--on-immersive-muted-color); line-height: 1.6; }
 .guest-shortcuts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12rpx;
-  margin-top: 14rpx;
+  gap: 10px;
 }
-
-.guest-shortcut {
-  --td-cell-bg-color: var(--immersive-surface-color);
-  --td-cell-border-color: transparent;
-  --td-cell-description-color: var(--on-immersive-muted-color);
-  --td-cell-hover-color: var(--immersive-veil-color);
-  --td-cell-right-icon-color: var(--immersive-accent-color);
-  --td-cell-title-color: var(--on-immersive-color);
-
-  min-width: 0;
-  border: 1rpx solid var(--immersive-border-color);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-}
-
-.guest-theme {
-  max-width: 620rpx;
-  margin-right: auto;
-  margin-left: auto;
-  text-align: left;
-}
-
-.guest-theme__action {
-  --td-cell-bg-color: transparent;
-  --td-cell-hover-color: var(--surface-subtle-color);
-  --td-cell-note-color: var(--text-secondary-color);
-  --td-cell-right-icon-color: var(--muted-color);
-  --td-cell-title-color: var(--text-color);
-}
-
-.hero {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.avatar {
-  width: 120rpx;
-  height: 120rpx;
-  border-radius: var(--radius-pill);
-  background: var(--surface-subtle-color);
-  color: var(--dress-avatar-frame-color, inherit);
-  border:
-    var(--dress-avatar-frame-border-width, 0px)
-    solid var(--dress-avatar-frame-border-color, transparent);
-  box-sizing: border-box;
-  flex-shrink: 0;
-}
-
-.avatar--fallback {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--dress-avatar-frame-color, var(--accent-color));
-  font-family: STSong, SimSun, serif;
-  font-size: 62rpx;
-  font-weight: 900;
-}
-
-.hero-copy {
-  min-width: 0;
-  flex: 1;
-}
-
-.name {
-  font-size: var(--font-size-xl);
-  font-weight: 800;
-}
-
-.handle,
-.bio,
-.meta {
-  margin-top: var(--space-1);
-  color: var(--muted-color);
-  font-size: var(--font-size-sm);
-}
-
-.bio {
-  line-height: 1.5;
-}
-
-.meta-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  margin-top: var(--space-2);
-}
-
 .dialect-badge {
   display: inline-flex;
-  padding: var(--space-1) var(--space-2);
+  padding: 5px 10px;
   border-radius: var(--radius-pill);
   font-size: var(--font-size-xs);
-}
-
-.dialect-badge {
   background: var(--accent-subtle-color);
   color: var(--accent-color);
 }
-
-.social-stats {
-  display: flex;
-  margin-top: var(--space-4);
-}
-
-.social-stat {
-  flex: 1;
-}
-
-.number {
-  font-size: var(--font-size-xl);
-  font-weight: 800;
-}
-
-.label {
-  margin-top: var(--space-1);
-  color: var(--muted-color);
-  font-size: var(--font-size-xs);
-}
-
-.profile-actions {
-  display: flex;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-}
-
-.action-slot {
-  flex: 1;
-  min-width: 0;
-}
-
-.dialect-follow {
-  margin-top: var(--space-4);
-}
-
-.section-kicker {
-  margin-bottom: var(--space-2);
-  color: var(--muted-color);
-  font-size: var(--font-size-xs);
-}
-
-.chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-
-.works,
-.archive-menu,
-.menu,
-.account-section {
-  margin-top: var(--space-4);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--surface-color);
-  overflow: hidden;
-}
-
-.account-section {
-  padding: var(--space-3);
-}
-
-.account-section__copy {
-  color: var(--text-secondary-color);
-  font-size: var(--font-size-sm);
-  line-height: 1.65;
-}
-
-.account-section__action {
-  margin-top: var(--space-3);
-}
-
-.menu-item {
-  min-height: 92rpx;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 var(--space-3);
-  border-bottom: 1px solid var(--border-color);
-}
-
-.menu-item:last-child {
-  border-bottom: 0;
-}
-
-.menu-item.busy {
-  opacity: 0.72;
-}
-
-.menu-value {
-  color: var(--muted-color);
-  font-size: var(--font-size-sm);
-}
-
-.danger {
-  color: var(--danger-color);
-}
-
-.menu-kicker {
-  margin: var(--space-3) var(--space-3) 0;
-}
-
-.pressable {
-  transition: opacity 200ms ease, transform 200ms ease;
-}
-
-.pressable:active {
-  opacity: 0.72;
-  transform: scale(0.98);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pressable {
-    transition: none;
-  }
-
-  .pressable:active {
-    transform: none;
-  }
-}
-.hero-copy {
-  min-width: 0;
-}
-.name,
-.bio {
-  overflow-wrap: anywhere;
-}
+.section-kicker { margin-bottom: 8px; font-size: var(--font-size-base); font-weight: 700; }
+.menu-kicker { margin: 14px 14px 0; }
+.account-section__copy { font-size: var(--font-size-sm); }
+.pressable { cursor: pointer; }
+.pressable:active { opacity: 0.72; }
+.pressable:focus-visible { outline: 2px solid var(--accent-color); outline-offset: -2px; }
 .contribution-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-2);
-  padding: var(--space-3);
+  gap: 8px;
+  padding: 12px;
 }
-.contribution-stat { display: grid; gap: var(--space-1); text-align: center; }
-.profile-actions .action-slot { flex: 1; }
-.works > .base-button { margin-top: var(--space-2); }
+.social-stat { display: grid; gap: 4px; text-align: center; }
+.number { font-size: var(--font-size-xl); font-weight: 800; font-variant-numeric: tabular-nums; }
 </style>

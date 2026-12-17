@@ -5,6 +5,7 @@ from django.views import View
 
 from guantou.models import Dialect
 from user.dto.user_all import dialect_ref
+from user.public_identity import public_name, public_username
 from user.models import UserFollow
 from user.tokens import get_request_user
 from user.utils import get_user_by_id
@@ -15,8 +16,8 @@ from utils.exceptions.types.unauthorized import UnauthorizedException
 def user_recommendation(user, viewer):
     return {
         "id": user.id,
-        "username": user.username,
-        "nickname": user.user_info.nickname or user.username,
+        "username": public_username(user),
+        "nickname": public_name(user),
         "avatar": user.user_info.avatar,
         "primary_dialect": dialect_ref(user.user_info.primary_dialect),
         "public_recording_count": user.public_recording_count,

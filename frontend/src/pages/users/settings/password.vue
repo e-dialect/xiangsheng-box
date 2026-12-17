@@ -1,23 +1,21 @@
 <template>
   <PageShell
-    :title="hasPassword ? '修改密码' : '设置密码'"
+    :title="passwordPageTitle"
     :back-fallback="ROUTES.userInformation"
   >
     <AccountSettingPanel
       eyebrow="账户与安全"
       mark="安"
-      :title="hasPassword ? '为乡声档案换把新锁' : '给乡声档案加把锁'"
-      :description="hasPassword
-        ? '新密码长度为 6 到 32 个字符。修改成功后，下次登录请使用新密码。'
-        : '设置 6 到 32 个字符的密码后，就可以使用账号密码登录。'"
+      :title="passwordPageTitle"
+      :description="passwordDescription"
     >
       <view class="password-form">
         <view
-          v-if="hasPassword"
+          v-if="canRecoverPassword"
           class="forget-link pressable"
           @tap="goForgetPassword"
         >
-          <text>不记得原密码？</text>
+          <text>不记得密码？</text>
           <text class="forget-link__action">
             去邮箱找回 ›
           </text>
@@ -36,10 +34,10 @@
               <BaseField
                 v-model="form.oldpassword"
                 name="oldpassword"
-                label="原密码"
+                :label="oldPasswordLabel"
                 :type="oldVisible ? 'text' : 'password'"
                 required
-                placeholder="请输入原密码"
+                :placeholder="`请输入${oldPasswordLabel}`"
                 :maxlength="32"
                 :error="oldError"
                 :disabled="saving"
@@ -126,6 +124,7 @@ import BaseField from '@/components/BaseField.vue';
 import BaseForm from '@/components/BaseForm.vue';
 import PageShell from '@/components/PageShell.vue';
 import AccountSettingPanel from '@/pages/users/settings/components/AccountSettingPanel.vue';
+import visibleProfileName from '@/pages/users/profileIdentity';
 import { notify, notifySuccess } from '@/services/feedback';
 import {
   goBack,
@@ -177,6 +176,8 @@ export default {
         confirm: '',
       },
       hasPassword: true,
+      originalAccount: app.globalData.userInfo?.original_account === true,
+      localUsername: visibleProfileName(app.globalData.userInfo?.username),
       oldError: '',
       newError: '',
       confirmError: '',
@@ -187,6 +188,20 @@ export default {
     };
   },
   computed: {
+    passwordPageTitle() {
+      return this.hasPassword ? '修改密码' : '设置密码';
+    },
+    passwordDescription() {
+      return this.hasPassword
+        ? '新密码长度为 6 到 32 个字符。修改成功后，下次登录请使用新密码。'
+        : '设置 6 到 32 个字符的密码后，就可以使用账号密码登录。';
+    },
+    oldPasswordLabel() {
+      return '当前密码';
+    },
+    canRecoverPassword() {
+      return this.hasPassword && (!this.originalAccount || Boolean(this.localUsername));
+    },
     oldPassword: {
       get() {
         return this.form.oldpassword;
@@ -223,7 +238,7 @@ export default {
         confirm: [{ required: true, message: '请确认新密码' }],
       };
       if (this.hasPassword) {
-        rules.oldpassword = [{ required: true, message: '请输入原密码' }];
+        rules.oldpassword = [{ required: true, message: `请输入${this.oldPasswordLabel}` }];
       }
       return rules;
     },
@@ -246,6 +261,8 @@ export default {
         const userInfo = await getUserInfo(resolveSessionUserId(), true);
         const user = userInfo?.user || {};
         this.hasPassword = user.has_password !== false;
+        this.originalAccount = user.original_account === true;
+        this.localUsername = visibleProfileName(user.username);
         if (user.username) {
           app.globalData.userInfo = {
             ...(app.globalData.userInfo || {}),
@@ -258,7 +275,8 @@ export default {
     },
     goForgetPassword() {
       if (this.saving) return;
-      const username = String(app.globalData.userInfo?.username || '').trim();
+      const username = visibleProfileName(app.globalData.userInfo?.username);
+      if (this.originalAccount && !username) return;
       goLoginForget(username ? { username } : {});
     },
     async savePassword() {
@@ -266,7 +284,7 @@ export default {
       const oldPassword = String(this.form.oldpassword || '').trim();
       const newPassword = String(this.form.newpassword || '').trim();
       const confirmPassword = String(this.form.confirm || '').trim();
-      this.oldError = (this.hasPassword && !oldPassword) ? '请输入原密码' : '';
+      this.oldError = (this.hasPassword && !oldPassword) ? `请输入${this.oldPasswordLabel}` : '';
       this.newError = newPassword ? '' : '请输入新密码';
       this.confirmError = confirmPassword ? '' : '请确认新密码';
       if ((this.hasPassword && !oldPassword) || !newPassword || !confirmPassword) return;
