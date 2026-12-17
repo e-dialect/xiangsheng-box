@@ -48,7 +48,7 @@ const journeys = {
       firstPageResponse(page, '/recordings/'),
       (async () => {
         await page.goto('/');
-        await page.getByText('听见真实使用').first().waitFor();
+        await page.getByRole('tab', { name: '推荐乡音', selected: true }).waitFor();
         await mark('homeVisible');
       })(),
     ]);
@@ -61,7 +61,7 @@ const journeys = {
       throw new Error(`Home feed failed (HTTP ${response.status()}, state ${state})`);
     }
     await mark(state === 'empty' ? 'feedEmptyVisible' : 'feedListVisible');
-    const play = page.getByRole('button', { name: '听录音', exact: true }).first();
+    const play = feed.getByRole('button', { name: /^播放真人录音/ }).first();
     if (expectAudio) await play.waitFor();
     if (await play.isVisible()) await mark('playControlVisible');
     if (expectAudio) {
@@ -84,17 +84,17 @@ const journeys = {
   },
   search: async (page, mark) => {
     await page.goto('/pages/search');
-    const input = page.locator('.entry-search__bar input');
+    const input = page.getByRole('searchbox', { name: '写法、意思或读音' });
     await input.waitFor();
     await mark('inputVisible');
     await input.fill(keyword);
     await mark('submitStart');
     const [response] = await Promise.all([
       firstPageResponse(page, '/entries/'),
-      page.getByRole('button', { name: '查词条' }).click(),
+      page.getByRole('button', { name: '搜索', exact: true }).click(),
     ]);
     if (!response.ok()) throw new Error(`Search API returned ${response.status()}`);
-    await page.getByText(/找到 \d+ 个独立词条|没有找到匹配词条/).first().waitFor();
+    await page.locator('[data-search-state="summary"], [data-search-state="empty"]').waitFor();
     await mark('resultsVisible');
     return { searchQuery: new URL(response.url()).searchParams.get('search') };
   },
@@ -112,8 +112,9 @@ const journeys = {
       if (uploadFile) {
         await description.fill('H5 performance sample');
         const dialect = process.env.PERF_UPLOAD_DIALECT || '莆田';
-        await page.getByRole('button', { name: '选择使用地区' }).click();
-        await page.locator('.dialect-selector__search input').fill(dialect);
+        await page.getByRole('button', { name: '选择方言点', exact: true }).click();
+        const selector = page.getByRole('dialog', { name: '选择方言点' });
+        await selector.getByRole('textbox').fill(dialect);
         await page.locator('.dialect-selector__result').filter({
           has: page.getByText(dialect, { exact: true }),
         }).getByRole('button', { name: /就选这里|已选/ }).click();
@@ -123,7 +124,7 @@ const journeys = {
         ]);
         await mark('fileSelected');
         await chooser.setFiles(uploadFile);
-        await page.getByText('播放录音', { exact: true }).waitFor();
+        await page.getByRole('button', { name: '试听录音', exact: true }).waitFor();
         await mark('audioPreviewReady');
         await page.getByRole('button', { name: '帮他人录，发声人已口头同意' }).click();
         await mark('uploadStart');

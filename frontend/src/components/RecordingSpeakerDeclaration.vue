@@ -50,6 +50,7 @@ export default {
 .speaker-declaration :deep(.base-button) {
   max-width: 100%;
   height: auto;
+  padding-block: 4px;
   min-height: var(--td-button-medium-height, 40px);
 }
 .speaker-declaration :deep(.t-button__content) {

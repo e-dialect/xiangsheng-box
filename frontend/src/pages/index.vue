@@ -504,4 +504,22 @@ export default {
 }
 /* #endif */
 .home-page__body--wide { padding-bottom: 0; }
+
+/* #ifdef H5 */
+/* 横屏分栏时，列表仍是窄栏。让操作按钮单独占行，避免说明被挤成竖排。 */
+@media screen and (max-height: 500px) and (orientation: landscape) {
+  .home-page__body--wide :deep(.recording-feed__state:not(.recording-feed__state--loading)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    gap: 6px;
+    margin: 0 12px;
+    padding: 10px 12px;
+  }
+
+  .home-page__body--wide :deep(.recording-feed__state[data-feed-state] .base-button) {
+    grid-area: auto;
+  }
+}
+/* #endif */
 </style>

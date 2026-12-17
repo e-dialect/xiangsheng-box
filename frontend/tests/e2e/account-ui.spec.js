@@ -17,8 +17,19 @@ async function tapAction(page, name) {
 
 async function openMine(page) {
   await page.goto('/');
-  await page.getByRole('button', { name: '我的' }).click();
+  await page.getByRole('button', { name: '我的账户', exact: true }).click();
   await expect(page.getByText('还没有登录')).toBeVisible();
+}
+
+async function openAppearance(page) {
+  await page.getByRole('button', { name: /^外观设置，/ }).click();
+  await expect(page).toHaveURL(/\/pages\/users\/settings\/appearance$/);
+}
+
+async function openThemeCenter(page) {
+  await openAppearance(page);
+  await page.getByRole('button', { name: /^打开主题中心，/ }).click();
+  await expect(page).toHaveURL(/\/pages\/users\/theme-center$/);
 }
 
 function waitForThemeCatalog(page) {
@@ -78,7 +89,7 @@ async function themeTokens(page) {
 test('mine page keeps contrast in light and dark themes', async ({ page }) => {
   await openMine(page);
   const initialCatalogReady = waitForThemeCatalog(page);
-  await tap(page.getByText('主题中心'));
+  await openThemeCenter(page);
   await initialCatalogReady;
   await expect(page.getByText('装扮目录加载中…')).toHaveCount(0);
   await expect(page.getByText('当前使用')).toBeVisible();
@@ -99,7 +110,7 @@ test('mine page keeps contrast in light and dark themes', async ({ page }) => {
     path: 'test-results/account-me-light.png',
   });
 
-  await tap(page.locator('.filters.appearance .chip', { hasText: '深色' }));
+  await tap(page.locator('.filters.appearance').getByText('黑夜', { exact: true }));
   await expect.poll(async () => (await themeTokens(page)).theme).toBe('dark');
   const darkCatalogReady = waitForThemeCatalog(page);
   await page.reload();
@@ -129,7 +140,7 @@ test('theme center keeps one live pack and placeholders', async ({ page }) => {
     }
   });
   await openMine(page);
-  await tap(page.getByText('主题中心'));
+  await openThemeCenter(page);
   await expect(page.locator('.tab.active', { hasText: '全局主题' })).toBeVisible();
   await expect(page.getByText('默认方言主题').first()).toBeVisible();
   await expect(page.getByText('已启用').first()).toBeVisible();
@@ -360,7 +371,7 @@ test('H5 mine account menu hides WeChat bind and keeps email', async ({ page }) 
   await page.goto('/pages/users/me');
 
   await expect(page.getByRole('heading', { name: '账户与安全' })).toBeVisible();
-  await expect(page.getByText('主题中心')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^外观设置，/ })).toBeVisible();
   await expect(page.getByText('邮箱')).toBeVisible();
   await expect(page.getByText('修改密码')).toBeVisible();
   await expect(page.getByText('绑定微信')).toHaveCount(0);
@@ -379,6 +390,8 @@ test('H5 mine account menu hides WeChat bind and keeps email', async ({ page }) 
   expect(buttonTokens.brand).toBe(buttonTokens.rootBrand);
   expect(buttonTokens.brand).not.toBe('#0052d9');
   expect(buttonTokens.brand).not.toBe('#366ef4');
+
+  await openThemeCenter(page);
 });
 
 test('password settings use design-system fields, visibility, and loading', async ({ page }) => {
@@ -386,15 +399,15 @@ test('password settings use design-system fields, visibility, and loading', asyn
   await page.goto('/pages/users/settings/password');
 
   await expect(page.getByText('修改密码').first()).toBeVisible();
-  await expect(page.getByText('原密码').first()).toBeVisible();
+  await expect(page.getByLabel('当前密码', { exact: true })).toBeVisible();
   await expect(page.getByText('新密码').first()).toBeVisible();
   await expect(page.getByText('确认密码')).toBeVisible();
   await expect(page.locator('form:not(.t-form)')).toHaveCount(0);
 
-  await tapAction(page, '保存');
-  await expect(page.locator('.base-field-error').first()).toHaveText('请输入原密码');
+  await tapAction(page, '保存新密码');
+  await expect(page.locator('.base-field-error').first()).toHaveText('请输入当前密码');
 
-  const oldInput = page.locator('input').first();
+  const oldInput = page.getByLabel('当前密码', { exact: true });
   await expect(oldInput).toHaveAttribute('type', 'password');
   await page.locator('.base-button', { hasText: '显示' }).first().click({ force: true });
   await expect(oldInput).toHaveAttribute('type', 'text');
@@ -414,7 +427,7 @@ test('password settings use design-system fields, visibility, and loading', asyn
   const passwordRequest = page.waitForRequest((request) => (
     request.method() === 'PUT' && request.url().endsWith('/users/7/password')
   ));
-  await tapAction(page, '保存');
+  await tapAction(page, '保存新密码');
   await passwordRequest;
   await expect(page).toHaveURL(/\/pages\/users\/settings\/information/);
   await expect.poll(() => page.evaluate(() => localStorage.getItem('token')))
@@ -437,7 +450,7 @@ test('information settings replace native pickers and open the avatar sheet', as
   await expect(page.getByText('编辑资料').first()).toBeVisible();
   await expect(page.getByText('公开档案')).toBeVisible();
   await expect(page.getByText('仅自己可见')).toBeVisible();
-  await expect(page.getByText('发音默认地点')).toBeVisible();
+  await expect(page.getByText('常用口音', { exact: true })).toBeVisible();
   await expect(page.getByText('四川话')).toBeVisible();
   await expect(page.getByText('西南官话.四川')).toHaveCount(0);
   await expect(page.locator('picker')).toHaveCount(0);

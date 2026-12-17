@@ -23,8 +23,10 @@ test('new user selects a primary dialect and reaches home', async ({ page }) => 
     await route.continue();
   });
   let savedDialect = null;
+  let submittedProfile;
   await page.route('**/users/7', async (route) => {
     if (route.request().method() === 'PUT') {
+      submittedProfile = route.request().postDataJSON().user;
       savedDialect = dialect;
       await route.fulfill({
         json: {
@@ -102,6 +104,7 @@ test('new user selects a primary dialect and reaches home', async ({ page }) => 
   await page.locator('.base-button').filter({ hasText: '完成设置' }).click();
 
   await expect(page).toHaveURL(/\/$/);
-  /* 新首页品牌小标 */
-  await expect(page.locator('.home-top-bar__brand')).toContainText('乡声集盒');
+  expect(submittedProfile).toMatchObject({ nickname: '采集者', primary_dialect_id: dialect.id });
+  await expect(page.getByRole('button', { name: '分享 · 乡声集盒', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: '推荐乡音', selected: true })).toBeVisible();
 });

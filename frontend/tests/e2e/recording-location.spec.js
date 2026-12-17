@@ -40,17 +40,23 @@ const PLACE = {
 
 test('recording detail shows public place independently and fetches precise coordinates only on demand', async ({ page }) => {
   await installVisualFixture(page, { persona: 'member' });
-  await page.route('**/recordings/11/', (route) => route.fulfill({
-    json: {
-      id: 11,
-      original_gloss: '测试乡音',
-      visibility: true,
-      recorder: { id: 7 },
-      usage_dialect: { id: 3, name: '莆田城里话' },
-      entry_links: [],
-      recorded_place: PLACE,
-    },
-  }));
+  const publicRequests = [];
+  await page.route(/\/recordings\/11\/(?:\?.*)?$/, (route) => {
+    const includePlace = new URL(route.request().url()).searchParams.get('include_place');
+    publicRequests.push(includePlace);
+    return route.fulfill({
+      json: {
+        id: 11,
+        original_gloss: '测试乡音',
+        visibility: true,
+        recorder: { id: 7 },
+        usage_dialect: { id: 3, name: '莆田城里话' },
+        entry_links: [],
+        has_recorded_place: true,
+        recorded_place: includePlace === 'true' ? PLACE : null,
+      },
+    });
+  });
   const methods = [];
   await page.route('**/recordings/11/private-location/', (route) => {
     methods.push(route.request().method());
@@ -58,7 +64,14 @@ test('recording detail shows public place independently and fetches precise coor
     return route.fulfill({ json: { latitude: -0.5, longitude: -0.25, crs: 'WGS84' } });
   });
   await openVisualRoute(page, '/pages/recordings/details?id=11', { persona: 'member' });
-  await expect(page.getByText(`录制地点 · ${PLACE.full_name}`)).toBeVisible();
+  const showPlace = page.getByRole('button', { name: '查看录音地点', exact: true });
+  const publicPlace = page.getByText(`录音地点 · ${PLACE.full_name}`, { exact: true });
+  await expect(showPlace).toBeVisible();
+  await expect(publicPlace).toHaveCount(0);
+  expect(publicRequests).toEqual([null]);
+  await showPlace.click();
+  await expect(publicPlace).toBeVisible();
+  expect(publicRequests).toEqual([null, 'true']);
   expect(methods).toEqual([]);
   await page.getByRole('button', { name: '查看精确位置' }).click();
   await expect(page.getByText('纬度 -0.5', { exact: false })).toBeVisible();
@@ -66,5 +79,7 @@ test('recording detail shows public place independently and fetches precise coor
   await page.locator('[data-type="confirm"]').filter({ hasText: '确认撤销' }).click();
   await expect(page.getByText('精确位置已撤销。')).toBeVisible();
   expect(methods).toEqual(['GET', 'DELETE']);
-  await expect(page.getByText(`录制地点 · ${PLACE.full_name}`)).toBeVisible();
+  await expect(publicPlace).toBeVisible();
+  await page.getByRole('button', { name: '隐藏录音地点', exact: true }).click();
+  await expect(publicPlace).toHaveCount(0);
 });

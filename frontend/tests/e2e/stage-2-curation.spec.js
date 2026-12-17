@@ -330,5 +330,5 @@ test('staff without any curator grant can submit a scope correction', async ({ p
 test('unknown application routes still open the not-found page under the configured mount', async ({ page }) => {
   await setup(page, 'light');
   await page.goto(`${process.env.E2E_H5_BASE || '/'}pages/not-a-real-curation-route`);
-  await expect(page.getByText('这条路没有找到页面', { exact: true })).toBeVisible();
+  await expect(page.getByText('找不到这个页面', { exact: true })).toBeVisible();
 });

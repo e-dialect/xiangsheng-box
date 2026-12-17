@@ -28,6 +28,12 @@ const VIEWPORTS = [
 
 async function openMemberAccount(page, theme = 'light') {
   await installVisualFixture(page, { persona: 'member', theme });
+  await page.route('**/lexicon/capabilities/**', (route) => route.fulfill({
+    json: { hasHeritage: true, hasCorrections: true },
+  }));
+  await page.route('**/heritage/mine/**', (route) => route.fulfill({
+    json: { recordings: 12, words: 5 },
+  }));
   await openVisualRoute(page, TARGET, { persona: 'member' });
   await expect(page.getByText('视觉巡检员')).toBeVisible();
 }
@@ -102,7 +108,7 @@ for (const destination of [
     key: 'Enter',
     url: /\/pages\/collections\/index\?mine=true$/,
     heading: '我的集盒',
-    action: '查看集盒：雨落故乡',
+    action: '雨落故乡，公开',
   },
   {
     label: '查看录音草稿',

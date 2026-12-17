@@ -34,8 +34,8 @@ for (const theme of ['light', 'dark']) {
       await page.setViewportSize(viewport);
       await installVisualFixture(page, { persona: 'member', theme });
       await openVisualRoute(page, '/pages/recordings/create?dialect_id=3', { persona: 'member' });
-      await page.getByRole('button', { name: '选择使用地区', exact: true }).click();
-      const dialog = page.getByRole('dialog', { name: '选择使用地区' });
+      await page.getByRole('button', { name: '选择方言点', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: '选择方言点' });
       await expect(dialog.getByText('默认与最近使用', { exact: true })).toBeVisible();
       await expect(dialog.getByRole('button', { name: '返回上一级', exact: true })).toBeVisible();
       await page.screenshot({ path: testInfo.outputPath(`dialect-${label}.png`) });
@@ -43,7 +43,7 @@ for (const theme of ['light', 'dark']) {
       await expect(dialog.locator('.dialect-selector__current-name')).toHaveText('闽语');
       await dialog.getByRole('button', { name: '就选这里', exact: true }).click();
       await expect(dialog).toHaveCount(0);
-      await page.getByRole('button', { name: '选择使用地区', exact: true }).click();
+      await page.getByRole('button', { name: '选择方言点', exact: true }).click();
       await expect(page.locator('.dialect-selector__current-name')).toHaveText('闽语');
       expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
     });
@@ -74,8 +74,9 @@ for (const theme of ['light', 'dark']) {
       await route.fulfill({ json: /\/recordings\/\d+\/$/.test(pathname) ? data : { count: 1, results: [data] } });
     });
     await openVisualRoute(page, '/');
-    await expect(page.locator('.recording-card').first()).toContainText('仅用于核查，不对外使用');
-    await page.getByRole('button', { name: '录音详情', exact: true }).first().click();
+    const card = page.locator('.recording-card').filter({ hasText: '害怕' });
+    await expect(card).toContainText('仅用于核查，不对外使用');
+    await card.getByRole('button', { name: '录音详情，查看录音详情', exact: true }).click();
     await expect(page.locator('.recording-context')).toContainText('仅用于核查，不对外使用');
     await expect(page.getByText('贡献者原始大意', { exact: true })).toBeVisible();
     await expect(page.locator('.recording-context')).toContainText('初稿·待核对');
@@ -92,7 +93,7 @@ for (const theme of ['light', 'dark']) {
     });
     await installVisualFixture(page, { persona: 'guest', theme });
     await openVisualRoute(page, '/');
-    await page.getByRole('button', { name: '听录音', exact: true }).first().click();
+    await page.getByRole('button', { name: '播放真人录音 落大雨 · 莆仙话', exact: true }).click();
     await expect.poll(() => page.evaluate(() => window.testAudioStarted)).toBe(true);
   });
 }

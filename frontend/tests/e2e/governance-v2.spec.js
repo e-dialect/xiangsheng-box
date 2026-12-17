@@ -105,7 +105,9 @@ test('authorized curator can record a scoped decision and view history', async (
   });
 
   await page.goto('/pages/users/contributions');
-  await expect(page.getByText('记录你留下了什么，不给人排权威高低')).toBeVisible();
-  await expect(page.getByText('2')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '贡献履历' })).toBeVisible();
+  const metrics = page.locator('.metric-strip');
+  await expect(metrics.locator('.metric-item').filter({ hasText: '录音' }).locator('.metric-number')).toHaveText('2');
+  await expect(metrics.locator('.metric-label')).toHaveText(['录音', '补证', '修订', '地区足迹']);
   await expect(page.getByText('积分')).toHaveCount(0);
 });

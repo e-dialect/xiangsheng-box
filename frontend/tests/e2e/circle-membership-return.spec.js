@@ -62,7 +62,7 @@ const secondCircle = { ...circle, id: 665, name: '莆仙分页保留圈' };
       await route.fulfill({ json: current });
     });
 
-    await openVisualRoute(page, '/pages/circles/index', { persona: 'member' });
+    await openVisualRoute(page, '/pages/circles/index?view=all', { persona: 'member' });
     const directory = page.locator('.page-shell:visible');
     const search = directory.getByRole('searchbox', { name: '搜索地区或方言' });
     await search.fill('莆仙');
@@ -76,7 +76,7 @@ const secondCircle = { ...circle, id: 665, name: '莆仙分页保留圈' };
     const requestsBeforeReturn = listQueries.length;
     const card = directory.getByRole('button', { name: `查看圈子：${circle.name}`, exact: true });
     const assertDirectory = async (joined) => {
-      await expect(page).toHaveURL(/\/pages\/circles\/index$/);
+      await expect(page).toHaveURL(/\/pages\/circles\/index\?view=all$/);
       await expect(search).toHaveValue('莆仙');
       await expect(directory.locator('.circle-card')).toHaveCount(2);
       await expect(card).toContainText(`${joined ? 4 : 3} 位成员`);

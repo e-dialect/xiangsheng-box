@@ -5,6 +5,9 @@ test('listening surfaces apply card and avatar dress and keep cached tabs', asyn
   await installVisualFixture(page, {
     persona: 'guest', theme: 'light', preserveStorage: true,
   });
+  await page.route('**/lexicon/capabilities/**', (route) => route.fulfill({
+    json: { hasHeritage: true },
+  }));
   await page.goto('/');
   await expect(page.locator('[data-feed-state="normal"]')).toBeVisible();
 
@@ -29,11 +32,13 @@ test('listening surfaces apply card and avatar dress and keep cached tabs', asyn
   );
 
   await card.evaluate((node) => { node.setAttribute('data-theme-cache-probe', 'kept'); });
-  await page.getByRole('tab', { name: '短语', exact: true }).click();
-  await expect(page.getByRole('tab', { name: '短语', selected: true })).toBeVisible();
-  await expect(page.locator('[data-feed-state="normal"]:visible')).toBeVisible();
-  await page.getByRole('tab', { name: '最新', exact: true }).click();
-  await expect(page.getByRole('tab', { name: '最新', selected: true })).toBeVisible();
+  await page.getByRole('tab', { name: '日常短语', exact: true }).click();
+  await expect(page.getByRole('tab', { name: '日常短语', selected: true })).toBeVisible();
+  const cached = page.locator('[data-theme-cache-probe="kept"]');
+  await expect(cached).toHaveCount(1);
+  await expect(cached).toBeHidden();
+  await page.getByRole('tab', { name: '推荐乡音', exact: true }).click();
+  await expect(page.getByRole('tab', { name: '推荐乡音', selected: true })).toBeVisible();
   const returnedCard = page.locator('.home-page__feed:visible .recording-card').first();
   await expect(returnedCard).toHaveAttribute('data-theme-cache-probe', 'kept');
 

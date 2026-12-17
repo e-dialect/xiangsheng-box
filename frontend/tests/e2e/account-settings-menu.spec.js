@@ -49,11 +49,15 @@ VIEWPORTS.forEach(({ width, height, theme }) => {
     const groups = settings.locator('.account-settings__group');
 
     await expect(groups.getByRole('heading')).toHaveText([
-      '个性化', '公开身份', '账户与安全', '当前会话',
+      '显示偏好', '公开身份', '账户与安全', '当前会话',
     ]);
     const firstGroup = await groups.nth(0).boundingBox();
     const secondGroup = await groups.nth(1).boundingBox();
-    if (width < 640) {
+    // 分栏后由账户面板的实际可用宽度决定能容纳多少组。
+    const fitsTwo = await settings.locator('.account-settings__groups').evaluate((node) => (
+      node.clientWidth >= 2 * 260 + parseFloat(getComputedStyle(node).columnGap)
+    ));
+    if (!fitsTwo) {
       expect(firstGroup.x).toBeCloseTo(secondGroup.x);
       expect(secondGroup.y).toBeGreaterThan(firstGroup.y);
     } else {

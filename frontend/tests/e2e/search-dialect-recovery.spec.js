@@ -3,7 +3,7 @@ import { installVisualFixture } from './helpers/visualReviewFixture';
 
 ['light', 'dark'].forEach((theme) => {
   ['error', 'empty'].forEach((state) => {
-    test(`search keeps its results while region catalog recovers from ${state} in ${theme}`, async ({ page }) => {
+    test(`search keeps its results while region catalog recovers from ${state} in ${theme}`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await installVisualFixture(page, { theme });
       const pageErrors = [];
@@ -54,7 +54,7 @@ import { installVisualFixture } from './helpers/visualReviewFixture';
       const bounds = await errorState.boundingBox();
       expect(bounds.x).toBeGreaterThanOrEqual(0);
       expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
-      await page.screenshot({ path: `/tmp/xsb-search-regions-${state}-${theme}.png`, fullPage: true });
+      await page.screenshot({ path: testInfo.outputPath(`regions-${state}-${theme}.png`), fullPage: true });
       await page.getByRole('button', { name: '重新加载地区', exact: true }).click();
       await expect(errorState).toHaveCount(0);
       await expect(page.locator('.entry-search__bar input')).toHaveValue('尚未提交的词');
@@ -64,9 +64,10 @@ import { installVisualFixture } from './helpers/visualReviewFixture';
       expect(catalogs).toBe(2);
 
       await page.getByText('地区范围', { exact: true }).click();
-      await expect(page.getByRole('dialog')).toBeVisible();
-      await page.getByRole('button', { name: '莆仙方言，选择这里', exact: true }).click();
-      await expect(page.getByRole('dialog')).toHaveCount(0);
+      const picker = page.getByRole('dialog', { name: '选择地区范围' });
+      await expect(picker).toBeVisible();
+      await picker.getByRole('button', { name: '莆仙话，选择这里', exact: true }).click();
+      await expect(picker).toHaveCount(0);
       await expect(page.getByText('仅这个范围', { exact: true })).toBeVisible();
       expect(pageErrors).toEqual([]);
     });

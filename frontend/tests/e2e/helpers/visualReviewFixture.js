@@ -1,4 +1,26 @@
-const TINY_WAV = 'data:audio/wav;base64,UklGRmQGAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YUAGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+// Match the published duration without bundling recordings or using external media.
+const FIXTURE_AUDIO = '/test-audio/fixture.wav';
+const FIXTURE_DURATION_MS = 3200;
+
+function fixtureWav() {
+  const sampleRate = 8000;
+  const audioBytes = 2 * sampleRate * (FIXTURE_DURATION_MS / 1000);
+  const wav = Buffer.alloc(44 + audioBytes);
+  wav.write('RIFF');
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(sampleRate, 24);
+  wav.writeUInt32LE(sampleRate * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(audioBytes, 40);
+  return wav;
+}
+
 const FIXTURE_AVATAR = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2296%22 height=%2296%22 viewBox=%220 0 96 96%22%3E%3Crect width=%2296%22 height=%2296%22 rx=%2248%22 fill=%22%23e8f3ed%22/%3E%3Ccircle cx=%2248%22 cy=%2237%22 r=%2217%22 fill=%22%23216a4d%22/%3E%3Cpath d=%22M19 86c3-19 14-30 29-30s26 11 29 30%22 fill=%22%23216a4d%22/%3E%3Cpath d=%22M34 38c6-4 11-9 14-16 5 7 10 12 16 15%22 fill=%22none%22 stroke=%22%23a8dfc2%22 stroke-width=%225%22 stroke-linecap=%22round%22/%3E%3C/svg%3E';
 
 const DIALECTS = [
@@ -69,13 +91,15 @@ const ENTRY = {
 
 const RECORDING = {
   id: 11,
-  audio_url: TINY_WAV,
-  duration_ms: 3200,
+  audio_url: FIXTURE_AUDIO,
+  duration_ms: FIXTURE_DURATION_MS,
   original_gloss: '表示雨突然下得很大',
   original_writing: '落大雨',
   original_pronunciation: 'lo dua ho',
   recording_type: 'word',
   rights_statement: '已获授权公开展示',
+  status: 'published',
+  visibility: true,
   usage_dialect: DIALECTS[1],
   recorder: {
     id: 12,
@@ -202,6 +226,7 @@ function profileFixture(response, avatarState) {
 function successPayload(pathname, method, {
   avatarState = 'image',
   empty = false,
+  searchParams,
 } = {}) {
   if (pathname === '/site-settings/capabilities') {
     return { version: 1, capabilities: enabledCapabilities, updated_at: '2026-09-05T00:00:00Z' };
@@ -229,11 +254,11 @@ function successPayload(pathname, method, {
       dialect: DIALECTS[1],
       packs: {
         pinyin: {
-          title: '莆仙话拼音 · 莆田城里入门',
-          accent: '莆田城里口音',
+          title: '示例拼音指南',
+          accent: '合成口音',
           version: 'visual-fixture-1',
           source: '视觉验收资料',
-          content: { sections: [{ title: '声母', rows: [{ form: 'b', ipa: 'p', example: '布 bou4' }] }] },
+          content: { sections: [{ title: '声母', rows: [{ form: 'b', ipa: 'p', example: '样本甲 ba1' }] }] },
         },
       },
     };
@@ -241,6 +266,10 @@ function successPayload(pathname, method, {
   if (pathname === '/dialects/resolve/') return DIALECTS[1];
   if (pathname === '/dialects/') return paged(empty ? [] : DIALECTS);
   if (pathname === '/entries/suggestions/' || pathname === '/entries/popular/') return [ENTRY];
+  if (pathname === '/recordings/playable/') {
+    const ids = searchParams?.get('ids')?.split(',') || [];
+    return { ids: ids.includes(String(RECORDING.id)) ? [RECORDING.id] : [] };
+  }
   if (pathname === '/recordings/daily/' || pathname === '/recordings/random/') return { ...RECORDING, visibility: true };
   if (pathname === '/recording-comments/' || pathname === '/entry-comments/') return paged([]);
   if (pathname === '/collections/') return paged([{ id: 1, title: '雨落故乡', description: '听见雨声里的乡音', is_public: true }]);
@@ -387,10 +416,13 @@ export async function installVisualFixture(page, {
     preserve: preserveStorage,
   });
 
+  await page.route(`**${FIXTURE_AUDIO}`, (route) => route.fulfill({
+    contentType: 'audio/wav', body: fixtureWav(),
+  }));
   await page.route(`${apiOrigin}/**`, async (route) => {
     const request = route.request();
     if (!['xhr', 'fetch'].includes(request.resourceType())) { await route.continue(); return; }
-    const { pathname } = new URL(request.url());
+    const { pathname, searchParams } = new URL(request.url());
     if (passthroughPaths.includes(pathname)) { await route.continue(); return; }
     const isFocus = focused(pathname, focus);
     if (isFocus && state === 'loading') {
@@ -408,6 +440,7 @@ export async function installVisualFixture(page, {
       json: successPayload(pathname, request.method(), {
         avatarState,
         empty: isFocus && state === 'empty',
+        searchParams,
       }),
     });
   });
