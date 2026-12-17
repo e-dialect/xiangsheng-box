@@ -80,6 +80,25 @@ describe('BaseButton', () => {
     });
   });
 
+  it('keeps text actions distinct from styled outlines and icon toolbars', async () => {
+    const label = '展开原文与例句';
+    const button = mount(BaseButton, {
+      props: { variant: 'text', size: 'small', shape: 'rectangle', text: label },
+    });
+    button.vm.handleThemeChange({ ghostLook: 'filled', effect: 'glow' });
+    await button.vm.$nextTick();
+    const control = button.getComponent({ name: 'TDesignStub' });
+    expect(control.props()).toMatchObject({ theme: 'primary', variant: 'text', shape: 'rectangle' });
+    expect(button.vm.resolvedAriaLabel).toBe(label);
+    expect(button.vm.activeLook).toBe('');
+    expect(button.vm.effectClass).toBe('');
+    control.vm.$emit('click');
+    expect(button.emitted('click')).toHaveLength(1);
+    await button.setProps({ variant: 'ghost', toolbar: true, icon: 'book-open', text: '' });
+    expect(control.props()).toMatchObject({ variant: 'text', shape: 'circle', icon: 'book-open' });
+    button.unmount();
+  });
+
   it('keeps ghost active feedback on readable semantic colors', () => {
     const source = readFileSync(
       resolve(process.cwd(), 'src/components/BaseButton.vue'),

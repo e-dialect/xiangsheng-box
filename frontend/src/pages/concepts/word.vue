@@ -42,7 +42,7 @@
               v-if="showSynthesizer && speechAvailable"
               size="small"
               variant="ghost"
-              shape="circle"
+              toolbar
               icon="voice-synthetic"
               aria-label="合成试读"
               title="合成试读"
@@ -67,7 +67,7 @@
           v-if="more"
           class="word-reading-more"
           size="small"
-          variant="ghost"
+          variant="text"
           :loading="busy"
           :text="failed ? '重试加载' : '加载更多读音'"
           @click="load(more)"
@@ -167,7 +167,7 @@
                     <BaseButton
                       v-if="sense.supplementary"
                       class="word-passage"
-                      variant="ghost"
+                      variant="text"
                       size="small"
                       shape="rectangle"
                       :text="shownPassages.includes(sense.key) ? '收起原文' : '展开原文与例句'"
@@ -242,7 +242,7 @@
           <BaseButton
             v-for="item in links"
             :key="item.id"
-            variant="ghost"
+            variant="text"
             shape="rectangle"
             size="small"
             :text="item.title"
@@ -252,7 +252,7 @@
             v-if="otherUses"
             size="small"
             shape="rectangle"
-            variant="ghost"
+            variant="text"
             text="查看全部释义 ›"
             @click="showAll"
           />
@@ -267,7 +267,7 @@
           size="small"
           variant="ghost"
           icon="book-open"
-          shape="circle"
+          toolbar
           title="来源记录"
           :aria-label="active.originals.length > 1 && showOriginals ? '收起来源记录' : '查看来源记录'"
           :aria-expanded="active.originals.length > 1 ? String(showOriginals) : undefined"
@@ -276,7 +276,7 @@
         <BaseButton
           v-if="canCompareAccents"
           size="small"
-          variant="ghost"
+          variant="text"
           icon="swap"
           text="口音对比"
           @click="openAccents"
@@ -286,7 +286,7 @@
           size="small"
           variant="ghost"
           icon="image"
-          shape="circle"
+          toolbar
           aria-label="看词卡"
           title="看词卡"
           @click="previewCard"
@@ -299,7 +299,7 @@
             v-for="(record, index) in active.originals"
             :key="record.key"
             size="small"
-            variant="ghost"
+            variant="text"
             :text="record.title || (activePlace + '记录 ' + (index + 1))"
             @click="openOriginal(record)"
           />
@@ -825,21 +825,6 @@ export default {
 }
 .word-meaning :deep(.sense-examples__item) {
   border-color: var(--accent-color);
-}
-.word-page :deep(.base-button--ghost) {
-  --td-button-border-width: 0px;
-  --td-button-primary-outline-border-color: transparent;
-  --td-button-primary-outline-active-border-color: transparent;
-  --td-button-border-radius: var(--radius-sm);
-  margin: 0;
-  min-height: 36px;
-  height: auto;
-  padding: 4px;
-  line-height: 1.55;
-  color: var(--accent-color);
-  background: transparent;
-  white-space: normal;
-  font-size: 14px;
 }
 .word-records {
   display: flex;

@@ -17,6 +17,8 @@
 
 先看[项目组件规范](../../frontend/AGENTS.md)和[样式参考](../../frontend/DESIGN.md)。页面壳提供导航、反馈和分享。录音、查词、设置及各类文章复用公共控件。按钮有明确的辅助名称，鼠标和键盘也能完成任务。首屏先回答当前页面的问题，详细证据在对应记录里查阅。
 
+[词条页](../../frontend/src/pages/concepts/word.vue)的展开原文、相关概念和口音对比使用 [BaseButton](../../frontend/src/components/BaseButton.vue) 的 `variant="text"`，只有图标的操作使用 `toolbar` 并提供辅助名称。字号、间距和最小高度从[主题变量](../../frontend/src/styles/tokens.scss)读取。页面只负责安排位置，避免用深层选择器改变子组件的按钮。见[词条页样式审查](https://github.com/e-dialect/xiangsheng-box/pull/786#discussion_r4962401303)。
+
 按[主题说明](themes/README.md)保持浅色、深色和跟随系统的一致性。外观不会改变资料归属、审核资格和导航含义。新增或替换控件时，在 PR 中关联页面和问题，记录已测平台、尺寸及仍需真机确认的操作。
 
 ## 验证

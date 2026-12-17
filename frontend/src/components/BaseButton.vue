@@ -47,7 +47,7 @@ export default {
     variant: {
       type: String,
       default: 'primary',
-      validator: (value) => ['primary', 'ghost', 'danger', 'danger-ghost', 'light'].includes(value),
+      validator: (value) => ['primary', 'ghost', 'text', 'danger', 'danger-ghost', 'light'].includes(value),
     },
     size: {
       type: String,
@@ -105,7 +105,7 @@ export default {
       return this.variant.startsWith('danger') ? 'danger' : 'primary';
     },
     tdVariant() {
-      if (this.toolbar) return 'text';
+      if (this.toolbar || this.variant === 'text') return 'text';
       if (this.variant === 'danger-ghost') return 'outline';
       if (this.isGhost) return FILL_GHOST_LOOKS.has(this.ghostLook) ? 'base' : 'outline';
       if (this.isPrimary && OUTLINE_PRIMARY_LOOKS.has(this.primaryLook)) return 'outline';
@@ -198,6 +198,19 @@ export default {
 .base-button {
   pointer-events: auto;
   --td-button-border-radius: var(--dress-button-border-radius, var(--radius-pill));
+}
+
+.base-button.base-button--text {
+  --td-button-primary-text-color: var(--accent-color);
+  --td-button-primary-text-active-bg-color: var(--accent-subtle-color);
+  --td-button-border-radius: var(--radius-sm);
+  min-height: var(--button-text-min-height);
+  height: auto;
+  max-width: 100%;
+  margin: 0;
+  padding: var(--space-1);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .base-button--ghost {
@@ -409,11 +422,16 @@ export default {
   box-shadow: none;
   cursor: pointer;
 }
+.base-button--text:focus-visible,
 .base-button--toolbar:focus-visible {
   outline: 2px solid var(--accent-color);
   outline-offset: 1px;
 }
 @media (hover: hover) {
+  .base-button.base-button--text[aria-disabled="false"]:hover {
+    color: var(--text-color);
+    background: var(--accent-subtle-color);
+  }
   .base-button.base-button--toolbar:hover {
     color: var(--accent-color);
     background: var(--accent-subtle-color);
