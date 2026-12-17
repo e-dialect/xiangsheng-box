@@ -10,7 +10,9 @@ class PublicProfileRecordingTests(TestCase):
     def setUpTestData(cls):
         cls.author = User.objects.create_user(username="profile-author")
         cls.other = User.objects.create_user(username="profile-other")
-        cls.staff = User.objects.create_user(username="profile-staff", is_staff=True)
+        cls.staff = User.objects.create_user(
+            username="profile-staff", is_staff=True, is_superuser=True
+        )
         dialect = Dialect.objects.create(name="示例方言", code="profile-test")
         cls.older = Recording.objects.create(
             audio_url="https://example.test/older.mp3",

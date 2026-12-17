@@ -3,8 +3,9 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 
+from django.conf import settings
+from heritage.importer import SnapshotImporter
 from guantou.legacy_import import (
-    HinghwaImporter,
     export_demo_fixture,
     import_demo_fixture,
     open_legacy_database,
@@ -15,6 +16,21 @@ class Command(BaseCommand):
     help = "只读分析/导入兴化语记旧库 SQLite，或导入/导出脱敏逻辑键 demo fixture"
 
     def add_arguments(self, parser):
+        parser.add_argument(
+            "--legacy-app-id", default="", help="仅核对为同一小程序后绑定微信"
+        )
+        parser.add_argument(
+            "--hold-audio",
+            action="append",
+            type=int,
+            default=[],
+            help="隔离有争议的旧录音编号，可重复指定",
+        )
+        parser.add_argument(
+            "--confirmed-freeze",
+            action="store_true",
+            help="仅在旧站停止写入后对生产库使用",
+        )
         source_group = parser.add_mutually_exclusive_group(required=True)
         source_group.add_argument("--source", help="旧 SQLite 文件路径（始终只读）")
         source_group.add_argument("--fixture", help="脱敏逻辑键 JSON fixture 路径")
@@ -46,13 +62,29 @@ class Command(BaseCommand):
         ):
             raise CommandError("--export-demo 只可配合 --source --apply --all")
 
+        outputs = [
+            Path(options[k]).expanduser().resolve()
+            for k in ("report", "export_demo")
+            if options[k]
+        ]
+        if len(set(outputs)) != len(outputs) or any(path.exists() for path in outputs):
+            raise CommandError("报告和演示文件须使用互不相同的新路径，不能覆盖已有文件")
+        if options["source"] and settings.ENVIRONMENT == "production":
+            if not (
+                options["apply"] and options["all"] and options["confirmed_freeze"]
+            ):
+                raise CommandError(
+                    "生产库只允许停写后的全量正式切换，请在独立副本上演练"
+                )
         try:
             if options["source"]:
                 with open_legacy_database(options["source"]) as connection:
-                    report = HinghwaImporter(
+                    report = SnapshotImporter(
                         connection,
                         apply=options["apply"],
                         limit=options["limit"],
+                        legacy_app_id=options["legacy_app_id"],
+                        hold_audio=options["hold_audio"],
                     ).run()
             else:
                 fixture_path = Path(options["fixture"]).expanduser().resolve()
@@ -64,15 +96,17 @@ class Command(BaseCommand):
         if options["export_demo"]:
             demo_path = Path(options["export_demo"]).expanduser().resolve()
             demo_path.parent.mkdir(parents=True, exist_ok=True)
-            demo_path.write_text(
-                json.dumps(export_demo_fixture(), ensure_ascii=False, indent=2) + "\n",
-                encoding="utf-8",
-            )
+            with demo_path.open("x", encoding="utf-8") as stream:
+                stream.write(
+                    json.dumps(export_demo_fixture(), ensure_ascii=False, indent=2)
+                    + "\n"
+                )
             report["demo_fixture"] = str(demo_path)
 
         serialized = json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True)
         if options["report"]:
             report_path = Path(options["report"]).expanduser().resolve()
             report_path.parent.mkdir(parents=True, exist_ok=True)
-            report_path.write_text(serialized + "\n", encoding="utf-8")
+            with report_path.open("x", encoding="utf-8") as stream:
+                stream.write(serialized + "\n")
         self.stdout.write(serialized)

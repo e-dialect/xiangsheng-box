@@ -2,7 +2,8 @@
 import os
 import shutil
 import tempfile
-from io import StringIO
+from io import BytesIO, StringIO
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth.models import User
@@ -11,6 +12,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import Client, SimpleTestCase, TestCase, override_settings
+from PIL import Image
 from files.storage import upload_file
 
 from files.audio_processing import (
@@ -45,7 +47,9 @@ class FileApiTests(TestCase):
 
     @patch("files.views.upload_file")
     def test_upload_requires_auth_and_returns_url(self, upload_file):
-        upload_file.return_value = "https://cos.test.edialect.top/files/image/1/x.png"
+        upload_file.return_value = (
+            "https://cos.test.example.invalid/files/image/1/x.png"
+        )
         file = SimpleUploadedFile("cover.png", b"image", content_type="image/png")
         response = self.client.post("/files", {"file": file})
         self.assertEqual(response.status_code, 401)
@@ -59,7 +63,9 @@ class FileApiTests(TestCase):
 
     @patch("files.views.upload_file")
     def test_upload_rejects_legacy_token_header(self, upload_file):
-        upload_file.return_value = "https://cos.test.edialect.top/files/image/1/x.png"
+        upload_file.return_value = (
+            "https://cos.test.example.invalid/files/image/1/x.png"
+        )
         file = SimpleUploadedFile("cover.png", b"image", content_type="image/png")
 
         response = self.client.post(
@@ -375,7 +381,66 @@ class LocalFileStorageTests(TestCase):
         self.assertEqual(served["Content-Type"], "image/png")
         self.assertNotIn("Content-Disposition", served)
 
+    def test_public_file_route_does_not_expose_files_via_storage_aliases(self):
+        with tempfile.TemporaryDirectory() as workspace:
+            private = Path(workspace) / "fixture.sqlite3"
+            private.write_bytes(b"synthetic database fixture")
+            directory = Path(self.media_root) / "image" / str(self.user.pk)
+            directory.mkdir(parents=True)
+            (directory / "2026_12_15_fixture.png").symlink_to(private)
+            path = f"/files/image/{self.user.pk}/2026/12/15/fixture.png"
+            self.assertEqual(self.client.get(path).status_code, 404)
+            self.assertEqual(self.client.head(path).status_code, 404)
 
+    def test_public_legacy_audio_layout_still_serves_a_regular_media_file(self):
+        directory = Path(self.media_root) / "audio" / "public"
+        directory.mkdir(parents=True)
+        (directory / "2026_12_15_fixture.mp3").write_bytes(b"audio fixture")
+        path = "/files/audio/public/2026/12/15/fixture.mp3"
+        self.assertEqual(self.client.get(path).content, b"audio fixture")
+        self.assertEqual(self.client.head(path)["Content-Length"], "13")
+
+    @patch("files.storage.requests.get")
+    def test_legacy_avatar_download_does_not_turn_a_document_into_a_public_file(
+        self, fetch
+    ):
+        from files.storage import download_file
+
+        fetch.return_value.__enter__.return_value.iter_content.return_value = [
+            b"<html>fixture document</html>"
+        ]
+        self.assertIsNone(
+            download_file(
+                "https://fixture.invalid/document",
+                "download",
+                str(self.user.pk),
+                "2026_12_15_avatar.png",
+            )
+        )
+        self.assertEqual(list(Path(self.media_root).iterdir()), [])
+
+    @patch("files.storage.requests.get")
+    def test_legacy_avatar_download_retains_valid_images(self, fetch):
+        from files.storage import download_file
+
+        image = BytesIO()
+        Image.new("RGB", (10, 10), "blue").save(image, format="JPEG")
+        fetch.return_value.__enter__.return_value.iter_content.return_value = [
+            image.getvalue()
+        ]
+        url = download_file(
+            "https://fixture.invalid/image",
+            "download",
+            str(self.user.pk),
+            "2026_12_15_avatar.png",
+        )
+        self.assertTrue(url.endswith("/avatar.jpeg"))
+        response = self.client.get(url.removeprefix("http://localhost:8000"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "image/jpeg")
+
+
+@override_settings(COS_PUBLIC_HOST="cos.example.invalid")
 class CosNamespaceTests(SimpleTestCase):
     @override_settings(
         COS_KEY_PREFIX="xiangsheng-box",
@@ -398,7 +463,7 @@ class CosNamespaceTests(SimpleTestCase):
         )
         self.assertEqual(
             url,
-            "https://cos.edialect.top/xiangsheng-box/files/image/17/2026/"
+            "https://cos.example.invalid/xiangsheng-box/files/image/17/2026/"
             "10/14/photo.png",
         )
 
@@ -443,7 +508,7 @@ class CosNamespaceTests(SimpleTestCase):
             Key="files/image/17/2026/10/14/photo.png",
         )
         self.assertEqual(
-            url, "https://cos.edialect.top/files/image/17/2026/10/14/photo.png"
+            url, "https://cos.example.invalid/files/image/17/2026/10/14/photo.png"
         )
 
     @override_settings(
@@ -490,6 +555,7 @@ class CosNamespaceTests(SimpleTestCase):
         cos_client.assert_not_called()
 
 
+@override_settings(COS_PUBLIC_HOST="cos.example.invalid")
 class NamespacedDeleteApiTests(TestCase):
     def setUp(self):
         self.media_root = tempfile.mkdtemp()
@@ -530,7 +596,7 @@ class NamespacedDeleteApiTests(TestCase):
     @patch("files.views.delete_file")
     def test_delete_accepts_exact_app_cos_namespace(self, delete_file):
         response = self._delete(
-            f"https://cos.edialect.top/xiangsheng-box/files/image/{self.user.id}/"
+            f"https://cos.example.invalid/xiangsheng-box/files/image/{self.user.id}/"
             "2026/10/14/photo.png"
         )
 
@@ -555,7 +621,7 @@ class NamespacedDeleteApiTests(TestCase):
     @patch("files.views.delete_file")
     def test_delete_rejects_foreign_cos_prefix(self, delete_file):
         response = self._delete(
-            f"https://cos.edialect.top/other-app/files/image/{self.user.id}/"
+            f"https://cos.example.invalid/other-app/files/image/{self.user.id}/"
             "2026/10/14/photo.png"
         )
 
@@ -568,7 +634,7 @@ class NamespacedDeleteApiTests(TestCase):
         self, delete_file
     ):
         response = self._delete(
-            f"https://cos.edialect.top/files/image/{self.user.id}/"
+            f"https://cos.example.invalid/files/image/{self.user.id}/"
             "2026/10/14/photo.png"
         )
 
@@ -589,7 +655,7 @@ class NamespacedDeleteApiTests(TestCase):
     @patch("files.views.delete_file")
     def test_delete_rejects_path_traversal(self, delete_file):
         response = self._delete(
-            f"https://cos.edialect.top/xiangsheng-box/files/image/{self.user.id}/"
+            f"https://cos.example.invalid/xiangsheng-box/files/image/{self.user.id}/"
             "2026/10/../14/photo.png"
         )
 

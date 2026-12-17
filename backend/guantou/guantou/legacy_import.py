@@ -18,9 +18,9 @@ from django.utils.dateparse import parse_date, parse_datetime
 from user.models import UserInfo
 from user.verification import normalize_email, normalize_phone
 
+from .dialect_codes import resolve_dialect
 from .models import (
     Can,
-    Dialect,
     Entry,
     EntrySense,
     EntryWriting,
@@ -123,7 +123,9 @@ def open_legacy_database(path):
     source = Path(path).expanduser().resolve()
     if not source.is_file():
         raise ValueError(f"源数据库不存在: {source}")
-    connection = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
+    connection = sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)
+    connection.execute("PRAGMA query_only=1")
+    connection.execute("BEGIN")
     connection.row_factory = sqlite3.Row
     try:
         yield connection
@@ -312,7 +314,29 @@ def normalize_legacy_location(county, town, *, for_user=False):
     county = str(county or "").strip()
     town = str(town or "").strip()
     legacy = {"county": county, "town": town}
-    if county in XIANYOU_COUNTIES:
+    if for_user and county and town:
+        from .hinghwa_accents import saved_accent_code
+
+        code = saved_accent_code(county, town)
+        if code:
+            return {"qualified_code": code, "legacy": legacy, "reason": "mapped"}
+    mountain = county in {"山里", "山里片"}
+    local_name = town.removesuffix("镇").removesuffix("乡")
+    if (mountain or county in XIANYOU_COUNTIES) and local_name in {"游洋", "仙游游洋"}:
+        branch, town = "闽.莆仙.山里", "游洋"
+    elif (mountain or county in PUTIAN_COUNTIES) and local_name in {
+        "新县",
+        "莆田新县",
+        "涵江新县",
+    }:
+        branch, town = "闽.莆仙.山里", "新县"
+    elif mountain:
+        return {
+            "qualified_code": "闽.莆仙.山里",
+            "legacy": legacy,
+            "reason": "branch_fallback",
+        }
+    elif county in XIANYOU_COUNTIES:
         branch = "闽.莆仙.仙游"
         street = "城关"
     elif county in PUTIAN_COUNTIES:
@@ -342,17 +366,6 @@ def normalize_legacy_location(county, town, *, for_user=False):
         "legacy": legacy,
         "reason": "mapped",
     }
-
-
-def resolve_dialect(qualified_code):
-    if not qualified_code:
-        return None
-    parent = None
-    for code in qualified_code.split("."):
-        parent = Dialect.objects.filter(parent=parent, code=code).first()
-        if parent is None:
-            return None
-    return parent
 
 
 def resolve_legacy_recording_location(location):
@@ -1244,6 +1257,15 @@ class HinghwaImporter:
         if broad_dialect is None or city_dialect is None:
             raise RuntimeError("缺少方言节点: 闽.莆仙 或 闽.莆仙.莆田.城里")
 
+        from .reading_scheme import jmch_fields
+
+        known_publisher = (
+            self.connection.execute(
+                "SELECT 1 FROM auth_user WHERE id=2 AND username=?", ("兴化语记",)
+            ).fetchone()
+            is not None
+        )
+
         for row in rows:
             ledger = self._ledger(
                 "word_word",
@@ -1339,7 +1361,16 @@ class HinghwaImporter:
                         entry=entry,
                         dialect=city_dialect,
                         ipa=standard_ipa,
-                        surface_romanization=standard_romanization,
+                        **(
+                            jmch_fields(standard_ipa, standard_romanization)
+                            if known_publisher and row["contributor_id"] == 2
+                            else {
+                                "base_romanization": standard_romanization,
+                                "ipa_context": (
+                                    "connected" if standard_ipa else "original"
+                                ),
+                            }
+                        ),
                         reading_type=PronunciationVariant.ReadingType.GENERAL,
                         usage_note=annotation,
                         status=PronunciationVariant.Status.DRAFT,
@@ -1414,6 +1445,12 @@ class HinghwaImporter:
                 standard_variant is not None
             )
             self.report["created"]["v2_evidence_records"] += 1
+
+    def recording_allowed(self, row, word_row):
+        return bool(row["visibility"] and word_row["visibility"])
+
+    def recording_variant_allowed(self, row, word_row):
+        return bool(row["visibility"])
 
     def import_recordings_v2(self):
         """Create exactly one Recording per legacy pronunciation row."""
@@ -1508,10 +1545,10 @@ class HinghwaImporter:
                     original_gloss=str(word_row["definition"] or ""),
                     status=(
                         Recording.Status.PUBLISHED
-                        if row["visibility"]
+                        if self.recording_allowed(row, word_row)
                         else Recording.Status.DRAFT
                     ),
-                    visibility=bool(row["visibility"]),
+                    visibility=self.recording_allowed(row, word_row),
                     metadata={
                         "legacy": {
                             "system": SOURCE_SYSTEM,
@@ -1525,22 +1562,24 @@ class HinghwaImporter:
                 )
                 variant = None
                 variant_created = False
-                if ipa or romanization:
-                    variant = PronunciationVariant.objects.filter(
+                if self.recording_variant_allowed(row, word_row) and (
+                    ipa or romanization
+                ):
+                    # The old recording form stored syllable-by-syllable pinyin
+                    # alongside the actual IPA. It never supplied surface pinyin.
+                    forms = dict(
                         entry=entry,
                         dialect=dialect,
                         ipa=ipa,
-                        base_romanization="",
-                        surface_romanization=romanization,
+                        ipa_context="connected" if ipa else "original",
+                        base_romanization=romanization,
+                        surface_romanization="",
                         reading_type=PronunciationVariant.ReadingType.GENERAL,
-                    ).first()
+                    )
+                    variant = PronunciationVariant.objects.filter(**forms).first()
                     if variant is None:
                         variant = PronunciationVariant.objects.create(
-                            entry=entry,
-                            dialect=dialect,
-                            ipa=ipa,
-                            surface_romanization=romanization,
-                            reading_type=PronunciationVariant.ReadingType.GENERAL,
+                            **forms,
                             status=(
                                 PronunciationVariant.Status.REVIEWED
                                 if verifier
@@ -1568,7 +1607,7 @@ class HinghwaImporter:
                     original_writing=str(word_row["word"] or ""),
                     original_gloss=str(word_row["definition"] or ""),
                     original_pronunciation=(original_romanization or original_ipa),
-                    citation=str(row["source"] or "")[:500],
+                    citation=f"{SOURCE_SYSTEM}:word_pronunciation:{row['id']}",
                     source_metadata={
                         "system": SOURCE_SYSTEM,
                         "table": "word_pronunciation",
@@ -2041,7 +2080,7 @@ def _import_demo_fixture_v1_retired(payload, *, apply=False):
                 ipa = str(pronunciation_data.get("ipa") or "")
                 romanization = str(pronunciation_data.get("surface_romanization") or "")
                 variant = None
-                if ipa or romanization:
+                if can_data.get("visibility", True) and (ipa or romanization):
                     variant = PronunciationVariant.objects.create(
                         entry=v2_entry,
                         dialect=dialect,
