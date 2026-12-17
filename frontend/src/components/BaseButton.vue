@@ -197,6 +197,9 @@ export default {
 <style scoped>
 .base-button {
   pointer-events: auto;
+  /* Swap the text and its surface together. Interpolating the two colors
+     independently can leave a light label on a light fill mid-switch. */
+  transition-property: transform, box-shadow;
   --td-button-border-radius: var(--dress-button-border-radius, var(--radius-pill));
 }
 
@@ -390,6 +393,8 @@ export default {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .base-button { transition: none; }
+
   .base-button--effect-pulse {
     animation: none;
   }
