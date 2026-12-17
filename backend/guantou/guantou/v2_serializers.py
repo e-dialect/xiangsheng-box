@@ -1,9 +1,17 @@
 from django.db import transaction
+from django.core.exceptions import ValidationError
 from rest_framework import serializers
 
 from files.recording_media import submission_asset
 
+from .recording_locations import (
+    ObservationInput,
+    PlaceSerializer,
+    resolve_local_observation,
+    store_observation,
+)
 from .models import (
+    AdministrativePlace,
     Concept,
     CurationAction,
     CuratorApplication,
@@ -24,9 +32,16 @@ from .models import (
     WritingForm,
 )
 from .v2_scope import has_scope_decisions
+from .reading_scheme import display_plan_note, has_shared_contour
+from .pronunciation_register import (
+    REGISTER_KEY,
+    reading_register_annotations,
+    store_reading_register,
+)
 from .shared_serializers import DialectRefSerializer, UserLiteSerializer
 from .v2_permissions import (
-    active_curator_grants,
+    is_lexical_curator,
+    is_regional_curator,
     can_curate_entry,
     can_curate_recording,
 )
@@ -83,7 +98,19 @@ class DialectCircleSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        view = self.context.get("view")
+        if getattr(view, "action", None) == "retrieve":
+            navigation = view.directory.navigation(instance)
+            if navigation:
+                data["navigation"] = navigation
+        return data
+
     def get_recording_count(self, obj):
+        view = self.context.get("view")
+        if view is not None:
+            return view.circle_audio(obj).count()
         return Recording.objects.filter(
             visibility=True,
             usage_dialect_id__in=obj.dialect.descendant_ids(),
@@ -118,6 +145,12 @@ class ConceptLinkSerializer(serializers.ModelSerializer):
     id = serializers.IntegerField(source="concept.id", read_only=True)
     code = serializers.CharField(source="concept.code", read_only=True)
     label = serializers.CharField(source="concept.label", read_only=True)
+    note = serializers.SerializerMethodField()
+
+    def get_note(self, obj):
+        from lexicon.sources import public_concept_note
+
+        return public_concept_note(obj.note)
 
     class Meta:
         model = EntrySenseConcept
@@ -136,6 +169,14 @@ class EntryRefSerializer(serializers.ModelSerializer):
     def get_display_writing(self, obj):
         return _display_writing(obj)
 
+    def to_representation(self, instance):
+        from lexicon.credits import public_note
+
+        data = super().to_representation(instance)
+        for field in ("summary", "identity_note"):
+            data[field] = public_note(data[field])
+        return data
+
 
 class EntrySenseSerializer(serializers.ModelSerializer):
     entry = EntryRefSerializer(read_only=True)
@@ -145,7 +186,7 @@ class EntrySenseSerializer(serializers.ModelSerializer):
     concepts = ConceptLinkSerializer(source="concept_links", many=True, read_only=True)
     concept_ids = serializers.PrimaryKeyRelatedField(
         source="new_concepts",
-        queryset=Concept.objects.all(),
+        queryset=Concept.objects.exclude(lexicon_profile__public=False),
         many=True,
         required=False,
         write_only=True,
@@ -170,6 +211,14 @@ class EntrySenseSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = ["id", "status", "created_by", "created_at", "updated_at"]
+
+    def to_representation(self, instance):
+        from lexicon.credits import public_fields
+
+        data = super().to_representation(instance)
+        for field in ("gloss", "usage_note", "examples"):
+            data[field] = public_fields(data[field])
+        return data
 
     def create(self, validated_data):
         concepts = validated_data.pop("new_concepts", [])
@@ -220,6 +269,13 @@ class ProtectedScopeUpdateMixin:
             return super().update(instance, validated_data)
 
 
+class PronunciationVariantListSerializer(serializers.ListSerializer):
+    def to_representation(self, data):
+        instances = list(data.all() if hasattr(data, "all") else data)
+        self.child.register_annotations = reading_register_annotations(instances)
+        return super().to_representation(instances)
+
+
 class PronunciationVariantSerializer(
     ProtectedScopeUpdateMixin, serializers.ModelSerializer
 ):
@@ -234,9 +290,13 @@ class PronunciationVariantSerializer(
         source="dialect", queryset=Dialect.objects.all(), write_only=True
     )
     created_by = UserLiteSerializer(read_only=True)
+    register_annotation = serializers.JSONField(
+        required=False, allow_null=True, write_only=True
+    )
 
     class Meta:
         model = PronunciationVariant
+        list_serializer_class = PronunciationVariantListSerializer
         fields = [
             "id",
             "entry",
@@ -244,16 +304,45 @@ class PronunciationVariantSerializer(
             "dialect",
             "dialect_id",
             "ipa",
+            "ipa_context",
+            "plan_romanization",
+            "plan_note",
+            "plan_version",
             "base_romanization",
             "surface_romanization",
             "reading_type",
+            "register_annotation",
             "usage_note",
             "status",
             "created_by",
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "status", "created_by", "created_at", "updated_at"]
+        read_only_fields = [
+            "ipa_context",
+            "plan_version",
+            "plan_romanization",
+            "plan_note",
+            "id",
+            "status",
+            "created_by",
+            "created_at",
+            "updated_at",
+        ]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        from lexicon.credits import public_note
+
+        data["usage_note"] = public_note(instance.display_note)
+        data["plan_note"] = public_note(display_plan_note(instance))
+        if has_shared_contour(instance) and instance.entry.visibility:
+            data["shared_contour"] = True
+        annotations = getattr(self, "register_annotations", None)
+        if annotations is None:
+            annotations = reading_register_annotations([instance])
+        data["register_annotation"] = annotations.get(instance.pk)
+        return data
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -270,7 +359,40 @@ class PronunciationVariantSerializer(
         ]
         if not any(str(value or "").strip() for value in values):
             raise serializers.ValidationError("地区读音至少需要 IPA 或一种罗马字")
+        if (
+            self.instance is not None
+            and self.instance.status == "reviewed"
+            and attrs.get("reading_type", self.instance.reading_type)
+            != self.instance.reading_type
+        ):
+            actor = self.context["request"].user
+            if not (
+                is_lexical_curator(actor)
+                or is_regional_curator(actor, self.instance.dialect)
+            ):
+                raise serializers.ValidationError(
+                    {"reading_type": "已核定读音请提交文白建议"}
+                )
+        if self.instance is None and "register_annotation" in attrs:
+            raise serializers.ValidationError(
+                {"register_annotation": "请先建立并整理确认这条地区读音"}
+            )
         return attrs
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        annotation = validated_data.pop("register_annotation", serializers.empty)
+        instance = super().update(instance, validated_data)
+        if annotation is not serializers.empty:
+            try:
+                store_reading_register(
+                    instance, annotation, self.context["request"].user
+                )
+            except ValidationError as error:
+                raise serializers.ValidationError(
+                    {"register_annotation": error.messages}
+                ) from error
+        return instance
 
     def create(self, validated_data):
         return PronunciationVariant.objects.create(
@@ -284,7 +406,9 @@ class EntryCardSerializer(serializers.ModelSerializer):
     usage_dialect = DialectRefSerializer(read_only=True)
     pronunciation_variants = PronunciationVariantSerializer(many=True, read_only=True)
     concepts = serializers.SerializerMethodField()
+    book_sources = serializers.SerializerMethodField()
     recording_count = serializers.SerializerMethodField()
+    public_recordings = serializers.SerializerMethodField()
     needs_audio = serializers.SerializerMethodField()
     evidence_count = serializers.IntegerField(read_only=True, default=0)
     attestation_count = serializers.IntegerField(read_only=True, default=0)
@@ -301,7 +425,9 @@ class EntryCardSerializer(serializers.ModelSerializer):
             "status",
             "pronunciation_variants",
             "concepts",
+            "book_sources",
             "recording_count",
+            "public_recordings",
             "needs_audio",
             "evidence_count",
             "attestation_count",
@@ -314,6 +440,44 @@ class EntryCardSerializer(serializers.ModelSerializer):
     def get_display_writing(self, obj):
         return _display_writing(obj)
 
+    def to_representation(self, instance):
+        from lexicon.credits import public_note
+        from lexicon.presentation import public_evidenced_gloss
+
+        data = super().to_representation(instance)
+        records = getattr(instance, "public_book_sources", ())
+        if records:
+            data["summary"] = public_evidenced_gloss(data["summary"], records)
+            if data.get("senses"):
+                originals = {row.pk: row.gloss for row in instance.senses.all()}
+                for sense in data["senses"]:
+                    sense["gloss"] = public_note(
+                        public_evidenced_gloss(
+                            originals[sense["id"]],
+                            records,
+                            sense_number=sense["sense_number"],
+                        )
+                    )
+                    if sense.get("entry"):
+                        sense["entry"]["summary"] = public_note(data["summary"])
+            for variant in data["pronunciation_variants"]:
+                if variant.get("entry"):
+                    variant["entry"]["summary"] = public_note(data["summary"])
+        for field in ("summary", "identity_note"):
+            data[field] = public_note(data[field])
+        return data
+
+    def get_book_sources(self, obj):
+        from lexicon.credits import public_record
+
+        sources = {}
+        for record in getattr(obj, "public_book_sources", ()):
+            byline = public_record(record)
+            sources[byline["title"], byline["locator"], byline.get("credit_note")] = (
+                byline
+            )
+        return list(sources.values())
+
     def get_concepts(self, obj):
         values = {}
         for sense in obj.senses.all():
@@ -324,6 +488,55 @@ class EntryCardSerializer(serializers.ModelSerializer):
                     "label": link.concept.label,
                 }
         return list(values.values())
+
+    def get_public_recordings(self, obj):
+        """Minimal clip references for inline playback. Never ship a media URL,
+        recorder identity or coordinates with search results. Playback rechecks
+        publication, including withdrawal after a page was opened.
+        """
+        rows = []
+        for link in getattr(obj, "available_recording_links", ()):
+            if (
+                not getattr(link, "public_clip", False)
+                or link.status != RecordingEntryLink.Status.ACCEPTED
+                or link.role != RecordingEntryLink.Role.PRIMARY
+                or not link.is_current
+                or (
+                    link.sense_id
+                    and (
+                        link.sense.entry_id != obj.pk
+                        or link.sense.status != EntrySense.Status.REVIEWED
+                    )
+                )
+            ):
+                continue
+            clip = link.recording
+            if (
+                not clip.visibility
+                or clip.status != Recording.Status.PUBLISHED
+                or clip.recording_type != Recording.RecordingType.WORD
+                or not (
+                    clip.media_id or (clip.audio_url or "").strip() not in ("", "null")
+                )
+            ):
+                continue
+            rows.append(
+                {
+                    "id": clip.pk,
+                    "usage_dialect": {"id": clip.usage_dialect_id},
+                    "reading_type": clip.reading_type,
+                    "entry_links": [
+                        {
+                            "entry_id": obj.pk,
+                            "sense_id": link.sense_id,
+                            "role": link.role,
+                            "status": link.status,
+                            "is_current": True,
+                        }
+                    ],
+                }
+            )
+        return sorted(rows, key=lambda row: row["id"])[:16]
 
     def get_recording_count(self, obj):
         return len(getattr(obj, "available_recording_links", []))
@@ -547,7 +760,34 @@ def speaker_declaration(data):
     return {"speaker_consent_source": source, "speaker_label": label.strip()}
 
 
+def validate_recording_reading_type(value, recording_type):
+    if value not in Recording.ReadingType.values:
+        raise serializers.ValidationError({"reading_type": "请选择有效的文白读标注"})
+    if (
+        value != Recording.ReadingType.UNKNOWN
+        and recording_type != Recording.RecordingType.WORD
+    ):
+        raise serializers.ValidationError(
+            {"reading_type": "文白读适用于单字或词语录音"}
+        )
+    return value
+
+
 class RecordingSerializer(ProtectedScopeUpdateMixin, serializers.ModelSerializer):
+    recorded_place_id = serializers.PrimaryKeyRelatedField(
+        queryset=AdministrativePlace.objects.filter(
+            is_active=True,
+            coverage__isnull=False,
+            level__in=AdministrativePlace.Level.values,
+        ),
+        required=False,
+        allow_null=True,
+        source="recorded_place",
+        write_only=True,
+    )
+    recorded_place = serializers.SerializerMethodField()
+    has_recorded_place = serializers.SerializerMethodField()
+    private_location = ObservationInput(required=False, write_only=True)
     publication_consent = serializers.ChoiceField(
         choices=["public-display-v1"], write_only=True, required=False
     )
@@ -560,6 +800,7 @@ class RecordingSerializer(ProtectedScopeUpdateMixin, serializers.ModelSerializer
     )
     recorder = UserLiteSerializer(read_only=True)
     entry_links = RecordingEntryLinkRefSerializer(many=True, read_only=True)
+    pronunciation = serializers.SerializerMethodField()
     evidence_count = serializers.IntegerField(read_only=True, default=0)
     primary_entry_id = serializers.PrimaryKeyRelatedField(
         source="primary_entry",
@@ -585,6 +826,10 @@ class RecordingSerializer(ProtectedScopeUpdateMixin, serializers.ModelSerializer
         required=False, allow_blank=True, trim_whitespace=False, write_only=True
     )
     original_gloss = serializers.CharField(trim_whitespace=False)
+    reading_type = serializers.ChoiceField(
+        choices=Recording.ReadingType.choices, required=False
+    )
+    reading_type_label = serializers.CharField(read_only=True)
 
     class Meta:
         model = Recording
@@ -592,6 +837,10 @@ class RecordingSerializer(ProtectedScopeUpdateMixin, serializers.ModelSerializer
             "id",
             "audio_url",
             "media_id",
+            "recorded_place",
+            "has_recorded_place",
+            "recorded_place_id",
+            "private_location",
             "publication_consent",
             "speaker_role",
             "speaker_consent_source",
@@ -600,12 +849,15 @@ class RecordingSerializer(ProtectedScopeUpdateMixin, serializers.ModelSerializer
             "usage_dialect_id",
             "recorder",
             "recording_type",
+            "reading_type",
+            "reading_type_label",
             "original_gloss",
             "duration_ms",
             "rights_statement",
             "status",
             "visibility",
             "entry_links",
+            "pronunciation",
             "evidence_count",
             "primary_entry_id",
             "primary_sense_id",
@@ -629,8 +881,129 @@ class RecordingSerializer(ProtectedScopeUpdateMixin, serializers.ModelSerializer
             "updated_at",
         ]
 
+    def get_has_recorded_place(self, obj):
+        scope = getattr(self.context.get("request"), "station_scope_ids", None)
+        place = obj.recorded_place
+        return bool(
+            place
+            and place.is_active
+            and place.level in AdministrativePlace.Level.values
+            and place.coverage_id
+            and (scope is None or place.coverage_id in scope)
+        )
+
+    def get_recorded_place(self, obj):
+        # Deliberate, single-record lookup (or the submitter's own creation receipt).
+        request = self.context.get("request")
+        view = (getattr(request, "parser_context", None) or {}).get("view")
+        if getattr(view, "basename", None) != "recording":
+            return None
+        action = getattr(view, "action", None)
+        if (
+            action == "retrieve"
+            and request.query_params.get("include_place") == "true"
+            or action == "create"
+            and request.user.pk
+            and request.user.pk == obj.recorder_id
+        ) and self.get_has_recorded_place(obj):
+            return PlaceSerializer(obj.recorded_place).data
+        return None
+
+    def get_pronunciation(self, obj):
+        if (
+            obj.recording_type != Recording.RecordingType.WORD
+            or not obj.visibility
+            or obj.status != Recording.Status.PUBLISHED
+            or (not obj.media_id and obj.audio_url.strip() in ("", "null"))
+        ):
+            return None
+        links = [
+            link
+            for link in getattr(obj, "_prefetched_objects_cache", {}).get(
+                "entry_links", ()
+            )
+            if getattr(link, "public_clip", False)
+            and link.is_current
+            and link.role == RecordingEntryLink.Role.PRIMARY
+            and link.status == RecordingEntryLink.Status.ACCEPTED
+        ]
+        if len(links) != 1:
+            return None
+        link = links[0]
+        if link.sense_id and (
+            link.sense.entry_id != link.entry_id
+            or link.sense.status != EntrySense.Status.REVIEWED
+        ):
+            return None
+        from .legacy_recordings import recording_pronunciation
+
+        original = recording_pronunciation(obj, link)
+        if original:
+            return original
+
+        kind = obj.reading_type
+        specific = kind in (
+            Recording.ReadingType.LITERARY,
+            Recording.ReadingType.COLLOQUIAL,
+        )
+        matches = [
+            row
+            for row in getattr(link.entry, "card_readings", ())
+            if row.dialect_id == obj.usage_dialect_id
+            and (not specific or row.reading_type == kind)
+        ]
+        if (
+            len(matches) != 1
+            or matches[0].status != PronunciationVariant.Status.REVIEWED
+        ):
+            return None
+        row = matches[0]
+        pinyin = (
+            row.plan_romanization
+            if row.plan_version
+            else (row.surface_romanization or row.base_romanization)
+        )
+        contour = has_shared_contour(row)
+        if not (pinyin or row.ipa or contour):
+            return None
+        result = {"pinyin": pinyin, "ipa": row.ipa, "source": "entry"}
+        if row.plan_version:
+            result.update(
+                status=row.status,
+                plan_version=row.plan_version,
+                plan_romanization=row.plan_romanization,
+            )
+        if contour:
+            result.update(
+                shared_contour=True, surface_romanization=row.surface_romanization
+            )
+        return result
+
     def validate(self, attrs):
         attrs = super().validate(attrs)
+        recording_type = attrs.get(
+            "recording_type",
+            getattr(self.instance, "recording_type", Recording.RecordingType.WORD),
+        )
+        if "reading_type" in attrs:
+            validate_recording_reading_type(attrs["reading_type"], recording_type)
+        elif (
+            self.instance
+            and "recording_type" in attrs
+            and recording_type != Recording.RecordingType.WORD
+        ):
+            attrs["reading_type"] = Recording.ReadingType.UNKNOWN
+        if self.instance and ("private_location" in attrs or "recorded_place" in attrs):
+            raise serializers.ValidationError(
+                {"recorded_place_id": "采录地点只能由本人在投稿时确认。"}
+            )
+        place = attrs.get("recorded_place")
+        scope = getattr(self.context.get("request"), "station_scope_ids", None)
+        if place and scope is not None and place.coverage_id not in scope:
+            raise serializers.ValidationError(
+                {"recorded_place_id": "请选择本站开放的行政地点。"}
+            )
+        resolve_local_observation(attrs.get("private_location"), place, scope)
         if not self.instance and not attrs.get("publication_consent"):
             raise serializers.ValidationError(
                 {"publication_consent": "请确认同意审核通过后公开展示"}
@@ -669,6 +1042,7 @@ class RecordingSerializer(ProtectedScopeUpdateMixin, serializers.ModelSerializer
         return attrs
 
     def create(self, validated_data):
+        private_location = validated_data.pop("private_location", None)
         entry = validated_data.pop("primary_entry", None)
         sense = validated_data.pop("primary_sense", None)
         raw_writing = str(validated_data.pop("original_writing", "") or "")
@@ -713,6 +1087,7 @@ class RecordingSerializer(ProtectedScopeUpdateMixin, serializers.ModelSerializer
                 recorder=request.user,
                 **validated_data,
             )
+            store_observation(recording, private_location)
             link = RecordingEntryLink.objects.create(
                 recording=recording,
                 entry=entry,
@@ -729,6 +1104,11 @@ class RecordingSerializer(ProtectedScopeUpdateMixin, serializers.ModelSerializer
                 original_gloss=raw_gloss,
                 original_pronunciation=raw_pronunciation,
                 citation=citation,
+                source_metadata=(
+                    {Recording.READING_TYPE_KEY: recording.reading_type}
+                    if "reading_type" in validated_data
+                    else {}
+                ),
                 contributor=request.user,
             )
             for target in (
@@ -753,8 +1133,22 @@ class RecordingSerializer(ProtectedScopeUpdateMixin, serializers.ModelSerializer
         if raw_gloss is not None:
             validated_data["original_gloss"] = str(raw_gloss).strip()
         with transaction.atomic():
+            if "reading_type" in validated_data:
+                instance = Recording.objects.select_for_update().get(pk=instance.pk)
+                validate_recording_reading_type(
+                    validated_data["reading_type"],
+                    validated_data.get("recording_type", instance.recording_type),
+                )
             instance = super().update(instance, validated_data)
-            if any((raw_gloss is not None, raw_writing, raw_pronunciation, citation)):
+            if any(
+                (
+                    raw_gloss is not None,
+                    raw_writing,
+                    raw_pronunciation,
+                    citation,
+                    "reading_type" in validated_data,
+                )
+            ):
                 evidence = EvidenceRecord.objects.create(
                     source_type=EvidenceRecord.SourceType.USER_STATEMENT,
                     original_text="" if raw_gloss is None else str(raw_gloss),
@@ -762,6 +1156,11 @@ class RecordingSerializer(ProtectedScopeUpdateMixin, serializers.ModelSerializer
                     original_gloss="" if raw_gloss is None else str(raw_gloss),
                     original_pronunciation=raw_pronunciation,
                     citation=citation,
+                    source_metadata=(
+                        {Recording.READING_TYPE_KEY: instance.reading_type}
+                        if "reading_type" in validated_data
+                        else {}
+                    ),
                     contributor=self.context["request"].user,
                 )
                 EvidenceLink.objects.create(
@@ -942,6 +1341,25 @@ class EvidenceRecordSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        from lexicon.sources import public_evidence_citation
+
+        data["citation"] = public_evidence_citation(instance)
+        from lexicon.credits import ANONYMOUS, public_note
+
+        if data["citation"] == ANONYMOUS:
+            data["source_metadata"] = {}
+            data["contributor"] = None
+        for field in (
+            "original_text",
+            "original_writing",
+            "original_gloss",
+            "original_pronunciation",
+        ):
+            data[field] = public_note(data.get(field))
+        return data
+
     def get_source_metadata(self, obj):
         request = self.context.get("request")
         user = request.user if request else None
@@ -949,12 +1367,17 @@ class EvidenceRecordSerializer(serializers.ModelSerializer):
             user
             and user.is_authenticated
             and (
-                user.is_staff
+                user.is_superuser
                 or obj.contributor_id == user.id
-                or active_curator_grants(user).exists()
+                or is_lexical_curator(user)
             )
         ):
-            return obj.source_metadata
+            metadata = obj.source_metadata
+            if isinstance(metadata, dict) and REGISTER_KEY in metadata:
+                return {
+                    key: value for key, value in metadata.items() if key != REGISTER_KEY
+                }
+            return metadata
         return {}
 
 
@@ -1142,7 +1565,7 @@ class CurationActionSerializer(serializers.ModelSerializer):
             }
         request = self.context.get("request")
         user = request.user if request else None
-        if user and not user.is_staff and instance.actor_id != user.id:
+        if user and not user.is_superuser and instance.actor_id != user.id:
             # Authorized peers need attribution and the historical authority, not profiles
             # or the grant's current administrative reason/revocation notes.
             data["actor"] = {"id": instance.actor_id}

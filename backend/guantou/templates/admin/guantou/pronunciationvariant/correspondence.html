@@ -1,0 +1,83 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div id="content-main">
+  <p><a href="{{ list_url }}?writing={{ writing|urlencode }}&amp;all=1">该字全部读音</a></p>
+  {% if error %}<p class="errornote" role="alert">{{ error }}</p>{% endif %}
+  <fieldset class="module aligned">
+    <h2>{{ writing }} · {{ variant.dialect.qualified_code }} · {{ variant.get_reading_type_display }}</h2>
+    <div class="form-row">
+      <strong>实读 #{{ variant.pk }}</strong>
+      {% if variant.ipa %}　IPA {{ variant.ipa }}{% endif %}
+      {% if variant.base_romanization %}　本调 {{ variant.base_romanization }}{% endif %}
+      {% if variant.surface_romanization %}　原拼音 {{ variant.surface_romanization }}{% endif %}
+      {% if variant.plan_romanization %}　方案拼音 {{ variant.plan_romanization }}{% endif %}
+    </div>
+    <div class="form-row">
+      {% if senses|length > 1 %}
+        {% for sense in senses %}
+          {% if sense.pk == item.pk %}<strong>第 {{ sense.sense_number }} 义</strong>
+          {% else %}<a href="?sense={{ sense.pk }}">第 {{ sense.sense_number }} 义</a>{% endif %}
+        {% endfor %}<br>
+      {% endif %}
+      {{ item.gloss }}
+    </div>
+    {% if original %}
+      <div class="form-row"><strong>原书普通话注音</strong>　{{ original }}
+        {% if not current.mandarin %}（未作为唯一注音公开）{% endif %}
+      </div>
+    {% endif %}
+    <div class="form-row">
+      {% if current.approved %}<strong>已核准</strong>　仅与同一音韵地位的已核准读音对应。
+      {% elif previous %}<strong>上次核定已失效</strong>　请重新核对资料。
+      {% elif references and proofs %}<strong>候选 · 未核准</strong>　确定字义和实读都与所选地位相符后再核准。
+      {% else %}<strong>暂无可核准的对应</strong>　
+        {% if own_book %}请先复核正字、单一音韵地位、原书实读及校勘状态。
+        {% elif not proofs %}需要有出处且同字同读的独立证据，并且仅有一条已审核实读。
+        {% else %}当前站点没有同字已核准的校勘记录。{% endif %}
+      {% endif %}
+    </div>
+  </fieldset>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="snapshot" value="{{ snapshot }}">
+    {% if proofs and references and not current.approved %}
+      <fieldset class="module aligned">
+        <h2>核对依据</h2>
+        <div class="form-row">
+          <label for="id_proof">本音原证据</label>
+          <select id="id_proof" name="proof">
+            {% if proofs|length > 1 %}<option value="">请选择</option>{% endif %}
+            {% for id, proof in proofs.items %}
+              <option value="{{ id }}">#{{ id }} · {{ proof.citation }} · {{ proof.original_pronunciation }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="id_reference">{% if own_book %}校勘候选{% else %}已核准参考{% endif %}</label>
+          <select id="id_reference" name="reference">
+            {% if not own_book %}<option value="">请选择同字校勘</option>{% endif %}
+            {% for id, ref in references.items %}
+              <option value="{{ id }}">校勘 #{{ id }} · {{ ref.0.literary_revision.corrected_form }} · {{ ref.0.literary_revision.rhyme }} · {{ ref.0.locator }} · {{ ref.0.entry.summary|truncatechars:40 }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </fieldset>
+    {% endif %}
+    {% if current.approved or own_book %}
+      {% for id, ref in references.items %}
+        {% if own_book or id == current_ref %}<p><a href="{% url 'admin:lexicon_literaryrevision_change' id %}">校勘 #{{ id }}</a>　{{ ref.0.literary_revision.rhyme }}</p>{% endif %}
+      {% endfor %}
+    {% endif %}
+    {% if proofs and references or previous %}
+      <div class="submit-row">
+        {% if proofs and references and not current.approved %}
+          <button class="button default" type="submit" name="intent" value="approve">核准对应</button>
+        {% endif %}
+        {% if previous %}
+          <button class="button" type="submit" name="intent" value="withdraw">撤回核定</button>
+        {% endif %}
+      </div>
+    {% endif %}
+  </form>
+</div>
+{% endblock %}
