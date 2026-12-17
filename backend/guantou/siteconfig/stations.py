@@ -153,6 +153,10 @@ def check_submission(serializer, action):
             targets.add(row.pk if isinstance(row, Dialect) else row.usage_dialect_id)
     current = serializer.instance
     if current is not None:
+        # A partial correction can omit the parent or move to a different one.
+        # Keep the original entry in scope even when the request supplies a new one.
+        if getattr(current, "entry_id", None) is not None:
+            targets.add(current.entry.usage_dialect_id)
         for name in ("usage_dialect_id", "dialect_id"):
             if hasattr(current, name):
                 targets.add(getattr(current, name))

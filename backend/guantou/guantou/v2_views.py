@@ -963,14 +963,14 @@ class EntrySenseViewSet(viewsets.ModelViewSet):
         return queryset.distinct()
 
     def perform_update(self, serializer):
-        require_action(
-            self.request, "correction", serializer.instance.entry.usage_dialect_id
-        )
-        super().perform_update(serializer)
+        self._save_correction(serializer)
 
     def perform_create(self, serializer):
+        self._save_correction(serializer)
+
+    def _save_correction(self, serializer):
         check_submission(serializer, "correction")
-        entry = serializer.validated_data["entry"]
+        entry = serializer.validated_data.get("entry") or serializer.instance.entry
         if not can_curate_entry(self.request.user, entry):
             raise PermissionDenied("只有贡献者或词条整理员可以补充该词条义项")
         serializer.save()
@@ -1076,15 +1076,17 @@ class PronunciationVariantViewSet(viewsets.ModelViewSet):
         return Response({"id": proposal.pk, "status": proposal.status}, status=201)
 
     def perform_update(self, serializer):
-        require_action(
-            self.request, "correction", serializer.instance.entry.usage_dialect_id
-        )
-        super().perform_update(serializer)
+        self._save_correction(serializer)
 
     def perform_create(self, serializer):
+        self._save_correction(serializer)
+
+    def _save_correction(self, serializer):
         check_submission(serializer, "correction")
-        entry = serializer.validated_data["entry"]
-        dialect = serializer.validated_data["dialect"]
+        entry = serializer.validated_data.get("entry") or serializer.instance.entry
+        dialect = (
+            serializer.validated_data.get("dialect") or serializer.instance.dialect
+        )
         if not (
             can_curate_entry(self.request.user, entry)
             or is_regional_curator(self.request.user, dialect)
