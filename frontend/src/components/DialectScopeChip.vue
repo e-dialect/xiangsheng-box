@@ -11,7 +11,7 @@
       <TIcon
         name="location"
         size="16px"
-        aria-hidden="true"
+        :aria-hidden="true"
       />
       <text class="scope-name">
         {{ name }}
