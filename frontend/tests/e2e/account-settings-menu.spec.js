@@ -49,7 +49,7 @@ VIEWPORTS.forEach(({ width, height, theme }) => {
     const groups = settings.locator('.account-settings__group');
 
     await expect(groups.getByRole('heading')).toHaveText([
-      '显示偏好', '公开身份', '账户与安全', '当前会话',
+      '显示偏好', '账户与安全', '当前会话',
     ]);
     const firstGroup = await groups.nth(0).boundingBox();
     const secondGroup = await groups.nth(1).boundingBox();
@@ -70,7 +70,8 @@ VIEWPORTS.forEach(({ width, height, theme }) => {
     const emailOverflow = await email.evaluate((node) => node.scrollWidth - node.clientWidth);
     expect(emailOverflow).toBeLessThanOrEqual(1);
     const buttons = await settings.getByRole('button').all();
-    expect(buttons).toHaveLength(5);
+    expect(buttons).toHaveLength(4);
+    await expect(page.getByRole('button', { name: '编辑资料', exact: true })).toHaveCount(1);
     const buttonBoxes = await Promise.all(buttons.map((button) => button.boundingBox()));
     buttonBoxes.forEach((box) => expect(box.height).toBeGreaterThanOrEqual(44));
     await expect(horizontalOverflow(page)).resolves.toBeLessThanOrEqual(1);

@@ -8,6 +8,7 @@ import {
 import {
   goBack,
   goCircleList,
+  goCircleDetail,
   goContributionHistory,
   goEntryBookmarks,
   goHome,
@@ -18,6 +19,7 @@ import {
   goUserEmail,
   goUserInformation,
 } from '@/services/navigation';
+import { listAllDialects, listCircles } from '@/services/guantou';
 import { notify, notifySuccess } from '@/services/feedback';
 import * as themeCenter from '@/services/themeCenter';
 import Appearance from '@/pages/users/settings/appearance.vue';
@@ -33,6 +35,7 @@ vi.mock('@/services/navigation', async (importOriginal) => {
     ...actual,
     goBack: vi.fn(),
     goCircleList: vi.fn(),
+    goCircleDetail: vi.fn(),
     goContributionHistory: vi.fn(),
     goEntryBookmarks: vi.fn(),
     goHome: vi.fn(),
@@ -95,6 +98,7 @@ vi.mock('@/services/file', () => ({
 
 vi.mock('@/services/guantou', () => ({
   listAllDialects: vi.fn(async () => []),
+  listCircles: vi.fn(),
 }));
 
 vi.mock('@/services/entryRecording', async (importOriginal) => ({
@@ -248,12 +252,13 @@ describe('account UI tokens', () => {
     );
     expect(mine).toContain('收藏');
     expect(mine).toContain('词条收藏');
-    expect(mine).toContain('关注的方言');
+    expect(mine).toContain('关注方言');
+    expect(mine).not.toContain('关注的方言');
     expect(mine).toContain('AccountSettingsMenu');
     expect(mine).toContain('申请成为整理员');
     expect(mine).toContain('管理与审核');
     expect(mine).not.toContain('主题中心');
-    expect(mine).not.toContain('QuickAppearance');
+    expect(mine).toContain('QuickAppearance compact');
     expect(mine).toContain('ROUTES.appearanceSettings');
     expect(mine).toContain('邮箱');
     expect(mine).not.toContain('网页演示绑定微信');
@@ -595,7 +600,9 @@ describe('mine page logout', () => {
       title: '外观设置',
       description: '明暗、配色、字号和主题',
     });
-    expect(wrapper.find('.appearance__palette').exists()).toBe(false);
+    expect(wrapper.findAll('.appearance__swatch')).toHaveLength(6);
+    expect(wrapper.find('.appearance__custom').exists()).toBe(false);
+    expect(wrapper.findAll('.appearance__segments')).toHaveLength(2);
     uni.navigateTo = vi.fn();
 
     await shortcuts[0].trigger('click');
@@ -605,10 +612,14 @@ describe('mine page logout', () => {
     expect(goSearch).toHaveBeenCalledTimes(1);
     expect(goThemeCenter).not.toHaveBeenCalled();
     expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/users/settings/appearance' });
+    const more = wrapper.findAllComponents({ name: 'BaseButton' })
+      .find((button) => button.props('ariaLabel') === '更多装扮');
+    more.vm.$emit('click');
+    expect(goThemeCenter).toHaveBeenCalledTimes(1);
     app.globalData.id = 7;
   });
 
-  it('uses a stable avatar fallback and keeps both avatar branches editable', async () => {
+  it('uses a stable avatar fallback and only the explicit edit action opens the profile', async () => {
     getUserInfo.mockResolvedValueOnce({
       user: {
         id: 7,
@@ -627,7 +638,10 @@ describe('mine page logout', () => {
     expect(wrapper.find('.avatar--fallback').text()).toBe('采');
     expect(wrapper.find('.avatar--image').exists()).toBe(false);
     await wrapper.find('.avatar--fallback').trigger('tap');
-    expect(goUserInformation).toHaveBeenCalledTimes(1);
+    await wrapper.get('.hero').trigger('click');
+    await wrapper.get('.name').trigger('click');
+    await wrapper.get('.handle').trigger('click');
+    expect(goUserInformation).not.toHaveBeenCalled();
 
     wrapper.vm.nickname = '  ';
     wrapper.vm.username = 'collector';
@@ -641,7 +655,11 @@ describe('mine page logout', () => {
     expect(wrapper.find('.avatar--image').attributes('src')).toBe('/avatar.png');
     expect(wrapper.find('.avatar--image').attributes('mode')).toBe('aspectFill');
     await wrapper.find('.avatar--image').trigger('tap');
-    expect(goUserInformation).toHaveBeenCalledTimes(2);
+    expect(goUserInformation).not.toHaveBeenCalled();
+    const edit = wrapper.findAllComponents({ name: 'BaseButton' })
+      .find((button) => button.props('text') === '编辑资料');
+    edit.vm.$emit('click');
+    expect(goUserInformation).toHaveBeenCalledTimes(1);
   });
 
   it('confirms before leaving the account', async () => {
@@ -695,14 +713,51 @@ describe('mine page logout', () => {
     expect(wrapper.text()).not.toMatch(/原账号|测试账号/);
     expect(wrapper.text()).not.toContain(username);
     expect(wrapper.text()).not.toContain('设置密码');
-    const choose = wrapper.findAllComponents({ name: 'BaseButton' })
-      .find((button) => button.props('text') === '选填主方言');
-    choose.vm.$emit('click');
-    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/users/settings/information?choose_dialect=1' });
-    await wrapper.setData({ primaryDialect: { id: 3, name: '四川话' }, hasPassword: true });
-    expect(wrapper.text()).toContain('四川话');
+    const dialect = { id: 3, name: '四川话', qualified_code: '西南官话.四川' };
+    uni.setStorageSync = vi.fn();
+    listAllDialects.mockResolvedValueOnce([dialect]);
+    changeUserInfo.mockResolvedValueOnce({
+      user: { id: 7, primary_dialect: dialect, followed_dialects: [dialect] },
+    });
+    expect(wrapper.get('.accent-link').text()).toContain('优先展示口音');
+    await wrapper.get('.accent-link').trigger('keydown.enter');
+    await flushPromises();
+    expect(uni.navigateTo).not.toHaveBeenCalled();
+    const picker = wrapper.getComponent({ name: 'DialectSelector' });
+    expect(picker.props('visible')).toBe(true);
+    picker.vm.selectNode(dialect);
+    await flushPromises();
+    expect(changeUserInfo).toHaveBeenCalledWith(7, { primary_dialect_id: 3 });
+    expect(wrapper.get('.accent-link').text()).toContain('四川话');
+    expect(wrapper.get('.dialect-badge').text()).toContain('四川话');
+    expect(picker.props('visible')).toBe(false);
+    await wrapper.setData({ hasPassword: true });
     expect(wrapper.text()).toContain('修改密码');
     expect(wrapper.text()).not.toContain('选填主方言');
+  });
+
+  it('retains the prior accent on save failure and ignores late responses for a new owner', async () => {
+    const wrapper = mountForm(MePage);
+    await flushPromises();
+    const prior = { id: 3, name: '原口音', qualified_code: '语区.原' };
+    const preferred = { id: 9, name: '新口音', qualified_code: '语区.新' };
+    await wrapper.setData({ primaryDialect: prior, dialectOptions: [prior, preferred] });
+    changeUserInfo.mockRejectedValueOnce(new Error('保存失败'));
+    await wrapper.vm.savePrimaryDialect({ value: 9 });
+    expect(wrapper.vm.primaryDialect).toEqual(prior);
+    expect(notify).toHaveBeenCalledWith({ title: '保存失败' });
+    let done;
+    changeUserInfo.mockImplementationOnce(() => new Promise((resolveSave) => {
+      done = resolveSave;
+    }));
+    const save = wrapper.vm.savePrimaryDialect({ value: 9 });
+    await wrapper.vm.savePrimaryDialect({ value: 9 });
+    expect(changeUserInfo).toHaveBeenCalledTimes(2);
+    uni.getStorageSync = vi.fn((key) => (key === 'id' ? 8 : 'token'));
+    done({ user: { id: 7, primary_dialect: preferred } });
+    await save;
+    expect(wrapper.vm.primaryDialect).toEqual(prior);
+    expect(notifySuccess).not.toHaveBeenCalled();
   });
 
   it('asks before binding WeChat when mini-program auth is available', async () => {
@@ -830,6 +885,16 @@ describe('mine page logout', () => {
     await archiveCells[3].trigger('click');
     expect(goEntryBookmarks).toHaveBeenCalledTimes(1);
     expect(goCircleList).toHaveBeenCalledTimes(1);
+    listCircles.mockResolvedValueOnce({ results: [{ id: 23, dialect: { id: 2 } }] });
+    await wrapper.get('.dialect-badge').trigger('keydown.space');
+    await flushPromises();
+    expect(listCircles).toHaveBeenCalledWith({ dialect_id: 3, page_size: 1 }, true);
+    expect(goCircleDetail).toHaveBeenCalledWith(23);
+    listCircles.mockResolvedValueOnce({ results: [] });
+    await wrapper.get('.dialect-badge').trigger('click');
+    await flushPromises();
+    expect(goCircleDetail).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith({ title: '这个口音暂无可查看的方言圈' });
 
     wrapper.vm.toContributionHistory();
     expect(goContributionHistory).toHaveBeenCalledTimes(1);
