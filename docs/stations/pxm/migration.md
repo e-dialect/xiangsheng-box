@@ -1,8 +1,24 @@
-# 莆仙话历史资料与待拆分项
+# 兴化语记迁移与数据归属
 
 [兴化语记](README.md)沿用乡声集盒的账户与通用页面。历史适配器负责识别既有来源、资料编号和凭据。站名、显示名和同名账号均不足以证明身份或数据归属。
 
-[后端应用地图](../../../backend/guantou/README.md) · [语音识别工具](../../../tools/materials/hinghwa_asr/README.md) · [平台待办](../../TODO.md)
+[旧功能与新入口](legacy-features.md) · [待拆分清单](#pending) · [后端应用地图](../../../backend/guantou/README.md) · [平台待办](../../TODO.md)
+
+<a id="cutover"></a>
+## 切换与回退
+
+[兴化语记切换决策草案](../../adr/0008-hinghwa-xiangsheng-cutover.md)记录单向导入、账号冲突、旧链接与会话、停写、停止条件和恢复责任。实际执行前须由维护者确认，旧站归档另行决定。
+
+<a id="checks"></a>
+## 未验收项
+
+沿用 [`import_hinghwa_legacy`](../../../backend/guantou/guantou/management/commands/import_hinghwa_legacy.py) 调用 `SnapshotImporter`。旧库只读打开，`--dry-run --all` 在隔离目标库事务中演练后回滚。`--limit` 会跳过社区迁移和撤回核对，不能代替全量演练。正式来源导入要求停写确认和全量写入，参数校验不证明已经演练或完成审批。
+
+- [ ] 核对来源表是否齐全。部分历史表缺失时导入器会跳过。逐项比较[旧功能清单](legacy-features.md)中的来源、目标、未关联和未公开记录，分开核对报告中的冲突与失败。基础导入器的[单元测试](../../../backend/guantou/guantou/tests_legacy_import.py)不覆盖完整快照的全部行为。
+- [ ] 核对同名冲突、停用账号、重新登录和旧会话拒绝。分别检查本人、访客、地区管理员与无关账号看到的偏好、收藏、点赞、投稿、积分和证书。缺少归属证据时先隔离。
+- [ ] 核对词条与实录关联。历史录音沿用经审核的当地标音，逐字拼音与实际 IPA 分开保留。不能仅因口音差异另造书面词。可播放的文件还需检查授权、可用性和撤回，链接格式合法不能代替核验。
+- [ ] 按[外部资料说明](../../../backend/guantou/PUBLIC_MATERIALS.md)分别核对[词汇接入](../../../backend/guantou/lexicon/management/commands/import_hinghwa_lexicon.py)与[来源署名](../../../backend/guantou/lexicon/management/commands/credit_hinghwa_legacy.py)。保留原始与校订证据，后台真实来源和前台署名策略分开。检查分享、筛选和导出不会暴露匿名来源。无书证的投稿保留独立署名。
+- [ ] 在受控验收记录中注明快照摘要、代码版本、重跑差异、恢复验证、客户端、确认人和待办。公开说明只保留脱敏结论，网页模拟不能替代微信与真机结果。
 
 <a id="pending"></a>
 ## 待拆分清单
@@ -16,15 +32,4 @@
 | [听音查词](../../../backend/guantou/heritage/phone_search.py)和[合成](../../../backend/guantou/localtools/city_speech.py) | 模型文件、语音点、拼音对齐和服务检查仍有莆仙资料约束 | 为新方言提供获准的模型与读音规则，验证覆盖范围、失败处理及缺少模型时的隐藏行为 |
 | [分片与地点](../../../backend/guantou/guantou/management/commands/sync_puxian_profiles_v2.py) | 大片划分、旧点对照和地名目录属于这一份材料。[口音目录](../../../backend/guantou/lexicon/accents.py)的服务端查询仍从莆仙话根节点取点 | 按新方言的实际层级提供映射，不能按同名乡镇推定口音或搬用已有分片 |
 
-上表描述当前代码限制和后续工作。本轮保留现有数据归属、证书编号、签发权限和账本。分站配置可以改变展示入口，不能改变这些数据边界。
-
-## 迁移与核对
-
-1. 使用获授权的只读快照和独立目标库，记录来源版本和导入摘要。旧站仍在写入时不做双向同步。正式切换时以停写后的最终快照核对差异。
-2. 按[外部资料说明](../../../backend/guantou/PUBLIC_MATERIALS.md)提供文件。先看命令的 `--help`，确认来源、目标、预览和写入选项。不同导入命令的参数并不相同。
-3. 核对来源编号、记录数、匹配冲突、公开范围和可撤回性。历史录音沿用经审核的本地标音，分开保留逐字拼音和实际 IPA。录音依附于对应的正式词条，不能仅因口音差异另造一条书面词。
-4. 按已核实的来源登记署名，保留原书和校订证据。后台真实来源与前台显示策略分开，匿名来源不得从分享、搜索筛选或导出中泄漏。缺乏依据的投稿保留独立来源。
-5. 核对身份绑定、口音偏好、收藏、积分和点赞归属，抽查隐藏、撤回、未授权及重复媒体。重新运行导入时复查新增量和冲突。旧编号供追溯使用，未注册的旧页面允许返回 404。
-6. 正式操作前备份数据库和媒体引用，验证恢复点。若出现错误绑定或越界展示，先停写、关闭受影响能力，保留新增记录后恢复兼容的应用与数据。
-
-可从 [旧库导入](../../../backend/guantou/guantou/management/commands/import_hinghwa_legacy.py)、[词汇接入](../../../backend/guantou/lexicon/management/commands/import_hinghwa_lexicon.py)和[来源署名](../../../backend/guantou/lexicon/management/commands/credit_hinghwa_legacy.py)开始追踪。测试身份与测试历史导入工具仅用于隔离环境。
+分站配置可以改变展示入口，不能改变数据归属、证书编号、签发权限和账本。语音材料的另行核对见[识别工具](../../../tools/materials/hinghwa_asr/README.md)。
