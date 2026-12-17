@@ -14,7 +14,10 @@
       v-if="rail"
       class="shell-rail"
     >
-      <NavigationRail :active="active" />
+      <NavigationRail
+        :active="active"
+        :scope-in-page="showScope"
+      />
     </view>
     <HomeTabBar
       v-else-if="!pane"
