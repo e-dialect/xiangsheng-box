@@ -295,10 +295,10 @@ export function publicPageShareMessage(route, options = {}, page = {}) {
     const { left, right } = choices;
     if (left !== right && publicAccentCode(left) && publicAccentCode(right)) {
       const names = [left, right].map((code) => readingLocation({ qualified_code: code }));
-      const title = names.every(Boolean) ? `${names.join(' 和 ')}，读法有什么不同？` : '口音对比';
+      const title = names.every(Boolean) ? `${names.join(' 和 ')}，读法有什么不同？` : '两地口音对比';
       return pageMessage(route, { left, right }, title);
     }
-    return pageMessage(route, {}, '口音对比');
+    return pageMessage(route, {}, '两地口音对比');
   }
   if (route === ROUTES.articles) return pageMessage(route, {}, '乡土专栏');
   if (route === ROUTES.writtenForm) return writtenFormShare(vm) || defaultContentShareMessage();
@@ -332,7 +332,7 @@ export function publicPageShareMessage(route, options = {}, page = {}) {
       [ROUTES.collections]: '集盒',
       [ROUTES.concepts]: '各地说法',
       [ROUTES.exams]: '莆仙话自测',
-      [ROUTES.characterReadings]: '逐字注音',
+      [ROUTES.characterReadings]: '多字逐字注音',
     };
     return route === ROUTES.home
       ? defaultContentShareMessage()
@@ -403,7 +403,7 @@ export function publicPageShareMessage(route, options = {}, page = {}) {
       const dialect = vm.currentDialect?.qualified_code || vm.routeDialect;
       return pageMessage(route, {
         tool: vm.tool, ...(STABLE_DIALECT.test(dialect || '') ? { dialect } : {}),
-      }, vm.tool === 'pinyin' ? '拼音方案' : '按音查字');
+      }, vm.tool === 'pinyin' ? '拼音方案' : '按声韵调找字');
     }
     const tool = vm.tool || query.tool;
     if (tool === 'quiz') return quizShare(vm) || defaultContentShareMessage();
@@ -443,7 +443,7 @@ export function currentPageShareMessage(
   if (!current) return defaultContentShareMessage();
   const route = `/${String(current.route || '').replace(/^\/+/, '')}`;
   const options = current.options || current.$page?.options || {};
-  const page = current.$vm || current;
+  const page = current.$vm?.$refs?.detailBody || current.$vm || current;
   return publicPageShareMessage(route, options, page);
 }
 
@@ -496,7 +496,8 @@ export function openQQSharedContent(query) {
 export function syncContentShareMenu(page, shareable) {
   if (!canUseNativeMiniProgramShare()) return;
   const pages = getCurrentPages();
-  if (pages[pages.length - 1]?.$vm !== page) return;
+  const owner = pages[pages.length - 1]?.$vm;
+  if (owner !== page && owner?.$refs?.detailBody !== page) return;
   if (!shareable) uni.hideShareMenu({ fail() {} });
   else if (isQQMiniProgram()) uni.showShareMenu({ fail() {} });
   else showWechatShareMenu();

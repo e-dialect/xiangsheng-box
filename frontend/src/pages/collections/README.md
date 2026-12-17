@@ -8,6 +8,10 @@
 | 自定义集盒 | 目录用 `shelf=custom`，详情用 `id` | [集盒服务](../../services/collections.js)请求 `/collections/`。在 [CollectionViewSet](../../../../backend/guantou/guantou/restoration.py) 查公开列表、目录和收录关系 |
 | 我的集盒 | 目录用 `mine=true`，登录后进入 | 同一套自定义集盒服务按作者查询。详情响应里的 `editable` 控制整理按钮，修改时后端再次核对作者 |
 
+## 双栏阅读和返回
+
+[详情正文](../../components/details/CollectionDetailBody.vue)与[集盒标题](../../components/collections/CollectionHeaderCard.vue)负责当前集盒。宽屏左边选目录，右边显示当前词，窄屏用[前后切换条](../../components/collections/CollectionReaderNav.vue)连续阅读。跳到词条再返回时，先核对目录里的真实编号，再复原选中项。官方集盒首屏按需读取录音覆盖情况，只统计对应概念的合格公开录音。不能据此推断某个读法有可播录音。
+
 ## 常见问题
 
 - **亲属计算没有出现。** 从主题的 `presentation` 或 `preset` 查起。确认当前方言能加载[地方资料](../../../../docs/platform/local-tools.md)，再查详情页的 `mode`。不同品牌入口使用同一套展示逻辑。

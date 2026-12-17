@@ -34,21 +34,6 @@
         action-text="重试"
         @action="load"
       />
-      <template v-else-if="entry">
-        <CompactReadings
-          :entry="entry"
-          :title="entry.display_writing"
-          tabbed
-          :reading="target.params.reading"
-          @choose="chooseReading"
-          @open="$emit('open')"
-        />
-        <BaseButton
-          size="small"
-          text="我也来录"
-          @click="record"
-        />
-      </template>
       <template v-else-if="concept">
         <view class="native-pane__title">
           {{ concept.label }}
@@ -83,16 +68,6 @@
           :writing="target.params.writing"
         />
       </template>
-      <CollectionBoxView
-        v-else-if="target.key === 'collection' && (target.params.topic_id || target.params.preset)"
-        v-model:mode="mode"
-        :topic-id="Number(target.params.topic_id) || null"
-        :preset="target.params.preset || ''"
-        :dialect="target.params.dialect || ''"
-        :initial-concept="target.params.concept || ''"
-        @metadata="metadata = $event"
-        @result-change="result = $event"
-      />
     </view>
   </scroll-view>
 </template>
@@ -100,19 +75,17 @@
 import BaseButton from '@/components/BaseButton.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
-import CollectionBoxView from '@/components/collections/CollectionBoxView.vue';
 import ExampleAttestations from '@/components/lexicon/ExampleAttestations.vue';
 import CompactReadings from '@/components/lexicon/CompactReadings.vue';
 import ConceptComparisonMatrix from '@/components/lexicon/ConceptComparisonMatrix.vue';
 import {
-  entryShareMessage, officialCollectionShareMessage, publicPageShareMessage, writtenFormShare,
+  publicPageShareMessage, writtenFormShare,
 } from '@/services/contentShare';
 import { closeDetailPane, bindPaneShare, updateReadingSelection } from '@/services/layoutState';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
-import { goRecord } from '@/services/navigation';
 import { chooseSound, wordReadings } from '@/components/lexicon/wordPresentation';
 import { primaryAccent } from '@/utils/readingPreference';
-import { getEntry, pageResults } from '@/services/entryRecording';
+import { pageResults } from '@/services/entryRecording';
 import {
   getConcept, getConceptByCode, indexReaderItems, listExpressions, listWrittenForms,
 } from '@/services/lexicon';
@@ -122,7 +95,6 @@ export default {
     BaseButton,
     BaseLoading,
     EmptyState,
-    CollectionBoxView,
     CompactReadings,
     ExampleAttestations,
     ConceptComparisonMatrix,
@@ -132,16 +104,12 @@ export default {
   setup() { return { caps: useDialectCapabilities() }; },
   data() {
     return {
-      metadata: null,
-      result: null,
       releaseShare: null,
-      entry: null,
       concept: null,
       senses: {},
       forms: [],
       examples: [],
       expressions: [],
-      mode: this.target.params.mode || '',
       busy: false,
       failed: false,
     };
@@ -158,16 +126,7 @@ export default {
     publicCard() {
       if (this.busy || this.failed) return null;
       const { path, params } = this.target;
-      if (this.entry) return entryShareMessage(this.entry, Number(params.reading) || 0);
       if (this.concept) return publicPageShareMessage(path, {}, this);
-      if (this.metadata) {
-        return officialCollectionShareMessage({
-          ...this.metadata,
-          preset: this.metadata.kinship ? 'kinship' : params.preset,
-          topicId: params.topic_id,
-          kinshipResult: this.result,
-        });
-      }
       const active = chooseSound(this.sounds, {
         entry: Number(params.entry), reading: Number(params.reading), point: Number(params.point),
       });
@@ -191,13 +150,11 @@ export default {
       });
     },
     close() { closeDetailPane(); },
-    record() { goRecord({ entry_id: this.entry.id, pron_id: this.target.params.reading }); },
     async load() {
       const { key, params } = this.target;
       this.busy = true;
       this.failed = false;
       try {
-        if (key === 'entry') this.entry = await getEntry(params.id);
         if (key === 'concept') {
           this.concept = await (params.code
             ? getConceptByCode(params.code) : getConcept(params.id));

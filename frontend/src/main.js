@@ -1,6 +1,7 @@
 import { createSSRApp } from 'vue';
 import '@tdesign/uniapp/theme.less';
 import share from '@/services/shareMessages';
+import { setPanePageActive } from '@/services/layoutState';
 // #ifdef MP
 import { paintPageChrome } from '@/services/theme';
 // #endif
@@ -22,6 +23,10 @@ export function createApp() {
   const app = createSSRApp(App);
   app.mixin(Mixin);
   app.mixin(share);
+  app.mixin({
+    onShow() { setPanePageActive(this, true); },
+    onHide() { setPanePageActive(this, false); },
+  });
   // #ifdef MP
   app.mixin({ onShow: paintPageChrome });
   // #endif

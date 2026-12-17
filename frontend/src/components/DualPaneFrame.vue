@@ -4,6 +4,8 @@
     :class="{
       'split--wide': split, 'split--focused': focused, 'split--nested': embedded,
       'split--record': frame?.detailTarget?.key === 'record',
+      'split--workspace': fullWorkspace,
+      'split--collection': collectionWorkspace,
     }"
   >
     <NavigationRail
@@ -16,19 +18,20 @@
       :active="currentAxis"
     />
     <view
-      v-show="!focused"
+      v-show="!focused && !collectionWorkspace"
       class="split__master"
     >
       <slot />
     </view>
     <view
-      v-if="split || focused"
+      v-if="(split && !fullWorkspace) || focused"
       class="split__detail"
     >
       <DetailHost
         v-if="displayed"
         :key="displayed.token"
         :target="displayed"
+        :active="frame.active"
       />
       <scroll-view
         v-else-if="split"
@@ -53,34 +56,6 @@
             compact
           />
           <view
-            v-if="active === 'search'"
-            class="welcome__shortcuts"
-          >
-            <BaseButton
-              v-if="caps.hasAtlas"
-              variant="ghost"
-              text="方言地图"
-              @click="map"
-            />
-            <BaseButton
-              v-if="caps.hasCharacterReadings"
-              variant="ghost"
-              text="逐字注音"
-              @click="characters"
-            />
-            <BaseButton
-              v-if="caps.hasAccents"
-              variant="ghost"
-              text="口音对比"
-              @click="accents"
-            />
-            <BaseButton
-              variant="ghost"
-              text="浏览集盒"
-              @click="collections"
-            />
-          </view>
-          <view
             v-if="active === 'search' && popular.length"
             class="welcome__related"
           >
@@ -104,6 +79,7 @@
         v-if="frame?.detailTarget?.key === 'record'"
         :key="frame.detailTarget.token"
         :target="frame.detailTarget"
+        :active="frame.active"
       />
     </view>
   </view>
@@ -114,9 +90,7 @@ import { axisForPage } from '@/services/axisNavigation';
 import { inject, onBeforeUnmount } from 'vue';
 import { layoutState, registerPaneFrame, removePaneFrame } from '@/services/layoutState';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
-import {
-  goEntryDetail, goCollections, goAccents, goCharacterReadings, openPage, ROUTES,
-} from '@/services/navigation';
+import { goEntryDetail } from '@/services/navigation';
 import { popularEntries } from '@/services/entrySearchAssist';
 import { pageResults } from '@/services/entryRecording';
 import HomeTabBar from './home/HomeTabBar.vue';
@@ -144,6 +118,12 @@ export default {
   data: () => ({ popular: [] }),
   computed: {
     split() { return !this.embedded && this.layoutState.isSplitView; },
+    fullWorkspace() {
+      return this.split && !this.frame?.detailTarget && ['me', 'record'].includes(this.active);
+    },
+    collectionWorkspace() {
+      return this.split && this.layoutState.width >= 768 && this.displayed?.key === 'collection';
+    },
     focused() { return !this.split && Boolean(this.frame?.detailTarget); },
     currentAxis() {
       return this.focused ? axisForPage(this.frame.detailTarget.path) : this.active;
@@ -174,11 +154,7 @@ export default {
     },
   },
   methods: {
-    collections() { goCollections({ shelf: 'official' }); },
     openEntry(id) { goEntryDetail(id); },
-    characters() { goCharacterReadings(); },
-    map() { openPage(ROUTES.dialectAtlas); },
-    accents() { goAccents(); },
   },
 };
 </script>
@@ -205,11 +181,19 @@ export default {
 .split__welcome { height: 100%; }
 .split--wide {
   display: grid;
-  grid-template-columns: 76px minmax(0,42fr) 16px minmax(0,58fr);
+  grid-template-columns: 72px minmax(310px, 42fr) 16px minmax(340px, 58fr);
   grid-template-rows: minmax(0,1fr);
 }
 .split--wide .split__master { grid-column: 2; border-right: 1px solid var(--border-color); }
 .split--wide .split__detail { grid-column: 4; }
+.split--wide.split--collection .split__detail { grid-column: 2 / -1; }
+.split--workspace .split__master { grid-column: 2 / -1; border-right: 0; }
+@media (min-width: 560px) and (max-width: 767px) {
+  .split:not(.split--wide):not(.split--nested) .split__master {
+    max-width: 640px;
+    margin-inline: auto;
+  }
+}
 .welcome {
   display: grid;
   gap: 21px;
@@ -229,7 +213,7 @@ export default {
 .welcome__label { font-size: var(--font-size-base); font-weight: 700; }
 .welcome__related { display: grid; gap: 10px; }
 @media (max-width: 767px) {
-  .split--wide { grid-template-columns: 58px minmax(0,46fr) 6px minmax(0,54fr); }
+  .split--wide { grid-template-columns: 58px minmax(0, 47fr) 8px minmax(0, 53fr); }
   .welcome { padding: 22px 10px; gap: 14px; }
   .welcome__title { font-size: var(--font-size-xl); }
 }
