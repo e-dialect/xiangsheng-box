@@ -85,7 +85,7 @@
         name="dialect_search"
         label="搜索地区或方言"
         clearable
-        placeholder="输入地区或口音名称"
+        placeholder="输入市县、乡镇或口音名称"
       />
       <BaseField
         v-else-if="mode === 'place' && accentCatalog"
@@ -97,7 +97,7 @@
       />
 
       <view
-        v-if="mode === 'tree' && !query && (resolvedDefaultDialect || recentDialects.length)"
+        v-if="showShortcuts"
         class="dialect-selector__shortcuts"
       >
         <view class="dialect-selector__section-label">
@@ -314,9 +314,24 @@
           </view>
         </template>
 
-        <template v-else-if="query">
-          <view class="dialect-selector__section-label">
-            搜索结果
+        <template v-else-if="query || selectedRegion">
+          <view class="dialect-selector__result-heading">
+            <view class="dialect-selector__section-label">
+              {{ selectedRegion ? selectedRegion.label : '搜索结果' }}
+            </view>
+            <BaseButton
+              v-if="selectedRegion"
+              size="small"
+              variant="ghost"
+              text="返回全部方言"
+              @click="regionFilter = ''"
+            />
+          </view>
+          <view
+            v-if="placeHits.length"
+            class="dialect-selector__path"
+          >
+            同一地名可能有多种口音，请按自己的说法选择。
           </view>
           <view
             v-for="dialect in searchResults"
@@ -331,10 +346,10 @@
               @keydown.enter.space.prevent="inspectSearchResult(dialect)"
             >
               <view class="dialect-selector__node-name">
-                {{ nodeName(dialect) }}
+                {{ resultName(dialect) }}
               </view>
               <view class="dialect-selector__path">
-                {{ breadcrumbFor(dialect) }}
+                {{ resultPath(dialect) }}
               </view>
             </view>
             <BaseButton
@@ -343,7 +358,7 @@
               variant="ghost"
               text="地点"
               :aria-label="'查看' + nodeName(dialect) + '的地点'"
-              @click="cursorId = dialect.id"
+              @click="showLocations(dialect)"
             />
             <BaseButton
               size="small"
@@ -361,15 +376,46 @@
               @click="selectNode(dialect)"
             />
           </view>
+          <BaseLoading
+            v-if="placeLookupBusy && !searchResults.length"
+            text="正在查找关联口音"
+          />
           <view
-            v-if="!searchResults.length"
+            v-else-if="!searchResults.length"
             class="dialect-selector__empty"
           >
-            没有找到这个名称，可以返回逐级选择
+            {{ placeLookupFailed ? '地名查询暂不可用，可以返回逐级选择' : '没有找到这个名称，可以返回逐级选择' }}
           </view>
         </template>
 
         <template v-else>
+          <view
+            v-if="regionGroups.length && !currentNode"
+            class="dialect-selector__panel"
+            role="group"
+            aria-label="按市县找口音"
+          >
+            <view class="dialect-selector__section-label">
+              按市县找口音
+            </view>
+            <view class="dialect-selector__chips">
+              <BaseButton
+                v-for="group in visibleRegions"
+                :key="group.label"
+                size="small"
+                variant="ghost"
+                :text="group.label"
+                @click="regionFilter = group.label"
+              />
+              <BaseButton
+                v-if="regionGroups.length > 6"
+                size="small"
+                variant="ghost"
+                :text="expandRegions ? '收起' : '更多市县'"
+                @click="expandRegions = !expandRegions"
+              />
+            </view>
+          </view>
           <view class="dialect-selector__breadcrumbs">
             <text
               class="dialect-selector__crumb"
@@ -513,6 +559,8 @@ import BaseField from '@/components/BaseField.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import DialectProfile from '@/components/DialectProfile.vue';
 import EmptyState from '@/components/EmptyState.vue';
+import { dialectDisplayDetail, dialectRegionGroups, placeDialectIds } from '@/utils/dialectDisplay';
+import { publicDialectNames } from '@/utils/dialectPublicNames';
 import {
   buildDialectTree,
   canonicalDialectCode,
@@ -571,6 +619,12 @@ export default {
       inspecting: null,
       cursorId: null,
       query: '',
+      regionFilter: '',
+      expandRegions: false,
+      placeHits: [],
+      placeLookup: 0,
+      placeLookupBusy: false,
+      placeLookupFailed: false,
       recentIds: [],
       modes: MODES,
       mode: 'tree',
@@ -594,6 +648,20 @@ export default {
     flatDialects() {
       return flatten(this.tree);
     },
+    regionGroups() {
+      return dialectRegionGroups(this.flatDialects);
+    },
+    visibleRegions() {
+      return this.expandRegions ? this.regionGroups : this.regionGroups.slice(0, 6);
+    },
+    selectedRegion() {
+      if (!this.regionFilter) return null;
+      return this.regionGroups.find(({ label }) => label === this.regionFilter);
+    },
+    showShortcuts() {
+      return this.mode === 'tree' && !this.query && !this.selectedRegion
+        && (this.resolvedDefaultDialect || this.recentDialects.length);
+    },
     locations() {
       const points = new Map();
       this.flatDialects.forEach((dialect) => {
@@ -615,7 +683,7 @@ export default {
     },
     bodyKey() {
       if (this.mode === 'accent') return 'accent';
-      if (this.mode !== 'place') return 'tree';
+      if (this.mode !== 'place') return this.query || this.selectedRegion ? 'results' : 'tree';
       return `place:${this.selectedAccentPlaceCode || (this.placeKeyword && 'search')
         || this.placeCounty || this.placePrefecture || 'root'}`;
     },
@@ -777,23 +845,28 @@ export default {
     },
     searchResults() {
       const keyword = String(this.query || '').trim().toLowerCase();
-      if (!keyword) return [];
+      if (!keyword) return this.selectedRegion?.members || [];
       const linkedDialect = findDialectByCode(this.flatDialects, keyword);
-      const matches = this.flatDialects.filter((dialect) => [
-        linkedDialect === dialect ? keyword : '',
-        dialect.name,
-        ...(dialect.aliases || []),
-        dialectBreadcrumb(dialect, this.dialects),
-        dialect.qualified_code,
-        dialect.code,
-      ].filter(Boolean).join(' ').toLowerCase().includes(keyword));
+      const hits = new Set(this.placeHits);
       const rank = (dialect) => {
         if (dialect === linkedDialect) return 0;
-        const name = isZone(dialect) && this.nodeName(dialect);
-        if (name && (name === keyword || name.slice(0, -2) === keyword)) return 1;
-        return this.nodeName(dialect).toLowerCase() === keyword ? 2 : 3;
+        const name = this.nodeName(dialect).toLowerCase();
+        if (isZone(dialect) && (name === keyword || name.slice(0, -2) === keyword)) return 1;
+        if (name === keyword) return 2;
+        const { common, regions } = publicDialectNames(dialect);
+        if ([common, ...regions].some((label) => label.toLowerCase() === keyword)) return 3;
+        if (hits.has(String(dialect.id))) return 4;
+        const labels = [
+          common + regions.join(''), dialect.name, dialect.qualified_code, dialect.code,
+          ...(Array.isArray(dialect.aliases) ? dialect.aliases : []),
+          dialectBreadcrumb(dialect, this.dialects),
+        ];
+        return labels.some((label) => label?.toLowerCase?.().includes(keyword)) ? 5 : -1;
       };
-      return matches.sort((a, b) => rank(a) - rank(b)).slice(0, 30);
+      return this.flatDialects.map((dialect) => ({ dialect, rank: rank(dialect) }))
+        .filter((row) => row.rank >= 0).sort((a, b) => a.rank - b.rank)
+        .slice(0, 30)
+        .map((row) => row.dialect);
     },
   },
   watch: {
@@ -801,7 +874,14 @@ export default {
       this.selectedAccentPlaceCode = '';
       this.findLocalNames();
     },
-    mode() { this.findLocalNames(); },
+    query() {
+      this.regionFilter = '';
+      this.findMappedPlaces();
+    },
+    mode() {
+      this.findLocalNames();
+      this.findMappedPlaces();
+    },
     hasHinghwaDialects() {
       if (this.visible) this.openAtSelection();
     },
@@ -820,8 +900,11 @@ export default {
         this.profileOpener = null;
         if (!next) {
           this.findLocalNames();
+          this.findMappedPlaces();
           return;
         }
+        this.regionFilter = '';
+        this.expandRegions = false;
         this.query = '';
         this.placeQuery = '';
         this.placePrefecture = '';
@@ -837,8 +920,34 @@ export default {
   beforeUnmount() {
     this.localSearch += 1;
     clearTimeout(this.localTimer);
+    this.placeLookup += 1;
+    clearTimeout(this.placeTimer);
   },
   methods: {
+    findMappedPlaces() {
+      clearTimeout(this.placeTimer);
+      this.placeLookup += 1;
+      this.placeHits = [];
+      this.placeLookupFailed = false;
+      const q = String(this.query || '').trim();
+      this.placeLookupBusy = this.visible && this.mode === 'tree'
+        && /^[\u3400-\u9fff]{2,20}$/u.test(q) && !/村|社区|巷|门牌/u.test(q);
+      if (!this.placeLookupBusy) return;
+      const ticket = this.placeLookup;
+      this.placeTimer = setTimeout(async () => {
+        try {
+          const data = await rawRequest.get('/lexicon/places/', { q, include_mapping: 'true' }, {
+            auth: false, visitor: false, loading: false,
+          });
+          if (ticket !== this.placeLookup) return;
+          this.placeHits = placeDialectIds(data?.results, q, this.flatDialects);
+        } catch {
+          if (ticket === this.placeLookup) this.placeLookupFailed = true;
+        } finally {
+          if (ticket === this.placeLookup) this.placeLookupBusy = false;
+        }
+      }, 270);
+    },
     findLocalNames() {
       clearTimeout(this.localTimer);
       this.localSearch += 1;
@@ -946,6 +1055,13 @@ export default {
     breadcrumbFor(dialect) {
       return dialectBreadcrumb(dialect, this.dialects);
     },
+    resultName(dialect) {
+      return dialectDisplayDetail(dialect)?.name || this.nodeName(dialect);
+    },
+    resultPath(dialect) {
+      const academic = dialectDisplayDetail(dialect)?.academic;
+      return academic ? `学术分片 · ${academic}` : this.breadcrumbFor(dialect);
+    },
     labelFor(dialect) {
       return dialectCardLabel(dialect, this.dialects);
     },
@@ -994,8 +1110,14 @@ export default {
       this.cursorId = dialect.id;
     },
     inspectSearchResult(dialect) {
+      this.regionFilter = '';
       this.query = '';
       this.openNode(dialect);
+    },
+    showLocations(dialect) {
+      this.regionFilter = '';
+      this.query = '';
+      this.cursorId = dialect.id;
     },
     searchItemAction(dialect) {
       if (this.isSelected(dialect)) return '已选';
@@ -1209,6 +1331,13 @@ export default {
   color: var(--text-secondary-color);
   font-size: 23rpx;
   font-weight: 700;
+}
+
+.dialect-selector__result-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
 .dialect-selector__shortcuts .dialect-selector__section-label {

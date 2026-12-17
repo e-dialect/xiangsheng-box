@@ -13,9 +13,15 @@
         方言介绍
       </text>
       <text class="dialect-profile__path">
-        {{ path }}
+        {{ display?.name || path }}
       </text>
     </view>
+    <text
+      v-if="display?.academic"
+      class="dialect-profile__note"
+    >
+      学术分片 · {{ display.academic }}
+    </text>
     <view
       v-if="loading && !sections.length"
       class="dialect-profile__note"
@@ -78,6 +84,7 @@
 <script>
 import BaseButton from '@/components/BaseButton.vue';
 import { dialectBreadcrumb } from '@/utils/dialectTree';
+import { dialectDisplayDetail } from '@/utils/dialectDisplay';
 import { dialectProfile, fetchDialectProfile } from '@/services/dialectProfile';
 
 export default {
@@ -94,6 +101,7 @@ export default {
   },
   computed: {
     path() { return dialectBreadcrumb(this.dialect); },
+    display() { return this.profile?.display || dialectDisplayDetail(this.dialect); },
     sections() {
       const info = this.profile || dialectProfile(this.dialect, this.catalog);
       return [

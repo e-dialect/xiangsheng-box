@@ -2,6 +2,7 @@ import {
   canonicalDialectCode, dialectPathNames, isHinghwaDialect, naturalDialectName, readingLocation,
 } from './dialectTree';
 import { readingRoot } from './regionalReadings';
+import { mappedDialectLabel } from './dialectPublicNames';
 
 export function languageLabel(dialect) {
   if (!dialect) return '';
@@ -15,6 +16,8 @@ export function languageLabel(dialect) {
 // A name identifies an accent only relative to the reader's current language.
 // Leave catalog, address, station and attribution labels unchanged.
 export function readingPlace(dialect, fallback = '', local = null, detailed = false) {
+  const mapped = !detailed && mappedDialectLabel(dialect);
+  if (mapped) return mapped;
   const code = canonicalDialectCode(dialect?.qualified_code);
   const root = readingRoot(dialect);
   const home = readingRoot(local);
