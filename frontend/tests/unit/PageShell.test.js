@@ -5,6 +5,8 @@ import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
 
+import { layoutState } from '@/services/layoutState';
+import DualPaneFrame from '@/components/DualPaneFrame.vue';
 import AppShell from '@/components/AppShell.vue';
 import PageShell from '@/components/PageShell.vue';
 import BaseButton from '@/components/BaseButton.vue';
@@ -23,7 +25,63 @@ describe('PageShell', () => {
     };
   });
 
-  it('keeps the title in the centered grid column when back is hidden', () => {
+  it('provides one responsive navigation on standalone pages, none inside a pane', async () => {
+    const previous = global.getCurrentPages;
+    global.getCurrentPages = () => [{ route: 'pages/users/settings/index' }];
+    const options = {
+      props: { title: '设置' },
+      global: { stubs: { PlatformScroll: true, QuickAppearance: true, DialectScopeChip: true } },
+    };
+    const page = mount(PageShell, options);
+    const pane = mount(PageShell, {
+      ...options, global: { ...options.global, provide: { detailPane: { path: '/pages/entries/details' } } },
+    });
+    try {
+      expect(page.get('[aria-current="page"]').attributes('aria-label')).toBe('我的账户');
+      expect(pane.find('[role="navigation"]').exists()).toBe(false);
+      layoutState.isSplitView = true;
+      await page.vm.$nextTick();
+      expect(page.findAll('[role="navigation"]')).toHaveLength(1);
+      expect(page.get('.rail [aria-current="page"]').attributes('aria-label')).toBe('我的账户');
+      expect(pane.find('[role="navigation"]').exists()).toBe(false);
+    } finally {
+      page.unmount();
+      pane.unmount();
+      layoutState.isSplitView = false;
+      global.getCurrentPages = previous;
+    }
+  });
+
+  it('keeps the recording drawer mounted when the split view folds', async () => {
+    layoutState.isSplitView = true;
+    const wrapper = mount(DualPaneFrame, {
+      props: { active: 'listen' },
+      global: {
+        stubs: {
+          DetailHost: true,
+          OfficialShelf: true,
+          DialectScopeChip: true,
+          QuickAppearance: true,
+          'scroll-view': true,
+        },
+      },
+    });
+    try {
+      wrapper.vm.frame.detailTarget = { key: 'record', path: '/pages/recordings/create', token: 13 };
+      await wrapper.vm.$nextTick();
+      const drawer = wrapper.getComponent({ name: 'DetailHost' }).vm;
+      layoutState.isSplitView = false;
+      await wrapper.vm.$nextTick();
+      expect(wrapper.getComponent({ name: 'DetailHost' }).vm).toBe(drawer);
+      expect(wrapper.findAll('[role="navigation"]')).toHaveLength(1);
+      expect(wrapper.get('[aria-current="page"]').attributes('aria-label')).toBe('录语料');
+    } finally {
+      wrapper.unmount();
+      layoutState.isSplitView = false;
+    }
+  });
+
+  it('keeps the title in the heading column when back is hidden', () => {
     const wrapper = mount(PageShell, {
       props: {
         title: '乡声集盒',
@@ -56,9 +114,9 @@ describe('PageShell', () => {
     expect(back?.props()).toMatchObject({
       size: 'small',
       variant: 'ghost',
-      shape: 'circle',
+      toolbar: true,
     });
-    expect(back?.text()).toBe('‹');
+    expect(back?.props('icon')).toBe('arrow-left');
     wrapper.unmount();
   });
 
@@ -79,7 +137,7 @@ describe('PageShell', () => {
 
   it.each([PageShell, AppShell])('mounts a fresh shell with the saved dark palette', (shell) => {
     uni.getStorageSync.mockImplementation((key) => ({ ui_theme: 'dark', ui_accent: 'tea' }[key]));
-    const wrapper = mount(shell, { shallow: true, props: { title: '主题', ...(shell === AppShell && { active: 'mine' }) } });
+    const wrapper = mount(shell, { shallow: true, props: { title: '主题', ...(shell === AppShell && { active: 'me' }) } });
     expect(wrapper.classes()).toEqual(expect.arrayContaining(['theme-dark', 'accent-tea']));
     wrapper.unmount();
   });
@@ -103,11 +161,11 @@ describe('PageShell', () => {
     expect(uni.$off).toHaveBeenCalled();
   });
 
-  it('tints the top bar with the active accent tokens', () => {
+  it('uses a shared surface and allows themed header overrides', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/components/PageShell.vue'), 'utf8');
     expect(source).toContain('--dress-nav-bar-background');
-    expect(source).toContain('linear-gradient(90deg, var(--surface-color), var(--accent-subtle-color))');
-    expect(source).toContain('var(--dress-nav-bar-border-color, var(--border-color))');
+    expect(source).toContain('var(--dress-nav-bar-background, var(--page-color))');
+    expect(source).toContain('var(--dress-nav-bar-border-color, transparent)');
     expect(source).toContain('shell-grain');
     expect(source).toContain('var(--dress-grain-image, var(--grain-dot))');
   });

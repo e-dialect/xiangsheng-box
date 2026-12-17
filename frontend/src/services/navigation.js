@@ -1,16 +1,33 @@
+import { closeDetailPane, PANEL_PATHS, presentDetail } from '@/services/layoutState';
+
 export const ROUTES = Object.freeze({
   home: '/pages/index',
+  voiceLookup: '/pages/phonology/voice-lookup',
+  synthesizer: '/pages/phonology/synthesizer',
+  accents: '/pages/phonology/accents',
+  articles: '/pages/articles/index',
+  articleDetail: PANEL_PATHS.article,
+  records: '/pages/incentives/records',
+  rewards: '/pages/incentives/rewards',
+  media: '/pages/media/index',
+  concepts: '/pages/concepts/index',
+  conceptDetail: PANEL_PATHS.concept,
+  writtenForm: PANEL_PATHS.word,
+  dialectAtlas: '/pages/concepts/atlas',
   search: '/pages/search',
-  record: '/pages/recordings/create',
-  recordingDetail: '/pages/recordings/details',
+  record: PANEL_PATHS.record,
+  recordingDetail: PANEL_PATHS.recording,
   recordingDrafts: '/pages/recordings/drafts',
   collections: '/pages/collections/index',
-  collectionDetail: '/pages/collections/details',
-  entryDetail: '/pages/entries/details',
+  collectionDetail: PANEL_PATHS.collection,
+  entryDetail: PANEL_PATHS.entry,
   mine: '/pages/users/me',
   login: '/pages/login/login',
-  characterReadings: '/pages/tools/character-readings',
-  localTools: '/pages/tools/local',
+  characterReadings: '/pages/phonology/characters',
+  phonologyFilter: '/pages/phonology/filter',
+  exams: '/pages/exams/index',
+  examCertificate: '/pages/exams/certificate',
+  examReport: '/pages/exams/report',
   circleList: '/pages/circles/index',
   circleDetail: '/pages/circles/details',
   userDetail: '/pages/users/details',
@@ -30,6 +47,7 @@ export const ROUTES = Object.freeze({
   mails: '/pages/mails/index',
   mailDetail: '/pages/mails/details',
   mailSend: '/pages/mails/send',
+  appearanceSettings: '/pages/users/settings/appearance',
   userInformation: '/pages/users/settings/information',
   userNickname: '/pages/users/settings/nickname',
   userUsername: '/pages/users/settings/username',
@@ -52,6 +70,13 @@ function queryString(params = {}) {
 
 export function pageUrl(path, params = {}) {
   return `${path}${queryString(params)}`;
+}
+
+export function registeredPagePaths(catalog) {
+  return [
+    ...catalog.pages.map(({ path }) => `/${path}`),
+    ...(catalog.subPackages || []).flatMap(({ root, pages }) => pages.map(({ path }) => `/${root}/${path}`)),
+  ];
 }
 
 // H5 history paths include the deployment mount; pages.json routes do not.
@@ -96,6 +121,7 @@ function markPageTransition() {
 
 export function openPage(path, params = {}, options = {}) {
   const url = pageUrl(path, params);
+  if (presentDetail(path, params, options)) return url;
   markPageTransition();
   if (options.reset) {
     uni.reLaunch({ url });
@@ -107,7 +133,15 @@ export function openPage(path, params = {}, options = {}) {
   return url;
 }
 
+export function openDetailPane(routeKey, params = {}, { fallbackPush = true, ...options } = {}) {
+  const path = PANEL_PATHS[routeKey] || ROUTES[routeKey];
+  if (!Object.values(PANEL_PATHS).includes(path)) return null;
+  if (presentDetail(path, params, options)) return pageUrl(path, params);
+  return fallbackPush ? openPage(path, params, { ...options, standalone: true }) : null;
+}
+
 export function goBack(fallback = ROUTES.home) {
+  if (closeDetailPane()) return;
   const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
   if (pages.length > 1) {
     markPageTransition();
@@ -230,4 +264,26 @@ export function goRecordingDetail(id, options = {}) {
 }
 export const goRecordingDrafts = () => openPage(ROUTES.recordingDrafts);
 export const goCollections = (params = {}) => openPage(ROUTES.collections, params);
-export const goCollectionDetail = (id) => openPage(ROUTES.collectionDetail, { id });
+function objectOrId(value) {
+  return value && typeof value === 'object' ? value : { id: value };
+}
+
+export const goCollectionDetail = (value, options) => openPage(
+  ROUTES.collectionDetail,
+  objectOrId(value),
+  options,
+);
+export const goConceptDetail = (value, options) => openPage(
+  ROUTES.conceptDetail,
+  objectOrId(value),
+  options,
+);
+export const goCharacterReadings = (text = '', dialect = '') => openPage(ROUTES.characterReadings, { text, dialect });
+export const goPhonologyFilter = (params = {}) => openPage(ROUTES.phonologyFilter, { tool: 'sounds', ...params });
+export const goVoiceLookup = (params = {}) => openPage(ROUTES.voiceLookup, params);
+export const goAccents = (params = {}) => openPage(ROUTES.accents, params);
+export const goArticleDetail = (id, options) => openPage(ROUTES.articleDetail, { id }, options);
+export const goArticles = (params = {}) => openPage(ROUTES.articles, params);
+export const goExams = (params = {}) => openPage(ROUTES.exams, params);
+export const goIncentiveRewards = (params = {}) => openPage(ROUTES.rewards, params);
+export const goActivityRecords = (tab) => openPage(ROUTES.records, { tab });

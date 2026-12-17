@@ -11,6 +11,7 @@ export function setClipboard(data, quiet = false, onSuccess = undefined) {
   try {
     uni.setClipboardData({
       data,
+      showToast: false,
       success() {
         if (typeof onSuccess === 'function') onSuccess();
         if (!quiet) {

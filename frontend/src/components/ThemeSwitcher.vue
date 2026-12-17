@@ -73,7 +73,7 @@
           配色
         </view>
         <view class="theme-copy">
-          强调色。首页沉浸流仍是深绿。
+          配色跟随明暗模式调整。
         </view>
       </view>
       <text class="theme-current">
@@ -239,6 +239,7 @@ export default {
       return this.themeOptions.find((option) => option.value === this.preference)?.label;
     },
     currentAccentLabel() {
+      if (this.accent === 'custom') return '自定义';
       return this.accentOptions.find((option) => option.value === this.accent)?.label;
     },
     currentPrimaryLabel() {

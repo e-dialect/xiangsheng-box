@@ -4,7 +4,7 @@ import {
   trackThemePerfError,
   trackThemePerfStyle,
 } from '@/services/themeAnalytics';
-import { getAccentChrome } from '@/services/theme';
+import { getAccentChrome, getQuickAccent } from '@/services/theme';
 import {
   DEFAULT_FAMILY_STYLE,
   LOCAL_DRESS_GROUPS,
@@ -226,12 +226,15 @@ export function hydrateOutfitStyle() {
   const overlay = getOverlayLocalDress();
   const applied = listAppliedDress({ isMiniProgram });
   const dressItems = overlay ? [] : applied.filter((row) => row.effective);
+  const theme = getRenderableTheme();
   const resolved = resolveOutfitStyle({
-    theme: getRenderableTheme(),
+    theme,
     dressItems,
     overlay,
     isMiniProgram,
   });
+  const accent = getQuickAccent(theme.id);
+  if (accent && resolved.ok) resolved.appearance = { ...resolved.appearance, accent };
   const result = applyOutfitStyle(resolved);
   reportHydratePerf({
     hydrateMs: Date.now() - started,

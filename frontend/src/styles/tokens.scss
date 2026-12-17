@@ -8,7 +8,7 @@
  * - 暗色通过 html[data-theme='dark']（H5，由 services/theme.js 写入）
  *   与 .theme-dark（PageShell/页面根元素）覆盖，两者均只覆盖颜色类 Token；
  * - 配色通过 html[data-accent] 与 .accent-* 覆盖强调色和相衬底色，松绿为默认；
- * - 间距/圆角/字号与主题无关，只定义一次。
+ * - 字号独立由 html[data-font-size] 和 .font-* 控制，间距与圆角保持不变。
  *
  * 命名约定：
  * - 颜色：--page-color（页面底色）/--surface-color（卡片等浮层）/--text-color（正文）
@@ -18,8 +18,7 @@
  * - 派生色：--text-secondary-color（正文与次要文字之间）/--surface-subtle-color（弱底色，
  *   如按钮/禁用态背景）/--accent-subtle-color（强调色浅底，如徽章）
  *   /--danger-subtle-color（危险色浅底）/--on-danger-color（危险色实心背景上的文字）
- * - 沉浸式场景（--immersive-* / --on-immersive-*）：首页/底栏/顶栏深色壳，不随
- *   明暗主题翻转，但色相跟随当前配色（html[data-accent] / .accent-*）；
+ * - 沉浸式场景（--immersive-* / --on-immersive-*）：听音流跟随明暗及当前配色；
  *   仅在 .immersive-shell 子树内消费，见文末 immersive 区块。
  * - 字号：--font-size-xs..xl；间距：--space-1..5；圆角：--radius-sm/md/lg/pill
  */
@@ -65,18 +64,49 @@
   --veil-color: rgba(0, 0, 0, 0.5);
 }
 
+@mixin typography-bridge {
+  --td-font-size-s: var(--font-size-sm);
+  --td-font-size-base: var(--font-size-base);
+  --td-font-size-m: var(--font-size-lg);
+  --td-font-size-l: var(--font-size-xl);
+  --td-button-extra-small-font: 600 var(--font-size-sm) / 1.35 var(--td-font-family, sans-serif);
+  --td-button-small-font: 600 var(--font-size-sm) / 1.35 var(--td-font-family, sans-serif);
+  --td-button-medium-font: 600 var(--font-size-base) / 1.35 var(--td-font-family, sans-serif);
+  --td-button-large-font: 600 var(--font-size-lg) / 1.35 var(--td-font-family, sans-serif);
+  --td-button-small-icon-size: 18px;
+  --td-button-medium-icon-size: 20px;
+  --td-font-body-small: var(--font-size-xs) / 1.5 var(--td-font-family, sans-serif);
+  --td-font-body-medium: var(--font-size-base) / 1.5 var(--td-font-family, sans-serif);
+  --td-font-body-large: var(--font-size-lg) / 1.5 var(--td-font-family, sans-serif);
+  --td-font-mark-medium: 600 var(--font-size-base) / 1.3 var(--td-font-family, sans-serif);
+  --td-font-mark-large: 600 var(--font-size-lg) / 1.3 var(--td-font-family, sans-serif);
+  --td-cell-note-font-size: var(--font-size-sm);
+  --td-cell-right-icon-size: clamp(18px, 44rpx, 22px);
+  --td-button-extra-small-height: max(28px, 1.7em);
+  --td-button-small-height: max(32px, 1.9em);
+  --td-button-medium-height: max(40px, 2.1em);
+  --td-button-large-height: max(48px, 2.3em);
+}
+
 @mixin static-tokens {
-  /* 字号阶梯 */
-  --font-size-xs: 24rpx;
-  --font-size-sm: 26rpx;
-  --font-size-base: 28rpx;
-  --font-size-lg: 32rpx;
-  --font-size-xl: 36rpx;
+  @include typography-bridge;
+
+  /* 小屏不缩到难以阅读，宽屏分栏也按内容区可用空间排字。 */
+  --font-size-xs: clamp(12px, 24rpx, 13px);
+  --font-size-sm: clamp(13px, 26rpx, 14px);
+  --font-size-base: clamp(14px, 28rpx, 16px);
+  --font-size-lg: clamp(16px, 32rpx, 18px);
+  --font-size-xl: clamp(18px, 36rpx, 20px);
 
   /* 间距档位（8rpx 基数） */
   --space-1: 8rpx;
   --space-2: 16rpx;
   --space-3: 24rpx;
+  --header-inset: env(safe-area-inset-top, 0px);
+  /* #ifdef MP-WEIXIN */
+  --header-inset: max(var(--status-bar-height, 0px), env(safe-area-inset-top, 0px));
+  /* #endif */
+  --app-header-height: calc(56px + var(--header-inset));
   --space-4: 32rpx;
   --space-5: 48rpx;
 
@@ -132,6 +162,40 @@ html[data-theme='dark'] page {
 }
 /* #endif */
 
+/* 只放大内容与组件文字，不用全页缩放，以免改变分栏断点或触控区域。 */
+@mixin reading-size($offset) {
+  --font-size-xs: #{12px + $offset};
+  --font-size-sm: #{13px + $offset};
+  --font-size-base: #{14px + $offset};
+  --font-size-lg: #{16px + $offset};
+  --font-size-xl: #{18px + $offset};
+  @include typography-bridge;
+}
+
+/* TDesign's page defaults scale by full screen width. Rebind them inside the shell,
+   so that a narrow pane on a tablet keeps the same usable type and spacing. */
+.font-standard, .font-large, .font-xlarge {
+  @include typography-bridge;
+  --space-1: clamp(4px, 8rpx, 5px);
+  --space-2: clamp(8px, 16rpx, 10px);
+  --space-3: clamp(12px, 24rpx, 14px);
+  --space-4: clamp(16px, 32rpx, 20px);
+  --space-5: clamp(24px, 48rpx, 30px);
+}
+
+@each $size, $offset in (large: 3px, xlarge: 5px) {
+  .font-#{$size} {
+    @include reading-size($offset);
+    font-size: var(--font-size-base);
+  }
+  /* #ifdef H5 */
+  html[data-font-size='#{$size}'],
+  html[data-font-size='#{$size}'] page {
+    @include reading-size($offset);
+  }
+  /* #endif */
+}
+
 /* 组件级暗色：PageShell 等通过 theme-dark 类名切换时覆盖子树 */
 .theme-dark {
   @include dark-color-tokens;
@@ -153,6 +217,12 @@ html[data-theme='dark'] page {
   --td-brand-color-8: #123a2a;
   --td-brand-color-9: #0c291e;
   --td-brand-color-10: #071a13;
+  --reading-literary-color: var(--on-accent-color);
+  --reading-literary-bg: var(--accent-color);
+  --reading-colloquial-color: var(--accent-color);
+  --reading-colloquial-bg: var(--accent-subtle-color);
+  --reading-inferred-color: var(--text-secondary-color);
+  --reading-inferred-bg: var(--surface-subtle-color);
   --td-primary-color-6: var(--accent-color);
   --td-error-color-6: var(--danger-color);
   --td-warning-color-6: var(--warning-color);
@@ -206,6 +276,7 @@ page {
 }
 
 /* PageShell 在小程序/App 端以局部类切换主题，需在同一元素重新计算桥接变量。 */
+.theme-light,
 .theme-dark {
   @include tdesign-brand-overrides;
 }
@@ -340,7 +411,7 @@ $accent-palettes: (
   }
 }
 
-/* 深色壳色相：顶栏/底栏/首页沉浸底跟随配色，保持深色不随浅色页翻转 */
+/* 媒体深色背景的衍生色随配色变化 */
 $accent-immersive: (
   tea: (
     immersive-bg-color: #140f0c,
@@ -423,7 +494,7 @@ $accent-immersive: (
 /*
  * 沉浸式场景 Token（首页录音流）
  *
- * 以当前配色为中心的固定深色渐变系，永远保持深色，不随明暗主题翻转；
+ * 默认用于深色媒体画面；听音首页和个人页在白天使用下方浅色映射。
  * 色相由上方 $accent-immersive 覆盖。只由 .immersive-shell 子树消费，
  * 新代码一律使用 --immersive-* / --on-immersive-*，不得在组件内新增 hex。
  */
@@ -461,6 +532,34 @@ $accent-immersive: (
   --immersive-skeleton-highlight-color: rgba(238, 246, 240, 0.18);
 }
 
-.immersive-shell {
+/* 基础色由根节点下传，子页面的 immersive-shell 不可覆盖已选配色。 */
+page {
   @include immersive-color-tokens;
+}
+/* #ifdef H5 */
+:root {
+  @include immersive-color-tokens;
+}
+/* #endif */
+
+/* 仅重映射使用页面底色的区域，保留独立媒体遮罩的深色对比。 */
+.home-page.theme-light,
+.theme-light .guest-profile {
+  --immersive-bg-color: var(--page-color);
+  --immersive-bg-soft-color: var(--surface-color);
+  --immersive-bg-strong-color: var(--accent-subtle-color);
+  --immersive-glow-color: var(--accent-subtle-color);
+  --on-immersive-color: var(--text-color);
+  --on-immersive-muted-color: var(--text-secondary-color);
+  --on-immersive-faint-color: var(--muted-color);
+  --immersive-icon-color: var(--text-color);
+  --immersive-surface-color: var(--surface-color);
+  --immersive-surface-strong-color: var(--accent-subtle-color);
+  --immersive-border-color: var(--border-color);
+  --immersive-accent-color: var(--accent-color);
+  --immersive-danger-color: var(--danger-color);
+  --immersive-wave-color: var(--muted-color);
+  --immersive-wave-active-color: var(--accent-color);
+  --immersive-skeleton-color: var(--border-color);
+  --immersive-skeleton-highlight-color: var(--surface-color);
 }

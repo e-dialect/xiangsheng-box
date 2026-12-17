@@ -4,8 +4,9 @@ import { BASE_URL } from '@/const/urls';
 import { readPublicSearchFilters } from '@/services/publicSearchFilters';
 
 const SHARE_MARKER = 'share_kind';
-const QUIZ_ROUTE = '/pages/tools/local';
+const QUIZ_ROUTE = '/pages/phonology/filter';
 const SHARE_TYPES = new Set(['collection', 'entry', 'recording', 'search', 'quiz']);
+const SEARCH_MODES = new Set(['all', 'literal', 'concept', 'sound', 'example']);
 
 function routeKind(route) {
   const routes = {
@@ -29,8 +30,10 @@ function classify(url, base) {
   if (kind === 'search') {
     const key = (params.get('keywords') || params.get('key') || '').trim();
     const filters = readPublicSearchFilters(params.get('filters'));
+    const requestedMode = params.get('mode') || 'all';
+    const mode = SEARCH_MODES.has(requestedMode) ? requestedMode : 'all';
     return key || Object.keys(filters).length
-      ? { kind, target: [key, JSON.stringify(filters)] } : null;
+      ? { kind, target: [key, JSON.stringify(filters), mode] } : null;
   }
   if (kind === 'quiz') {
     const dialect = params.get('dialect');

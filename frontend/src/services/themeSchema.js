@@ -7,6 +7,7 @@ import { isWechatMiniProgram } from '@/services/platform';
 import { parseThemeStyle } from '@/services/themeFault';
 import { bindThemeRuntimeAdapters } from '@/services/themeRuntime';
 import {
+  activeColors,
   applyTheme,
   getAccentPreference,
   getEffectPreference,
@@ -226,8 +227,8 @@ const APPEARANCE_KEYS = new Set(['accent', 'primaryLook', 'ghostLook', 'effect']
 let appliedVarKeys = [];
 let lastAppliedVars = {};
 
-export function getAppliedOutfitVars() {
-  return { ...lastAppliedVars };
+export function getAppliedOutfitVars(withColors = false) {
+  return { ...lastAppliedVars, ...(withColors ? activeColors() : {}) };
 }
 
 export function cloneSkinStyle(style) {

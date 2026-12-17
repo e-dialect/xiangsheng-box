@@ -371,7 +371,8 @@ describe('themeCenter catalog', () => {
     expect(new Set(familyMarks).size).toBe(styleLabels.length);
     P1_DRESS_GROUP_IDS.forEach((groupId) => {
       const labels = LOCAL_DRESS_ITEMS
-        .filter((item) => item.group === groupId && item.available && (item.access || ACCESS_FREE) === ACCESS_FREE)
+        .filter((item) => item.group === groupId && item.available
+          && (item.access || ACCESS_FREE) === ACCESS_FREE)
         .flatMap((item) => item.style_tags || []);
       styleLabels.forEach((label) => {
         expect(labels).toContain(label);
@@ -600,7 +601,7 @@ describe('themeCenter catalog', () => {
     expect(getPrimaryLookPreference()).toBe('contrast');
     expect(getEffectPreference()).toBe('glow');
     expect(uni.setNavigationBarColor).toHaveBeenCalledWith(expect.objectContaining({
-      backgroundColor: '#2c4a6e',
+      backgroundColor: '#f3f5f8',
     }));
     expect(uni.setBackgroundColor).toHaveBeenCalledWith(expect.objectContaining({
       backgroundColor: '#f3f5f8',

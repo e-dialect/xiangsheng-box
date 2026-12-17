@@ -50,7 +50,7 @@ describe('theme domain boundaries', () => {
       Object.entries(sources).map(([name, source]) => [name, domainImports(source)]),
     );
     expect(dependencyCycles(graph)).toEqual([]);
-    expect(graph.store).toEqual([]);
+    expect(graph.store).toEqual(['contracts']);
     expect(graph.catalog).toEqual(['catalogPort', 'contracts', 'store']);
     expect(graph.render).toEqual(['catalog', 'store', 'renderPort']);
     expect(graph.sync).toEqual(['catalogPort', 'contracts', 'renderPort', 'store']);

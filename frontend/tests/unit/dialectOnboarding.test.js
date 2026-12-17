@@ -40,10 +40,13 @@ describe('dialect onboarding service', () => {
     };
   });
 
-  it('uses primary_dialect as the single source of truth', () => {
+  it('requires a primary dialect only for accounts without the original-account exemption', () => {
     expect(needsDialectOnboarding(null)).toBe(false);
     expect(needsDialectOnboarding({ primary_dialect: null })).toBe(true);
     expect(needsDialectOnboarding({ primary_dialect: { id: 3 } })).toBe(false);
+    expect(needsDialectOnboarding({ original_account: true, primary_dialect: null })).toBe(false);
+    expect(ensureDialectOnboarding({ original_account: true, primary_dialect: null }, 'missing_dialect')).toBe(false);
+    expect(uni.reLaunch).not.toHaveBeenCalled();
   });
 
   it('routes a signed-in incomplete profile to the missing-dialect flow', () => {

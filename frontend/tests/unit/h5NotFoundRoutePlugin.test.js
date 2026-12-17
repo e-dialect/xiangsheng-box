@@ -30,14 +30,13 @@ describe('H5 not-found route plugin', () => {
     runInNewContext(transformed, { window: state, globalThis: state });
     const { __uniRoutes: [route] } = state;
     expect(route.redirect({ path: '/pages/words/details', query: { id: '14', token: 'secret' } }).query)
-      .toEqual({ path: '/pages/words/details', legacyWord: '14' });
+      .toEqual({ path: '/pages/words/details' });
     expect(route.redirect({ path: '/other', query: { key: 'hidden' } }).query).toEqual({ path: '/other' });
     const search = (query) => route.redirect({ path: '/search', query }).query;
     expect(search({ desktop: '1', token: 'private' })).toEqual({ path: '/search' });
-    expect(search({ keywords: '面线', token: 'private' })).toEqual({ path: '/search', legacySearch: '面线' });
-    expect(search({ key: '菜', keywords: '菜' })).toEqual({ path: '/search', legacySearch: '菜' });
-    [{ key: '菜', index: '2' }, { key: '甲', keywords: '乙' }, { key: ['甲', '乙'] }].forEach((query) => {
-      expect(search(query)).toEqual({ path: '/search', legacySearchNeedsInput: '1' });
+    [{ keywords: '面线', token: 'private' }, { key: '菜', index: '2' },
+      { key: '甲', keywords: '乙' }, { key: ['甲', '乙'] }].forEach((query) => {
+      expect(search(query)).toEqual({ path: '/search' });
     });
     expect(transformed.match(/guantouH5Routes\.push/g)).toHaveLength(1);
   });

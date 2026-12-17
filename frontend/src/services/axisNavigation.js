@@ -1,0 +1,117 @@
+import { requireAuth } from '@/services/authGuard';
+import { notify } from '@/services/feedback';
+import { currentRoute, openPage, ROUTES } from '@/services/navigation';
+import { detailForPage, returnToMaster } from '@/services/layoutState';
+
+// The glyph and its caption are one destination, including on a compact rail.
+export const MAIN_AXES = Object.freeze([
+  {
+    key: 'listen', label: '听', name: '乡音', ariaLabel: '听乡音',
+  },
+  {
+    key: 'search', label: '查', name: '词条', ariaLabel: '查词条',
+  },
+  {
+    key: 'record', label: '录', name: '语料', ariaLabel: '录语料',
+  },
+  {
+    key: 'me', label: '我', name: '账户', ariaLabel: '我的账户',
+  },
+]);
+
+// The same destination can be active on an inner page. Pressing its tab
+// there returns to the corresponding root rather than silently doing nothing.
+const paths = () => ({
+  listen: ROUTES.home, search: ROUTES.search, record: ROUTES.record, me: ROUTES.mine,
+});
+const normalize = (path = '') => `/${String(path).split(/[?#]/, 1)[0].replace(/^\/+/, '')}`;
+const route = (page) => normalize(page?.route || page?.$page?.route);
+const pages = () => (typeof getCurrentPages === 'function' ? getCurrentPages() : []);
+const guards = new WeakMap();
+
+export function axisForPage(path = currentRoute()) {
+  const value = normalize(path);
+  if ([ROUTES.record, ROUTES.recordingDrafts].includes(value)) return 'record';
+  if (/^\/pages\/(?:users|login|mails|curation|incentives)\//.test(value)) return 'me';
+  if (value === ROUTES.search || /^\/pages\/(?:entries|collections|concepts|phonology)\//.test(value)) {
+    return 'search';
+  }
+  return 'listen';
+}
+
+export function registerAxisGuard(check) {
+  const stack = pages();
+  const page = stack[stack.length - 1];
+  if (!page) return () => {};
+  guards.set(page, check);
+  return () => {
+    if (guards.get(page) === check) guards.delete(page);
+  };
+}
+
+function hasWork(page) {
+  const value = route(page);
+  return value === ROUTES.record || value === ROUTES.mailSend || value === ROUTES.exams
+    || detailForPage(page)?.key === 'record';
+}
+
+function showSearchKeyboard(page) {
+  const vm = page?.$vm || page;
+  if (!vm || !('focusSearch' in vm)) return;
+  Reflect.set(vm, 'focusSearch', false);
+  Promise.resolve().then(() => Reflect.set(vm, 'focusSearch', true));
+}
+
+export function switchAxis(axis) {
+  const roots = paths();
+  if (!Object.prototype.hasOwnProperty.call(roots, axis)) return;
+  const path = roots[axis];
+  const stack = pages();
+  const top = stack[stack.length - 1];
+  const pane = detailForPage(top);
+  const current = top ? route(top) : normalize(currentRoute());
+  const blocked = guards.get(top)?.();
+  if (blocked) {
+    notify({ title: blocked });
+    return;
+  }
+  if (axis === 'record') {
+    if (pane?.key === 'record') return;
+    if (!requireAuth('record_recording', { page: 'main_navigation' })) return;
+  }
+  if (current === path && pane?.key !== 'record') {
+    if (pane) returnToMaster();
+    if (axis === 'search') showSearchKeyboard(top);
+    return;
+  }
+  // Keep the current draft and exam alive across a dictionary detour. Reuse
+  // the nearest root on the stack, but never pop through an unfinished task.
+  const login = current.startsWith('/pages/login/');
+  let saved = -1;
+  let prior = -1;
+  for (let i = stack.length - 1; i >= 0; i -= 1) {
+    const page = stack[i];
+    if (i < stack.length - 1 && (route(page) === path
+      || (axis === 'record' && detailForPage(page)?.key === 'record'))) {
+      prior = i;
+      break;
+    }
+    if (hasWork(page)) {
+      saved = i;
+      break;
+    }
+  }
+  if (prior >= 0 && !login) {
+    uni.navigateBack({ delta: stack.length - prior - 1 });
+    return;
+  }
+  if (saved >= 0) {
+    if (stack.length >= 9 && saved === stack.length - 1) {
+      notify({ title: '请先保存当前内容，再返回上一页' });
+      return;
+    }
+    openPage(path, {}, { standalone: true, replace: saved < stack.length - 1 });
+    return;
+  }
+  openPage(path, {}, { reset: true });
+}
