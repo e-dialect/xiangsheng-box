@@ -6,7 +6,7 @@ import DialectMap from '@/components/lexicon/DialectMap.vue';
 import {
   atlasFrame, focusCamera, panCamera, resizeCamera, zoomCamera,
 } from '@/utils/atlasCamera';
-import { atlasMarkers } from '@/utils/atlasMarkers';
+import { atlasMarkers, intersects } from '@/utils/atlasMarkers';
 import { atlasChoiceLabel, atlasCommunityHint } from '@/utils/dialectAtlas';
 
 const bounds = {
@@ -196,6 +196,38 @@ describe('semantic pins', () => {
     expect(view.findAll('.audio')).toHaveLength(1);
     await view.get('.dialect-map__reading').trigger('click');
     expect(view.emitted('select')[0][0]).toMatchObject({ code: 'a' });
+    view.unmount();
+  });
+
+  it('keeps crowded point choices distinct and promotes the chosen recording at maximum zoom', async () => {
+    const dense = Array.from({ length: 11 }, (_, i) => ({
+      ...points[0], code: 'q' + i, name: '点' + i, full_name: '邻区' + i + '点' + i,
+    }));
+    const view = mapView({ points: dense, previews: null });
+    await view.setData({ width: 320, height: 340 });
+    view.vm.move(focusCamera(view.vm.frame, { x: 0.5, y: 0.5 }, 4.5));
+    await view.vm.$nextTick();
+    const { markers } = view.vm;
+    expect(markers.flatMap((m) => m.points.map((p) => p.code)).sort())
+      .toEqual(dense.map((p) => p.code).sort());
+    markers.forEach((m, i) => {
+      expect(markers.slice(i + 1).some((n) => intersects(m.box, n.box))).toBe(false);
+    });
+    const index = markers.findIndex((m) => m.packed);
+    expect(index).toBeGreaterThanOrEqual(0);
+    await view.findAll('.dialect-map__reading')[index].trigger('click');
+    expect(view.vm.overlap).toEqual(markers[index].points);
+    expect(view.vm.camera.scale).toBe(4.5);
+    expect(view.find('.audio').exists()).toBe(false);
+    const last = view.vm.overlap.at(-1);
+    await view.findAll('.dialect-map__overlap button').at(-1).trigger('click');
+    expect(view.emitted('select')[0][0].code).toBe(last.code);
+    await view.setProps({
+      selectedId: last.code,
+      previews: { [last.code]: { ...previews.b, pointId: last.code } },
+    });
+    expect(view.vm.markers[0].preview.pointId).toBe(last.code);
+    expect(view.get('.audio').text()).toBe('44');
     view.unmount();
   });
 

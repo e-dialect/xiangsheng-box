@@ -4,6 +4,7 @@
       role="button"
       tabindex="0"
       class="scope-choice"
+      :class="{ 'scope-choice--header': compactHeader }"
       :aria-label="'切换方言范围，当前' + name"
       @tap="open"
       @keydown.enter.space.prevent="open"
@@ -48,7 +49,10 @@ import { notify } from '@/services/feedback';
 export default {
   name: 'DialectScopeChip',
   components: { DialectSelector, TIcon },
-  props: { label: { type: String, default: '' } },
+  props: {
+    label: { type: String, default: '' },
+    compactHeader: Boolean,
+  },
   emits: ['open'],
   data() { return { visible: false, busy: false, dialects: [] }; },
   computed: {
@@ -119,4 +123,10 @@ export default {
   border-width: 0 1.5px 1.5px 0;
   transform: rotate(45deg);
 }
+/* #ifdef MP-WEIXIN */
+@media (max-width: 520px) {
+  .scope-choice--header { width: 34px; padding: 0; }
+  .scope-choice--header .scope-name, .scope-choice--header .scope-chevron { display: none; }
+}
+/* #endif */
 </style>

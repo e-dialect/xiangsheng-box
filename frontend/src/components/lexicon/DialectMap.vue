@@ -23,6 +23,7 @@
       <view
         ref="viewport"
         class="dialect-map__viewport"
+        :style="{ aspectRatio: aspect }"
         :class="{
           'dialect-map__viewport--dragging': camera.isDragging,
           'dialect-map__viewport--animated': animated,
@@ -108,7 +109,7 @@
                     {{ marker.title }}
                   </text>
                   <text
-                    v-if="marker.points.length > 1"
+                    v-if="marker.points.length > 1 && !marker.packed"
                     class="dialect-map__count"
                     :class="{ 'dialect-map__count--community': marker.communityHint }"
                   >
@@ -116,7 +117,14 @@
                   </text>
                 </view>
                 <text
-                  v-if="marker.caption"
+                  v-if="marker.packed"
+                  class="dialect-map__count"
+                  :class="{ 'dialect-map__count--community': marker.communityHint }"
+                >
+                  +{{ marker.points.length - 1 }}点
+                </text>
+                <text
+                  v-else-if="marker.caption"
                   class="dialect-map__short dialect-map__town"
                 >
                   {{ marker.caption }}
@@ -346,6 +354,7 @@ export default {
       return atlasMarkers(this.projected, {
         previews: this.previews,
         activeId: this.activeId,
+        selectedId: this.selectedId,
         viewportHeight: this.height,
         markerLabels: this.markerLabels,
         highlightedIds: this.highlightedIds,
@@ -477,7 +486,8 @@ export default {
     markerLabel(marker) {
       const names = marker.points.slice(0, 3)
         .map((point) => atlasPlaceLabel(point, this.layer, true));
-      const hint = marker.points.length > 1 ? `放大查看${marker.points.length}个地点` : '';
+      const action = marker.packed ? '选择相邻地点，共' : '放大查看';
+      const hint = marker.points.length > 1 ? `${action}${marker.points.length}个地点` : '';
       return [marker.title, this.communityTitle(marker), hint, ...names].filter(Boolean).join(' · ');
     },
     audioLabel({ preview, title }) {
@@ -507,10 +517,11 @@ export default {
     },
     selectMarker(marker) {
       if (this.ignoreClickUntil > Date.now()) return;
-      const { points, neighbors } = marker;
-      this.overlap = neighbors.length ? [...points, ...neighbors] : [];
+      const { points } = marker;
+      this.overlap = marker.packed ? points.slice() : [];
       if (points.length > 1) {
-        this.move(focusCamera(this.frame, marker, 2.2), true);
+        const scale = Math.min(MAX_SCALE, Math.max(2.2, this.camera.scale * 1.6));
+        this.move(focusCamera(this.frame, marker, scale), true);
       } else this.$emit('select', points[0]);
     },
     reveal(id) {
@@ -729,6 +740,13 @@ export default {
   touch-action: none;
   overscroll-behavior: contain;
   cursor: grab;
+}
+@supports (aspect-ratio: 1) {
+  .dialect-map__viewport {
+    height: auto;
+    min-height: 304px;
+    max-height: var(--atlas-map-height, clamp(340px, 46vh, 520px));
+  }
 }
 .dialect-map__viewport--dragging,
 .dialect-map__viewport--dragging .dialect-map__reading {
