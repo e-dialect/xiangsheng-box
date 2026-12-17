@@ -78,10 +78,11 @@ export default {
   computed: {
     kinship() { return this.box.presentation?.kind === 'kinship'; },
     caption() {
+      if (this.box.is_public === false) return '私有';
       if (this.kinship) return '亲戚计算器';
       if (this.box.preset === 'daily-expressions') return '';
       if (this.box.concept_count) return `${this.box.concept_count} 个概念`;
-      return this.box.is_public ? '公开' : '仅自己可见';
+      return this.box.is_public === true ? '公开' : '';
     },
     examples() {
       const labels = this.box.preview_labels?.length

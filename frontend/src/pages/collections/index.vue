@@ -154,6 +154,7 @@ import { listCollections, createCollection } from '@/services/collections';
 import { pageResults } from '@/services/entryRecording';
 import { goCollectionDetail, goCollections } from '@/services/navigation';
 import { requireAuth } from '@/services/authGuard';
+import { readAppSession } from '@/services/session';
 import { notify } from '@/services/feedback';
 import CollectionBoxCard from '@/components/collections/CollectionBoxCard.vue';
 import OfficialShelf from '@/components/collections/OfficialShelf.vue';
@@ -199,6 +200,7 @@ export default {
   }),
   computed: {
     official() { return !this.mine && this.shelf === 'official'; },
+    viewerId() { return String(readAppSession().id || ''); },
     pageTitle() {
       if (this.creating) return '创建集盒';
       if (this.mine) return '我的集盒';
@@ -207,6 +209,13 @@ export default {
     emptyTitle() {
       if (this.mine) return '还没有自己的集盒';
       return this.searchTerm ? '没有找到相关集盒' : '还没有公开集盒';
+    },
+  },
+  watch: {
+    viewerId(id) {
+      if (!this.mine) return;
+      this.clearPersonalList();
+      if (id && !this.creating) this.load();
     },
   },
   onLoad(options = {}) {
@@ -218,11 +227,24 @@ export default {
     this.creating = this.mine && options.mode === 'create';
   },
   onShow() {
-    if (this.mine && !requireAuth('manage_collection')) return;
+    if (this.mine && !requireAuth('manage_collection')) {
+      this.clearPersonalList();
+      return;
+    }
     if (!this.creating && !this.official) this.load();
   },
   onUnload() { this.loadRequest += 1; },
   methods: {
+    clearPersonalList() {
+      this.loadRequest += 1;
+      this.boxes = [];
+      this.next = null;
+      this.form.title = '';
+      this.loading = false;
+      this.busy = false;
+      this.error = '';
+      this.loadMoreError = '';
+    },
     selectShelf(key) {
       if (key === this.shelf) return;
       this.shelf = key;
@@ -292,18 +314,22 @@ export default {
       }
     },
     async create() {
-      if (this.busy || (await this.$refs.form.validate()) !== true) return;
+      const request = this.loadRequest;
+      if (this.busy || (await this.$refs.form.validate()) !== true
+        || request !== this.loadRequest) return;
       this.busy = true;
       try {
-        const box = await createCollection(this.form);
+        const box = await createCollection({ ...this.form });
+        if (request !== this.loadRequest) return;
         this.form.title = '';
         goCollectionDetail(box.id);
       } catch (error) {
+        if (request !== this.loadRequest) return;
         notify({
           title: error.message || '创建失败',
         });
       } finally {
-        this.busy = false;
+        if (request === this.loadRequest) this.busy = false;
       }
     },
   },

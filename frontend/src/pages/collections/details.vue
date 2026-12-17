@@ -46,9 +46,15 @@
       class="box-stack"
     >
       <view class="box-panel box-reader">
-        <text class="box-heading">
-          {{ box.title }}
-        </text>
+        <view class="box-actions">
+          <text class="box-heading">
+            {{ box.title }}
+          </text>
+          <CollectionPublicationTag
+            v-if="box.is_public === false"
+            label="私有"
+          />
+        </view>
         <view class="box-actions">
           <text
             class="box-note"
@@ -87,19 +93,22 @@
                 size="extra-small"
                 :variant="section.id === readingSection.id ? 'primary' : 'ghost'"
                 :aria-pressed="String(section.id === readingSection.id)"
-                :aria-label="'第 ' + (index + 1) + ' 个词，' + entryTitle(section.entry)"
+                :aria-label="'第 ' + (index + 1) + ' 个词，' + sectionLabel(section)"
                 :text="entryTitle(section.entry)"
                 @click="readSection(section.id)"
               />
             </view>
           </view>
         </scroll-view>
-        <text
-          class="box-title"
-          @click="openReadingEntry"
-        >
-          {{ entryTitle(readingSection.entry) }}
-        </text>
+        <view class="box-actions">
+          <text
+            class="box-title"
+            @click="openReadingEntry"
+          >
+            {{ entryTitle(readingSection.entry) }}
+          </text>
+          <CollectionPublicationTag :label="publicationLabel(readingSection)" />
+        </view>
         <CompactReadings
           ref="readingPlayers"
           :key="readingSection.id"
@@ -143,13 +152,12 @@
         <text class="box-heading">
           {{ group.label }}
         </text>
-        <EntryRecordingCard
+        <CollectionRecordingCard
           v-for="item in group.items"
           :key="item.id"
           ref="readingRecordingCards"
-          :compact="true"
-          :community="false"
-          :recording="item.recording"
+          compact
+          :item="item"
           @open-entry="goEntryDetail"
         />
       </view>
@@ -166,15 +174,15 @@
     >
       <template v-if="!pendingRoute">
         <view class="box-panel box-overview">
-          <text
-            v-if="!box.is_public"
-            class="box-note"
-          >
-            仅自己可见
-          </text>
-          <text class="box-title">
-            {{ box.title }}
-          </text>
+          <view class="box-actions">
+            <text class="box-title">
+              {{ box.title }}
+            </text>
+            <CollectionPublicationTag
+              v-if="box.is_public === false"
+              label="私有"
+            />
+          </view>
           <text v-if="box.description">
             {{ box.description }}
           </text>
@@ -235,7 +243,7 @@
             />
           </view>
           <text class="box-note">
-            公开后其他人可浏览；隐藏的词条或录音不会因此公开。
+            公开集盒后，未公开的词条和录音仍只对投稿人和有权限的管理员可见。
           </text>
           <view class="box-actions">
             <BaseButton
@@ -278,7 +286,9 @@
             :key="entry.id"
             class="box-actions"
           >
-            <text>{{ entryTitle(entry) }} · {{ entry.summary }}</text><BaseButton
+            <text>{{ entryTitle(entry) }} · {{ entry.summary }}</text>
+            <CollectionPublicationTag :label="publicationLabel(entry)" />
+            <BaseButton
               size="small"
               text="收纳"
               :disabled="busy"
@@ -311,6 +321,12 @@
               class="box-entry-title"
               variant="ghost"
               :text="entryTitle(section.entry)"
+              :aria-label="sectionLabel(section)"
+              @click="openSection(section.id)"
+            />
+            <CollectionPublicationTag
+              :label="publicationLabel(section)"
+              aria-hidden="true"
               @click="openSection(section.id)"
             />
             <text
@@ -375,11 +391,10 @@
                 >
                   关联已变化，请重新确认这段录音的归属。
                 </text>
-                <EntryRecordingCard
+                <CollectionRecordingCard
                   ref="recordingCards"
-                  :compact="true"
-                  :community="false"
-                  :recording="item.recording"
+                  compact
+                  :item="item"
                   @open-entry="goEntryDetail"
                   @continue="recordFor"
                 />
@@ -393,7 +408,7 @@
                       :key="link.id"
                       size="small"
                       variant="ghost"
-                      :text="`改放：${entryTitle(link.entry)}`"
+                      :text="`改放：${sectionLabel(link)}`"
                       :disabled="busy"
                       @click="reassignRecording(item, link.entry.id)"
                     />
@@ -460,10 +475,9 @@
                 :key="recording.id"
                 class="box-recording"
               >
-                <EntryRecordingCard
+                <CollectionRecordingCard
                   ref="candidateRecordingCards"
-                  :community="false"
-                  :recording="recording"
+                  :item="recording"
                   @open-entry="goEntryDetail"
                   @continue="recordFor"
                 />
@@ -496,6 +510,18 @@
           </view>
         </view>
       </template>
+      <view
+        v-if="pendingRoute"
+        class="box-actions"
+      >
+        <text class="box-heading">
+          {{ box.title }}
+        </text>
+        <CollectionPublicationTag
+          v-if="box.is_public === false"
+          label="私有"
+        />
+      </view>
       <EmptyState
         v-if="pendingRoute && !box.pending.length"
         title="没有待整理的录音"
@@ -519,10 +545,9 @@
             :key="item.id"
             class="box-recording"
           >
-            <EntryRecordingCard
+            <CollectionRecordingCard
               ref="pendingRecordingCards"
-              :community="false"
-              :recording="item.recording"
+              :item="item"
               @open-entry="goEntryDetail"
               @continue="recordFor"
             />
@@ -535,7 +560,7 @@
                 :key="link.id"
                 size="small"
                 variant="ghost"
-                :text="`归入：${entryTitle(link.entry)}`"
+                :text="`归入：${sectionLabel(link)}`"
                 :disabled="busy"
                 @click="addRecording(item.recording.id, link.entry.id)"
               />
@@ -568,8 +593,11 @@ import CollectionBoxView from '@/components/collections/CollectionBoxView.vue';
 import CompactReadings from '@/components/lexicon/CompactReadings.vue';
 import { readLocalParam } from '@/services/localTools';
 import { validConceptCode } from '@/services/lexicon';
-import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
+import CollectionPublicationTag from '@/components/collections/CollectionPublicationTag.vue';
+import CollectionRecordingCard from '@/components/collections/CollectionRecordingCard.vue';
+import { publicationLabel, publicationState } from '@/components/collections/publication';
 import { requireAuth } from '@/services/authGuard';
+import { readAppSession } from '@/services/session';
 import {
   getCollection, updateCollection, deleteCollection, addCollectionEntry,
   addCollectionRecording, removeCollectionItem, orderCollection,
@@ -602,7 +630,8 @@ export default {
     BaseLoading,
     EmptyState,
     UnavailableContent,
-    EntryRecordingCard,
+    CollectionPublicationTag,
+    CollectionRecordingCard,
   },
   data: () => ({
     id: null,
@@ -615,6 +644,7 @@ export default {
     kinshipResult: null,
     box: null,
     loading: true,
+    loadRequest: 0,
     error: '',
     busy: false,
     editing: false,
@@ -644,12 +674,13 @@ export default {
   }),
   computed: {
     official() { return Boolean(this.topicId || this.preset); },
+    viewerId() { return String(readAppSession().id || ''); },
     pageTitle() {
       if (this.official) return this.officialMetadata?.title || '集盒目录';
       if (this.readingSection) return '逐词阅读';
       if (this.pendingRoute) return '待整理录音';
-      if (this.editing) return '编辑集盒';
-      if (this.organizing) return '整理目录';
+      if (this.box?.editable && this.editing) return '编辑集盒';
+      if (this.box?.editable && this.organizing) return '整理目录';
       return '集盒目录';
     },
     readingIndex() {
@@ -660,7 +691,10 @@ export default {
     },
     readingEntry() {
       if (!this.readingSection) return null;
-      const recordings = this.readingSection.recordings.filter((item) => !item.needs_review)
+      // The pronunciation widget resolves public clips. Restricted clips use
+      // the authenticated player beside their own status label below.
+      const recordings = this.readingSection.recordings
+        .filter((item) => !item.needs_review && publicationState(item) === 'public')
         .map(({ recording }) => recording);
       return { ...this.readingSection.entry, public_recordings: recordings };
     },
@@ -686,6 +720,9 @@ export default {
     },
   },
   watch: {
+    viewerId() {
+      if (!this.official && this.id) this.load();
+    },
     shareMessage(message) {
       syncContentShareMenu(this, Boolean(message));
     },
@@ -734,6 +771,7 @@ export default {
     this.stopRecordingPlayback();
   },
   onUnload() {
+    this.loadRequest += 1;
     this.stopRecordingPlayback();
   },
   methods: {
@@ -784,6 +822,12 @@ export default {
       });
     },
     entryTitle,
+    publicationLabel,
+    sectionLabel(section) {
+      const label = entryTitle(section.entry);
+      const state = publicationLabel(section);
+      return state ? `${label}，${state}` : label;
+    },
     goEntryDetail,
     shareCollection() {
       // #ifdef H5 || APP-PLUS
@@ -813,31 +857,69 @@ export default {
       });
       return groups;
     },
-    async load() {
+    async load(resume = false) {
+      // Keep the organizer's position across a successful edit, but always
+      // re-fetch the results under the current viewer's permissions.
+      const picker = resume === true && this.box?.editable && this.organizing ? {
+        keyword: this.keyword,
+        searched: this.entrySearched,
+        section: this.pickingSection?.id,
+      } : null;
+      this.loadRequest += 1;
+      const request = this.loadRequest;
+      this.stopRecordingPlayback();
+      this.box = null;
+      this.form = {};
+      this.candidates = [];
+      this.keyword = '';
+      this.entrySearched = false;
+      this.finding = false;
+      this.pickingSection = null;
+      this.recordings = [];
+      this.recordingNext = null;
+      this.pickError = '';
+      this.picking = false;
       this.loading = true;
       this.error = '';
       try {
-        this.box = await getCollection(this.id);
+        const box = await getCollection(this.id);
+        // An older response may include rows the current viewer cannot read.
+        if (request !== this.loadRequest) return;
+        this.box = box;
+        if (!this.box.editable) {
+          this.editing = false;
+          this.organizing = false;
+        }
         observeSharedOpen(collectionShareMessage(this.box)?.path);
-        this.form = {
+        this.form = box.editable ? {
           title: this.box.title,
           description: this.box.description,
           is_public: this.box.is_public,
-        };
+        } : {};
         if (!this.readingSection) this.readingSectionId = null;
+        if (picker && box.editable) {
+          this.keyword = picker.keyword;
+          if (picker.searched) this.findEntries();
+          const section = box.sections.find((row) => row.id === picker.section);
+          if (section) this.chooseRecordings(section);
+        }
       } catch (error) {
+        if (request !== this.loadRequest) return;
+        this.box = null;
         this.error = '集盒不存在、已设为私有或暂时无法读取';
       } finally {
-        this.loading = false;
+        if (request === this.loadRequest) this.loading = false;
       }
     },
     async mutate(operation) {
-      if (this.busy) return;
+      if (this.busy || !this.box?.editable) return;
+      const request = this.loadRequest;
       this.busy = true;
       try {
         await operation();
-        await this.load();
+        if (request === this.loadRequest) await this.load(true);
       } catch (error) {
+        if (request !== this.loadRequest) return;
         notify({
           title: error.message || '操作失败，请重试',
         });
@@ -846,18 +928,22 @@ export default {
       }
     },
     async save() {
-      if ((await this.$refs.form.validate()) !== true) return;
+      const request = this.loadRequest;
+      if ((await this.$refs.form.validate()) !== true || request !== this.loadRequest) return;
       await this.mutate(() => updateCollection(this.id, this.form));
     },
     async removeBox() {
+      const request = this.loadRequest;
       if (!(await confirm({
         title: '删除这个集盒？',
         content: '只删除盒内编排，词条和原始录音会保留。',
         danger: true,
       }))) return;
+      if (request !== this.loadRequest || !this.box?.editable) return;
       this.busy = true;
       try {
         await deleteCollection(this.id);
+        if (request !== this.loadRequest) return;
         goCollections({
           mine: true,
         });
@@ -871,19 +957,24 @@ export default {
     },
     async findEntries() {
       if (!this.keyword.trim() || this.finding) return;
+      const request = this.loadRequest;
       this.finding = true;
       try {
-        this.candidates = pageResults(await listEntries({
+        const response = await listEntries({
           search: this.keyword,
+          for_collection: true,
           page_size: 10,
-        }));
+        });
+        if (request !== this.loadRequest) return;
+        this.candidates = pageResults(response);
         this.entrySearched = true;
       } catch (error) {
+        if (request !== this.loadRequest) return;
         notify({
           title: '查找失败，请重试',
         });
       } finally {
-        this.finding = false;
+        if (request === this.loadRequest) this.finding = false;
       }
     },
     addEntry(id) {
@@ -893,16 +984,19 @@ export default {
       return this.mutate(() => addCollectionRecording(this.id, id, entryId));
     },
     reassignRecording(item, entryId) {
+      const request = this.loadRequest;
       return this.mutate(async () => {
         await addCollectionRecording(this.id, item.recording.id, entryId);
-        await removeCollectionItem(this.id, 'recordings', item.id);
+        if (request === this.loadRequest) await removeCollectionItem(this.id, 'recordings', item.id);
       });
     },
     async remove(kind, id) {
+      const request = this.loadRequest;
       if (!(await confirm({
         title: '从集盒移出？',
         content: kind === 'entries' ? '该词条及其盒内录音编排会移出，原始资料仍保留。' : '原始录音仍会保留。',
       }))) return;
+      if (request !== this.loadRequest) return;
       await this.mutate(() => removeCollectionItem(this.id, kind, id));
     },
     moveRecording(section, id) {
@@ -917,6 +1011,7 @@ export default {
     },
     async chooseRecordings(section, more = false) {
       if (this.picking) return;
+      const request = this.loadRequest;
       this.pickingSection = section;
       this.picking = true;
       this.pickError = '';
@@ -925,16 +1020,18 @@ export default {
       try {
         const response = await listRecordings({
           entry_id: section.entry.id,
+          for_collection: true,
           page,
         });
+        if (request !== this.loadRequest) return;
         this.recordings = page === 1
           ? pageResults(response) : [...this.recordings, ...pageResults(response)];
         this.recordingPage = page;
         this.recordingNext = response.next;
       } catch (error) {
-        this.pickError = '录音暂时无法读取';
+        if (request === this.loadRequest) this.pickError = '录音暂时无法读取';
       } finally {
-        this.picking = false;
+        if (request === this.loadRequest) this.picking = false;
       }
     },
   },

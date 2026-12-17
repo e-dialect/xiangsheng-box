@@ -36,16 +36,17 @@ from .v2_views import (
     visible_recordings_for_user,
     entry_api_queryset,
     recording_card_links,
+    with_collection_state,
 )
 from .v2_serializers import EntryCardSerializer, RecordingSerializer
 
 
-def active_links(user):
+def active_links(user, *, direct_scope=False):
     return (
         RecordingEntryLink.objects.filter(is_current=True)
         .exclude(status="rejected")
         .filter(
-            entry__in=visible_entries_for_user(user),
+            entry__in=visible_entries_for_user(user, direct_scope=direct_scope),
             recording__in=visible_recordings_for_user(user),
         )
     )
@@ -109,23 +110,16 @@ def append_order(rows):
     return (last + 1) if last is not None else 0
 
 
+@method_decorator(never_cache, name="dispatch")
 class CollectionViewSet(viewsets.ModelViewSet):
     serializer_class = CollectionSerializer
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
 
     def get_queryset(self):
+        # A personal collection has no dialect. Check its publication and
+        # ownership here, then filter each member for the actual viewer.
         collections = Collection.objects.all()
-        if getattr(self.request, "station_scope_ids", None) is not None:
-            collections = collections.filter(
-                Q(sections__entry__in=visible_entries_for_user(None))
-                | Q(recording_items__recording__in=visible_recordings_for_user(None))
-                | Q(
-                    owner_id=self.request.user.pk,
-                    sections__isnull=True,
-                    recording_items__isnull=True,
-                )
-            ).distinct()
         public = collections.filter(is_public=True)
         if self.request.query_params.get("mine") == "true":
             return (
@@ -167,27 +161,27 @@ class CollectionViewSet(viewsets.ModelViewSet):
         box = self.get_object()
         data = self.get_serializer(box).data
         data["editable"] = request.user.id == box.owner_id
-        # Public viewers only see currently visible resources, even if a private item was collected earlier.
         viewer = request.user
         directory = list(box.sections.all())
+        entries = entry_api_queryset(viewer, direct_scope=True).filter(
+            pk__in=[row.entry_id for row in directory]
+        )
         entry_map = {
             entry.id: EntryCardSerializer(entry, context={"request": request}).data
-            for entry in entry_api_queryset(viewer).filter(
-                pk__in=[row.entry_id for row in directory]
-            )
+            for entry in entries
         }
         collected = list(box.recording_items.all())
-        links_qs = active_links(viewer).filter(
+        links_qs = active_links(viewer, direct_scope=True).filter(
             recording_id__in=[row.recording_id for row in collected]
         )
         links = set(links_qs.values_list("entry_id", "recording_id"))
         recordings = (
-            visible_recordings_for_user(viewer)
+            with_collection_state(visible_recordings_for_user(viewer))
             .filter(pk__in=[row.recording_id for row in collected])
             .select_related(
                 "usage_dialect", "usage_dialect__parent", "recorder__user_info"
             )
-            .prefetch_related(recording_card_links(request))
+            .prefetch_related(recording_card_links(request, direct_scope=True))
         )
         recording_map = {
             row["id"]: row
@@ -195,6 +189,17 @@ class CollectionViewSet(viewsets.ModelViewSet):
                 recordings, many=True, context={"request": request}
             ).data
         }
+
+        def collected_item(item):
+            recording = recording_map[item.recording_id]
+            return {
+                "id": item.id,
+                "created_at": serializers.DateTimeField().to_representation(
+                    item.created_at
+                ),
+                "recording": recording,
+            }
+
         sections = []
         seen = set()
         grouped = {}
@@ -210,20 +215,7 @@ class CollectionViewSet(viewsets.ModelViewSet):
                 valid = (section.entry_id, item.recording_id) in links
                 if not valid and not data["editable"]:
                     continue
-                items.append(
-                    {
-                        "id": item.id,
-                        "created_at": (
-                            serializers.DateTimeField().to_representation(
-                                item.created_at
-                            )
-                            if item.created_at
-                            else None
-                        ),
-                        "needs_review": not valid,
-                        "recording": recording_map[item.recording_id],
-                    }
-                )
+                items.append({**collected_item(item), "needs_review": not valid})
                 seen.add(item.recording_id)
             sections.append(
                 {
@@ -244,17 +236,7 @@ class CollectionViewSet(viewsets.ModelViewSet):
         for item in grouped.get(None, []):
             if item.recording_id not in recording_map:
                 continue
-            pending.append(
-                {
-                    "id": item.id,
-                    "created_at": (
-                        serializers.DateTimeField().to_representation(item.created_at)
-                        if item.created_at
-                        else None
-                    ),
-                    "recording": recording_map[item.recording_id],
-                }
-            )
+            pending.append(collected_item(item))
             seen.add(item.recording_id)
         if data["editable"]:
             shown_items = len(pending) + sum(len(row["recordings"]) for row in sections)
@@ -277,7 +259,8 @@ class CollectionViewSet(viewsets.ModelViewSet):
         values = SectionInput(data=request.data)
         values.is_valid(raise_exception=True)
         entry = get_object_or_404(
-            visible_entries_for_user(request.user), pk=values.validated_data["entry_id"]
+            visible_entries_for_user(request.user, direct_scope=True),
+            pk=values.validated_data["entry_id"],
         )
         section, section_created = CollectionEntry.objects.get_or_create(
             collection=box,
@@ -308,7 +291,9 @@ class CollectionViewSet(viewsets.ModelViewSet):
         recording = get_object_or_404(
             visible_recordings_for_user(request.user), pk=values["recording_id"]
         )
-        links = active_links(request.user).filter(recording=recording)
+        links = active_links(request.user, direct_scope=True).filter(
+            recording=recording
+        )
         section = None
         section_created = False
         if values.get("entry_id"):
@@ -367,7 +352,9 @@ class CollectionViewSet(viewsets.ModelViewSet):
                 recording__in=visible_recordings_for_user(request.user)
             )
         else:
-            available = rows.filter(entry__in=visible_entries_for_user(request.user))
+            available = rows.filter(
+                entry__in=visible_entries_for_user(request.user, direct_scope=True)
+            )
         ids = data["ids"]
         expected = set(available.values_list("id", flat=True))
         if len(ids) != len(set(ids)) or set(ids) != expected:

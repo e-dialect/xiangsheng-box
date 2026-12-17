@@ -402,6 +402,7 @@ class PronunciationVariantSerializer(
 
 
 class EntryCardSerializer(serializers.ModelSerializer):
+    publication_state = serializers.CharField(read_only=True)
     display_writing = serializers.SerializerMethodField()
     usage_dialect = DialectRefSerializer(read_only=True)
     pronunciation_variants = PronunciationVariantSerializer(many=True, read_only=True)
@@ -421,6 +422,7 @@ class EntryCardSerializer(serializers.ModelSerializer):
             "display_writing",
             "summary",
             "identity_note",
+            "publication_state",
             "usage_dialect",
             "status",
             "pronunciation_variants",
@@ -727,6 +729,7 @@ class EntrySerializer(ProtectedScopeUpdateMixin, EntryCardSerializer):
 
 
 class RecordingEntryLinkRefSerializer(serializers.ModelSerializer):
+    publication_state = serializers.CharField(read_only=True)
     entry = EntryRefSerializer(read_only=True)
 
     class Meta:
@@ -738,7 +741,7 @@ class RecordingEntryLinkRefSerializer(serializers.ModelSerializer):
             "role",
             "status",
             "is_current",
-            "review_reason",
+            "publication_state",
             "created_at",
         ]
         read_only_fields = fields
@@ -774,6 +777,7 @@ def validate_recording_reading_type(value, recording_type):
 
 
 class RecordingSerializer(ProtectedScopeUpdateMixin, serializers.ModelSerializer):
+    publication_state = serializers.CharField(read_only=True)
     recorded_place_id = serializers.PrimaryKeyRelatedField(
         queryset=AdministrativePlace.objects.filter(
             is_active=True,
@@ -835,6 +839,7 @@ class RecordingSerializer(ProtectedScopeUpdateMixin, serializers.ModelSerializer
         model = Recording
         fields = [
             "id",
+            "publication_state",
             "audio_url",
             "media_id",
             "recorded_place",
@@ -1203,7 +1208,6 @@ class RecordingEntryLinkSerializer(serializers.ModelSerializer):
             "supersedes_id",
             "created_by",
             "reviewed_by",
-            "review_reason",
             "reviewed_at",
             "created_at",
         ]
@@ -1214,7 +1218,6 @@ class RecordingEntryLinkSerializer(serializers.ModelSerializer):
             "supersedes_id",
             "created_by",
             "reviewed_by",
-            "review_reason",
             "reviewed_at",
             "created_at",
         ]

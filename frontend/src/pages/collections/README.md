@@ -14,4 +14,10 @@
 - **整理后跳到别的词。** 逐词阅读使用的 `section` 是当前集盒的目录项编号。添加时传词条或录音编号，移除和排序时传盒内关系编号。检查[逐词阅读用例](../../../tests/unit/CollectionWordReader.test.js)中的切换、返回和移除场景。
 - **作者和访客看到的内容不同。** 先核对[站点范围](../../../../backend/guantou/siteconfig/README.md)，再查[词条和录音的可见性](../../../../backend/guantou/guantou/v2_views.py)。公开集盒不会让里面的私有资料变成公开资料。分享个人集盒时，[分享服务](../../services/contentShare.js)仅为公开集盒生成详情链接。
 
+## 排查资料标签与权限
+
+[集盒视图](../../../../backend/guantou/guantou/restoration.py)先检查集盒本身的公开设置和作者，再按实际访问者过滤词条、录音和关联。收纳候选使用 `for_collection=true`，添加时服务端重新检查。分站入口不会改变所有者。只拥有集盒不能读取他人后来隐藏的资料。
+
+[发布状态](../../../../docs/platform/curation.md#publication)取自返回资料的 `publication_state`。录音关联上的状态指向要归入的词条。待审录音使用登录鉴权播放器，不能混入公开读音。排查时查[权限用例](../../../../backend/guantou/guantou/tests_collection_visibility.py)和[分享与切换账号用例](../../../tests/unit/CollectionWordReader.test.js)。
+
 [页面导航](../README.md) · [集盒行为](../../../../docs/platform/product.md) · [已知待办](../../../../docs/TODO.md)
