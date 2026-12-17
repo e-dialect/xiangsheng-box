@@ -1,18 +1,22 @@
 import { reactive } from 'vue';
-import { APP_NAME, HINGHWA_CREDIT, HINGHWA_NAME } from '@/const/branding';
+import {
+  APP_NAME, compiledStation, registeredStation, stationTitle,
+} from '@/const/branding';
 import { BASE_URL } from '@/const/urls';
 import { appRoutePath, ROUTES } from '@/services/navigation';
 
 const endpoint = '/site-settings/product-profile';
-const localDialect = '闽.莆仙';
 const compiledName = import.meta.env.VITE_PRODUCT_NAME || '';
-const compiledCredit = import.meta.env.VITE_PRODUCT_CREDIT || '';
+const compiledCredit = import.meta.env.VITE_PRODUCT_CREDIT;
+const pinnedDialect = compiledStation
+  ? import.meta.env.VITE_PRODUCT_DIALECT ?? registeredStation(compiledStation)?.dialect
+  : undefined;
 const homeSectionKeys = ['tools', 'featured', 'entries', 'recordings', 'collections'];
 const defaultHomeSections = ['tools', 'featured'];
 
 export const LOCAL_TOOL_OPTIONS = Object.freeze([
   { id: 'pinyin', label: '拼音方案' },
-  { id: 'quiz', label: '聪明花开' },
+  { id: 'quiz', label: '口音挑战' },
   { id: 'kinship', label: '亲戚计算器' },
 ]);
 
@@ -23,56 +27,32 @@ function orderedKeys(value, fallback, known) {
   return [...new Set(value.filter((key) => known.includes(key)))];
 }
 const profileKey = /^[a-z][a-z0-9-]{0,39}$/;
-const compiledStation = profileKey.test(import.meta.env.VITE_BOX_STATION || '')
-  ? import.meta.env.VITE_BOX_STATION : '';
 
-const stationDialect = import.meta.env.VITE_PRODUCT_DIALECT || (compiledStation === 'pxm' ? localDialect : '');
+function configuredClientKey() {
+  const key = import.meta.env.VITE_BOX_PRODUCT_PROFILE || '';
+  return compiledStation || (profileKey.test(key) ? key : '');
+}
 
-const fallbackHosts = new Map([
-  ['box.test.example.invalid', 'box'],
-  ['pxm.test.example.invalid', 'pxm'],
-  ['pxm.example.invalid', 'pxm'],
-]);
+function dialectCode(value) {
+  return typeof value === 'string' && value.trim() !== 'all' ? value.trim() : '';
+}
 
-const stationFallbacks = {
-  box: { name: '乡声集盒内测版', local_tools_dialect: localDialect },
-  pxm: {
-    name: HINGHWA_NAME,
-    credit: HINGHWA_CREDIT,
-    default_dialect: localDialect,
-    local_tools_dialect: localDialect,
-  },
-};
-
-export function fallbackProductProfile(hostname = '', compiledKey = '') {
-  const key = compiledStation || fallbackHosts.get(hostname.toLowerCase()) || compiledKey;
-  const fallback = Object.prototype.hasOwnProperty.call(stationFallbacks, key)
-    ? stationFallbacks[key] : null;
+export function fallbackProductProfile(hostname = '', clientKey = '') {
+  const key = compiledStation || (profileKey.test(clientKey) ? clientKey : '');
+  const station = registeredStation(key, hostname);
+  const dialect = dialectCode(pinnedDialect ?? station?.dialect);
   return {
-    key: fallback ? key : 'general',
-    name: compiledName || APP_NAME,
-    credit: '',
-    default_dialect: '',
-    local_tools_dialect: '',
+    key: station?.key || compiledStation || 'general',
+    name: (compiledStation && stationTitle(compiledName, station)) || station?.name || APP_NAME,
+    credit: (compiledStation ? compiledCredit : undefined) ?? station?.credit ?? '',
+    default_dialect: dialect,
+    local_tools_dialect: dialect,
     home_sections: [...defaultHomeSections],
     enabled_tools: [...toolIds],
     featured: [],
     version: null,
     switchTargets: [],
-    ...fallback,
-    ...(compiledStation ? {
-      key: compiledStation,
-      name: compiledStation === 'pxm' ? HINGHWA_NAME : compiledName || fallback?.name || APP_NAME,
-      credit: compiledStation === 'pxm' ? HINGHWA_CREDIT : compiledCredit || '',
-      default_dialect: stationDialect,
-      local_tools_dialect: stationDialect || fallback?.local_tools_dialect || '',
-    } : {}),
   };
-}
-
-function configuredClientKey() {
-  const key = import.meta.env.VITE_BOX_PRODUCT_PROFILE || compiledStation;
-  return profileKey.test(key) ? key : '';
 }
 
 export const productProfile = reactive(fallbackProductProfile(
@@ -80,8 +60,17 @@ export const productProfile = reactive(fallbackProductProfile(
   configuredClientKey(),
 ));
 
-export function enabledLocalTools() {
-  return productProfile.enabled_tools
+export function hasStationDialect() {
+  return Boolean(dialectCode(productProfile.default_dialect));
+}
+
+export function enabledLocalTools(capabilities = {}, packs = {}) {
+  const available = {
+    pinyin: capabilities.hasReadingScheme || packs.pinyin,
+    quiz: capabilities.hasQuiz || packs.quiz,
+    kinship: capabilities.hasKinship || packs.kinship,
+  };
+  return productProfile.enabled_tools.filter((id) => available[id])
     .map((id) => LOCAL_TOOL_OPTIONS.find((item) => item.id === id))
     .filter(Boolean);
 }
@@ -135,23 +124,28 @@ export async function loadProductProfile() {
       });
       const profile = response?.data?.profile;
       if (response?.statusCode === 200 && typeof profile?.key === 'string'
-        && profileKey.test(profile.key) && typeof profile.name === 'string' && profile.name
+        && profileKey.test(profile.key) && typeof profile.name === 'string' && profile.name.trim()
         && (!fixedStation || profile.key === compiledStation)) {
         const targets = response.data.switch_targets;
+        const registration = registeredStation(profile.key);
+        const dialect = dialectCode(
+          pinnedDialect ?? profile.default_dialect ?? registration?.dialect,
+        );
         Object.assign(productProfile, {
-          key: fixedStation ? compiledStation : profile.key,
-          name: profile.key === 'pxm' ? HINGHWA_NAME : (fixedStation && compiledName) || profile.name,
-          credit: profile.key === 'pxm' ? HINGHWA_CREDIT : (fixedStation && compiledCredit) || profile.credit || '',
-          default_dialect: fixedStation ? stationDialect : (profile.default_dialect || ''),
-          local_tools_dialect: (fixedStation && stationDialect) || profile.local_tools_dialect || '',
+          key: profile.key,
+          name: stationTitle((fixedStation && compiledName) || profile.name, registration),
+          credit: (fixedStation ? compiledCredit : undefined) ?? profile.credit ?? '',
+          default_dialect: dialect,
+          local_tools_dialect: (fixedStation && dialect)
+            || dialectCode(profile.local_tools_dialect ?? dialect),
           home_sections: orderedKeys(profile.home_sections, defaultHomeSections, homeSectionKeys),
           enabled_tools: orderedKeys(profile.enabled_tools, toolIds, toolIds),
           featured: Array.isArray(profile.featured) ? profile.featured : [],
           version: profile.version,
           switchTargets: !fixedStation && h5 && Array.isArray(targets)
-            ? targets.filter(validTarget).map((target) => (
-              target.key === 'pxm' ? { ...target, name: HINGHWA_NAME } : target
-            )) : [],
+            ? targets.filter(validTarget).map(({ key, name, origin }) => ({
+              key, origin, name: stationTitle(name, registeredStation(key)),
+            })) : [],
         });
         loaded = true;
         syncProductTitle();

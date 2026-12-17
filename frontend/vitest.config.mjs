@@ -1,3 +1,4 @@
+import { publicStationPlugin } from './build/publicStations.mjs';
 import { defineConfig } from 'vitest/config';
 import { resolve } from 'path';
 import vue from '@vitejs/plugin-vue';
@@ -11,7 +12,7 @@ export default defineConfig({
       },
     },
   },
-  plugins: [vue()],
+  plugins: [publicStationPlugin(__dirname), vue()],
   resolve: {
     alias: [
       {

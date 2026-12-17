@@ -71,10 +71,13 @@ describe('dialect circles', () => {
     expect(circle.is_member).toBe(false);
   });
 
-  it('opens the PXM root and its recordings for a Jiangkou speaker before any narrowing', async () => {
-    const prior = productProfile.key;
+  it.each([
+    ['pxm', '闽.莆仙'],
+    ['sample-region', '示例.地方话'],
+  ])('opens the %s station root before applying any personal feed filter', async (key, dialectCode) => {
+    const prior = { ...productProfile };
     const values = new Map([
-      ['token', 'test'], ['id', 7], ['listen-scope:pxm:7', { id: 3, name: '莆田' }],
+      ['token', 'test'], ['id', 7], [`listen-scope:${key}:7`, { id: 3, name: '上游' }],
     ]);
     const dialect = { id: 70, name: '江口' };
     const user = { primary_dialect: dialect };
@@ -90,7 +93,7 @@ describe('dialect circles', () => {
       results: [{ id: 10, usage_dialect: dialect }, { id: 11, usage_dialect: { name: '枫亭' } }],
     });
     try {
-      productProfile.key = 'pxm';
+      Object.assign(productProfile, { key, default_dialect: dialectCode });
       const wrapper = mount(CircleIndex, { global: { stubs: stubs() } });
       await CircleIndex.onLoad.call(wrapper.vm);
       expect(listCircles).toHaveBeenCalledWith({ station_root: true, page_size: 1 }, true);
@@ -116,7 +119,7 @@ describe('dialect circles', () => {
       wrapper.unmount();
     } finally {
       vi.unstubAllGlobals();
-      productProfile.key = prior;
+      Object.assign(productProfile, prior);
     }
   });
 
@@ -133,6 +136,7 @@ describe('dialect circles', () => {
     const wrapper = mount(CircleIndex, { global: { stubs: stubs() } });
     try {
       await CircleIndex.onLoad.call(wrapper.vm);
+      expect(resolveDialect).toHaveBeenCalledWith('闽.莆仙');
       expect(listCircles).toHaveBeenCalledWith({ dialect_id: 23, page_size: 1 }, true);
       expect(joinCircle).not.toHaveBeenCalled();
     } finally {

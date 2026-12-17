@@ -1,3 +1,4 @@
+import { publicStationPlugin } from './build/publicStations.mjs';
 import { defineConfig } from 'vite';
 import uniModule from '@dcloudio/vite-plugin-uni';
 import alias from '@rollup/plugin-alias';
@@ -82,6 +83,7 @@ export default defineConfig({
     },
   },
   plugins: [
+    publicStationPlugin(projectRootDir),
     ...(process.env.UNI_PLATFORM === 'mp-weixin' ? [miniIconStyles(projectRootDir)] : []),
     uni(),
     ...(process.env.UNI_PLATFORM === 'h5' ? [localH5Styles, localH5Login] : []),

@@ -142,9 +142,9 @@ import {
   goCircleDetail, goHome, openPage, ROUTES,
 } from '@/services/navigation';
 import { readListenScope } from '@/services/listenFeed';
-import { productProfile } from '@/services/productProfile';
+import { hasStationDialect, loadProductProfile } from '@/services/productProfile';
 import { readAppSession } from '@/services/session';
-import { isHinghwaDialect } from '@/utils/dialectTree';
+import { circleRootForDialect } from '@/const/branding';
 import { listCircles, resolveDialect } from '@/services/guantou';
 
 export default {
@@ -177,17 +177,24 @@ export default {
     this.unsubscribeMembership?.();
   },
   async onLoad(options = {}) {
-    const local = productProfile.key === 'pxm';
+    if (options.view === 'all') {
+      this.refresh();
+      return;
+    }
+    const account = membershipSession();
+    // A deep link may arrive before the shared H5 client resolves its host.
+    await loadProductProfile();
+    if (this.disposed || account !== membershipSession()) return;
+    const local = hasStationDialect();
     const selected = local ? null : readListenScope();
-    const fromBox = ['general', 'box'].includes(productProfile.key)
-      && isHinghwaDialect(readAppSession().user?.primary_dialect);
-    if (options.view !== 'all' && (selected || local || fromBox)) {
-      const account = membershipSession();
+    const root = !local && !selected
+      && circleRootForDialect(readAppSession().user?.primary_dialect);
+    if (selected || local || root) {
       this.openingCircle = true;
       try {
-        // The shared client also opens the broad Puxian circle for a known
-        // Puxian speaker. Resolve the public node inside this site's scope.
-        const anchor = selected || (!local && await resolveDialect('闽.莆仙'));
+        // On the shared client resolve a registered broad dialect, never an
+        // inferred parent or the user's exact accent as a directory default.
+        const anchor = selected || (root && await resolveDialect(root));
         if (this.disposed || account !== membershipSession()) return;
         if (!local && !anchor?.id) throw new Error('方言圈暂不可用');
         const filters = anchor ? { dialect_id: anchor.id } : { station_root: true };

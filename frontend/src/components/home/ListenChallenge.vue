@@ -1,8 +1,11 @@
 <template>
   <view class="stream">
-    <view class="station-panel">
+    <view
+      v-if="features.hasAccents"
+      class="station-panel"
+    >
       <text class="station-title">
-        听 5 秒，猜乡镇口音
+        听 5 秒，猜口音
       </text>
       <BaseLoading
         v-if="loading"

@@ -140,6 +140,7 @@ import { ROUTES } from '@/services/navigation';
 import { publicPageShareMessage } from '@/services/contentShare';
 import { isWechatMiniProgram } from '@/services/platform';
 import { browsingCode } from '@/services/dialectCapabilities';
+import { isHinghwaDialect } from '@/utils/dialectTree';
 import { productProfile } from '@/services/productProfile';
 import { resolveSessionUserId } from '@/services/session';
 import { observeSharedOpen } from '@/services/shareObservation';
@@ -213,7 +214,10 @@ export default {
       return this.packs.pinyin?.version === 'putian-city-reference-3'
         && ['闽.莆仙', '闽.莆仙.莆田.城里'].includes(this.currentDialect?.qualified_code);
     },
-    localReference() { return this.cityGuide && productProfile.key === 'pxm'; },
+    localReference() {
+      return this.cityGuide && (isHinghwaDialect(productProfile.default_dialect)
+        || Boolean(import.meta.env.VITE_PINYIN_AUDIO_BASE_URL?.trim()));
+    },
     displayMaterial() {
       const { material } = this;
       if (!material || !['pinyin', 'sounds', 'quiz'].includes(this.tool)) return material;

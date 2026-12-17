@@ -145,7 +145,7 @@ import { hydrateOutfitStyle } from '@/services/themeCenter';
 import { getAppliedOutfitVars } from '@/services/themeSchema';
 import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
 import { goArticleDetail, goSearch } from '@/services/navigation';
-import { productProfile } from '@/services/productProfile';
+import { hasStationDialect, productProfile } from '@/services/productProfile';
 
 /* 常驻 feed 数量上限：只保留最近访问的 2 个 tab，超出者从头部卸载，
  * 回访时按首次进入的懒加载流程重建，限制内存与并发请求 */
@@ -195,8 +195,8 @@ export default {
       return LISTEN_FEED_TABS.filter((tab) => available[tab.key]);
     },
     isFeed() { return ['recommended', 'following'].includes(this.activeTab); },
-    // A listening filter describes the feed, never the directory of Puxian circles.
-    localCircles() { return productProfile.key === 'pxm'; },
+    // Regional directories stay at the station root when the feed narrows.
+    localCircles: hasStationDialect,
     circleScopeName() {
       return this.localCircles ? this.defaultScopeName
         : this.selectedScope?.name || this.defaultScopeName;

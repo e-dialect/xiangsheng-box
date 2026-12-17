@@ -76,13 +76,15 @@ describe('拼音方案试听', () => {
     expect(players(guide({ cityGuide: false }))).toHaveLength(0);
   });
 
-  it('limits old clip URLs to the Puxian profile and keeps public source names current', () => {
+  it('uses the matching guide and an explicit audio source or dialect, independent of branding', () => {
     const { localReference, displayMaterial } = LocalToolsPage.computed;
-    const original = productProfile.key;
+    const original = productProfile.default_dialect;
     try {
-      productProfile.key = 'box';
+      productProfile.default_dialect = '示例语';
+      expect(localReference.call({ cityGuide: true })).toBe(true);
+      vi.stubEnv('VITE_PINYIN_AUDIO_BASE_URL', '');
       expect(localReference.call({ cityGuide: true })).toBe(false);
-      productProfile.key = 'pxm';
+      productProfile.default_dialect = '闽.莆仙';
       expect(localReference.call({ cityGuide: true })).toBe(true);
       expect(localReference.call({ cityGuide: false })).toBe(false);
       expect(displayMaterial.call({ material: pinyin, tool: 'pinyin', cityGuide: true }))
@@ -92,7 +94,7 @@ describe('拼音方案试听', () => {
       expect(publicQuiz.source).not.toContain('乡音社');
       expect(quiz.source).toContain('乡音社旧版拼音方案');
     } finally {
-      productProfile.key = original;
+      productProfile.default_dialect = original;
     }
   });
 });

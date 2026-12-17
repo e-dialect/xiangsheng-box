@@ -5,10 +5,11 @@ import {
   afterEach, describe, expect, it, vi,
 } from 'vitest';
 import {
-  fallbackProductProfile, loadProductProfile, productProfile, productShareTitle, productSwitchUrl,
+  enabledLocalTools, fallbackProductProfile, loadProductProfile, productProfile,
+  productShareTitle, productSwitchUrl,
 } from '@/services/productProfile';
 
-const box = { key: 'box', name: '乡声集盒内测版', origin: 'https://box.test.example.invalid' };
+const box = { key: 'box', name: '乡声集盒', origin: 'https://box.test.example.invalid' };
 const pxm = { key: 'pxm', name: '兴化语记', origin: 'https://pxm.test.example.invalid' };
 
 afterEach(() => {
@@ -55,6 +56,13 @@ describe('product profile routing', () => {
     expect(fallbackProductProfile('pxm.test.example.invalid.example')).toMatchObject({
       key: 'general', name: '乡声集盒', credit: '',
     });
+  });
+
+  it('offers only configured local tools with a dialect capability or a loaded pack', () => {
+    productProfile.enabled_tools = ['quiz', 'pinyin'];
+    expect(enabledLocalTools()).toEqual([]);
+    const tools = enabledLocalTools({ hasReadingScheme: true, hasKinship: true }, { quiz: {} });
+    expect(tools.map(({ id }) => id)).toEqual(['quiz', 'pinyin']);
   });
 
   it('retains public search and detail parameters without passing account or storage data', () => {

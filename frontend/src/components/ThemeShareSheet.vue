@@ -121,7 +121,7 @@
 
 <script>
 import BaseButton from '@/components/BaseButton.vue';
-import { APP_NAME } from '@/const/branding';
+import { currentProductName } from '@/services/productProfile';
 import { notify, notifySuccess } from '@/services/feedback';
 import { goMailSend } from '@/services/navigation';
 import { THEME_FAULT_TOAST } from '@/services/themeFault';
@@ -147,11 +147,11 @@ export default {
   },
   data() {
     return {
-      appName: APP_NAME,
       posterOpen: false,
     };
   },
   computed: {
+    appName: currentProductName,
     kindLabel() {
       return this.target?.kind === 'dress' ? '装扮' : '主题';
     },
