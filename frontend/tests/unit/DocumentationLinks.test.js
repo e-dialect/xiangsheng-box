@@ -1,21 +1,34 @@
 // @vitest-environment node
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import {
+  dirname, join, resolve, sep,
+} from 'node:path';
 import { expect, it } from 'vitest';
 
 const root = resolve(process.cwd(), '..');
 const ignored = new Set(['node_modules', 'dist', 'uni_modules', '__pycache__', 'staticfiles']);
 
 function guides(folder) {
-  const result = [];
-  for (const entry of readdirSync(join(root, folder), { withFileTypes: true })) {
-    if (entry.name.startsWith('.') || ignored.has(entry.name)) continue;
+  return readdirSync(join(root, folder), { withFileTypes: true }).flatMap((entry) => {
+    if (entry.name.startsWith('.') || ignored.has(entry.name)) return [];
     const path = join(folder, entry.name);
-    if (entry.isDirectory() && path !== join('backend', 'guantou', 'media')) result.push(...guides(path));
+    if (entry.isDirectory()) return path === join('backend', 'guantou', 'media') ? [] : guides(path);
     const document = folder.startsWith('docs') ? entry.name.endsWith('.md') : entry.name === 'README.md';
-    if (entry.isFile() && document) result.push(path);
-  }
-  return result;
+    return entry.isFile() && document ? [path] : [];
+  });
+}
+
+function guideBody(file) {
+  return readFileSync(file, 'utf8').replace(/```[\s\S]*?```/g, '');
+}
+
+// Prefer explicit ids for links across guides so titles can be rewritten freely.
+function hasSection(file, anchor) {
+  const source = guideBody(file);
+  if (source.includes(`id="${anchor}"`)) return true;
+  return [...source.matchAll(/^#+\s+(.+)$/gm)].some(([, title]) => (
+    title.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/ /g, '-') === anchor
+  ));
 }
 
 it('keeps platform, station and module documentation linked to real files', () => {
@@ -26,14 +39,21 @@ it('keeps platform, station and module documentation linked to real files', () =
       .flatMap(guides),
   ];
   const missing = [];
-  for (const name of pages) {
+  pages.forEach((name) => {
     const file = join(root, name);
-    const body = readFileSync(file, 'utf8').replace(/```[\s\S]*?```/g, '');
-    for (const [, href] of body.matchAll(/\]\(([^\s)]+)\)/g)) {
-      if (/^(?:[a-z]+:|#|\/\/)/i.test(href)) continue;
-      const path = decodeURIComponent(href.split(/[?#]/)[0]);
-      if (!existsSync(resolve(dirname(file), path))) missing.push([name, href]);
-    }
-  }
+    const body = guideBody(file);
+    [...body.matchAll(/\]\(([^\s)]+)\)/g)].forEach(([, href]) => {
+      if (/^(?:[a-z]+:|\/\/)/i.test(href)) return;
+      const [url, hash] = href.split('#');
+      const path = decodeURIComponent(url.split('?')[0]);
+      const target = path ? resolve(dirname(file), path) : file;
+      const inRepo = target === root || target.startsWith(`${root}${sep}`);
+      const checkSection = hash && target.endsWith('.md');
+      if (!inRepo || !existsSync(target)
+        || (checkSection && !hasSection(target, decodeURIComponent(hash)))) {
+        missing.push([name, href]);
+      }
+    });
+  });
   expect(missing).toEqual([]);
 });

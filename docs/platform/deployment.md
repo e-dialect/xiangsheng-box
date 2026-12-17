@@ -17,6 +17,7 @@ H5 与 Django 的宿主机端口分别由 `FRONTEND_PORT`、`BACKEND_PORT` 配�
 
 公开资料目录和外部地图按[后端材料文档](../../backend/guantou/PUBLIC_MATERIALS.md)配置。启动前为容器增加相应挂载，并使进程具有必要读取权限。服务端密钥和私有数据由部署环境保管。
 
+<a id="wechat-login"></a>
 ## 微信跨端登录
 
 网页和原生 App 的跨端确认使用小程序 `pages/login/wechat-confirm`。手机网页与 App 使用 URL Link，电脑网页可显示小程序码。小程序与 API 的 AppID、请求域名配置和确认页版本应匹配。

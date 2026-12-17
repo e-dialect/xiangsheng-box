@@ -2,7 +2,7 @@
 
 ## 能力开关
 
-[客户端能力模块](../../frontend/src/services/capabilities.js)将编译能力与远程开关合并。听音、词条搜索、录音、补证和整理工作台的通用开关可由服务端关闭。小程序原生微信授权要求小程序构建。网页和 App 的微信跨端登录有独立的[部署开关](deployment.md#微信跨端登录)。
+[客户端能力模块](../../frontend/src/services/capabilities.js)将编译能力与远程开关合并。听音、词条搜索、录音、补证和整理工作台的通用开关可由服务端关闭。小程序原生微信授权要求小程序构建。网页和 App 的微信跨端登录有独立的[部署开关](deployment.md#wechat-login)。
 
 - `GET /site-settings/capabilities` 返回 `capabilities` 和当前范围的 `actions`。远程通用开关配置在 `SiteSettings.remote_capabilities`，已登记键缺省按启用处理。通用缓存期限与动作快照的时效由[客户端能力模块](../../frontend/src/services/capabilities.js)分别定义。
 - 传 `dialect_id` 可查询当前范围内某地区的动作状态。服务端会综合全局设置、客户端及地区祖先规则，任何显式拒绝都生效。关闭文章或评论读取时，配套写入随之关闭。小程序文章和评论写入需要显式开放，客户端还要求新鲜的动作快照。

@@ -1,0 +1,17 @@
+# 从集盒页面找到资料或个人内容
+
+官方集盒和自定义集盒共用[目录页](index.vue)和[详情页](details.vue)。排查跳错集盒时先看传入的查询参数。官方主题和个人集盒分别分配编号，同一个数字可能指向不同内容。
+
+| 要看的内容 | 入口参数 | 取数路径 |
+| --- | --- | --- |
+| 官方集盒 | 目录默认打开，详情传 `topic_id` 或支持的 `preset` | [主题架](../../components/collections/OfficialShelf.vue)通过[词典服务](../../services/lexicon.js)读取[主题目录](../../../../backend/guantou/lexicon/topics.py)。[主题视图](../../components/collections/CollectionBoxView.vue)根据方言和可用资料展示概念、比较或亲属计算 |
+| 自定义集盒 | 目录用 `shelf=custom`，详情用 `id` | [集盒服务](../../services/collections.js)请求 `/collections/`。在 [CollectionViewSet](../../../../backend/guantou/guantou/restoration.py) 查公开列表、目录和收录关系 |
+| 我的集盒 | 目录用 `mine=true`，登录后进入 | 同一套自定义集盒服务按作者查询。详情响应里的 `editable` 控制整理按钮，修改时后端再次核对作者 |
+
+## 常见问题
+
+- **亲属计算没有出现。** 从主题的 `presentation` 或 `preset` 查起。确认当前方言能加载[地方资料](../../../../docs/platform/local-tools.md)，再查详情页的 `mode`。不同品牌入口使用同一套展示逻辑。
+- **整理后跳到别的词。** 逐词阅读使用的 `section` 是当前集盒的目录项编号。添加时传词条或录音编号，移除和排序时传盒内关系编号。检查[逐词阅读用例](../../../tests/unit/CollectionWordReader.test.js)中的切换、返回和移除场景。
+- **作者和访客看到的内容不同。** 先核对[站点范围](../../../../backend/guantou/siteconfig/README.md)，再查[词条和录音的可见性](../../../../backend/guantou/guantou/v2_views.py)。公开集盒不会让里面的私有资料变成公开资料。分享个人集盒时，[分享服务](../../services/contentShare.js)仅为公开集盒生成详情链接。
+
+[页面导航](../README.md) · [集盒行为](../../../../docs/platform/product.md) · [已知待办](../../../../docs/TODO.md)

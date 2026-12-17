@@ -4,6 +4,7 @@
 
 ## 平台
 
+- [ ] **让作者能从分站重开仅含本人私有资料的集盒。** 当前把本站私有词条或录音加入空集盒后，[分站列表与详情](../backend/guantou/guantou/restoration.py)会漏掉这个集盒。按[集盒入口](../frontend/src/pages/collections/README.md)分别核对作者的查看、改名、移除与删除，确认访客和其他账号看不到私有内容，站外资料也不能让集盒进入本站。
 - [ ] **让方言圈的默认范围独立于品牌清单。** 当前[通用站选择上级圈](../frontend/src/const/branding.js)会参考分站登记的根。要让只有资料、没有独立分站的方言也能声明默认大圈。验证同一口音从主站、分站和分享链接打开时都尊重用户明确选择的范围。
 - [ ] **让口音目录和题目按方言分别加载。** [前端题目](../frontend/src/utils/accentClues.js)按资料根匹配，[目录查询](../backend/guantou/lexicon/accents.py)仍依赖现有调查资料。增加新目录时需要隔离同名地点、题目和示例，确认切换方言后不会沿用上一组材料。
 - [ ] **核对运营配置在页面中的实际作用。** 逐项对照[站点版本](../backend/guantou/siteconfig/README.md)、[前端服务](../frontend/src/services/README.md)和[首页](../frontend/src/pages/index.vue)。说明哪些内容由后台配置、哪些由页面固定。没有资料或被关闭的功能不应出现可点击的空入口。
