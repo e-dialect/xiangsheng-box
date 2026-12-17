@@ -166,6 +166,7 @@ for (const width of [375, 840, 1440]) {
     }));
     await page.goto('/pages/search');
     const search = page.getByRole('searchbox', { name: '写法、意思或读音' });
+    await expect(page.getByRole('button', { name: /^切换方言范围/ })).toHaveCount(1);
     const tools = page.getByRole('group', { name: '查词工具' });
     for (const label of ['按声韵调找字', '多字逐字注音', '两地口音对比']) {
       await expect(tools.getByRole('button', { name: label })).toHaveCount(1);

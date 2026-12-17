@@ -31,6 +31,7 @@ async function openAtlas(page, width, withMap) {
 
 test('a wide atlas pans at 1× and zooms around the mouse without scrolling the page', async ({ page }, testInfo) => {
   await openAtlas(page, 1440, true);
+  await expect(page.getByRole('button', { name: /^切换方言范围/ })).toHaveCount(1);
   await expect(page.locator('.dialect-map__basemap-status')).toHaveCount(0);
   const viewport = await page.locator(vp).boundingBox();
   expect(viewport.width).toBeGreaterThan(560);

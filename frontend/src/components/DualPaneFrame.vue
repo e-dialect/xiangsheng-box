@@ -12,6 +12,7 @@
       v-if="split"
       class="split__rail"
       :active="active"
+      :scope-in-page="scopeInPage"
     />
     <HomeTabBar
       v-else-if="!embedded"
@@ -118,6 +119,9 @@ export default {
   data: () => ({ popular: [] }),
   computed: {
     split() { return !this.embedded && this.layoutState.isSplitView; },
+    scopeInPage() {
+      return !this.focused && !this.collectionWorkspace && ['search', 'listen'].includes(this.active);
+    },
     fullWorkspace() {
       return this.split && !this.frame?.detailTarget && ['me', 'record'].includes(this.active);
     },
