@@ -4,6 +4,8 @@ from datetime import timedelta
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models.functions import Length
+from django.db.models.lookups import Exact, GreaterThan
 from django.utils import timezone
 
 
@@ -59,16 +61,23 @@ class Dialect(models.Model):
                 raise ValidationError({"parent": "父节点不能是当前节点或其后代"})
 
     def descendant_ids(self, include_self=True):
+        # One query per tree depth, even for a region with hundreds of towns.
+        # Preserve the existing breadth-first, per-parent ordering.
         ids = [self.id] if include_self else []
-        visited = set(ids)
-        queue = list(self.children.all())
-        while queue:
-            node = queue.pop(0)
-            if node.id in visited:
-                continue
-            visited.add(node.id)
-            ids.append(node.id)
-            queue.extend(list(node.children.all()))
+        visited = {self.id}
+        parents = [self.id]
+        while parents:
+            children = {}
+            for parent, child in (
+                Dialect.objects.filter(parent_id__in=parents)
+                .order_by("sort_order", "id")
+                .values_list("parent_id", "id")
+            ):
+                if child not in visited:
+                    children.setdefault(parent, []).append(child)
+                    visited.add(child)
+            parents = [node for parent in parents for node in children.get(parent, ())]
+            ids.extend(parents)
         return ids
 
     class Meta:
@@ -1550,6 +1559,38 @@ class PronunciationVariant(models.Model):
     surface_romanization = models.CharField(
         max_length=160, blank=True, verbose_name="变调后罗马字"
     )
+
+    class IPAContext(models.TextChoices):
+        ORIGINAL = "original", "原始记音"
+        CITATION = "citation", "单字本调"
+        CONNECTED = "connected", "实际连读"
+
+    ipa_context = models.CharField(
+        max_length=16,
+        choices=IPAContext.choices,
+        default=IPAContext.ORIGINAL,
+        verbose_name="IPA 语境",
+    )
+    plan_romanization = models.CharField(
+        max_length=480, blank=True, editable=False, verbose_name="方案拼音"
+    )
+    plan_search = models.CharField(
+        max_length=320,
+        blank=True,
+        editable=False,
+        db_index=True,
+        verbose_name="无调检索",
+    )
+    plan_alternates = models.TextField(
+        blank=True, editable=False, verbose_name="兼容检索拼法"
+    )
+    plan_note = models.CharField(
+        max_length=160, blank=True, editable=False, verbose_name="方案拼音说明"
+    )
+    plan_version = models.CharField(
+        max_length=40, blank=True, editable=False, verbose_name="注音规则版本"
+    )
+
     reading_type = models.CharField(
         max_length=20,
         choices=ReadingType.choices,
@@ -1573,6 +1614,78 @@ class PronunciationVariant(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="更新时间")
+
+    @property
+    def display_note(self):
+        if self.plan_version and self.usage_note in {
+            "大词典拼音",
+            "文读字汇方言拼音",
+            "jmch 原表 IPA 与拼音",
+        }:
+            return ""
+        if (
+            self.plan_version
+            and "也念" in self.usage_note
+            and self.surface_romanization
+        ):
+            return self.usage_note.partition("也念")[0] + "另读"
+        return self.usage_note
+
+    def save(self, *args, **kwargs):
+        from .reading_scheme import PLAN_FIELDS, citation_plan, spellings
+
+        updating = kwargs.get("update_fields")
+        sources = {
+            "ipa",
+            "base_romanization",
+            "surface_romanization",
+            "entry_id",
+            "dialect_id",
+        }
+        if (
+            self.pk
+            and self.plan_version
+            and (updating is None or set(updating) & (sources | {"entry", "dialect"}))
+        ):
+            before = (
+                type(self)
+                .objects.filter(pk=self.pk)
+                .values(*sources, "plan_version")
+                .first()
+            )
+            if (
+                before
+                and before["plan_version"]
+                and any(before[field] != getattr(self, field) for field in sources)
+            ):
+                # Any edit to an input invalidates a derived spelling, including its aliases.
+                for field in PLAN_FIELDS:
+                    setattr(self, field, "")
+                self.ipa_context = self.IPAContext.ORIGINAL
+                if updating is not None:
+                    kwargs["update_fields"] = (
+                        set(updating) | set(PLAN_FIELDS) | {"ipa_context"}
+                    )
+        if (
+            not self.plan_romanization
+            and not self.plan_version
+            and (updating is None or set(updating) & (sources | {"dialect"}))
+        ):
+            plan = citation_plan(self.base_romanization)
+            if (
+                plan
+                and self.dialect_id
+                and self.dialect.qualified_code.split(".")[:2] == ["闽", "莆仙"]
+            ):
+                self.plan_search, self.plan_alternates = spellings(plan)
+            else:
+                self.plan_search = self.plan_alternates = ""
+            if updating is not None:
+                kwargs["update_fields"] = set(kwargs["update_fields"]) | {
+                    "plan_search",
+                    "plan_alternates",
+                }
+        super().save(*args, **kwargs)
 
     def __str__(self):
         value = self.surface_romanization or self.base_romanization or self.ipa
@@ -1620,14 +1733,330 @@ class RecordingMedia(models.Model):
     )
 
 
+# SQLite backups run integrity_check without Django's REGEXP extension.
+# Native TRIM(value, chars) removes a set of characters, not a substring.
+_WHITESPACE = (
+    " \t\n\r\v\f\x1c\x1d\x1e\x1f\x85\xa0\u1680"
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000"
+)
+
+
+def _trimmed_length(field, characters):
+    return Length(
+        models.Func(
+            models.F(field),
+            models.Value(characters),
+            function="TRIM",
+            output_field=models.CharField(),
+        )
+    )
+
+
+def _sourced_digits(code, source, version):
+    return models.Q(
+        Exact(_trimmed_length(code, "0123456789"), 0),
+        GreaterThan(_trimmed_length(source, _WHITESPACE), 0),
+        GreaterThan(_trimmed_length(version, _WHITESPACE), 0),
+    )
+
+
+def _validate_place_code(code, width, source, version):
+    if code and (
+        len(code) != width
+        or not code.isascii()
+        or not code.isdigit()
+        or not (source or "").strip()
+        or not (version or "").strip()
+    ):
+        raise ValidationError(f"代码须为 {width} 位数字，并注明出处和版本。")
+
+
+class AdministrativePlace(models.Model):
+    """WGS84 public reference points, unrelated to submitted device positions."""
+
+    class Level(models.TextChoices):
+        PROVINCE = "province", "省"
+        CITY = "city", "市"
+        DISTRICT = "district", "区县"
+        TOWN = "town", "乡镇街道"
+
+    code = models.CharField(max_length=24, unique=True, verbose_name="地点编码")
+    administrative_code = models.CharField(
+        max_length=9,
+        blank=True,
+        verbose_name="行政区划代码",
+        help_text="仅填写有正式出处的代码。保留原地点编码作为内部标识。",
+    )
+    administrative_source = models.CharField(
+        max_length=500, blank=True, verbose_name="行政区划出处"
+    )
+    administrative_source_version = models.CharField(
+        max_length=80, blank=True, verbose_name="行政区划版本或日期"
+    )
+    name = models.CharField(max_length=80, verbose_name="地名")
+    full_name = models.CharField(max_length=200, verbose_name="行政全称")
+    level = models.CharField(max_length=16, choices=Level.choices, verbose_name="精度")
+    longitude = models.FloatField(null=True, blank=True, verbose_name="代表点经度")
+    latitude = models.FloatField(null=True, blank=True, verbose_name="代表点纬度")
+    source = models.CharField(max_length=256, blank=True, verbose_name="代表点出处")
+    coverage = models.ForeignKey(
+        Dialect,
+        on_delete=models.PROTECT,
+        related_name="place_directory",
+        null=True,
+        blank=True,
+        verbose_name="适用地区目录",
+    )
+    dialects = models.ManyToManyField(
+        Dialect,
+        related_name="representative_places",
+        blank=True,
+        verbose_name="代表口音",
+        help_text="仅用于展示口音分布。不能据此推断录音的实际采录地。",
+    )
+    is_active = models.BooleanField(default=True, verbose_name="开放选用")
+
+    def clean(self):
+        super().clean()
+        _validate_place_code(
+            self.administrative_code,
+            9 if self.level == self.Level.TOWN else 6,
+            self.administrative_source,
+            self.administrative_source_version,
+        )
+
+    def __str__(self):
+        return self.full_name
+
+    class Meta:
+        ordering = ["code"]
+        verbose_name = verbose_name_plural = "行政地点与地图代表点"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(administrative_code="")
+                | (
+                    _sourced_digits(
+                        "administrative_code",
+                        "administrative_source",
+                        "administrative_source_version",
+                    )
+                    & (
+                        models.Q(Exact(Length("administrative_code"), 9), level="town")
+                        | models.Q(
+                            Exact(Length("administrative_code"), 6),
+                            level__in=("province", "city", "district"),
+                        )
+                    )
+                ),
+                name="sourced_administrative_code",
+                violation_error_message="行政区划代码须有出处与版本，乡镇 9 位，省市区县 6 位。",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(longitude__isnull=True, latitude__isnull=True)
+                    | models.Q(
+                        longitude__isnull=False,
+                        latitude__isnull=False,
+                        longitude__range=(-180, 180),
+                        latitude__range=(-90, 90),
+                    )
+                ),
+                name="valid_public_coordinate_pair",
+            ),
+        ]
+
+
+class LocalPlace(models.Model):
+    """Public directory only. Never attach a recording or a device location here."""
+
+    class Level(models.TextChoices):
+        VILLAGE = "village", "行政村"
+        COMMUNITY = "community", "社区"
+        NATURAL_VILLAGE = "natural_village", "自然村"
+
+    code = models.CharField(max_length=96, unique=True, verbose_name="稳定内部编码")
+    name = models.CharField(max_length=80, verbose_name="公开地名")
+    level = models.CharField(max_length=20, choices=Level.choices, verbose_name="类型")
+    town = models.ForeignKey(
+        AdministrativePlace,
+        on_delete=models.PROTECT,
+        related_name="local_places",
+        limit_choices_to={"level": "town"},
+        verbose_name="所属乡镇街道",
+    )
+    parent = models.ForeignKey(
+        "self",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        limit_choices_to={"level__in": ("village", "community")},
+        related_name="children",
+        verbose_name="所属村或社区",
+        help_text="仅自然村填写。",
+    )
+    statistical_code = models.CharField(
+        max_length=12,
+        blank=True,
+        verbose_name="统计用区划代码",
+        help_text="仅填写有正式出处的 12 位统计用区划代码。没有可靠来源时留空。",
+    )
+    source = models.CharField(max_length=500, blank=True, verbose_name="公开名录出处")
+    source_version = models.CharField(
+        max_length=80, blank=True, verbose_name="名录版本或日期"
+    )
+    dialects = models.ManyToManyField(
+        Dialect,
+        related_name="local_places",
+        blank=True,
+        verbose_name="相关口音",
+        help_text="仅用于目录查找，不推断或更改个人口音和采录地。",
+    )
+    is_active = models.BooleanField(default=True, verbose_name="开放选用")
+
+    @property
+    def full_name(self):
+        return (
+            self.town.full_name
+            + (self.parent.name if self.parent_id else "")
+            + self.name
+        )
+
+    def __str__(self):
+        return self.full_name
+
+    def clean(self):
+        super().clean()
+        _validate_place_code(
+            self.statistical_code, 12, self.source, self.source_version
+        )
+        if self.level == self.Level.NATURAL_VILLAGE and self.statistical_code:
+            raise ValidationError(
+                {"statistical_code": "自然村请勿填写村社统计用代码。"}
+            )
+        if (
+            self.parent_id
+            and not LocalPlace.objects.filter(
+                pk=self.parent_id,
+                town_id=self.town_id,
+                parent_id=None,
+                level__in=[self.Level.VILLAGE, self.Level.COMMUNITY],
+            )
+            .exclude(pk=self.pk)
+            .exists()
+        ):
+            raise ValidationError({"parent": "自然村须选择同一乡镇下的行政村或社区。"})
+
+    class Meta:
+        ordering = ["code"]
+        verbose_name = verbose_name_plural = "村社与自然村目录"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(level="natural_village", parent__isnull=False)
+                | models.Q(level__in=("village", "community"), parent__isnull=True),
+                name="local_place_hierarchy",
+                violation_error_message="仅自然村须选择所属村或社区。",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(statistical_code="")
+                | (
+                    _sourced_digits("statistical_code", "source", "source_version")
+                    & models.Q(
+                        Exact(Length("statistical_code"), 12),
+                        level__in=("village", "community"),
+                    )
+                ),
+                name="sourced_village_statistical_code",
+                violation_error_message="仅村社可填 12 位统计用区划代码，须有出处和版本。",
+            ),
+        ]
+
+
+class RecordingLocation(models.Model):
+    """Optional encrypted observation, independent of public recording metadata."""
+
+    recording = models.OneToOneField(
+        "Recording", on_delete=models.CASCADE, related_name="private_observation"
+    )
+    owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+    consented_at = models.DateTimeField(auto_now_add=True)
+    ciphertext = models.BinaryField(editable=False)
+
+    class Meta:
+        default_permissions = ()
+        verbose_name = verbose_name_plural = "采录定位（授权查阅）"
+
+
+class LocationAccess(models.Model):
+    """Audit a successful access without retaining coordinates in the log."""
+
+    recording = models.ForeignKey(
+        "Recording", on_delete=models.CASCADE, related_name="+"
+    )
+    actor = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    event = models.CharField(
+        max_length=12, choices=[("view", "查看"), ("erase", "撤销")]
+    )
+    at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        default_permissions = ()
+        verbose_name = verbose_name_plural = "定位访问记录"
+
+
 class Recording(models.Model):
-    """One audio object with a claimed usage range, never device location."""
+    """Public usage and optional administrative place. No device coordinates."""
+
+    recorded_place = models.ForeignKey(
+        AdministrativePlace,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="recordings",
+        verbose_name="录音行政地点",
+    )
 
     class RecordingType(models.TextChoices):
         WORD = "word", "词"
         PHRASE = "phrase", "短语"
         EXAMPLE = "example", "例句"
         OTHER = "other", "其他"
+
+    class ReadingType(models.TextChoices):
+        UNKNOWN = "unknown", "未确定"
+        LITERARY = "literary", "文读"
+        COLLOQUIAL = "colloquial", "白读"
+        BOTH = "both", "文白同读"
+
+    READING_TYPE_KEY = "submitted_reading_type"
+
+    @property
+    def reading_type(self):
+        metadata = self.metadata if isinstance(self.metadata, dict) else {}
+        value = metadata.get(self.READING_TYPE_KEY)
+        if (
+            self.recording_type == self.RecordingType.WORD
+            and value in self.ReadingType.values
+        ):
+            return value
+        return self.ReadingType.UNKNOWN
+
+    @reading_type.setter
+    def reading_type(self, value):
+        if value not in self.ReadingType.values:
+            raise ValueError("无效的录音文白分类")
+        metadata = dict(self.metadata) if isinstance(self.metadata, dict) else {}
+        if value == self.ReadingType.UNKNOWN:
+            metadata.pop(self.READING_TYPE_KEY, None)
+        else:
+            metadata[self.READING_TYPE_KEY] = value
+        self.metadata = metadata
+
+    @property
+    def reading_type_label(self):
+        return self.ReadingType(self.reading_type).label
 
     class Status(models.TextChoices):
         DRAFT = "draft", "初稿"

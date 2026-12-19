@@ -1,9 +1,30 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
-import AuthJourney from '@/pages/login/components/AuthJourney.vue';
+import { productProfile } from '@/services/productProfile';
+import AuthJourney from '@/components/login/AuthJourney.vue';
 
 describe('AuthJourney component', () => {
+  it('reacts to a late regional profile without replacing an explicit login label', async () => {
+    const previous = { ...productProfile };
+    const wrapper = mount(AuthJourney, { props: { title: '登录', lead: '确认账号' } });
+    try {
+      expect(wrapper.get('.auth-journey__eyebrow').text()).toBe('乡声通行证');
+      Object.assign(productProfile, {
+        key: 'sample-region', name: '岭上乡音', default_dialect: '示例.地方话',
+      });
+      await wrapper.vm.$nextTick();
+      expect(wrapper.get('.auth-journey__eyebrow').text()).toBe('岭上乡音');
+      expect(wrapper.get('.auth-journey__mark').text()).toBe('岭');
+      await wrapper.setProps({ eyebrow: '账号验证', mark: '验' });
+      expect(wrapper.get('.auth-journey__eyebrow').text()).toBe('账号验证');
+      expect(wrapper.get('.auth-journey__mark').text()).toBe('验');
+    } finally {
+      wrapper.unmount();
+      Object.assign(productProfile, previous);
+    }
+  });
+
   it('exposes real journey progress and keeps hero and form content together', () => {
     const wrapper = mount(AuthJourney, {
       props: {

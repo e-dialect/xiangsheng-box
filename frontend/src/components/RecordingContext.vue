@@ -1,20 +1,31 @@
 <template>
   <view
+    v-if="!concise || showStatus || rightsStatement"
     class="recording-context"
     :class="{ 'recording-context--expanded': expanded }"
   >
-    <view class="recording-context__states">
-      <text>{{ visibilityLabel }}</text>
-      <text>{{ statusLabel }}</text>
-    </view>
-    <view class="recording-context__rights">
-      <text class="recording-context__label">
-        授权说明：
+    <view
+      v-if="!concise || showStatus"
+      class="recording-context__states"
+    >
+      <text v-if="!concise">
+        {{ visibilityLabel }}
       </text>
-      <text>{{ rightsText }}</text>
+      <text>
+        {{ statusLabel }}
+      </text>
+    </view>
+    <view
+      v-if="!concise || rightsStatement"
+      class="recording-context__rights"
+    >
+      <text class="recording-context__label">
+        {{ concise ? '引用说明：' : '授权说明：' }}
+      </text>
+      <text>{{ rightsStatement || '暂未补充引用授权说明' }}</text>
     </view>
     <text
-      v-if="expanded"
+      v-if="expanded && !concise"
       class="recording-context__note"
     >
       公开可见不表示已核对或获准引用，请查看贡献者的授权说明。
@@ -30,6 +41,7 @@ export default {
   props: {
     recording: { type: Object, required: true },
     expanded: { type: Boolean, default: false },
+    concise: { type: Boolean, default: false },
   },
   computed: {
     visibilityLabel() {
@@ -37,11 +49,14 @@ export default {
       if (this.recording.visibility === false) return '未公开';
       return '可见性未提供';
     },
+    showStatus() {
+      return this.recording.status && this.recording.status !== 'published';
+    },
     statusLabel() {
       return recordingStatusLabel(this.recording);
     },
-    rightsText() {
-      return String(this.recording.rights_statement || '').trim() || '暂未补充引用授权说明';
+    rightsStatement() {
+      return String(this.recording.rights_statement || '').trim();
     },
   },
 };

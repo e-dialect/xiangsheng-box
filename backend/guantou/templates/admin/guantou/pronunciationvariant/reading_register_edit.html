@@ -1,0 +1,43 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div id="content-main">
+  <p><a href="{{ list_url }}">返回读音校订列表</a></p>
+  <div class="module">
+    <h2>{{ writing|default:"未关联主写法" }} · {{ variant.dialect.qualified_code }}</h2>
+    <dl>
+      <dt>词条</dt><dd>#{{ variant.entry_id }} {{ variant.entry.summary }}</dd>
+      <dt>IPA</dt><dd><code>{{ variant.ipa|default:"未记录" }}</code> · {{ variant.get_ipa_context_display }}</dd>
+      <dt>原标音</dt><dd>本调 {{ variant.base_romanization|default:"—" }} · 连读 {{ variant.surface_romanization|default:"—" }}</dd>
+      <dt>状态</dt><dd>{{ variant.get_status_display }}</dd>
+    </dl>
+  </div>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form.hidden_fields %}{{ field }}{{ field.errors }}{% endfor %}
+    {% if can_save %}
+    <fieldset class="module aligned">
+      <h2>逐字标注</h2>
+      <p class="help">可引用本条书证，或由管理员直接核定。未确认的字留作「待核」。</p>
+      {% for field in form.visible_fields %}
+        <div class="form-row">
+          {{ field.label_tag }}
+          {{ field }}
+          {{ field.errors }}
+        </div>
+      {% endfor %}
+    </fieldset>
+    {% elif book %}
+      <p>{% for unit in book.units %}{{ unit.character }}{% if unit.stratum == 'literary' %}〔文〕{% elif unit.stratum == 'colloquial' %}〔白〕{% endif %}{% endfor %}　{{ book.citation }}</p>
+    {% else %}
+      <p>先核定当前主写法和地区读音，即可标注文白。</p>
+    {% endif %}
+    {% if can_save or current %}
+    <div class="submit-row">
+      {% if can_save %}<button type="submit" class="default" name="intent" value="save">保存标注</button>{% endif %}
+      {% if current %}<button type="submit" name="intent" value="withdraw" formnovalidate>撤回标注</button>{% endif %}
+    </div>
+    {% endif %}
+  </form>
+</div>
+{% endblock %}

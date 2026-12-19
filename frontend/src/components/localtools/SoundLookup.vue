@@ -55,7 +55,12 @@
             <text class="sound-lookup__character">
               {{ row.character }}
             </text>
-            <text>{{ row.form }}</text>
+            <InlinePhonetic
+              ref="readingPlayers"
+              :romanization="row.form"
+              :recording-id="row.recording_id || null"
+              size="sm"
+            />
           </view>
           <view class="sound-lookup__controls">
             <BaseButton
@@ -72,13 +77,6 @@
               text="按字查词"
               @click="searchByCharacter(row.character)"
             />
-            <BaseButton
-              v-if="row.recording_id"
-              size="small"
-              variant="ghost"
-              text="听关联录音"
-              @click="goRecordingDetail(row.recording_id)"
-            />
           </view>
         </view>
       </view>
@@ -90,9 +88,10 @@
 import TPicker from '@tdesign/uniapp/picker/picker.vue';
 import TPickerItem from '@tdesign/uniapp/picker-item/picker-item.vue';
 import BaseButton from '@/components/BaseButton.vue';
+import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import {
-  goEntryDetail, goRecordingDetail, openPage, ROUTES,
+  goEntryDetail, openPage, ROUTES,
 } from '@/services/navigation';
 
 const FIELDS = [
@@ -103,7 +102,7 @@ const FIELDS = [
 
 export default {
   components: {
-    BaseButton, EmptyState, TPicker, TPickerItem,
+    BaseButton, EmptyState, InlinePhonetic, TPicker, TPickerItem,
   },
   props: {
     rows: { type: Array, required: true },
@@ -136,7 +135,9 @@ export default {
   },
   methods: {
     goEntryDetail,
-    goRecordingDetail,
+    stopPlayback() {
+      (this.$refs.readingPlayers || []).forEach((player) => player.stopPlayback());
+    },
     openPicker(field) {
       this.activeField = field;
       this.pickerVisible = true;

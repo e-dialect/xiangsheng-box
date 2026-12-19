@@ -1,6 +1,6 @@
 <template>
   <PageShell
-    :title="circle ? circle.name : '方言圈'"
+    :title="membershipView ? '圈子成员' : circle?.name || '方言圈'"
     content-class="circle-detail-content"
   >
     <BaseLoading
@@ -18,53 +18,92 @@
       v-else-if="circle"
       class="circle-detail"
     >
-      <view class="circle-hero">
-        <view class="circle-hero__heading">
-          <view>
-            <view class="circle-hero__eyebrow">
-              地区圈
-            </view>
-            <view class="circle-hero__dialect">
-              {{ circle.dialect.name }}
-            </view>
-          </view>
-          <view
-            v-if="circle.is_member"
-            class="membership-badge"
-          >
-            已加入
-          </view>
-        </view>
-        <view class="circle-hero__description">
-          {{ circle.description || `一起记录${circle.dialect.name}乡音。` }}
-        </view>
-        <view class="circle-hero__stats">
-          <text>{{ circle.member_count }} 位成员</text>
-          <text>{{ circle.recording_count }} 段公开录音</text>
-        </view>
+      <view
+        v-if="!membershipView && circle.navigation?.divisions.length"
+        class="circle-divisions"
+        role="group"
+        aria-label="切换方言圈"
+      >
         <BaseButton
-          class="membership-action"
+          v-for="item in divisions"
+          :key="item.id"
           size="small"
-          variant="ghost"
-          :disabled="membershipBusy"
-          :loading="membershipBusy"
-          :text="circle.is_member ? '退出这个圈子' : '加入这个圈子'"
-          @click="toggleMembership"
+          :text="item.name"
+          :variant="item.id === circle.id ? 'primary' : 'ghost'"
+          :aria-pressed="String(item.id === circle.id)"
+          @click="switchCircle(item.id)"
         />
       </view>
+      <view class="circle-hero">
+        <view class="circle-hero__heading">
+          <view class="circle-hero__dialect">
+            {{ membershipView ? circle.name : circle.dialect?.name || circle.name }}
+          </view>
+          <view class="circle-hero__stats">
+            <text>{{ circle.recording_count }} 段公开录音</text>
+            <text v-if="circle.member_count > 0">
+              {{ circle.member_count }} 位成员
+            </text>
+            <text
+              v-if="circle.is_member"
+              class="membership-badge"
+            >
+              已加入
+            </text>
+          </view>
+        </view>
+        <view
+          v-if="membershipView && circle.description"
+          class="circle-hero__description"
+        >
+          {{ circle.description }}
+        </view>
+        <view class="circle-hero__links">
+          <BaseButton
+            v-if="membershipView"
+            size="small"
+            variant="ghost"
+            :disabled="membershipBusy"
+            :loading="membershipBusy"
+            :text="circle.is_member ? '退出这个圈子' : '加入这个圈子'"
+            @click="toggleMembership"
+          />
+          <template v-else>
+            <BaseButton
+              v-if="!circle.navigation?.divisions.length"
+              size="small"
+              variant="ghost"
+              text="换个圈"
+              @click="openDirectory"
+            />
+            <BaseButton
+              size="small"
+              variant="ghost"
+              text="首页听这个圈"
+              @click="listenHere"
+            />
+            <BaseButton
+              size="small"
+              variant="ghost"
+              :text="circle.is_member ? '成员设置' : '成员与加入'"
+              @click="openMembership"
+            />
+          </template>
+        </view>
+      </view>
 
-      <view class="recording-section">
+      <DialectProfile
+        v-if="!membershipView && circle.dialect?.id"
+        :dialect="circle.dialect"
+        compact
+      />
+      <view
+        v-if="!membershipView"
+        class="recording-section"
+      >
         <view class="recording-section__heading">
-          <view>
-            <view class="recording-section__eyebrow">
-              真实乡音
-            </view>
-            <view class="recording-section__title">
-              圈内录音
-            </view>
-            <view class="recording-section__copy">
-              每段录音保留自己的地区、读音和词条关联。
-            </view>
+          <view class="recording-section__title">
+            圈内录音
           </view>
           <BaseButton
             v-if="recordings.length"
@@ -99,6 +138,8 @@
             v-for="recording in recordings"
             ref="recordingCards"
             :key="recording.id"
+            circle-row
+            concise-context
             :recording="recording"
             :attested="isAttested(recording)"
             @attest="attest"
@@ -131,15 +172,20 @@
 <script>
 import {
   membershipSession, membershipRevision, acquireMembership, publishMembership, reconcileMembership,
+  subscribeMembership,
 } from '@/services/circleMembership';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
+import DialectProfile from '@/components/DialectProfile.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
 import PageShell from '@/components/PageShell.vue';
 import { returnFromUnavailable } from '@/services/authJourney';
 import { requireAuth } from '@/services/authGuard';
-import { goEntryDetail, goRecord } from '@/services/navigation';
+import { saveListenScope } from '@/services/listenFeed';
+import {
+  goEntryDetail, goHome, goRecord, openPage, ROUTES,
+} from '@/services/navigation';
 import {
   getCircle, joinCircle, leaveCircle, listCircleRecordings,
 } from '@/services/guantou';
@@ -149,12 +195,14 @@ import { notify, notifySuccess } from '@/services/feedback';
 
 export default {
   components: {
-    BaseButton, BaseLoading, EmptyState, EntryRecordingCard, PageShell,
+    BaseButton, BaseLoading, DialectProfile, EmptyState, EntryRecordingCard, PageShell,
   },
   data() {
     return {
       circle: null,
+      membershipView: false,
       membershipAccount: null,
+      membershipVersion: membershipRevision(),
       attested: new Set(),
       attesting: new Set(),
       disposed: false,
@@ -170,10 +218,31 @@ export default {
       moreError: false,
     };
   },
+  computed: {
+    divisions() {
+      const navigation = this.circle?.navigation;
+      if (!navigation) return [];
+      const all = navigation.root_id ? [{ id: navigation.root_id, name: '全部' }] : [];
+      return all.concat(navigation.divisions.map((area) => ({
+        id: area.id, name: area.name.replace(/大片$/u, ''),
+      })));
+    },
+  },
+  created() {
+    // The membership controls live on a second page. The retained detail must
+    // also hear a result arriving after the user has already navigated back.
+    this.unsubscribeMembership = subscribeMembership(() => {
+      if (!this.circle || this.disposed || this.membershipAccount !== membershipSession()) return;
+      this.circle = reconcileMembership(this.circle, this.membershipVersion);
+      this.membershipVersion = membershipRevision();
+    });
+  },
   beforeUnmount() {
     this.disposed = true;
+    this.unsubscribeMembership?.();
   },
-  onLoad(options) {
+  onLoad(options = {}) {
+    this.membershipView = options.view === 'membership';
     this.membershipAccount = membershipSession();
     this.circleId = Number(options.id);
     this.loadCircle();
@@ -200,9 +269,26 @@ export default {
   },
   onUnload() {
     this.disposed = true;
+    this.unsubscribeMembership?.();
     this.stopRecordingPlayback();
   },
   methods: {
+    switchCircle(id) {
+      if (id === this.circle?.id) return;
+      this.stopRecordingPlayback();
+      openPage(ROUTES.circleDetail, { id }, { replace: true });
+    },
+    listenHere() {
+      if (this.membershipAccount !== membershipSession() || !this.circle?.dialect) return;
+      saveListenScope(this.circle.dialect);
+      goHome(true);
+    },
+    openDirectory() {
+      openPage(ROUTES.circleList, { view: 'all' });
+    },
+    openMembership() {
+      openPage(ROUTES.circleDetail, { id: this.circleId, view: 'membership' });
+    },
     stopRecordingPlayback() {
       [this.$refs.recordingCards].flat().forEach((card) => {
         card?.stopPlayback();
@@ -217,8 +303,9 @@ export default {
         const result = await getCircle(this.circleId);
         if (this.disposed || account !== membershipSession()) return;
         this.circle = reconcileMembership(result, version);
+        this.membershipVersion = membershipRevision();
         this.loadingCircle = false;
-        await this.loadRecordings();
+        if (!this.membershipView) await this.loadRecordings();
       } catch (error) {
         if (this.disposed || account !== membershipSession()) return;
         if (!returnFromUnavailable(error.statusCode)) this.error = error.message || '方言圈加载失败';
@@ -237,7 +324,7 @@ export default {
       try {
         const response = await listCircleRecordings(this.circleId, {
           page,
-          page_size: 50,
+          page_size: 12,
         });
         if (!isCurrent()) return;
         const existing = more ? this.recordings : [];
@@ -324,6 +411,28 @@ export default {
 </script>
 
 <style scoped>
+.circle-divisions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
+  gap: var(--space-1);
+}
+.circle-divisions :deep(.base-button) {
+  margin: 0;
+  min-width: 0;
+  padding-inline: 0;
+}
+.circle-divisions :deep(.t-button) { padding-inline: 3px; }
+.circle-hero__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.circle-hero__links :deep(.base-button) {
+  margin: 0;
+}
+
 .recording-pagination {
   display: grid;
   justify-items: center;
@@ -337,40 +446,26 @@ export default {
   padding: var(--space-3) 28rpx var(--space-5);
 }
 
-.circle-detail,
-.recording-list {
+.circle-detail {
   display: grid;
   gap: var(--space-3);
 }
 
-.circle-hero,
-.recording-section {
+.circle-hero {
   padding: var(--space-3);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
-}
-
-.circle-hero {
   background: var(--accent-subtle-color);
-  border-color: transparent;
 }
 
 .circle-hero__heading,
 .circle-hero__stats,
 .recording-section__heading {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
   flex-wrap: wrap;
-}
-
-.circle-hero__eyebrow,
-.recording-section__eyebrow {
-  color: var(--accent-color);
-  font-size: var(--font-size-xs);
-  font-weight: 800;
-  letter-spacing: 2rpx;
 }
 
 .circle-hero__dialect,
@@ -390,46 +485,29 @@ export default {
 
 .circle-hero__stats {
   justify-content: flex-start;
-  margin-top: var(--space-2);
 }
 
-.circle-hero__stats text,
-.membership-badge {
-  padding: 6rpx 12rpx;
-  border-radius: var(--radius-pill);
-  background: var(--surface-subtle-color);
+.circle-hero__stats text {
   color: var(--muted-color);
   font-size: 22rpx;
 }
 
-.membership-badge {
-  background: var(--surface-color);
+.circle-hero__stats .membership-badge {
   color: var(--accent-color);
   font-weight: 700;
 }
 
-.membership-action {
-  margin-top: var(--space-3);
-}
-
 .recording-section {
-  background: var(--surface-color);
+  min-width: 0;
+  padding: 0 var(--space-2);
 }
-
-.recording-section__copy {
-  margin-top: var(--space-1);
-  color: var(--muted-color);
-  font-size: var(--font-size-sm);
-  line-height: 1.55;
+.recording-section__heading :deep(.base-button) {
+  margin: 0;
 }
 
 .recording-section > :deep(.base-loading),
-.recording-section > :deep(.empty-state),
-.recording-list {
+.recording-section > :deep(.empty-state) {
   margin-top: var(--space-3);
 }
 
-.recording-list :deep(.recording-card) {
-  background: var(--surface-subtle-color);
-}
 </style>

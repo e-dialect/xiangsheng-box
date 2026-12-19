@@ -1,6 +1,9 @@
 import { createSSRApp } from 'vue';
 import '@tdesign/uniapp/theme.less';
 import share from '@/services/shareMessages';
+// #ifdef MP
+import { paintPageChrome } from '@/services/theme';
+// #endif
 // #ifdef H5
 import { syncProductTitle } from '@/services/productProfile';
 // #endif
@@ -19,6 +22,9 @@ export function createApp() {
   const app = createSSRApp(App);
   app.mixin(Mixin);
   app.mixin(share);
+  // #ifdef MP
+  app.mixin({ onShow: paintPageChrome });
+  // #endif
   // #ifdef H5
   app.mixin({
     onShow() {

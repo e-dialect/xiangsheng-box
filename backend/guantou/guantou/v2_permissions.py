@@ -30,7 +30,7 @@ def is_lexical_curator(user):
         user
         and user.is_authenticated
         and (
-            user.is_staff
+            user.is_superuser
             or active_curator_grants(user, CuratorGrant.Role.LEXICAL).exists()
         )
     )
@@ -39,7 +39,7 @@ def is_lexical_curator(user):
 def is_regional_curator(user, dialect):
     if not user or not user.is_authenticated:
         return False
-    if user.is_staff:
+    if user.is_superuser:
         return True
     if dialect is None:
         return False
@@ -61,7 +61,9 @@ def can_curate_entry(user, entry):
         user
         and user.is_authenticated
         and (
-            user.is_staff or entry.created_by_id == user.id or is_lexical_curator(user)
+            user.is_superuser
+            or entry.created_by_id == user.id
+            or is_lexical_curator(user)
         )
     )
 
@@ -71,7 +73,7 @@ def can_curate_recording(user, recording):
         user
         and user.is_authenticated
         and (
-            user.is_staff
+            user.is_superuser
             or recording.recorder_id == user.id
             or is_regional_curator(user, recording.usage_dialect)
         )
@@ -107,8 +109,8 @@ class V2ResourcePermission(permissions.BasePermission):
                 or can_curate_recording(user, obj.recording)
             )
         if isinstance(obj, UsageAttestation):
-            return bool(user.is_staff or obj.attester_id == user.id)
-        return bool(user and user.is_staff)
+            return bool(user.is_superuser or obj.attester_id == user.id)
+        return bool(user and user.is_superuser)
 
 
 class IsActiveCurator(permissions.BasePermission):
@@ -117,7 +119,7 @@ class IsActiveCurator(permissions.BasePermission):
         return bool(
             user
             and user.is_authenticated
-            and (user.is_staff or active_curator_grants(user).exists())
+            and (user.is_superuser or active_curator_grants(user).exists())
         )
 
 

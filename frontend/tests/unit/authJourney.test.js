@@ -2,7 +2,7 @@ import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
 
-import { toLoginPage } from '@/routers/login';
+import { goLogin } from '@/services/navigation';
 import { clearInterceptIntent, peekInterceptIntent, saveInterceptIntent } from '@/services/authGuard';
 import {
   cancelLogin,
@@ -10,8 +10,9 @@ import {
   resolveAuthDestination,
 } from '@/services/authJourney';
 
-vi.mock('@/routers/login', () => ({
-  toLoginPage: vi.fn(),
+vi.mock('@/services/navigation', async (original) => ({
+  ...await original(),
+  goLogin: vi.fn(),
 }));
 
 vi.mock('@/services/authGuard', () => ({
@@ -27,6 +28,27 @@ describe('auth journey', () => {
     globalThis.getCurrentPages = vi.fn(() => [{ route: 'pages/login/login' }]);
   });
 
+  it('returns to the exact register reading with no editor fields in the URL', () => {
+    const back = (extra) => resolveAuthDestination({
+      action: 'resume_page',
+      context: {
+        section: 'register',
+        writing: '开学',
+        entryId: 12,
+        reading: 22,
+        editor: { reason: '私稿' },
+        ...extra,
+      },
+    });
+    expect(decodeURIComponent(back({}).url)).toBe('/pages/concepts/word?writing=开学&entry=12&reading=22');
+    expect(back({ writing: '𠀀' }).kind).toBe('url');
+    ['行?x', '', '行'.repeat(161)].forEach((writing) => {
+      expect(back({ writing }).kind).toBe('fallback');
+    });
+    expect(back({ reading: '1&id=2' }).kind).toBe('fallback');
+    expect(back({ entryId: 0 }).kind).toBe('fallback');
+  });
+
   it('returns a signed-in reporter to the administrator draft for the same public object', () => {
     const destination = resolveAuthDestination({
       action: 'content_feedback',
@@ -39,6 +61,21 @@ describe('auth journey', () => {
       .toBe('fallback');
   });
 
+  it('reopens only the requested mailbox or a valid mail id without leaking message contents', () => {
+    const destination = (context) => resolveAuthDestination({
+      action: 'resume_page',
+      context: {
+        ...context, title: '隐私', body: '正文', to: 12,
+      },
+    }).url;
+    expect(destination({ section: 'mails', box: 'sent' })).toBe('/pages/mails/index?box=sent');
+    expect(destination({ section: 'mails', box: 'inbox' })).toBe('/pages/mails/index');
+    expect(destination({ section: 'mailDetail', mailId: 9 })).toBe('/pages/mails/details?id=9');
+    expect(destination({ section: 'mailDetail', mailId: '9&other=1' })).toBe('/pages/mails/index');
+    expect(destination({ section: 'heritageMine', tab: 'words' })).toBe('/pages/incentives/records?tab=words');
+    expect(destination({ section: 'heritageMine', tab: 'other' })).toBe('/pages/incentives/records');
+  });
+
   it('records voluntary mine login before opening the shared login page', () => {
     openLoginFromMine();
 
@@ -47,7 +84,7 @@ describe('auth journey', () => {
       context: { page: 'mine' },
       voluntary: true,
     });
-    expect(toLoginPage).toHaveBeenCalledTimes(1);
+    expect(goLogin).toHaveBeenCalledTimes(1);
   });
 
   it('clears a cancelled intent and relaunches public search', () => {
@@ -61,7 +98,7 @@ describe('auth journey', () => {
     ['bookmark_entry', { entryId: 42 }, '/pages/entries/details?id=42'],
     ['interact_recording', { recordingId: 42 }, '/pages/recordings/details?id=42'],
     ['content_feedback', { object_type: 'collection', object_id: '42' }, '/pages/collections/details?id=42'],
-    ['content_feedback', { object_type: 'kinship', object_id: '闽.莆仙' }, `/pages/tools/local?tool=kinship&dialect=${encodeURIComponent('闽.莆仙')}`],
+    ['content_feedback', { object_type: 'kinship', object_id: '闽.莆仙' }, `/pages/collections/details?preset=kinship&dialect=${encodeURIComponent('闽.莆仙')}`],
   ])('restores a cold cancelled %s to the same-origin public object', (action, context, url) => {
     peekInterceptIntent.mockReturnValueOnce({ action, context });
     cancelLogin();

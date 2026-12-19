@@ -44,6 +44,14 @@ function readyEntry() {
 }
 
 describe('stage two curation loop', () => {
+  it('shows only staff links supplied by the current workbench on the admin origin', () => {
+    const ctx = context(Workbench);
+    expect(ctx.adminLinks).toEqual([]);
+    const item = { path: '/admin/guantou/curationaction/workbench/', label: '后台整理工作台' };
+    ctx.summary = { admin_links: [item, { path: '//unrelated.invalid/' }, { path: '/admin/../' }] };
+    expect(ctx.adminLinks).toEqual([item]);
+  });
+
   it.each([
     ['review', '审核'],
     ['split_entry', '拆分'],

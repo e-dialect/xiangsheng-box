@@ -1,5 +1,8 @@
 <template>
-  <view class="discussion">
+  <view
+    v-if="canRead"
+    class="discussion"
+  >
     <view class="discussion-head">
       <text class="discussion-title">
         {{ targetType === 'entry' ? '词条讨论' : '乡音留言' }}
@@ -33,7 +36,11 @@
         v-for="comment in comments"
         :id="`comment-${comment.id}`"
         :key="comment.id"
-        :class="['comment-card', { 'comment-card--anchor': isAnchor(comment.id) }]"
+        :class="['comment-card', {
+          'comment-card--anchor': isAnchor(comment.id),
+          'comment-card--linked': hasReplies(comment) || canWrite,
+        }]"
+        @click="openComment(comment)"
       >
         <view class="comment-main">
           <view class="comment-meta">
@@ -47,18 +54,30 @@
           <text class="comment-body">
             {{ comment.body }}
           </text>
-          <view class="comment-actions">
+          <view
+            class="comment-actions"
+            @click.stop
+            @keydown.stop
+          >
             <BaseButton
               size="small"
               variant="ghost"
-              :text="likeLabel(comment)"
+              :icon="comment.liked ? 'thumb-up-filled' : 'thumb-up'"
+              :text="String(comment.like_count || 0)"
+              :title="likeLabel(comment)"
+              :aria-label="likeLabel(comment)"
+              :aria-pressed="String(!!comment.liked)"
               :disabled="busy"
               @click="toggleCommentLike(comment)"
             />
             <BaseButton
+              v-if="canWrite"
               size="small"
               variant="ghost"
-              text="回复"
+              icon="chat-bubble"
+              shape="circle"
+              title="回复"
+              aria-label="回复"
               @click="openReplies(comment, true)"
             />
             <BaseButton
@@ -90,14 +109,18 @@
           </view>
         </view>
 
-        <BaseButton
-          v-if="comment.reply_count > 0 || comment.recent_replies?.length"
-          class="more-replies"
-          size="small"
-          variant="ghost"
-          :text="comment.reply_count ? `查看全部回复（${comment.reply_count}）` : '查看全部回复'"
-          @click="openReplies(comment)"
-        />
+        <view
+          v-if="hasReplies(comment)"
+          @click.stop
+        >
+          <BaseButton
+            class="more-replies"
+            size="small"
+            variant="ghost"
+            :text="comment.reply_count ? `查看全部回复（${comment.reply_count}）` : '查看全部回复'"
+            @click="openReplies(comment)"
+          />
+        </view>
       </view>
     </view>
 
@@ -110,7 +133,7 @@
     />
 
     <view
-      v-if="unavailableReply"
+      v-if="unavailableReply && canWrite"
       role="status"
     >
       <text>原回复对象暂时无法读取，已保留你的文字。</text>
@@ -127,6 +150,7 @@
       />
     </view>
     <BaseForm
+      v-if="canWrite"
       ref="commentForm"
       :data="form"
       :rules="rules"
@@ -207,18 +231,30 @@
           <text class="reply-body">
             {{ reply.body }}
           </text>
-          <view class="comment-actions">
+          <view
+            class="comment-actions"
+            @click.stop
+            @keydown.stop
+          >
             <BaseButton
               size="small"
               variant="ghost"
-              :text="likeLabel(reply)"
+              :icon="reply.liked ? 'thumb-up-filled' : 'thumb-up'"
+              :text="String(reply.like_count || 0)"
+              :title="likeLabel(reply)"
+              :aria-label="likeLabel(reply)"
+              :aria-pressed="String(!!reply.liked)"
               :disabled="busy"
               @click="toggleCommentLike(reply)"
             />
             <BaseButton
+              v-if="canWrite"
               size="small"
               variant="ghost"
-              text="回复"
+              icon="chat-bubble"
+              shape="circle"
+              title="回复"
+              aria-label="回复"
               @click="replyToReply(reply)"
             />
             <BaseButton
@@ -240,6 +276,7 @@
         />
       </PlatformScroll>
       <BaseForm
+        v-if="canWrite"
         ref="replyForm"
         class="reply-sheet__form"
         :data="replyDraft"
@@ -283,6 +320,9 @@
 </template>
 
 <script>
+import {
+  observeStationActions, refreshStationActionOnDenial, stationActionEnabled,
+} from '@/services/capabilities';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';
 import BaseForm from '@/components/BaseForm.vue';
@@ -312,6 +352,7 @@ export default {
       default: 'recording',
       validator: (value) => ['entry', 'recording'].includes(value),
     },
+    dialectId: { type: [Number, String], default: null },
     anchorCommentId: { type: [Number, String], default: null },
     anchorRootId: { type: [Number, String], default: null },
     pageActive: { type: Boolean, default: true },
@@ -322,6 +363,7 @@ export default {
     commentsPage: 1,
     commentsNext: null,
     commentsLoading: false,
+    commentsRequestId: 0,
     commentsError: '',
     localTopLevelComments: [],
     sendingTop: false,
@@ -347,10 +389,41 @@ export default {
     editorOwner: null,
     editorVersion: 0,
   }),
+  computed: {
+    canRead() { return this.allows('comment_read'); },
+    canWrite() { return this.allows('comment_write'); },
+  },
   watch: {
     pageActive(active) {
-      if (active) this.activateEditor();
-      else this.deactivateEditor();
+      if (active) {
+        this.activateEditor();
+        if (!this.comments.length && !this.commentsLoading) this.initializeDiscussion();
+      } else this.deactivateEditor();
+    },
+    dialectId() {
+      if (this.pageActive) this.observeActions();
+    },
+    canRead(allowed) {
+      if (allowed) {
+        if (this.pageActive) this.initializeDiscussion();
+        return;
+      }
+      this.commentsRequestId += 1;
+      this.commentsLoading = false;
+      this.comments = [];
+      this.localTopLevelComments = [];
+      this.commentsNext = null;
+      this.sheetRequestId += 1;
+      this.sheetLoading = false;
+      this.sheetReplies = [];
+      this.sheetLocalReplies = [];
+      this.sheetNext = null;
+    },
+    canWrite(allowed) {
+      if (!allowed) {
+        this.commentFocused = false;
+        this.replyFocused = false;
+      }
     },
   },
   mounted() {
@@ -359,7 +432,13 @@ export default {
   },
   beforeUnmount() { this.deactivateEditor(); },
   methods: {
+    allows(action) { return stationActionEnabled(action, this.dialectId); },
+    observeActions() {
+      this.disposeStationActions?.();
+      this.disposeStationActions = observeStationActions(this.dialectId);
+    },
     activateEditor() {
+      this.observeActions();
       const owner = currentAuthor();
       if (this.editorOwner !== owner) {
         this.form.body = '';
@@ -378,6 +457,8 @@ export default {
     deactivateEditor() {
       this.editorVersion += 1;
       this.disposeAuthEditor?.();
+      this.disposeStationActions?.();
+      this.disposeStationActions = null;
     },
     discussionEditor(reply = this.sheet.visible) {
       const action = this.targetType === 'entry' ? 'interact_entry' : 'interact_recording';
@@ -393,24 +474,29 @@ export default {
       return { action, context };
     },
     async initializeDiscussion() {
+      if (!this.allows('comment_read')) return;
       await this.loadComments();
+      if (!this.allows('comment_read')) return;
       const { action } = this.discussionEditor();
       const context = this.pageActive && takeResumedEditor(action, {
         [`${this.targetType}Id`]: this.targetId, editor: 'discussion',
       });
-      if (context) await this.restoreDiscussion(context);
-      else await this.focusAnchor();
+      if (context || this.unavailableReply) {
+        await this.restoreDiscussion(context || this.unavailableReply);
+      } else if (this.sheet.visible) {
+        await this.loadSheetReplies();
+      } else await this.focusAnchor();
     },
     async restoreDiscussion(context) {
       if (!context.parentId) {
         this.form.body = context.body || '';
-        this.commentFocused = true;
+        this.commentFocused = this.canWrite;
       } else {
         const version = this.editorVersion;
         this.unavailableReply = context;
         const root = await this.loadCommentsUntil(context.parentId);
         if (!root || version !== this.editorVersion) return;
-        await this.openReplies(root, true);
+        await this.openReplies(root, this.allows('comment_write'));
         const requestId = this.sheetRequestId;
         if (context.replyToId) {
           const found = await this.loadSheetRepliesUntil(context.replyToId, requestId);
@@ -455,19 +541,30 @@ export default {
     isAnchor(id) {
       return String(id) === String(this.anchorCommentId || '');
     },
+    hasReplies(comment) {
+      return Boolean(comment.reply_count > 0 || comment.recent_replies?.length);
+    },
+    openComment(comment) {
+      if (this.sheet.visible) return;
+      if (this.hasReplies(comment)) this.openReplies(comment);
+      else if (this.canWrite) this.openReplies(comment, true);
+    },
     likeLabel(comment) {
-      return `${comment.liked ? '已赞' : '赞'} ${comment.like_count || 0}`;
+      return `${comment.liked ? '取消点赞' : '点赞'}，${comment.like_count || 0} 人赞`;
     },
     shortTime(value) {
       return String(value || '').replace('T', ' ').slice(5, 16);
     },
     async loadComments(more = false) {
-      if (this.commentsLoading) return null;
+      if (this.commentsLoading || !this.allows('comment_read')) return null;
+      this.commentsRequestId += 1;
+      const requestId = this.commentsRequestId;
       this.commentsLoading = true;
       this.commentsError = '';
       const page = more ? this.commentsPage + 1 : 1;
       try {
         const response = await listComments(this.targetId, page, this.targetType);
+        if (requestId !== this.commentsRequestId || !this.allows('comment_read')) return null;
         const rows = pageResults(response);
         const localIds = new Set(
           this.localTopLevelComments.map((comment) => String(comment.id)),
@@ -483,10 +580,13 @@ export default {
         this.commentsNext = response.next;
         return rows;
       } catch (error) {
-        this.commentsError = '留言暂时无法读取';
+        if (requestId === this.commentsRequestId
+          && !refreshStationActionOnDenial(error, 'comment_read', this.dialectId)) {
+          this.commentsError = '留言暂时无法读取';
+        }
         return null;
       } finally {
-        this.commentsLoading = false;
+        if (requestId === this.commentsRequestId) this.commentsLoading = false;
       }
     },
     mergeCommentRows(...groups) {
@@ -540,6 +640,7 @@ export default {
       }
     },
     async openReplies(comment, focusReply = false) {
+      if (!this.allows('comment_read') || (focusReply && !this.allows('comment_write'))) return;
       this.sheet = { visible: true, parent: comment, replyTarget: null };
       this.sheetReplies = [];
       this.sheetLocalReplies = [];
@@ -560,7 +661,7 @@ export default {
       this.replyFocused = false;
     },
     async loadSheetReplies(more = false, { refreshCurrent = false } = {}) {
-      if (this.sheetLoading || !this.sheet.parent) return null;
+      if (this.sheetLoading || !this.sheet.parent || !this.allows('comment_read')) return null;
       const requestId = this.sheetRequestId;
       const localReplies = this.sheetLocalReplies;
       this.sheetLoading = true;
@@ -575,7 +676,7 @@ export default {
           this.targetType,
           this.sheet.parent.id,
         );
-        if (requestId !== this.sheetRequestId) return null;
+        if (requestId !== this.sheetRequestId || !this.allows('comment_read')) return null;
         const rows = pageResults(response);
         this.sheetReplies = this.mergeCommentRows(
           page === 1 ? this.sheetLocalReplies : this.sheetReplies,
@@ -589,7 +690,9 @@ export default {
         return rows;
       } catch (error) {
         if (requestId !== this.sheetRequestId) return null;
-        this.sheetError = '回复暂时无法读取';
+        if (!refreshStationActionOnDenial(error, 'comment_read', this.dialectId)) {
+          this.sheetError = '回复暂时无法读取';
+        }
         return null;
       } finally {
         if (requestId === this.sheetRequestId) {
@@ -611,11 +714,12 @@ export default {
       return this.loadSheetRepliesUntil(targetId, requestId);
     },
     async sendTopLevel() {
-      if (this.sendingTop || !this.auth('top')) return;
+      if (this.sendingTop || !this.allows('comment_write') || !this.auth('top')) return;
       const owner = currentAuthor();
       this.sendingTop = true;
       try {
-        if (await this.$refs.commentForm.validate() !== true || owner !== currentAuthor()) return;
+        if (await this.$refs.commentForm.validate() !== true
+          || owner !== currentAuthor() || !this.allows('comment_write')) return;
         const comment = await this.submitComment(null);
         if (owner !== currentAuthor()) return;
         this.form.body = '';
@@ -626,26 +730,29 @@ export default {
         this.comments = this.mergeCommentRows(this.comments, [comment]);
         notify({ title: '留言已发送' });
       } catch (error) {
+        refreshStationActionOnDenial(error, 'comment_write', this.dialectId);
         notify({ title: error.message || '发送失败，文字已保留，可重试' });
       } finally {
         this.sendingTop = false;
       }
     },
     replyToReply(reply) {
-      if (this.sendingReply) return;
+      if (this.sendingReply || !this.allows('comment_write')) return;
       this.sheet.replyTarget = reply;
       this.replyDraft.body = '';
       this.replyFocused = true;
     },
     async sendReply() {
-      if (this.sendingReply || !this.auth('reply') || !this.sheet.parent) return;
+      if (this.sendingReply || !this.sheet.parent
+        || !this.allows('comment_write') || !this.auth('reply')) return;
       const { parent, replyTarget } = this.sheet;
       const requestId = this.sheetRequestId;
       const owner = currentAuthor();
       this.sendingReply = true;
       try {
         if (await this.$refs.replyForm.validate() !== true
-          || requestId !== this.sheetRequestId || owner !== currentAuthor()) return;
+          || requestId !== this.sheetRequestId || owner !== currentAuthor()
+          || !this.allows('comment_write')) return;
         const reply = await this.submitComment(parent.id, replyTarget?.id || null);
         if (owner !== currentAuthor()) return;
         this.addSentReply(parent, reply);
@@ -657,6 +764,7 @@ export default {
         notify({ title: '回复已发送' });
         await this.refreshReplyCount(parent);
       } catch (error) {
+        refreshStationActionOnDenial(error, 'comment_write', this.dialectId);
         notify({ title: error.message || '回复失败，文字已保留，可重试' });
       } finally {
         this.sendingReply = false;
@@ -675,18 +783,20 @@ export default {
       }
     },
     async refreshReplyCount(parent) {
+      if (!this.allows('comment_read')) return;
       const requestId = this.sheetRequestId;
       try {
         // 重试可能返回已存在的回复，按服务端总数更新父评论。
         const { count } = await listComments(this.targetId, 1, this.targetType, parent.id, {
           pageSize: 1,
         });
+        if (!this.allows('comment_read')) return;
         this.applyReplyCount(parent.id, count);
         if (requestId === this.sheetRequestId && this.sheet.parent?.id === parent.id) {
           await this.recoverReplyTail(count);
         }
       } catch (error) {
-        // 已发送的回复可以继续查看，下次读取留言时会更新总数。
+        refreshStationActionOnDenial(error, 'comment_read', this.dialectId);
       }
     },
     async recoverReplyTail(count) {
@@ -725,22 +835,24 @@ export default {
       return comment;
     },
     async toggleCommentLike(comment) {
-      if (this.busy || !this.auth()) return;
+      if (this.busy || !this.allows('comment_read') || !this.auth()) return;
       this.busy = true;
       try {
         Object.assign(comment, await likeComment(comment.id, !comment.liked, this.targetType));
       } catch (error) {
-        notify({ title: '点赞失败，请重试' });
+        if (!refreshStationActionOnDenial(error, 'comment_read', this.dialectId)) {
+          notify({ title: '点赞失败，请重试' });
+        }
       } finally {
         this.busy = false;
       }
     },
     async removeComment(comment) {
-      if (!(await confirm({
+      if (this.busy || !this.allows('comment_read') || !(await confirm({
         title: '删除这条留言？',
         content: '这条留言及其回复将不再展示。',
         danger: true,
-      }))) return;
+      })) || !this.allows('comment_read')) return;
       this.busy = true;
       try {
         await deleteComment(comment.id, this.targetType);
@@ -767,6 +879,7 @@ export default {
 </script>
 
 <style scoped>
+.comment-card--linked { cursor: pointer; }
 .discussion {
   display: grid;
   gap: var(--space-3);

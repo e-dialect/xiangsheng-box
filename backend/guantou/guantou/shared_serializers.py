@@ -1,20 +1,22 @@
 from django.db import transaction
 from rest_framework import serializers
+from user.public_identity import public_name, public_username
 
+from .dialect_profiles_v2 import public_dialect_refs, public_taxonomy_v2
 from .models import Dialect
 
 
 class UserLiteSerializer(serializers.Serializer):
     id = serializers.IntegerField()
-    username = serializers.CharField()
+    username = serializers.SerializerMethodField()
     nickname = serializers.SerializerMethodField()
     avatar = serializers.SerializerMethodField()
 
+    def get_username(self, obj):
+        return public_username(obj)
+
     def get_nickname(self, obj):
-        try:
-            return obj.user_info.nickname or obj.username
-        except Exception:
-            return obj.username
+        return public_name(obj)
 
     def get_avatar(self, obj):
         try:
@@ -49,8 +51,18 @@ class DialectRefSerializer(serializers.ModelSerializer):
         return list(reversed(names))
 
 
-class DialectSerializer(DialectRefSerializer):
-    parent = DialectRefSerializer(read_only=True)
+class DialectDirectorySerializer(DialectRefSerializer):
+    taxonomy_v2 = serializers.SerializerMethodField()
+
+    class Meta(DialectRefSerializer.Meta):
+        fields = DialectRefSerializer.Meta.fields + ["taxonomy_v2"]
+
+    def get_taxonomy_v2(self, obj):
+        return public_taxonomy_v2(obj.external_refs)
+
+
+class DialectSerializer(DialectDirectorySerializer):
+    parent = DialectDirectorySerializer(read_only=True)
     parent_id = serializers.PrimaryKeyRelatedField(
         source="parent",
         queryset=Dialect.objects.all(),
@@ -62,8 +74,8 @@ class DialectSerializer(DialectRefSerializer):
     children = serializers.SerializerMethodField()
     children_count = serializers.IntegerField(source="children.count", read_only=True)
 
-    class Meta(DialectRefSerializer.Meta):
-        fields = DialectRefSerializer.Meta.fields + [
+    class Meta(DialectDirectorySerializer.Meta):
+        fields = DialectDirectorySerializer.Meta.fields + [
             "parent",
             "parent_id",
             "ancestors",
@@ -76,6 +88,11 @@ class DialectSerializer(DialectRefSerializer):
             "updated_at",
         ]
         read_only_fields = ["id", "qualified_code", "created_at", "updated_at"]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["external_refs"] = public_dialect_refs(instance.external_refs)
+        return data
 
     def _expansions(self):
         request = self.context.get("request")
@@ -90,12 +107,12 @@ class DialectSerializer(DialectRefSerializer):
         while node is not None:
             ancestors.append(node)
             node = node.parent
-        return DialectRefSerializer(reversed(ancestors), many=True).data
+        return DialectDirectorySerializer(reversed(ancestors), many=True).data
 
     def get_children(self, obj):
         if "children" not in self._expansions():
             return []
-        return DialectRefSerializer(obj.children.all(), many=True).data
+        return DialectDirectorySerializer(obj.children.all(), many=True).data
 
     def validate_code(self, value):
         if any(character in value for character in (".", "/")) or any(

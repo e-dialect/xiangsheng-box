@@ -1,8 +1,9 @@
 /** Theme persistence keys and local session state. */
 import { isLoggedIn } from '@/services/authGuard';
 import { writeThemeStorage } from '@/services/themeFault';
+import { THEME_PACK_STORAGE_KEY } from '@/services/theme/contracts';
 
-export const THEME_PACK_STORAGE_KEY = 'ui_theme_pack';
+export { THEME_PACK_STORAGE_KEY };
 
 export const THEME_OVERLAY_STORAGE_KEY = 'ui_theme_overlay_local';
 

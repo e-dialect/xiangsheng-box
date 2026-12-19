@@ -1,12 +1,16 @@
 import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
-import { shallowMount } from '@vue/test-utils';
+import { flushPromises, shallowMount } from '@vue/test-utils';
 
 vi.mock('@/services/guantou', () => ({ listAllDialects: vi.fn() }));
+const { hydrateAppSessionFromStorage } = await import('@/services/session');
 const { listAllDialects } = await import('@/services/guantou');
 const RecordingCreate = (await import('@/pages/recordings/create.vue')).default;
-const catalog = [{ id: 2, name: '莆仙语' }, { id: 3, name: '城里', parent: 2 }];
+const catalog = [
+  { id: 2, name: '莆仙语', qualified_code: '闽.莆仙' },
+  { id: 3, name: '城里', qualified_code: '闽.莆仙.莆田.城里' },
+];
 function pageContext() {
   return {
     ...RecordingCreate.data(),
@@ -24,17 +28,19 @@ describe('recording region catalog recovery', () => {
   it('retries a failed initial request without losing the contribution', async () => {
     listAllDialects.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(catalog);
     const page = pageContext();
-    await page.loadDialects({ applyDefault: true });
+    await page.loadDialects();
     expect(page.dialectsError).toContain('请重试');
     expect(page.dialectsLoading).toBe(false);
     page.audio = { path: 'blob:recording' };
     page.form.original_gloss = '日常问候';
     page.selectedEntry = { id: 17 };
-    const before = JSON.stringify([page.audio, page.form, page.selectedEntry]);
+    const before = { ...page.form };
     await page.loadDialects();
     expect(page.dialects).toEqual(catalog);
     expect(page.dialectsError).toBe('');
-    expect(JSON.stringify([page.audio, page.form, page.selectedEntry])).toBe(before);
+    expect(page.form).toEqual({ ...before, usage_dialect_id: 2 });
+    expect(page.audio.path).toBe('blob:recording');
+    expect(page.selectedEntry).toEqual({ id: 17 });
   });
 
   it('preserves a restored or manually selected region through failure and recovery', async () => {
@@ -53,7 +59,7 @@ describe('recording region catalog recovery', () => {
     let resolve;
     listAllDialects.mockReturnValue(new Promise((done) => { resolve = done; }));
     const page = pageContext();
-    const pending = page.loadDialects({ applyDefault: true });
+    const pending = page.loadDialects();
     await page.loadDialects();
     expect(listAllDialects).toHaveBeenCalledTimes(1);
     expect(page.dialectsLoading).toBe(true);
@@ -67,8 +73,62 @@ describe('recording region catalog recovery', () => {
   it('still applies the profile default on the initial successful load', async () => {
     listAllDialects.mockResolvedValue(catalog);
     const page = pageContext();
-    await page.loadDialects({ applyDefault: true });
+    await page.loadDialects();
     expect(page.form.usage_dialect_id).toBe(2);
+  });
+
+  it('uses only a matching profile dialect from the station catalogue', async () => {
+    listAllDialects.mockResolvedValue([{ id: 2, qualified_code: '其他.甲' }]);
+    const page = pageContext();
+    page.primaryDialect = { id: 9 };
+    await page.loadDialects();
+    expect(page.form.usage_dialect_id).toBe('');
+    page.primaryDialect = { id: 2, qualified_code: '闽.莆仙' };
+    page.applyDefaultDialect();
+    expect(page.form.usage_dialect_id).toBe('');
+    expect(page.dialectAvailable()).toBe(false);
+  });
+
+  it('uses a late owner-matched profile, preserving venue, coordinates and manual choices', async () => {
+    const state = { id: '4' };
+    const account = new Map([['id', '4'], ['token', 'test']]);
+    vi.stubGlobal('getApp', () => ({ globalData: state }));
+    vi.stubGlobal('uni', {
+      getStorageSync: (key) => account.get(key), navigateTo: vi.fn(),
+    });
+    const wrapper = shallowMount(RecordingCreate, { global: { renderStubDefaultSlot: true } });
+    try {
+      await wrapper.setData({ ownerScope: 'user:4', dialects: catalog });
+      expect(wrapper.vm.form.usage_dialect_id).toBe('');
+      state.userInfo = { id: 5, primary_dialect: { id: 3 } };
+      hydrateAppSessionFromStorage(state);
+      await flushPromises();
+      expect(wrapper.vm.form.usage_dialect_id).toBe('');
+      state.userInfo = { id: 4, primary_dialect: { id: 2 } };
+      hydrateAppSessionFromStorage(state);
+      await flushPromises();
+      expect(wrapper.vm.form.usage_dialect_id).toBe(2);
+      expect(wrapper.vm.form.recorded_place_id).toBeNull();
+      expect(wrapper.vm.privateLocation).toBeNull();
+      wrapper.vm.onDialectChange({ value: 2 });
+      state.userInfo = { id: 4, primary_dialect: { id: 3 } };
+      hydrateAppSessionFromStorage(state);
+      await flushPromises();
+      expect(wrapper.vm.form.usage_dialect_id).toBe(2);
+      account.set('id', '5');
+      state.id = 5;
+      state.userInfo = { id: 5, primary_dialect: { id: 3 } };
+      hydrateAppSessionFromStorage(state);
+      await flushPromises();
+      expect(wrapper.vm.form.usage_dialect_id).toBe('');
+      expect(wrapper.vm.ownerScope).toBe('');
+      expect(uni.navigateTo).not.toHaveBeenCalled();
+      RecordingCreate.onShow.call(wrapper.vm);
+      expect(uni.navigateTo).toHaveBeenCalledOnce();
+    } finally {
+      wrapper.unmount();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('offers recovery for an empty catalog instead of a silent dead end', async () => {

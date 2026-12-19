@@ -1,4 +1,4 @@
-import { takeRecoveredUsername } from '@/pages/login/formNavigation';
+import { takeRecoveredUsername } from '@/services/login/formNavigation';
 import { mount } from '@vue/test-utils';
 import {
   afterEach, beforeEach, describe, expect, it, vi,
@@ -8,6 +8,12 @@ const mocks = vi.hoisted(() => ({
   getEmailByUsername: vi.fn(),
   requestPasswordResetCode: vi.fn(),
   resetPassword: vi.fn(),
+  confirm: vi.fn(),
+}));
+
+vi.mock('@/services/feedback', async (importOriginal) => ({
+  ...await importOriginal(),
+  confirm: mocks.confirm,
 }));
 
 vi.mock('@/services/user', () => ({
@@ -52,8 +58,12 @@ describe('forget password page', () => {
     vi.clearAllMocks();
     globalThis.getCurrentPages = () => [];
     globalThis.uni = {
-      showToast: vi.fn(), navigateTo: vi.fn(), reLaunch: vi.fn(), redirectTo: vi.fn(),
+      showToast: vi.fn(),
+      navigateTo: vi.fn(),
+      reLaunch: vi.fn(),
+      redirectTo: vi.fn(),
       navigateBack: vi.fn(),
+      setClipboardData: vi.fn(),
     };
     mocks.getEmailByUsername.mockResolvedValue({ email_masked: 'c***@example.com' });
     mocks.requestPasswordResetCode.mockResolvedValue({
@@ -66,6 +76,27 @@ describe('forget password page', () => {
   afterEach(() => {
     vi.clearAllTimers();
     vi.useRealTimers();
+  });
+
+  it('copies the configured recovery link only after explicit confirmation', async () => {
+    const wrapper = mountPage();
+    const recoveryUrl = 'https://example.invalid/recover';
+    await wrapper.vm.copyRecovery();
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    await wrapper.setData({ alternateRecovery: true, recoveryUrl });
+    mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await wrapper.vm.copyRecovery();
+    expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ confirmText: '复制' }));
+    expect(uni.setClipboardData).not.toHaveBeenCalled();
+    await wrapper.vm.copyRecovery();
+    expect(uni.setClipboardData).toHaveBeenCalledTimes(1);
+    expect(uni.setClipboardData).toHaveBeenCalledWith({ data: recoveryUrl });
+    mocks.confirm.mockResolvedValueOnce(true);
+    const pending = wrapper.vm.copyRecovery();
+    wrapper.vm.$options.onHide.call(wrapper.vm);
+    await pending;
+    expect(uni.setClipboardData).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
   });
 
   it('advances to the password step with the masked email', async () => {

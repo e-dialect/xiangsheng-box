@@ -109,3 +109,92 @@ class ProductProfileRevision(models.Model):
 
     def __str__(self):
         return f"{self.profile_id} / {self.pk or '草稿'}"
+
+
+class RegionalGrant(models.Model):
+    """One bounded role. Delegation records a parent so revocation cascades."""
+
+    class Role(models.TextChoices):
+        MANAGER = "manager", "地区管理员"
+        RECORDING = "recording", "录音审核"
+        LOCATION = "location", "采录精确定位查阅"
+        TOOLS = "tools", "资料包维护"
+        EDITOR = "editor", "词典编辑"
+        ARTICLE = "article", "文章运营"
+        MEDIA = "media", "文件管理"
+        EXAM = "exam", "考试管理"
+        ISSUER = "issuer", "证书签发"
+        REWARD = "reward", "积分管理"
+
+    user = models.ForeignKey(
+        "auth.User", on_delete=models.CASCADE, verbose_name="后台用户"
+    )
+    dialect = models.ForeignKey(
+        "guantou.Dialect", on_delete=models.PROTECT, verbose_name="地区及下级"
+    )
+    role = models.CharField(max_length=16, choices=Role.choices, verbose_name="角色")
+    parent = models.ForeignKey(
+        "self",
+        on_delete=models.CASCADE,
+        null=True,
+        editable=False,
+        related_name="delegations",
+    )
+    curator = models.OneToOneField(
+        "guantou.CuratorGrant", on_delete=models.PROTECT, null=True, editable=False
+    )
+    valid_until = models.DateTimeField(verbose_name="授权截止时间")
+    reason = models.CharField(max_length=240, verbose_name="授权原因")
+
+    class Meta:
+        verbose_name = verbose_name_plural = "地区授权"
+        constraints = [
+            models.UniqueConstraint(
+                fields=("user", "dialect", "role"), name="unique_station_role"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.user} · {self.dialect} · {self.get_role_display()}"
+
+
+class StationRule(models.Model):
+    class Action(models.TextChoices):
+        RECORD = "recording", "上传录音"
+        CREATE = "entry_create", "补充词条"
+        CORRECT = "correction", "提出纠错"
+        ATTEST = "usage_attestation", "地区补证"
+        COMMENT_READ = "comment_read", "阅读评论及点赞"
+        COMMENT = "comment_write", "发表评论及回复"
+        ARTICLE_READ = "article_read", "阅读文章及点赞"
+        ARTICLE = "article_write", "发表文章"
+        EXAM = "self_test", "在线自测"
+
+    profile = models.ForeignKey(
+        ProductProfile, on_delete=models.PROTECT, verbose_name="站点"
+    )
+    dialect = models.ForeignKey(
+        "guantou.Dialect", on_delete=models.PROTECT, verbose_name="生效地区"
+    )
+    platform = models.CharField(
+        max_length=10,
+        choices=[("h5", "网页"), ("mp-weixin", "微信小程序")],
+        verbose_name="客户端",
+    )
+    action = models.CharField(
+        max_length=32, choices=Action.choices, verbose_name="操作"
+    )
+    enabled = models.BooleanField(default=True, verbose_name="允许（仍遵循上级配置）")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = verbose_name_plural = "地区功能开关"
+        constraints = [
+            models.UniqueConstraint(
+                fields=("profile", "dialect", "platform", "action"),
+                name="unique_station_action",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.profile} · {self.dialect} · {self.get_platform_display()} · {self.get_action_display()}"

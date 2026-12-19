@@ -64,7 +64,7 @@
 </template>
 
 <script>
-import AuthJourney from '@/pages/login/components/AuthJourney.vue';
+import AuthJourney from '@/components/login/AuthJourney.vue';
 import PageShell from '@/components/PageShell.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';

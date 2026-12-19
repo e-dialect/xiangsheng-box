@@ -1,14 +1,21 @@
+import { mount } from '@vue/test-utils';
+import QuickAppearance from '@/components/QuickAppearance.vue';
 import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
 
 import {
   ACCENT_STORAGE_KEY,
+  colorPalette,
+  customColor,
+  setCustomColor,
   applyTheme,
   BUTTON_STYLE_STORAGE_KEY,
   EFFECT_STORAGE_KEY,
   GHOST_LOOK_STORAGE_KEY,
   getAccentPreference,
+  getQuickAccent,
+  setFontSizePreference,
   getButtonStylePreference,
   getEffectPreference,
   getGhostLookPreference,
@@ -24,12 +31,15 @@ import {
   setThemePreference,
   STYLE_PACKS,
   THEME_STORAGE_KEY,
+  watchSystemTheme,
+  refreshSystemTheme,
   writeAppearancePreference,
 } from '@/services/theme';
 
 function appearance(overrides = {}) {
   return {
     preference: 'system',
+    fontSize: 'standard',
     resolved: 'light',
     accent: 'pine',
     buttonStyle: 'fill',
@@ -97,6 +107,96 @@ describe('theme preference', () => {
     expect(document.documentElement.dataset.theme).toBe('dark');
   });
 
+  it('preserves enlarged text across palette changes and scopes a quick accent to its outfit', () => {
+    const saved = new Map();
+    uni.setStorageSync.mockImplementation((key, value) => saved.set(key, value));
+    uni.getStorageSync.mockImplementation((key) => saved.get(key));
+    setFontSizePreference('xlarge');
+    setAccentPreference('tea');
+    expect(document.documentElement.dataset.fontSize).toBe('xlarge');
+    expect(getQuickAccent('default')).toBe('tea');
+    expect(getQuickAccent('other')).toBe('');
+    expect(setFontSizePreference('invalid').fontSize).toBe('standard');
+  });
+
+  it('applies a guest selection immediately and restores it when settings reopen', async () => {
+    const saved = new Map();
+    uni.$on = vi.fn();
+    uni.$off = vi.fn();
+    uni.getStorageSync.mockImplementation((key) => saved.get(key));
+    uni.setStorageSync.mockImplementation((key, value) => saved.set(key, value));
+    const controls = mount(QuickAppearance);
+    const choices = ['配色，陶土', '明暗，黑夜', '字号，特大'];
+    await Promise.all(choices.map((label) => controls
+      .get(`[aria-label="${label}"]`).trigger('click')));
+    expect(document.documentElement.dataset).toMatchObject({
+      theme: 'dark', accent: 'clay', fontSize: 'xlarge',
+    });
+    controls.unmount();
+    const reopened = mount(QuickAppearance);
+    choices.forEach((label) => {
+      expect(reopened.get(`[aria-label="${label}"]`).attributes('aria-pressed')).toBe('true');
+    });
+    reopened.unmount();
+  });
+
+  it('previews custom RGB and commits only a valid color, independent of login outfit', async () => {
+    const saved = new Map();
+    uni.$on = vi.fn();
+    uni.$off = vi.fn();
+    uni.getStorageSync.mockImplementation((key) => saved.get(key));
+    uni.setStorageSync.mockImplementation((key, value) => saved.set(key, value));
+    const wrapper = mount(QuickAppearance);
+    await wrapper.get('.appearance__custom').trigger('click');
+    const field = wrapper.getComponent({ name: 'BaseField' });
+    const save = wrapper.getComponent({ name: 'BaseButton' });
+    expect(field.props('ariaLabel')).toBe('十六进制主色');
+    await field.setValue('0xabc');
+    expect(save.props('disabled')).toBe(true);
+    await field.setValue('#23ab67');
+    expect(save.props('disabled')).toBe(false);
+    await wrapper.get('slider').trigger('change', { detail: { value: 128 } });
+    expect(wrapper.vm.color).toBe('#80ab67');
+    expect(customColor()).toBe('');
+    save.vm.$emit('click');
+    expect(customColor()).toBe('#80ab67');
+    expect(setCustomColor('#bad;')).toBeNull();
+    expect(getQuickAccent('after-login')).toBe('custom');
+    writeAppearancePreference({ accent: 'ink' });
+    expect(applyTheme().accent).toBe('custom');
+    const root = document.documentElement.style;
+    expect(root.getPropertyValue('--accent-color')).not.toBe('');
+    setAccentPreference('clay');
+    expect(applyTheme().accent).toBe('clay');
+    expect(root.getPropertyValue('--accent-color')).toBe('');
+    expect(customColor()).toBe('#80ab67');
+    wrapper.unmount();
+  });
+
+  it('distinguishes inference and keeps badge contrast even at palette extremes', () => {
+    function luminance(hex) {
+      const rgb = hex.match(/../gu);
+      return rgb.reduce((sum, part, index) => {
+        const c = Number.parseInt(part, 16) / 255;
+        const channel = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        return sum + [0.2126, 0.7152, 0.0722][index] * channel;
+      }, 0) + 0.05;
+    }
+    ['#000000', '#ffffff', '#ffff00', '#ababab', '#219894'].forEach((color) => {
+      ['dark', 'light'].forEach((mode) => {
+        const vars = colorPalette(color, mode);
+        expect(vars['--reading-literary-bg']).toBe(vars['--reading-colloquial-color']);
+        expect(vars['--reading-inferred-bg']).not.toBe(vars['--reading-colloquial-bg']);
+        ['literary', 'colloquial', 'inferred'].forEach((type) => {
+          const ratios = ['bg', 'color'].map((key) => (
+            luminance(vars[`--reading-${type}-${key}`].slice(1))
+          ));
+          expect(Math.max(...ratios) / Math.min(...ratios)).toBeGreaterThanOrEqual(4.5);
+        });
+      });
+    });
+  });
+
   it('falls back to pine for an invalid stored accent', () => {
     uni.getStorageSync.mockImplementation((key) => {
       if (key === ACCENT_STORAGE_KEY) return 'neon';
@@ -124,6 +224,52 @@ describe('theme preference', () => {
     expect(document.documentElement.dataset.theme).toBe('light');
   });
 
+  it('tracks live browser changes only in system mode and resyncs on resume', () => {
+    const query = { matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    vi.stubGlobal('matchMedia', () => query);
+    let preference = 'system';
+    uni.getStorageSync.mockImplementation((key) => key === THEME_STORAGE_KEY && preference);
+    const stop = watchSystemTheme();
+    try {
+      const update = query.addEventListener.mock.calls[0][1];
+      query.matches = true;
+      update();
+      expect(document.documentElement.dataset.theme).toBe('dark');
+      query.matches = false;
+      refreshSystemTheme();
+      expect(document.documentElement.dataset.theme).toBe('light');
+      preference = 'light';
+      setThemePreference(preference);
+      query.matches = true;
+      update();
+      expect(document.documentElement.dataset.theme).toBe('light');
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+    }
+    expect(query.removeEventListener).toHaveBeenCalledWith('change', expect.any(Function));
+  });
+
+  it('uses the mini-program theme event even before the system snapshot refreshes', () => {
+    uni.onThemeChange = vi.fn();
+    uni.offThemeChange = vi.fn();
+    uni.setNavigationBarColor = vi.fn();
+    const stop = watchSystemTheme();
+    try {
+      const update = uni.onThemeChange.mock.calls[0][0];
+      update({ theme: 'dark' });
+      expect(uni.setNavigationBarColor).toHaveBeenLastCalledWith(expect.objectContaining({
+        backgroundColor: '#121915', frontColor: '#ffffff',
+      }));
+      expect(uni.$emit).toHaveBeenLastCalledWith('theme-change', expect.objectContaining({
+        preference: 'system', resolved: 'dark',
+      }));
+    } finally {
+      stop();
+    }
+    expect(uni.offThemeChange).toHaveBeenCalledWith(expect.any(Function));
+  });
+
   it('paints native nav and page chrome for the selected accent', () => {
     uni.setNavigationBarColor = vi.fn();
     uni.setBackgroundColor = vi.fn();
@@ -135,7 +281,7 @@ describe('theme preference', () => {
     setAccentPreference('tea');
     expect(uni.setNavigationBarColor).toHaveBeenCalledWith(expect.objectContaining({
       frontColor: '#000000',
-      backgroundColor: '#8b5a2b',
+      backgroundColor: '#f7f3ee',
     }));
     expect(uni.setBackgroundColor).toHaveBeenCalledWith(expect.objectContaining({
       backgroundColor: '#f7f3ee',

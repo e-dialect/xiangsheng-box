@@ -10,6 +10,7 @@ from django.views import View
 
 from user.models import EmailVerification
 from user.passwords import validate_password_policy
+from user.preview_login_index import routing_enabled
 from user.verification import (
     EmailCodeThrottled,
     check_email_code,
@@ -27,9 +28,14 @@ def mask_email(email):
     return f"{visible}{'*' * max(2, len(local) - 1)}@{domain}"
 
 
-def user_for_reset(username):
-    user = User.objects.filter(username=str(username or "").strip()).first()
-    if user is None:
+def user_for_reset(username, *, lock=False):
+    from user.preview_staff import is_managed_staff
+
+    users = User.objects.select_for_update() if lock else User.objects
+    user = users.filter(username=str(username or "").strip()).first()
+    if user is None or is_managed_staff(user):
+        return None
+    if routing_enabled() and (not user.is_active or not user.email):
         return None
     if not user.email:
         nickname = (
@@ -41,6 +47,8 @@ def user_for_reset(username):
 
 class Forget(View):
     def get(self, request):
+        if routing_enabled():
+            return JsonResponse({"email_masked": "***"})
         user = user_for_reset(request.GET.get("username"))
         if user is None:
             return JsonResponse({"msg": "找不到这个用户名"}, status=404)
@@ -49,6 +57,26 @@ class Forget(View):
     def post(self, request):
         body = demjson3.decode(request.body)
         user = user_for_reset(body.get("username"))
+        if routing_enabled():
+            # No directory lookup, address hints, per-account throttle status
+            # or demo code in responses from the combined sign-in service.
+            if user:
+                try:
+                    issue_email_code(
+                        user.email,
+                        EmailVerification.Purpose.RESET_PASSWORD,
+                        subject=user.username,
+                    )
+                except (EmailCodeThrottled, ValidationError, ValueError):
+                    pass
+                except Exception:
+                    logger.warning("Password reset email delivery unavailable")
+            return JsonResponse(
+                {
+                    "email_masked": "***",
+                    "retry_after": settings.EMAIL_CODE_THROTTLE_SECONDS,
+                }
+            )
         if user is None:
             # Do not reveal whether an arbitrary username exists on this write path.
             return JsonResponse({"email_masked": "***"}, status=200)
@@ -76,11 +104,11 @@ class Forget(View):
 
     def put(self, request):
         body = demjson3.decode(request.body)
-        user = user_for_reset(body.get("username"))
-        if user is None:
-            return JsonResponse({"msg": "验证码错误"}, status=400)
         validate_password_policy(body.get("password"))
         with transaction.atomic():
+            user = user_for_reset(body.get("username"), lock=True)
+            if user is None:
+                return JsonResponse({"msg": "验证码错误"}, status=400)
             if not check_email_code(
                 user.email,
                 body.get("code"),

@@ -95,10 +95,22 @@ def seed_puxian_dialects(apps, schema_editor):
     putian = get_node(Dialect, puxian, "莆田", "莆田", 10)
     xianyou = get_node(Dialect, puxian, "仙游", "仙游", 20)
 
-    for code, order in PUTIAN_LEAVES:
-        get_node(Dialect, putian, code, code, order)
-    for code, order in XIANYOU_LEAVES:
-        get_node(Dialect, xianyou, code, code, order)
+    # Data migrations keep existing dialects on schema rollback. On replay a
+    # locality may already have been moved by 0031, with its old path retained
+    # as an alias. Do not create a second object with that path. Do not merge
+    # independently created homonyms (0031 still detects genuine conflicts).
+    retained = {
+        alias
+        for aliases in Dialect.objects.filter(parent__parent=puxian)
+        .exclude(aliases=[])
+        .values_list("aliases", flat=True)
+        for alias in aliases or []
+        if isinstance(alias, str)
+    }
+    for parent, leaves in ((putian, PUTIAN_LEAVES), (xianyou, XIANYOU_LEAVES)):
+        for code, order in leaves:
+            if f"闽.莆仙.{parent.code}.{code}" not in retained:
+                get_node(Dialect, parent, code, code, order)
 
     mindong = get_node(Dialect, min_root, "闽东", "闽东片", 20)
     houguan = get_node(Dialect, mindong, "侯官", "侯官片", 10)

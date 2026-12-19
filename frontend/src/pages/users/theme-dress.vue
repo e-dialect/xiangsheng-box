@@ -334,13 +334,15 @@
             {{ isItemFav(detailItem.id) ? '取消收藏' : '加入收藏' }}
           </BaseButton>
           <BaseButton
+            toolbar
+            icon="share"
+            title="分享"
+            aria-label="分享"
             variant="ghost"
             size="small"
             :disabled="!detailItem.available"
             @click="onShare(detailItem)"
-          >
-            分享
-          </BaseButton>
+          />
           <BaseButton
             variant="ghost"
             size="small"

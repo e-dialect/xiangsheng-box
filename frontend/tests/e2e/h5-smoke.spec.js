@@ -7,9 +7,13 @@ test('H5 app renders home page', async ({ page }) => {
   });
 
   await page.goto('/');
-  await expect(page.getByText('乡声集盒').first()).toBeVisible();
-  await expect(page.getByText('听见真实使用').first()).toBeVisible();
-  await expect(page.getByText('录', { exact: true }).first()).toBeVisible();
+  await expect(page).toHaveTitle('乡声集盒');
+  const channels = page.getByRole('tablist', { name: '听音频道' });
+  await expect(channels.getByRole('tab', { name: '推荐乡音', selected: true })).toBeVisible();
+  const navigation = page.getByRole('navigation', { name: '主要入口' });
+  await Promise.all(['听乡音', '查词条', '录语料', '我的账户'].map(
+    (name) => expect(navigation.getByRole('button', { name, exact: true })).toBeVisible(),
+  ));
 
   expect(consoleErrors).toEqual([]);
 });
@@ -32,11 +36,15 @@ test('protected backend APIs remain protected', async ({ request }) => {
 });
 
 test('main navigation pages are reachable', async ({ page }) => {
-  await page.goto('/pages/search');
-  await expect(page.locator('body')).toContainText('查找词条');
+  await page.goto('/');
+  const navigation = page.getByRole('navigation', { name: '主要入口' });
+  await navigation.getByRole('button', { name: '查词条' }).click();
+  await expect(page).toHaveURL(/\/pages\/search$/);
+  await expect(page.getByRole('searchbox', { name: '写法、意思或读音' })).toBeVisible();
 
-  await page.goto('/pages/users/me');
-  await expect(page.locator('body')).toContainText('我的账户');
+  await navigation.getByRole('button', { name: '我的账户' }).click();
+  await expect(page).toHaveURL(/\/pages\/users\/me$/);
+  await expect(page.getByRole('button', { name: '登录或创建账户' })).toBeVisible();
 
   await page.goto('/pages/recordings/create');
   await expect(page).toHaveURL(/\/pages\/login\/login/);

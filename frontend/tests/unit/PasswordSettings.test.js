@@ -45,6 +45,7 @@ vi.mock('@/services/theme', async (importOriginal) => {
 
 import { goBack, goLogin, goLoginForget } from '@/services/navigation';
 import { notify, notifySuccess } from '@/services/feedback';
+import { getUserInfo } from '@/services/user';
 import request from '@/utils/request';
 
 const app = {
@@ -110,7 +111,7 @@ describe('password settings form', () => {
   it('requires all fields and matching confirmation before submit', async () => {
     const wrapper = mountForm();
     await wrapper.vm.savePassword();
-    expect(wrapper.vm.oldError).toBe('请输入原密码');
+    expect(wrapper.vm.oldError).toBe('请输入当前密码');
     expect(request.put).not.toHaveBeenCalled();
 
     wrapper.vm.oldPassword = 'old-pass';
@@ -147,6 +148,24 @@ describe('password settings form', () => {
     expect(uni.setStorageSync).toHaveBeenCalledWith('token', 'fresh-token');
     expect(notifySuccess).toHaveBeenCalledWith('修改成功');
     expect(goBack).toHaveBeenCalled();
+  });
+
+  it('distinguishes an original account password from the existing local password', async () => {
+    const username = `preview_wx_${'d'.repeat(32)}`;
+    getUserInfo.mockResolvedValueOnce({
+      user: { id: 7, username, has_password: true, original_account: true },
+    });
+    const wrapper = mountForm();
+    await wrapper.vm.loadPasswordState();
+    await flushPromises();
+    expect(wrapper.text()).not.toContain('原账号');
+    expect(wrapper.text()).not.toContain(username);
+    const oldPassword = wrapper.findAllComponents({ name: 'BaseField' })
+      .find((field) => field.props('name') === 'oldpassword');
+    expect(oldPassword.props('placeholder')).toBe('请输入当前密码');
+    expect(wrapper.find('.forget-link').exists()).toBe(false);
+    wrapper.vm.goForgetPassword();
+    expect(goLoginForget).not.toHaveBeenCalled();
   });
 
   it('maps field errors from data.oldpassword and data.newpassword', async () => {

@@ -1,5 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach, beforeEach, describe, expect, it, vi,
+} from 'vitest';
 import WechatBridgeLogin from '@/pages/login/components/WechatBridgeLogin.vue';
 import { afterLogin } from '@/services/login';
 import { peekInterceptIntent, saveInterceptIntent } from '@/services/authGuard';
@@ -71,8 +73,8 @@ describe('WeChat login through the mini-program', () => {
     vi.restoreAllMocks();
   });
 
-  async function showLogin() {
-    wrapper = mount(WechatBridgeLogin, { global: { stubs: { BaseButton: true } } });
+  async function showLogin(props = {}) {
+    wrapper = mount(WechatBridgeLogin, { props, global: { stubs: { BaseButton: true } } });
     await flushPromises();
   }
 
@@ -82,6 +84,25 @@ describe('WeChat login through the mini-program', () => {
     button.vm.$emit('click');
     await flushPromises();
   }
+
+  it('hides the bridge when it is unavailable', async () => {
+    getBridgeAvailability.mockResolvedValue({ web: false, app: true });
+    await showLogin();
+    expect(wrapper.text()).toBe('');
+    expect(wrapper.find('image').exists()).toBe(false);
+    expect(startBridge).not.toHaveBeenCalled();
+  });
+
+  it('rechecks failed availability without pretending the channel is off or starting a login', async () => {
+    getBridgeAvailability.mockRejectedValueOnce(new Error('offline'));
+    await showLogin();
+    expect(wrapper.text()).toContain('暂时无法获取');
+    await click('重新检查微信登录');
+    expect(getBridgeAvailability).toHaveBeenCalledTimes(2);
+    expect(wrapper.text()).not.toContain('暂时无法获取');
+    expect(wrapper.findComponent({ name: 'BaseButton' }).props('text')).toBe('微信登录');
+    expect(startBridge).not.toHaveBeenCalled();
+  });
 
   it('shows the desktop QR then applies the login when the phone confirms', async () => {
     const intent = { action: 'bookmark_entry', context: { entryId: 42 } };
@@ -166,7 +187,9 @@ describe('WeChat login through the mini-program', () => {
   ])('renews an expired %s request with the original tab’s intended action', async (channel, label) => {
     const intent = { action: 'bookmark_entry', context: { entryId: 9 } };
     bridgeChannel.mockReturnValue(channel);
-    readBridgeAttempt.mockReturnValue({ ...ticket(), expires_at: new Date(0).toISOString(), intent });
+    readBridgeAttempt.mockReturnValue({
+      ...ticket(), expires_at: new Date(0).toISOString(), intent,
+    });
     peekInterceptIntent.mockReturnValue({ action: 'open_mine' });
     startBridge.mockResolvedValue({ ...ticket(), qr_image: qr });
     await showLogin();

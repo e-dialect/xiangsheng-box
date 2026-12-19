@@ -15,7 +15,7 @@
         权益说明
       </view>
       <view class="title">
-        乡声集盒会员
+        {{ membershipTitle }}
       </view>
       <view class="benefit-list">
         <view class="benefit-row">
@@ -96,6 +96,11 @@ export default {
       member: getMemberStatus(),
       footerLines: THEME_ACCESS_FOOTER,
     };
+  },
+  computed: {
+    membershipTitle() {
+      return '会员装扮';
+    },
   },
   onShow() {
     this.member = getMemberStatus();

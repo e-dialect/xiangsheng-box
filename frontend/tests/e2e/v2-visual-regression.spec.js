@@ -64,6 +64,7 @@ async function capture(page, {
   issues,
   name,
   persona = 'guest',
+  ready,
   state = 'success',
   strictConsole = true,
   target,
@@ -75,6 +76,7 @@ async function capture(page, {
     avatarState, focus, persona, state, theme,
   });
   await openVisualRoute(page, target, { persona });
+  if (ready) await ready(page);
   await page.waitForTimeout(waitMs);
 
   const actualPath = new URL(page.url()).pathname;
@@ -158,7 +160,7 @@ const BUTTON_CONTRAST_CASES = [
     },
   ])),
   {
-    accent: 'pine', issue: 410, look: 'fog', route: '/pages/circles/index', screenshot: 'button-fog-circles-light-pine', theme: 'light',
+    accent: 'pine', issue: 410, look: 'fog', route: '/pages/circles/index?view=all', screenshot: 'button-fog-circles-light-pine', theme: 'light',
   },
   {
     accent: 'pine', issue: 410, look: 'fog', route: '/pages/collections/index', screenshot: 'button-fog-collections-light-pine', theme: 'light',
@@ -177,7 +179,7 @@ BUTTON_CONTRAST_CASES.forEach(({
   selector = `.base-button--look-${look}:visible`,
   theme,
 }) => {
-  test(`button contrast ${look} ${theme}/${accent} ${route} · #${issue}`, async ({ page }) => {
+  test(`button contrast ${look} ${theme}/${accent} ${pathname(route)} · #${issue}`, async ({ page }) => {
     await installVisualFixture(page, { accent, persona: 'member', theme });
     await page.addInitScript(({ selectedGhostLook, selectedPrimaryLook }) => {
       localStorage.setItem('ui_button_style', selectedPrimaryLook);
@@ -185,6 +187,7 @@ BUTTON_CONTRAST_CASES.forEach(({
       localStorage.setItem('ui_button_effect', 'none');
     }, { selectedGhostLook: ghostLook, selectedPrimaryLook: primaryLook });
     await openVisualRoute(page, route, { persona: 'member' });
+    await expect(page).toHaveURL((url) => url.pathname === pathname(route));
     await page.evaluate(({ selectedGhostLook, selectedPrimaryLook }) => {
       window.uni?.setStorageSync('ui_button_style', selectedPrimaryLook);
       window.uni?.setStorageSync('ui_button_ghost', selectedGhostLook);
@@ -290,6 +293,15 @@ CORE_VISUAL_MATRIX.forEach((entry) => {
   });
 });
 
+async function expectFeedState(page, state) {
+  const renderedState = state === 'success' ? 'normal' : state;
+  const feed = page.locator(`[data-feed-state="${renderedState}"]:visible`);
+  await expect(feed).toBeVisible();
+  if (state === 'success') {
+    await expect(feed.getByRole('button', { name: /播放真人录音/ }).first()).toBeVisible();
+  }
+}
+
 STATE_VISUAL_MATRIX.forEach((entry) => {
   test(`state ${entry.surface} · ${entry.state} · ${issueLabel(entry.issues)}`, async ({ page }) => {
     await capture(page, {
@@ -299,6 +311,7 @@ STATE_VISUAL_MATRIX.forEach((entry) => {
       group: 'states',
       issues: entry.issues,
       name: `${entry.surface} ${entry.state}`,
+      ready: (targetPage) => expectFeedState(targetPage, entry.state),
       state: entry.state,
       strictConsole: entry.state !== 'error',
       target: entry.target,

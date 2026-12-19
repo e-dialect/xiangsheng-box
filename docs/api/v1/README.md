@@ -15,12 +15,12 @@
 - `UsageAttestation`：“我这里也这么说”的地区范围补证。
 
 “行走的行”和“银行的行”是不同 Entry。“走＝步行”和“走＝奔跑”也可以拆成不同
-Entry，再分别关联 WALK、RUN。搜索相同写法时返回多条清楚标注读音和大意的结果，
+Entry，再分别关联 WALK、RUN。接口可以返回多条记录。[读者页面](../../platform/reading.md)按写法、口音和读音归组，
 不会因支持数、权重或 Concept 自动合并。
 
 ## 主要路径
 
-- `GET /entries/`：词条优先搜索；支持地区、录音有无、状态、IPA、罗马字等筛选。
+- `GET /entries/` 支持综合、字面、概念、读音和例句检索。用 `mode=sound&q=buai&sound_scope=cross_accent` 可直接查跨口音匹配。省略 `sound_scope` 则优先展示本音。词头按 `plan_romanization` 显示，保留原书标音和 `ipa_context` 区分单读与连读。来源简写读 `book_sources`。
 - `POST /recordings/`：最低提交音频、使用地区和大意；写法、音标可后补。
 - `POST /recording-entry-links/`：提出主要词条、句中词或竞争解释。
 - `POST /usage-attestations/`：提交地区使用补证。
@@ -51,10 +51,7 @@ Entry 的义项、写法关联，以及 Recording 的录音关联已有整理状
 
 ## 方言范围
 
-`Dialect` 是可停在任一级的树。贡献者可以只选“莆仙方言”，也可以继续选到“莆田 ›
-城里”。父节点只表示已知范围，不推断所有子节点都使用。默认筛选为 `exact`；显式传
-`dialect_scope=subtree` 才搜索所选节点及后代。普通响应提供自然名称和路径标签，内部
-限定码只用于解析和管理工具。
+`Dialect` 是可以停在任一级的树。父节点只表示已知范围，不能推断所有子节点都使用。默认筛选为 `exact`。显式传 `dialect_scope=subtree` 才搜索所选节点及后代。页面显示自然名称与路径标签，服务端和资料工具使用稳定编号或限定码。[口音和行政地点](../../platform/dialects.md)分别记录。
 
 ## 历史数据
 

@@ -1,0 +1,29 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p>请按原文和地区核对每一项。相同的检索词只供参考。近义、相关、上下位或不同义项请分开处理。</p>
+<form method="post">
+  {% csrf_token %}
+  <input type="hidden" name="action" value="confirm_concept">
+  <input type="hidden" name="confirm_group" value="1">
+  <table>
+    <thead><tr><th>版本及出处</th><th>词与义项</th><th>释义与注释</th><th>来源义项编号</th></tr></thead>
+    <tbody>
+    {% for item in selected %}
+      <tr>
+        <td>{{ item.record.edition }}<br>{{ item.record.locator }}
+          <input type="hidden" name="{{ action_checkbox_name }}" value="{{ item.pk }}">
+        </td>
+        <td>{{ item.record.headword }} · 义{{ item.number }}</td>
+        <td>{{ item.gloss }}<br>{{ item.record.notes }}</td>
+        <td><code>{{ item.code }}</code></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {{ form.as_p }}
+  <div class="submit-row">
+    <input type="submit" class="default" value="确认并公开关联">
+    <a href="{{ request.get_full_path }}">取消并返回</a>
+  </div>
+</form>
+{% endblock %}

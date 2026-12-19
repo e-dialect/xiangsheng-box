@@ -25,7 +25,7 @@ beforeEach(() => {
   vi.resetAllMocks(); storage = new Map(); user = 1;
   globalThis.uni = { getStorageSync: vi.fn((key) => key === 'id' ? user : storage.get(key)), setStorageSync: vi.fn((key, value) => storage.set(key, value)), removeStorageSync: vi.fn((key) => storage.delete(key)) };
 });
-const input = () => ({ form: { original_gloss: '月娘', usage_dialect_id: 2 }, audio: { path: 'blob:audio' }, entryId: 3 });
+const input = () => ({ form: { original_gloss: '甲禾', usage_dialect_id: 2 }, audio: { path: 'blob:audio' }, entryId: 3 });
 
 it('waits for an interrupted save under its captured account and keeps the audio private', async () => {
   let finishSave;
@@ -41,7 +41,7 @@ it('waits for an interrupted save under its captured account and keeps the audio
   finishSave();
   await saving;
   await expect(restoring).resolves.toMatchObject({
-    id: 'record-A', owner: 'user:1', entryId: 3, form: { original_gloss: '月娘' },
+    id: 'record-A', owner: 'user:1', entryId: 3, form: { original_gloss: '甲禾' },
   });
   expect(listRecordingDrafts()).toEqual([]);
 });
@@ -70,7 +70,7 @@ describe('Recording draft lifecycle', () => {
     const saved = await saveRecordingDraft(input());
     expect(saved.audioError).toBe(true);
     expect(saved.audio).toBeNull();
-    expect(listRecordingDrafts()[0].form.original_gloss).toBe('月娘');
+    expect(listRecordingDrafts()[0].form.original_gloss).toBe('甲禾');
   });
   it('does not destroy the last saved draft when metadata storage fails', async () => {
     persistDraftAudio.mockResolvedValueOnce({ persisted: true, mediaId: 'old' });
@@ -109,7 +109,7 @@ describe('local search history', () => {
   it('deduplicates, isolates accounts, caps history and clears only the current account', () => {
     for (let index = 0; index < 15; index += 1) rememberSearch(`word${index}`);
     rememberSearch('word14'); expect(searchHistory()).toHaveLength(10);
-    user = 2; expect(searchHistory()).toEqual([]); rememberSearch('月娘'); clearSearchHistory();
+    user = 2; expect(searchHistory()).toEqual([]); rememberSearch('甲禾'); clearSearchHistory();
     expect(searchHistory()).toEqual([]); user = 1; expect(searchHistory()).toHaveLength(10);
   });
 });
@@ -120,7 +120,7 @@ it('checks whether persisted draft audio still exists without discarding its tex
   isDraftAudioAvailable.mockResolvedValue(false);
   const rows = await listRecordingDraftsWithAudioStatus();
   expect(rows[0].audio.available).toBe(false);
-  expect(rows[0].form.original_gloss).toBe('月娘');
+  expect(rows[0].form.original_gloss).toBe('甲禾');
   expect(listRecordingDrafts()).toHaveLength(1);
 });
 

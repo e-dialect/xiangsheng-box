@@ -1,9 +1,14 @@
 <template>
   <view
     class="daily-entry"
+    :class="{ 'daily-entry--ready': entry && !loading && !failed }"
     aria-live="polite"
+    @click.self="openCurrent"
   >
-    <text class="daily-entry__heading">
+    <text
+      class="daily-entry__heading"
+      @click="openCurrent"
+    >
       每日一词
     </text>
     <BaseLoading
@@ -11,20 +16,11 @@
       text="正在找今天的词…"
     />
     <template v-else-if="entry">
-      <text class="daily-entry__title">
-        {{ title }}
-      </text>
-      <text
-        v-if="entry.summary && entry.summary !== title"
-        class="daily-entry__summary"
-      >
-        {{ entry.summary }}
-      </text>
-      <BaseButton
-        size="small"
-        variant="ghost"
-        text="查看词条"
-        @click="openEntry"
+      <CompactReadings
+        ref="readings"
+        :entry="entry"
+        :title="title"
+        @open="openEntry"
       />
     </template>
     <EmptyState
@@ -37,15 +33,15 @@
 </template>
 
 <script>
-import BaseButton from '@/components/BaseButton.vue';
+import CompactReadings from '@/components/lexicon/CompactReadings.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import { entryTitle } from '@/services/entryRecording';
 import { getDailyEntry } from '@/services/entrySearchAssist';
-import { goEntryDetail } from '@/services/navigation';
+import { goEntryDetail, openPage, ROUTES } from '@/services/navigation';
 
 export default {
-  components: { BaseButton, BaseLoading, EmptyState },
+  components: { CompactReadings, BaseLoading, EmptyState },
   props: {
     dialectId: { type: [String, Number], default: '' },
     dialectScope: { type: String, default: 'exact' },
@@ -74,8 +70,15 @@ export default {
         this.loading = false;
       }
     },
-    openEntry() {
-      goEntryDetail(this.entry.id);
+    openCurrent() {
+      if (this.entry && !this.loading && !this.failed) {
+        this.openEntry(this.entry, this.$refs.readings?.primaryReading);
+      }
+    },
+    openEntry(entry, reading) {
+      if (entry?.id !== this.entry?.id) return;
+      if (reading) openPage(ROUTES.entryDetail, { id: entry.id, reading });
+      else goEntryDetail(entry.id);
     },
   },
 };
@@ -92,6 +95,8 @@ export default {
   color: var(--text-color);
   overflow-wrap: anywhere;
 }
+
+.daily-entry--ready { cursor: pointer; }
 
 .daily-entry :deep(.empty-state) {
   justify-self: stretch;

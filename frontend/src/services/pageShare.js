@@ -35,6 +35,7 @@ export function canUseSystemShare() {
 function copyPageUrl(url, copiedTitle, kind) {
   uni.setClipboardData({
     data: url,
+    showToast: false,
     success() {
       trackShareObservation(PRODUCT_EVENTS.SHARE_CLIPBOARD, kind, 'success');
       notify({ title: copiedTitle });
@@ -51,17 +52,18 @@ export async function sharePage(message, copiedTitle) {
   if (isNativeApp()) {
     if (!hasShareTarget()) return;
     const url = `${appShareBase}${message.path}`;
+    const clipboard = message.text ? `${message.text}\n${url}` : url;
     if (canUseSystemShare()) {
       uni.shareWithSystem({
         type: 'text',
         summary: message.title,
         href: url,
         fail(error) {
-          if (!/cancel/i.test(error?.errMsg || '')) copyPageUrl(url, copiedTitle);
+          if (!/cancel/i.test(error?.errMsg || '')) copyPageUrl(clipboard, copiedTitle);
         },
       });
     } else {
-      copyPageUrl(url, copiedTitle);
+      copyPageUrl(clipboard, copiedTitle);
     }
     return;
   }
@@ -72,7 +74,7 @@ export async function sharePage(message, copiedTitle) {
     `${window.location.origin}${mount}${message.path}`,
     import.meta.env.BASE_URL,
   );
-  const payload = { title: message.title, url };
+  const payload = { title: message.title, url, ...(message.text ? { text: message.text } : {}) };
   if (canUseSystemShare() && (!navigator.canShare || navigator.canShare(payload))) {
     try {
       trackShareObservation(PRODUCT_EVENTS.SHARE_SYSTEM, kind, 'attempt');
@@ -87,5 +89,5 @@ export async function sharePage(message, copiedTitle) {
       trackShareObservation(PRODUCT_EVENTS.SHARE_SYSTEM, kind, 'error');
     }
   }
-  copyPageUrl(url, copiedTitle, kind);
+  copyPageUrl(message.text ? `${message.text}\n${url}` : url, copiedTitle, kind);
 }

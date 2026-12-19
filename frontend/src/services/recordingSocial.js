@@ -18,7 +18,7 @@ export const listComments = (
 export const createComment = (data, targetType = 'recording') => request.post(`/${targetType}-comments/`, data);
 export const deleteComment = (id, targetType = 'recording') => request.del(`/${targetType}-comments/${id}/`);
 export const likeComment = (id, liked, targetType = 'recording') => (liked ? request.put(`/${targetType}-comments/${id}/like/`, {}) : request.del(`/${targetType}-comments/${id}/like/`));
-export const discoverRecording = (kind = 'daily') => request.get(`/recordings/${kind}/`, {}, true, {
+export const discoverRecording = (kind = 'daily', params = {}) => request.get(`/recordings/${kind}/`, params, true, {
   loading: false,
 });
 export function commentRequestId() {

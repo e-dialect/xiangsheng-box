@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { installVisualFixture } from './helpers/visualReviewFixture';
 
 const circle = {
   id: 4,
@@ -41,6 +42,7 @@ const publicProfile = {
 };
 
 async function routeBackgroundRequests(page) {
+  await installVisualFixture(page);
   await page.route('**/product-events/', async (route) => {
     await route.fulfill({ status: 202, json: { accepted: 1 } });
   });
@@ -67,17 +69,24 @@ test('circle directory leads from context and search into a real circle', async 
     await route.fulfill({ json: { count: 1, results: [recording] } });
   });
 
-  await page.goto('/pages/circles/index');
+  await page.goto('/pages/circles/index?view=all');
 
-  const intro = page.locator('.circle-intro');
   const search = page.locator('.search-panel');
   const results = page.locator('[data-circle-state="results"]');
-  await expect(page.getByText('找到与你乡音相连的圈子')).toBeVisible();
-  await expect(page.getByText('莆仙方言圈', { exact: true })).toBeVisible();
-  expect((await intro.boundingBox()).y).toBeLessThan((await search.boundingBox()).y);
+  const query = search.getByRole('searchbox', { name: '搜索地区或方言' });
+  await expect(results.getByText('全部方言圈', { exact: true })).toBeVisible();
+  await expect(results.getByText('莆仙方言圈', { exact: true })).toBeVisible();
   expect((await search.boundingBox()).y).toBeLessThan((await results.boundingBox()).y);
 
-  await page.getByRole('button', { name: '查看圈子' }).click();
+  const searched = page.waitForRequest((request) => {
+    const { pathname, searchParams } = new URL(request.url());
+    return pathname === '/circles/' && searchParams.get('search') === '莆仙';
+  });
+  await query.fill('莆仙');
+  await search.getByRole('button', { name: '搜索', exact: true }).click();
+  await searched;
+  await expect(results.getByText('搜索结果', { exact: true })).toBeVisible();
+  await results.getByRole('button', { name: '查看圈子：莆仙方言圈', exact: true }).press('Enter');
   await expect(page).toHaveURL(/\/pages\/circles\/details\?id=4$/);
   await expect(page.getByText('圈内录音')).toBeVisible();
   await expect(page.getByText('走路', { exact: true })).toBeVisible();
@@ -98,7 +107,7 @@ test('circle directory exposes loading, failure, and empty next steps', async ({
     await route.fulfill({ json: { count: 0, results: [] } });
   });
 
-  await expectLoadingBeforeResponse(page, '/pages/circles/index', '正在加载方言圈…', responseGate);
+  await expectLoadingBeforeResponse(page, '/pages/circles/index?view=all', '正在加载方言圈…', responseGate);
   await expect(page.getByRole('button', { name: '重新加载' })).toBeVisible();
   await page.getByRole('button', { name: '重新加载' }).click();
   await expect(page.getByText('还没有匹配的方言圈')).toBeVisible();

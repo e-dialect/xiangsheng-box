@@ -14,6 +14,7 @@ module.exports = {
   settings: {
     'import/resolver': {
       alias: [
+        ['station-materials.json', './profiles/empty-materials.json'],
         ['@', './src'],
       ],
     },

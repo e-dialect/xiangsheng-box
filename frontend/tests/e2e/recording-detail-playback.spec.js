@@ -64,6 +64,7 @@ for (const viewport of [{ width: 320, height: 740 }, { width: 844, height: 390 }
         await route.fulfill({
           json: {
             id: 11,
+            status: 'published',
             audio_url: '/test-recording.mp3',
             original_gloss: '没有关联词条的乡音',
             visibility: true,
@@ -73,8 +74,8 @@ for (const viewport of [{ width: 320, height: 740 }, { width: 844, height: 390 }
         });
       });
       await openVisualRoute(page, '/pages/recordings/details?id=11');
-      await page.getByRole('button', { name: '听录音', exact: true }).press('Space');
-      await expect(page.getByRole('button', { name: '停止播放', exact: true })).toBeVisible();
+      await page.getByRole('button', { name: /^播放真人录音 · 其他录音 · 地区待补充$/ }).press('Space');
+      await expect(page.getByRole('button', { name: /^停止真人录音 · 其他录音 · 地区待补充$/ })).toBeVisible();
       expect(await page.evaluate(() => window.testAudio.some((audio) => !audio.paused))).toBe(true);
       await page.getByRole('button', { name: '听这位乡友的录音', exact: true }).click();
       await expect(page).toHaveURL(/\/pages\/users\/details\?id=12$/);
@@ -84,8 +85,8 @@ for (const viewport of [{ width: 320, height: 740 }, { width: 844, height: 390 }
       ))).toBe(true);
       await page.goBack();
       await expect(page).toHaveURL(/\/pages\/recordings\/details\?id=11$/);
-      await page.getByRole('button', { name: '听录音', exact: true }).click();
-      await expect(page.getByRole('button', { name: '停止播放', exact: true })).toBeVisible();
+      await page.getByRole('button', { name: /^播放真人录音 · 其他录音 · 地区待补充$/ }).click();
+      await expect(page.getByRole('button', { name: /^停止真人录音 · 其他录音 · 地区待补充$/ })).toBeVisible();
       expect(await page.evaluate(() => window.testAudio.some((audio) => !audio.paused))).toBe(true);
       await page.getByRole('button', { name: '听这位乡友的录音', exact: true }).click();
       await expect(page).toHaveURL(/\/pages\/users\/details\?id=12$/);

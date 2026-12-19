@@ -10,8 +10,8 @@ const mocks = vi.hoisted(() => ({
   getUserInfo: vi.fn(),
   searchUsers: vi.fn(),
   postMail: vi.fn(),
-  toIndexPage: vi.fn(),
-  toLoginPage: vi.fn(),
+  goHome: vi.fn(),
+  goLogin: vi.fn(),
 }));
 
 vi.mock('@/services/user', () => ({
@@ -20,8 +20,9 @@ vi.mock('@/services/user', () => ({
   searchUsers: mocks.searchUsers,
 }));
 vi.mock('@/services/mail', () => ({ postMail: mocks.postMail }));
-vi.mock('@/routers/login', () => ({ toLoginPage: mocks.toLoginPage }));
-vi.mock('@/routers', () => ({ toIndexPage: mocks.toIndexPage }));
+vi.mock('@/services/navigation', async (original) => ({
+  ...await original(), goLogin: mocks.goLogin, goHome: mocks.goHome,
+}));
 
 const app = {
   globalData: {
@@ -144,6 +145,6 @@ describe('simple TDesign page migrations', () => {
   it('keeps the not-found navigation action', () => {
     const wrapper = mountPage(NotFoundPage);
     wrapper.vm.goHome();
-    expect(mocks.toIndexPage).toHaveBeenCalledOnce();
+    expect(mocks.goHome).toHaveBeenCalledOnce();
   });
 });

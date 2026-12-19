@@ -1,47 +1,7 @@
-export const ROUTES = Object.freeze({
-  home: '/pages/index',
-  search: '/pages/search',
-  record: '/pages/recordings/create',
-  recordingDetail: '/pages/recordings/details',
-  recordingDrafts: '/pages/recordings/drafts',
-  collections: '/pages/collections/index',
-  collectionDetail: '/pages/collections/details',
-  entryDetail: '/pages/entries/details',
-  mine: '/pages/users/me',
-  login: '/pages/login/login',
-  characterReadings: '/pages/tools/character-readings',
-  localTools: '/pages/tools/local',
-  circleList: '/pages/circles/index',
-  circleDetail: '/pages/circles/details',
-  userDetail: '/pages/users/details',
-  onboarding: '/pages/users/onboarding',
-  recommendFollow: '/pages/users/recommend-follow',
-  contributionHistory: '/pages/users/contributions',
-  entryBookmarks: '/pages/users/bookmarks',
-  curationWorkbench: '/pages/curation/index',
-  entryReview: '/pages/curation/entry-review',
-  curationActionDetail: '/pages/curation/action-detail',
-  curatorApplication: '/pages/curation/apply',
-  loginRegister: '/pages/login/register',
-  loginWechatRegister: '/pages/login/register/wechat',
-  loginForget: '/pages/login/forget',
-  wechatConfirm: '/pages/login/wechat-confirm',
-  notFound: '/pages/error/not-found',
-  mails: '/pages/mails/index',
-  mailDetail: '/pages/mails/details',
-  mailSend: '/pages/mails/send',
-  userInformation: '/pages/users/settings/information',
-  userNickname: '/pages/users/settings/nickname',
-  userUsername: '/pages/users/settings/username',
-  userEmail: '/pages/users/settings/email',
-  userPhone: '/pages/users/settings/telephone',
-  userPassword: '/pages/users/settings/password',
-  themeCenter: '/pages/users/theme-center',
-  themeDress: '/pages/users/theme-dress',
-  themeAcquire: '/pages/users/theme-acquire',
-  themeMember: '/pages/users/theme-member',
-  themeEvent: '/pages/users/theme-event',
-});
+import { closeDetailPane, presentDetail } from '@/services/layoutState';
+import { PANEL_PATHS, ROUTES } from '@/routers/pages';
+
+export { ROUTES, registeredPagePaths } from '@/routers/pages';
 
 function queryString(params = {}) {
   const pairs = Object.entries(params)
@@ -96,6 +56,7 @@ function markPageTransition() {
 
 export function openPage(path, params = {}, options = {}) {
   const url = pageUrl(path, params);
+  if (presentDetail(path, params, options)) return url;
   markPageTransition();
   if (options.reset) {
     uni.reLaunch({ url });
@@ -107,7 +68,15 @@ export function openPage(path, params = {}, options = {}) {
   return url;
 }
 
+export function openDetailPane(routeKey, params = {}, { fallbackPush = true, ...options } = {}) {
+  const path = PANEL_PATHS[routeKey] || ROUTES[routeKey];
+  if (!Object.values(PANEL_PATHS).includes(path)) return null;
+  if (presentDetail(path, params, options)) return pageUrl(path, params);
+  return fallbackPush ? openPage(path, params, { ...options, standalone: true }) : null;
+}
+
 export function goBack(fallback = ROUTES.home) {
+  if (closeDetailPane()) return;
   const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
   if (pages.length > 1) {
     markPageTransition();
@@ -230,4 +199,26 @@ export function goRecordingDetail(id, options = {}) {
 }
 export const goRecordingDrafts = () => openPage(ROUTES.recordingDrafts);
 export const goCollections = (params = {}) => openPage(ROUTES.collections, params);
-export const goCollectionDetail = (id) => openPage(ROUTES.collectionDetail, { id });
+function objectOrId(value) {
+  return value && typeof value === 'object' ? value : { id: value };
+}
+
+export const goCollectionDetail = (value, options) => openPage(
+  ROUTES.collectionDetail,
+  objectOrId(value),
+  options,
+);
+export const goConceptDetail = (value, options) => openPage(
+  ROUTES.conceptDetail,
+  objectOrId(value),
+  options,
+);
+export const goCharacterReadings = (text = '', dialect = '') => openPage(ROUTES.characterReadings, { text, dialect });
+export const goPhonologyFilter = (params = {}) => openPage(ROUTES.phonologyFilter, { tool: 'sounds', ...params });
+export const goVoiceLookup = (params = {}) => openPage(ROUTES.voiceLookup, params);
+export const goAccents = (params = {}) => openPage(ROUTES.accents, params);
+export const goArticleDetail = (id, options) => openPage(ROUTES.articleDetail, { id }, options);
+export const goArticles = (params = {}) => openPage(ROUTES.articles, params);
+export const goExams = (params = {}) => openPage(ROUTES.exams, params);
+export const goIncentiveRewards = (params = {}) => openPage(ROUTES.rewards, params);
+export const goActivityRecords = (tab) => openPage(ROUTES.records, { tab });

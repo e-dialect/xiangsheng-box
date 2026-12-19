@@ -130,7 +130,7 @@
 
 <script>
 import TButton from '@tdesign/uniapp/button/button.vue';
-import AuthJourney from '@/pages/login/components/AuthJourney.vue';
+import AuthJourney from '@/components/login/AuthJourney.vue';
 import PageShell from '@/components/PageShell.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';
@@ -140,7 +140,7 @@ import { sendEmailCode } from '@/services/verification';
 import { notify, notifySuccess } from '@/services/feedback';
 import { applyFieldErrors, readableErrorMessage } from '@/utils/apiError';
 import { goBack, openPage, ROUTES } from '@/services/navigation';
-import { openSecondStep, previousForm } from './formNavigation';
+import { openSecondStep, previousForm } from '@/services/login/formNavigation';
 import getCodeMixin from './mixin/getCodeMixin';
 import profileRecovery from './mixin/profileRecovery';
 

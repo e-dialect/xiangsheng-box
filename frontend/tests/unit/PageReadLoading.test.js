@@ -40,8 +40,13 @@ describe('page-owned loading feedback', () => {
     expect(request.get).toHaveBeenNthCalledWith(3, '/circles/3/', null, false, localLoading);
     expect(request.get).toHaveBeenNthCalledWith(4, '/circles/3/recordings/', { page: 2 }, true, localLoading);
     expect(request.get).toHaveBeenNthCalledWith(5, '/notifications', { page: 1 }, false, localLoading);
-    expect(request.get).toHaveBeenNthCalledWith(6, '/notifications', { unread: true }, false, localLoading);
-    expect(request.get).toHaveBeenNthCalledWith(7, '/notifications/31', null, false, localLoading);
+    expect(request.get).toHaveBeenNthCalledWith(6, '/notifications', { unread: true }, true, {
+      ...localLoading, redirectOnUnauthorized: true,
+    });
+    // A private link from a different account must never trigger a global logout.
+    expect(request.get).toHaveBeenNthCalledWith(7, '/notifications/31', null, true, {
+      ...localLoading, redirectOnUnauthorized: false,
+    });
     expect(request.get).toHaveBeenNthCalledWith(
       8,
       '/users/recommendations',
@@ -76,7 +81,7 @@ describe('page-owned loading feedback', () => {
     );
   });
 
-  it('retains global waiting semantics for user actions', async () => {
+  it('keeps read markers local and retains global feedback for sending and joining', async () => {
     await dialects.joinCircle(3);
     await dialects.leaveCircle(3);
     await mail.postMail({ title: '乡音回复' });
@@ -86,7 +91,9 @@ describe('page-owned loading feedback', () => {
     expect(request.post).toHaveBeenNthCalledWith(1, '/circles/3/membership/', {});
     expect(request.del).toHaveBeenCalledWith('/circles/3/membership/');
     expect(request.post).toHaveBeenNthCalledWith(2, '/notifications', { title: '乡音回复' }, false, { redirectOnUnauthorized: true });
-    expect(request.put).toHaveBeenNthCalledWith(1, '/notifications/unread', { notifications: [31] });
+    expect(request.put).toHaveBeenNthCalledWith(
+      1, '/notifications/unread', { notifications: [31] }, false, { loading: false },
+    );
     expect(request.put).toHaveBeenNthCalledWith(2, '/dialects/3/follow/');
   });
 });

@@ -1,0 +1,34 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+{% block content %}
+<div id="content-main">
+  <p>
+    <a href="{{ list_url }}">返回校订列表</a>
+    · <a href="{% url 'admin:guantou_pronunciationvariant_register_edit' variant.pk %}">逐字文白</a>
+  </p>
+  <div class="module">
+    <h2>{{ variant.dialect.name }} · 词条 #{{ variant.entry_id }}</h2>
+    <dl>
+      <dt>词形</dt><dd>{% for relation in variant.entry.entry_writings.all %}{% if relation.is_current %}{{ relation.writing.text }}{% if not forloop.last %}、{% endif %}{% endif %}{% empty %}未关联写法{% endfor %}</dd>
+      <dt>释义</dt><dd>{{ variant.entry.summary|default:"无释义" }}</dd>
+      <dt>真实 IPA（只读）</dt><dd><code>{{ variant.ipa|default:"未记录" }}</code></dd>
+      <dt>原标音（只读）</dt><dd>本调：<code>{{ variant.base_romanization|default:"未记录" }}</code><br>变调：<code>{{ variant.surface_romanization|default:"未记录" }}</code></dd>
+      <dt>IPA 语境（只读）</dt><dd>{{ variant.get_ipa_context_display }}</dd>
+    </dl>
+  </div>
+  <form method="post" class="module">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}
+      <div class="form-row">
+        {{ field.label_tag }}
+        {{ field }}
+        {% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}
+        {{ field.errors }}
+      </div>
+    {% endfor %}
+    <p class="help">接受分写或连写的字母本调（每音节以 1–7 结尾）。21、55 是连读调值，不能填作本调。保存会更新检索拼法并留下不可覆写的操作记录。</p>
+    <button type="submit" class="default">保存本调方案</button>
+  </form>
+</div>
+{% endblock %}

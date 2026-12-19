@@ -3,7 +3,10 @@
     <BaseButton
       :variant="immersive ? 'light' : 'ghost'"
       size="extra-small"
-      text="切换站点"
+      toolbar
+      icon="swap"
+      title="切换站点"
+      aria-label="切换站点"
       @click="visible = true"
     />
     <TActionSheet

@@ -1,5 +1,6 @@
-import { toIndexPage } from '@/routers';
-import { toLoginPage } from '@/routers/login';
+import {
+  goHome, goLogin, goSearch, openPage, ROUTES,
+} from '@/services/navigation';
 import {
   clearInterceptIntent,
   peekInterceptIntent,
@@ -18,7 +19,6 @@ import {
   toDialectOnboarding,
 } from '@/services/dialectOnboarding';
 import { readTrail, returnToTask } from '@/services/authOrigin';
-import { goSearch, openPage, ROUTES } from '@/services/navigation';
 import { isWechatMiniProgram } from '@/services/platform';
 import { hydrateAppSessionFromStorage } from '@/services/session';
 import { getWechatCode } from '@/services/wechatBridge';
@@ -45,7 +45,7 @@ export function resumeInterruptedPageAfterLogin(userId = uni.getStorageSync('id'
     const editor = intent.context.editor || ['dm', 'content_feedback', 'record_recording'].includes(intent.action);
     returnToTask(destination, readTrail(intent), { reuse: !editor });
   } else {
-    toIndexPage(true);
+    goHome(true);
   }
   return true;
 }
@@ -72,6 +72,7 @@ export async function loadUserInfo(isCurrent = () => true) {
     app.globalData.userInfo = res.user;
     app.globalData.contribution = res.contribution;
     app.globalData.id = res.user.id;
+    hydrateAppSessionFromStorage(app.globalData);
     return res.user;
   });
 }
@@ -85,7 +86,7 @@ function expireSession(token, message, returnToLogin = false) {
   uni.removeStorageSync('auth_pending_profile');
   hydrateAppSessionFromStorage();
   afterThemeLogout();
-  if (editor || returnToLogin) toLoginPage();
+  if (editor || returnToLogin) goLogin();
   uni.showToast({ title: message || '登录已过期，请重新登录', icon: 'error' });
 }
 
@@ -117,7 +118,7 @@ export async function retryLoginProfile(key = pendingLoginProfileKey()) {
     const reason = pending.isNew ? ONBOARDING_REASONS.NEW_USER : ONBOARDING_REASONS.MISSING_DIALECT;
     toDialectOnboarding(reason, true);
   } else if (!resumeInterruptedPageAfterLogin(user.id)) {
-    toIndexPage(true);
+    goHome(true);
   }
   return true;
 }
@@ -172,7 +173,7 @@ export async function registerWithWechatCode(code, options = {}) {
   if (isCurrent()) await afterLogin(res, { ...options, isNew: true });
 }
 
-export async function mpLogin(onFallback = toLoginPage, options = {}) {
+export async function mpLogin(onFallback = () => goLogin(), options = {}) {
   const { isCurrent = () => true } = options;
   if (!isWechatMiniProgram()) {
     if (isCurrent()) onFallback();
@@ -223,7 +224,7 @@ export async function normalLogin(username, password, options = {}) {
     const res = await rawRequest.post('/login', {
       username,
       password,
-    }, { auth: false });
+    }, { auth: false, visitor: false });
     if (options.isCurrent && !options.isCurrent()) return null;
     await afterLogin(res, options);
     return res;
@@ -232,13 +233,13 @@ export async function normalLogin(username, password, options = {}) {
     switch (err.statusCode) {
       case 401:
         uni.showToast({
-          title: err.message || '用户名或密码错误',
+          title: '用户名或密码错误',
           icon: 'error',
         });
         break;
       default:
         uni.showToast({
-          title: err.message || '登录失败',
+          title: err.statusCode === 429 ? '尝试次数过多，请稍后再试' : '暂时无法登录，请稍后重试',
         });
     }
     return null;
@@ -250,21 +251,25 @@ export async function normalLogin(username, password, options = {}) {
  * @returns {Promise<boolean>} 是否登录成功
  */
 export async function getLoginStatus() {
-  hydrateAppSessionFromStorage();
+  const owner = hydrateAppSessionFromStorage();
   let token = uni.getStorageSync('token');
-  if (!token || pendingLoginProfile()) {
+  let storedId = uni.getStorageSync('id');
+  const sameOwner = () => String(storedId || '') === String(uni.getStorageSync('id') || '');
+  if (!token || (storedId && !owner) || pendingLoginProfile()) {
     return false;
   }
 
   try {
     const res = await rawRequest.put('/login', {});
-    if (token !== uni.getStorageSync('token')) return false;
+    if (!sameOwner() || token !== uni.getStorageSync('token')) return false;
+    if (storedId && String(storedId) !== String(res.id)) return false;
     token = res.token;
-    uni.setStorageSync('token', res.token);
-    uni.setStorageSync('id', res.id);
+    storedId = res.id;
+    uni.setStorageSync('token', token);
+    uni.setStorageSync('id', storedId);
     return Boolean(await loadUserInfo());
   } catch (error) {
-    if (error.statusCode === 401) expireSession(token, error.message);
+    if (error.statusCode === 401 && sameOwner()) expireSession(token, error.message);
     return false;
   }
 }

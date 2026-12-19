@@ -1,4 +1,6 @@
+// Search terms and source labels in this fixture are invented.
 import { expect, test } from '@playwright/test';
+import { installVisualFixture } from './helpers/visualReviewFixture';
 
 const enabledCapabilities = {
   listen_feed: true,
@@ -57,6 +59,7 @@ const entry = {
 };
 
 async function routeCapabilities(page, overrides = {}) {
+  await installVisualFixture(page);
   await page.route('**/site-settings/capabilities', async (route) => {
     await route.fulfill({
       json: {
@@ -79,7 +82,7 @@ async function routeBackgroundRequests(page) {
 }
 
 [390, 1440].forEach((width) => {
-  test(`entry examples remain readable on Web at ${width}px`, async ({ page }) => {
+  test(`entry examples remain readable on Web at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await routeCapabilities(page);
     await routeBackgroundRequests(page);
@@ -95,7 +98,7 @@ async function routeBackgroundRequests(page) {
     const bounds = await examples.boundingBox();
     expect(bounds.x).toBeGreaterThanOrEqual(0);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
-    await page.screenshot({ path: `/tmp/xsb-web-examples-${width}.png`, fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath(`examples-${width}.png`), fullPage: true });
   });
 });
 
@@ -103,30 +106,46 @@ test('search moves from one clue to separate same-writing results', async ({ pag
   await routeCapabilities(page);
   await routeBackgroundRequests(page);
   await page.route(/\/entries\/(?:\?.*)?$/, async (route) => {
-    await route.fulfill({ json: { count: 2, next: null, results: entries } });
+    const query = new URL(route.request().url()).searchParams.get('search');
+    const results = query === '行' ? entries : [];
+    await route.fulfill({ json: { count: results.length, next: null, results } });
   });
 
   await page.goto('/pages/search');
 
   const input = page.getByRole('searchbox', { name: '写法、意思或读音' });
   const initial = page.locator('[data-search-state="initial"]');
-  const filters = page.locator('.entry-search__advanced');
-  await expect(page.getByText('从一个线索开始')).toBeVisible();
+  const filterButton = page.getByRole('button', { name: '筛选', exact: true });
+  const filters = page.locator('#entry-search-filters');
+  const tools = initial.getByRole('group', { name: '查词工具' });
+  await expect(tools.getByRole('button', { name: '按读音找' })).toBeVisible();
+  await expect(tools.getByRole('button', { name: '各地说法' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '综合', pressed: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '字面', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '概念', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '更多查找方式' })).toBeVisible();
+  const suggestions = page.getByLabel('搜索辅助');
+  await expect(suggestions.getByText('大家在听')).toBeVisible();
+  await expect(suggestions.getByRole('button', { name: '落大雨' })).toBeVisible();
+  await expect(filters).toHaveCount(0);
+  await expect(filterButton).toHaveAttribute('aria-expanded', 'false');
   expect((await input.boundingBox()).y).toBeLessThan((await initial.boundingBox()).y);
-  expect((await initial.boundingBox()).y).toBeLessThan((await filters.boundingBox()).y);
 
-  await page.getByRole('button', { name: '试试：行' }).press('Enter');
+  await input.fill('行');
+  await input.press('Enter');
 
-  await expect(page.getByText('找到 2 个独立词条')).toBeVisible();
-  await expect(page.getByRole('button', { name: '查看词条：行' })).toHaveCount(2);
+  const summary = page.locator('[data-search-state="summary"]');
+  const results = page.locator('[data-search-state="results"]');
+  await expect(summary).toContainText('找到 2 个结果');
+  await expect(results.getByRole('link', { name: '查看词条：行' })).toHaveCount(2);
+  await expect(results.getByText('走；步行', { exact: true })).toBeVisible();
+  await expect(results.getByText('金融机构或行业', { exact: true })).toBeVisible();
   const states = await page.locator('[data-search-state]').evaluateAll(
     (nodes) => nodes.map((node) => node.dataset.searchState),
   );
   expect(states).toEqual(['summary', 'results']);
-  expect(await page.locator('[data-search-state="summary"]').boundingBox())
-    .toMatchObject({ y: expect.any(Number) });
-  expect((await page.locator('[data-search-state="summary"]').boundingBox()).y)
-    .toBeLessThan((await filters.boundingBox()).y);
+  expect((await summary.boundingBox()).y).toBeLessThan((await results.boundingBox()).y);
+  await expect(filters).toHaveCount(0);
 });
 
 test('search failures and empty results each provide a clear next step', async ({ page }) => {
@@ -168,7 +187,7 @@ test('the search box looks up a question and opens a sourced entry', async ({ pa
   await input.press('Enter');
   await expect(input).toHaveValue('行怎么读？');
   await expect(page.getByText('按「行」查找词条')).toBeVisible();
-  const results = page.getByRole('button', { name: '查看词条：行' });
+  const results = page.getByRole('link', { name: '查看词条：行' });
   await expect(results).toHaveCount(2);
   await page.screenshot({ path: testInfo.outputPath('question-results.png') });
   await page.getByText('走；步行', { exact: true }).click();
@@ -185,7 +204,7 @@ test('a disabled search flow leads back to the working listening surface', async
   await expect(page).toHaveURL(/\/(?:pages\/index)?$/);
 });
 
-test('entry detail presents recordings before pronunciation, evidence and actions', async ({ page }) => {
+test('entry detail presents pronunciation and recordings before evidence and actions', async ({ page }) => {
   await routeCapabilities(page);
   await routeBackgroundRequests(page);
   await page.route('**/entries/21/**', async (route) => {
@@ -201,8 +220,11 @@ test('entry detail presents recordings before pronunciation, evidence and action
   await expect(sections).toHaveCount(5);
   expect(await sections.evaluateAll(
     (nodes) => nodes.map((node) => node.dataset.detailSection),
-  )).toEqual(['meaning', 'recordings', 'pronunciation', 'evidence', 'actions']);
-  await expect(page.getByText('整理状态与证据')).toBeVisible();
+  )).toEqual(['meaning', 'pronunciation', 'recordings', 'evidence', 'actions']);
+  const evidence = page.locator('[data-detail-section="evidence"]');
+  await expect(evidence.getByText('本条只收录“步行”义，不与金融机构用字合并。')).toHaveCount(0);
+  await evidence.getByRole('button', { name: '查依据', exact: true }).click();
+  await expect(evidence.getByRole('button', { name: '收起依据', exact: true })).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByText('本条只收录“步行”义，不与金融机构用字合并。')).toBeVisible();
   await expect(page.getByRole('button', { name: '录下我这边的说法' })).toBeVisible();
 });
@@ -210,15 +232,26 @@ test('entry detail presents recordings before pronunciation, evidence and action
 test('entry detail keeps later regional recordings reachable and retries a failed page', async ({ page }) => {
   await routeCapabilities(page);
   await routeBackgroundRequests(page);
-  await page.route('**/entries/21/**', (route) => route.fulfill({ json: entry }));
+  const readings = [
+    { id: 31, dialect: { id: 11, name: '莆田' }, ipa: 'kiaŋ' },
+    { id: 32, dialect: { id: 12, name: '仙游' }, ipa: 'kioŋ' },
+  ];
+  await page.route('**/entries/21/**', (route) => route.fulfill({
+    json: { ...entry, pronunciation_variants: readings },
+  }));
   let pageTwoRequests = 0;
-  const makeRecording = (id, name) => ({
+  const makeRecording = (id, reading) => ({
     id,
-    original_gloss: `${name}真人样例`,
+    original_gloss: `${reading.dialect.name}真人样例`,
     recording_type: 'word',
-    usage_dialect: { id, name },
-    entry_links: [],
-    audio_url: '',
+    status: 'published',
+    visibility: true,
+    usage_dialect: reading.dialect,
+    pronunciation_id: reading.id,
+    entry_links: [{
+      role: 'primary', status: 'accepted', is_current: true, entry_id: entry.id,
+    }],
+    audio_url: `/test-audio/${id}.wav`,
   });
   await page.route(/\/recordings\/(?:\?.*)?$/, async (route) => {
     const url = new URL(route.request().url());
@@ -228,14 +261,16 @@ test('entry detail keeps later regional recordings reachable and retries a faile
         await route.fulfill({ status: 503, json: { detail: 'unavailable' } });
         return;
       }
-      await route.fulfill({ json: { count: 2, next: null, results: [makeRecording(12, '仙游')] } });
+      await route.fulfill({
+        json: { count: 2, next: null, results: [makeRecording(12, readings[1])] },
+      });
       return;
     }
     await route.fulfill({
       json: {
         count: 2,
         next: '/recordings/?entry_id=21&page=2&page_size=50',
-        results: [makeRecording(11, '莆田')],
+        results: [makeRecording(11, readings[0])],
       },
     });
   });

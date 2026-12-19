@@ -37,7 +37,7 @@ describe('anonymous H5 shares', () => {
     ['/pages/entries/details?id=43', 'entry'],
     ['/pages/recordings/details?id=44', 'recording'],
     ['/pages/search?key=%E4%B9%A1%E9%9F%B3', 'search'],
-    ['/pages/tools/local?dialect=pxm&tool=quiz&quiz=version-1', 'quiz'],
+    ['/pages/phonology/filter?dialect=pxm&tool=quiz&quiz=version-1', 'quiz'],
   ])('marks supported mounted targets without changing their destination', (path, kind) => {
     const original = new URL(`https://example.test/preview${path}`);
     const marked = markWebShareUrl(original.href, '/preview/');
@@ -55,6 +55,7 @@ describe('anonymous H5 shares', () => {
     expect(window.fetch).not.toHaveBeenCalled();
 
     const clipboard = uni.setClipboardData.mock.calls[0][0];
+    expect(clipboard.showToast).toBe(false);
     expect(new URL(clipboard.data).searchParams.get('key')).toBe(title);
     clipboard.success();
     await sharePage({ title, path }, '已复制');
@@ -113,11 +114,11 @@ describe('anonymous H5 shares', () => {
   }
 
   it.each([true, false])('observes a cold-start quiz only if its version loads (%s)', async (available) => {
-    const { default: LocalToolsPage } = await import('@/pages/tools/local.vue');
+    const { default: LocalToolsPage } = await import('@/pages/phonology/filter.vue');
     const { default: rawRequest } = await import('@/utils/rawRequest');
     const dialect = 'pxm';
     const version = 'version-1';
-    const marked = '/pages/tools/local?dialect=pxm&tool=quiz&quiz=version-1&share_kind=quiz';
+    const marked = '/pages/phonology/filter?dialect=pxm&tool=quiz&quiz=version-1&share_kind=quiz';
     setLanding(marked, marked);
     rawRequest.get.mockResolvedValue({
       dialect: { qualified_code: dialect },
@@ -146,7 +147,7 @@ describe('anonymous H5 shares', () => {
   });
 
   it('counts one successfully loaded exact target on the original document navigation', () => {
-    const path = '/pages/tools/local?dialect=pxm&tool=quiz&quiz=version-1';
+    const path = '/pages/phonology/filter?dialect=pxm&tool=quiz&quiz=version-1';
     const marked = `${path}&share_kind=quiz`;
     setLanding(marked, marked);
     observeSharedOpen(path.replace('version-1', 'version-2'));

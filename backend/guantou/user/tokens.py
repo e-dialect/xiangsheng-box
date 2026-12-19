@@ -4,6 +4,7 @@ import jwt
 from django.conf import settings
 from django.contrib.auth.models import AnonymousUser, User
 from django.utils import timezone
+from django.utils.crypto import constant_time_compare, salted_hmac
 
 from utils.exceptions.types.forbidden import ForbiddenException, OnlyAdminException
 from utils.exceptions.types.unauthorized import (
@@ -21,7 +22,18 @@ def get_authorization_token(request):
     return token.strip()
 
 
-def token_pass(token, user_id=0):
+def _staff_stamp(user):
+    # Keep the password verifier and the Django session hash out of the JWT.
+    # A pre-promotion app session cannot inherit a newly issued admin role.
+    flags = (int(user.is_staff), int(user.is_superuser))
+    return salted_hmac(
+        "xiangsheng-box.staff-session.v1",
+        f"{user.pk}:{flags}:{user.password}",
+        algorithm="sha256",
+    ).hexdigest()
+
+
+def _check_user(token, user_id=0):
     if not token:
         raise UnauthorizedException()
 
@@ -34,7 +46,7 @@ def token_pass(token, user_id=0):
         raise InvalidTokenException()
 
     try:
-        user = User.objects.get(id=info["id"])
+        user = User.objects.get(id=info["id"], is_active=True)
     except User.DoesNotExist as exc:
         raise InvalidTokenException() from exc
 
@@ -42,28 +54,38 @@ def token_pass(token, user_id=0):
         raise OutdatedException()
     if user.username != info["username"]:
         raise InvalidTokenException()
+    if user.is_staff or user.is_superuser:
+        from user.preview_staff import is_managed_staff, verified_source
+
+        if is_managed_staff(user) and verified_source(user) is None:
+            raise InvalidTokenException()
+        tag = info.get("staff_session")
+        if not isinstance(tag, str) or not constant_time_compare(
+            tag, _staff_stamp(user)
+        ):
+            raise InvalidTokenException()
+    elif "staff_session" in info:
+        raise InvalidTokenException()
     if user_id == -1 and not user.is_superuser:
         raise OnlyAdminException()
     if user_id > 0 and user.id != user_id and not user.is_superuser:
         raise ForbiddenException()
+    return user
+
+
+def token_pass(token, user_id=0):
+    _check_user(token, user_id)
     return token
 
 
 def token_user(token):
-    token_pass(token)
-    info = jwt.decode(token, settings.JWT_KEY, algorithms=["HS256"])
-    return User.objects.get(id=info["id"])
+    return _check_user(token)
 
 
 def token_check(token, required_user_id=0):
     try:
-        info = jwt.decode(token, settings.JWT_KEY, algorithms=["HS256"])
-        if info["exp"] < timezone.now().timestamp():
-            return 0
-        user = User.objects.get(id=info["id"])
-        if user.username == info["username"] and (
-            required_user_id == 0 or required_user_id == info["id"] or user.is_superuser
-        ):
+        user = _check_user(token)
+        if required_user_id in (0, user.pk) or user.is_superuser:
             return user
         return 0
     except Exception:
@@ -76,25 +98,17 @@ def generate_token(user: User):
         "id": user.id,
         "exp": (timezone.now() + datetime.timedelta(days=7)).timestamp(),
     }
+    if user.is_staff or user.is_superuser:
+        payload["staff_session"] = _staff_stamp(user)
     return jwt.encode(payload, settings.JWT_KEY, algorithm="HS256")
 
 
 def get_request_user(request):
     try:
-        token = get_authorization_token(request)
-        info = jwt.decode(token, settings.JWT_KEY, algorithms=["HS256"])
-        if info["exp"] < timezone.now().timestamp():
-            request.user = AnonymousUser()
-            return request.user
-        user = User.objects.get(id=info["id"])
-        if user.username != info["username"]:
-            request.user = AnonymousUser()
-            return request.user
-        request.user = user
-        return user
+        request.user = token_user(get_authorization_token(request))
     except Exception:
         request.user = AnonymousUser()
-        return request.user
+    return request.user
 
 
 def check_request_user(request, user_id, message="无权操作！"):

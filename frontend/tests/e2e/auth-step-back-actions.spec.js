@@ -43,7 +43,7 @@ async function openForgetPasswordStep(page) {
   await openVisualRoute(page, '/pages/login/forget');
   await fieldInput(page, '用户名').fill('collector');
   await page.getByRole('button', { name: '下一步' }).click();
-  await expect(page.getByText('换一把新的钥匙')).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: '设置新密码：第 2 步，共 2 步' })).toBeVisible();
 }
 
 async function expectStepBackAction(action) {
@@ -105,7 +105,7 @@ test('auth step-back actions preserve account drafts and clear reset secrets', a
   const forgetBack = page.getByRole('button', { name: '返回修改用户名' });
   await forgetBack.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByText('先确认你的账号')).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: '确认账号：第 1 步，共 2 步' })).toBeVisible();
   await expect(fieldInput(page, '用户名')).toHaveValue('collector');
   await page.getByRole('button', { name: '下一步' }).click();
   await expect(fieldInput(page, '新密码')).toHaveValue('');
@@ -139,7 +139,7 @@ test('browser and page back follow both form steps and preserve the login task',
   await installVisualFixture(page, { preserveStorage: true });
   await mockForgetJourney(page);
   await openVisualRoute(page, '/pages/entries/details?id=21');
-  await page.getByRole('button', { name: /^(已收藏|收藏词条)$/ }).click();
+  await page.getByRole('button', { name: /^(取消收藏|收藏词条)$/ }).click();
   const login = /\/pages\/login\/login$/;
   await expect(page).toHaveURL(login);
   await page.getByRole('button', { name: '用户注册' }).click();
@@ -158,14 +158,14 @@ test('browser and page back follow both form steps and preserve the login task',
   await page.getByRole('button', { name: '忘记密码' }).click();
   await expect(fieldInput(page, '用户名')).toHaveValue('collector');
   await page.getByRole('button', { name: '下一步' }).click();
-  await expect(page.getByText('换一把新的钥匙')).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: '设置新密码：第 2 步，共 2 步' })).toBeVisible();
   await page.getByRole('button', { name: '返回', exact: true }).click();
   await expect(fieldInput(page, '用户名')).toHaveValue('collector');
   await page.goBack();
   await expect(page).toHaveURL(login);
   await page.goBack();
   await expect(page).toHaveURL(/\/pages\/entries\/details\?id=21$/);
-  await expect(page.getByRole('button', { name: /^(已收藏|收藏词条)$/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^(取消收藏|收藏词条)$/ })).toBeVisible();
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('auth_intercept_intent'))).toBeNull();
 });
 
@@ -197,7 +197,7 @@ test('browser Back from a cold login restores the public entry', async ({ page }
   await expect(page.getByText(/你刚才想录制乡音/)).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/pages\/entries\/details\?id=21$/);
-  await expect(page.getByRole('button', { name: /^(已收藏|收藏词条)$/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^(取消收藏|收藏词条)$/ })).toBeVisible();
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('auth_intercept_intent'))).toBeNull();
 });
 
@@ -215,7 +215,7 @@ for (const outcome of ['retry', 'cancel']) {
       ? { json: { user: { id: 7, username: 'collector', has_password: true, primary_dialect: { id: 3 } }, contribution: {} } }
       : { status: 503, json: { message: '请重试' } }));
     await openVisualRoute(page, '/pages/entries/details?id=21');
-    await page.getByRole('button', { name: /^(已收藏|收藏词条)$/ }).click();
+    await page.getByRole('button', { name: /^(取消收藏|收藏词条)$/ }).click();
     await fieldInput(page, '用户名').fill('collector');
     await fieldInput(page, '密码').fill('password123');
     await page.getByRole('button', { name: '账号密码登录' }).click();
@@ -248,7 +248,7 @@ test('cancelling while the verified profile is loading stays in guest mode', asy
     } });
   });
   await openVisualRoute(page, '/pages/entries/details?id=21');
-  await page.getByRole('button', { name: /^(已收藏|收藏词条)$/ }).click();
+  await page.getByRole('button', { name: /^(取消收藏|收藏词条)$/ }).click();
   await fieldInput(page, '用户名').fill('collector');
   await fieldInput(page, '密码').fill('password123');
   const requestStarted = page.waitForRequest((request) => (

@@ -4,7 +4,7 @@ These instructions apply to everything under `frontend/`.
 
 ## Component choice
 
-TDesign UniApp is the standard library for generic interactive controls. Preserve custom business visuals such as can cards, nameplates, the immersive home feed, and page shells.
+TDesign UniApp is the standard library for generic interactive controls. Preserve custom business visuals such as recording cards, entry views, the immersive home feed, and page shells.
 
 Use the project primitives first:
 
@@ -53,4 +53,4 @@ If a platform capability, focus behavior, picker dependency, or business interac
 - Relevant unit tests cover payload and navigation behavior.
 - H5 is checked at 390×844 in light and dark themes.
 - `npm run lint`, `npm run test:unit`, `npm run build:h5`, and `npm run build:mp-weixin` pass in proportion to the change.
-- Update `docs/TDESIGN_MIGRATION.md` and link the page PR or issue.
+- Update `docs/platform/frontend.md` and link the page PR or issue.

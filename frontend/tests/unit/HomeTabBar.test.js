@@ -21,7 +21,7 @@ function setupUni(token = 'token-value') {
     reLaunch: vi.fn(),
     showToast: vi.fn(),
   };
-  globalThis.getCurrentPages = vi.fn(() => []);
+  globalThis.getCurrentPages = vi.fn(() => [{ route: 'pages/index' }]);
 }
 
 describe('HomeTabBar routing', () => {
@@ -30,13 +30,16 @@ describe('HomeTabBar routing', () => {
     setupUni();
   });
 
-  it('renders four single-character visual labels with complete accessible names', () => {
+  it('renders four glyphs and their captions with complete accessible names', () => {
     const wrapper = mount(HomeTabBar, { props: { active: 'listen' } });
 
-    expect(wrapper.findAll('.home-tab-bar__item')).toHaveLength(4);
+    const items = wrapper.findAll('.home-tab-bar__item');
+    expect(items.map((item) => item.get('.home-tab-bar__name').text())).toEqual(['乡音', '词条', '语料', '账户']);
+    expect(items.map((item) => item.get('.home-tab-bar__glyph').text())).toEqual(['听', '查', '录', '我']);
+    items.forEach((item) => expect(item.attributes('title')).toBe(item.attributes('aria-label')));
     expect(wrapper.find('[aria-label="听乡音"]').exists()).toBe(true);
-    expect(wrapper.find('[aria-label="查找词条"]').exists()).toBe(true);
-    expect(wrapper.find('[aria-label="录制乡音"]').exists()).toBe(true);
+    expect(wrapper.find('[aria-label="查词条"]').exists()).toBe(true);
+    expect(wrapper.find('[aria-label="录语料"]').exists()).toBe(true);
     expect(wrapper.find('[aria-label="我的账户"]').exists()).toBe(true);
   });
 
@@ -54,14 +57,14 @@ describe('HomeTabBar routing', () => {
 
   it('keeps record as an action without presenting it as a second selection', () => {
     const wrapper = mount(HomeTabBar, { props: { active: 'search' } });
-    const record = wrapper.get('[aria-label="录制乡音"]');
+    const record = wrapper.get('[aria-label="录语料"]');
 
     expect(record.attributes('data-nav-state')).toBe('action');
     expect(record.attributes('aria-current')).toBeUndefined();
     expect(record.classes()).not.toContain('home-tab-bar__item--active');
   });
 
-  it('consumes the complete tab-bar foreground contract with immersive fallbacks', () => {
+  it('consumes the complete tab-bar foreground contract with light and dark surface fallbacks', () => {
     [
       '--dress-tab-bar-background',
       '--dress-tab-bar-color',
@@ -70,13 +73,14 @@ describe('HomeTabBar routing', () => {
       '--dress-tab-bar-emphasis',
       '--dress-tab-bar-border-color',
     ].forEach((token) => expect(source).toContain(token));
-    expect(source).not.toContain('border-top: 1rpx solid var(--immersive-border-color)');
+    expect(source).not.toContain('--immersive-');
+    expect(source).toContain('background: var(--surface-color)');
   });
 
   it('routes search and mine to their primary pages', async () => {
     const wrapper = mount(HomeTabBar, { props: { active: 'listen' } });
 
-    await wrapper.find('[aria-label="查找词条"]').trigger('tap');
+    await wrapper.find('[aria-label="查词条"]').trigger('tap');
     expect(uni.reLaunch).toHaveBeenCalledWith(expect.objectContaining({
       url: '/pages/search',
     }));
@@ -95,7 +99,16 @@ describe('HomeTabBar routing', () => {
     expect(uni.reLaunch).not.toHaveBeenCalled();
   });
 
+  it('opens the highlighted axis root from an inner page', async () => {
+    globalThis.getCurrentPages.mockReturnValue([{ route: 'pages/entries/details' }]);
+    const wrapper = mount(HomeTabBar, { props: { active: 'search' } });
+    await wrapper.get('[aria-current="page"]').trigger('tap');
+    expect(uni.reLaunch).toHaveBeenCalledWith({ url: '/pages/search' });
+    wrapper.unmount();
+  });
+
   it('navigates home when active elsewhere', async () => {
+    globalThis.getCurrentPages.mockReturnValue([{ route: 'pages/search' }]);
     const wrapper = mount(HomeTabBar, { props: { active: 'search' } });
 
     await wrapper.find('[aria-label="听乡音"]').trigger('tap');
@@ -109,7 +122,7 @@ describe('HomeTabBar routing', () => {
     setupUni('');
     const wrapper = mount(HomeTabBar, { props: { active: 'listen' } });
 
-    await wrapper.find('[aria-label="录制乡音"]').trigger('tap');
+    await wrapper.find('[aria-label="录语料"]').trigger('tap');
 
     expect(uni.navigateTo).toHaveBeenCalledWith(expect.objectContaining({
       url: '/pages/login/login',
@@ -122,8 +135,8 @@ describe('HomeTabBar routing', () => {
   it('opens the V2 recording page for a signed-in contributor', async () => {
     const wrapper = mount(HomeTabBar, { props: { active: 'listen' } });
 
-    await wrapper.find('[aria-label="录制乡音"]').trigger('tap');
+    await wrapper.find('[aria-label="录语料"]').trigger('tap');
 
-    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/recordings/create' });
+    expect(uni.reLaunch).toHaveBeenCalledWith({ url: '/pages/recordings/create' });
   });
 });

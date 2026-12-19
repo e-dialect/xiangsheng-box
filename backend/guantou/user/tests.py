@@ -494,6 +494,31 @@ class BearerTokenTests(TestCase):
         self.assertEqual(response.json()["id"], self.user.id)
         self.assertIn("token", response.json())
 
+    def test_role_changes_require_fresh_login_and_staff_password_revokes_session(self):
+        from user.tokens import token_check
+
+        previous = generate_token(self.user)
+        self.user.is_staff = True
+        self.user.save(update_fields=["is_staff"])
+        self.assertFalse(token_check(previous))
+        staff = generate_token(self.user)
+        self.assertEqual(token_check(staff), self.user)
+        self.assertFalse(token_check(staff, -1))
+
+        self.user.is_superuser = True
+        self.user.save(update_fields=["is_superuser"])
+        self.assertFalse(token_check(staff))
+        admin = generate_token(self.user)
+        self.assertEqual(token_check(admin, -1), self.user)
+        self.user.set_password("another-password")
+        self.user.save(update_fields=["password"])
+        self.assertFalse(token_check(admin))
+        newest = generate_token(self.user)
+        self.user.is_superuser = False
+        self.user.is_staff = False
+        self.user.save(update_fields=["is_superuser", "is_staff"])
+        self.assertFalse(token_check(newest))
+
     def test_refresh_token_rejects_legacy_token_header(self):
         response = self.client.put(
             "/login",
@@ -534,6 +559,9 @@ class UserPrimaryDialectTests(TestCase):
         self.assertNotIn("email", profile)
         self.assertNotIn("is_staff", profile)
 
+    @override_settings(
+        DEFAULT_AVATAR_URL="https://assets.example.invalid/default-avatar.png"
+    )
     def test_owner_profile_exposes_staff_capability(self):
         self.user.is_staff = True
         self.user.save(update_fields=["is_staff"])
@@ -738,7 +766,7 @@ class AvatarUrlTests(TestCase):
 
         local = "http://localhost:8000/files/image/8/2026/08/27/abc.png"
         loopback = "http://127.0.0.1:8000/files/image/8/2026/08/27/abc.png"
-        trusted = "https://cos.edialect.top/files/image/8/x.png"
+        trusted = "https://cos.example.invalid/files/image/8/x.png"
         self.assertEqual(upload_avatar(8, local), local)
         self.assertEqual(upload_avatar(8, loopback), loopback)
         self.assertEqual(upload_avatar(8, trusted), trusted)
@@ -749,3 +777,57 @@ class AvatarUrlTests(TestCase):
         with patch("user.avatar.download_file", return_value=None):
             with self.assertRaises(NotFoundException):
                 upload_avatar(8, "https://evil.example/a.png")
+
+    @override_settings(HINGHWA_MANAGED_MEDIA_ENABLED=True)
+    def test_preserves_unchanged_legacy_profile_and_refuses_new_nonmedia_avatar(self):
+        user = User.objects.create_user(username="avatar-owner")
+        existing = "https://previous.example.test/legacy-profile.jpg"
+        UserInfo.objects.create(user=user, avatar=existing)
+        headers = {"HTTP_AUTHORIZATION": f"Bearer {generate_token(user)}"}
+
+        def change(avatar):
+            return self.client.put(
+                f"/users/{user.pk}",
+                {"user": {"nickname": "头像测试", "avatar": avatar}},
+                content_type="application/json",
+                **headers,
+            )
+
+        self.assertEqual(change(existing).status_code, 200)
+        with patch("user.avatar.download_file") as downloader:
+            self.assertEqual(change("http://localhost:8000/admin/").status_code, 400)
+            downloader.assert_not_called()
+        self.assertEqual(UserInfo.objects.get(user=user).avatar, existing)
+        old = "https://cos.example.invalid/files/image/8/x.png"
+        self.assertEqual(change(old).status_code, 200)
+        self.assertEqual(UserInfo.objects.get(user=user).avatar, old)
+
+    @override_settings(HINGHWA_MANAGED_MEDIA_ENABLED=True)
+    @patch("user.view.wechat.WechatWebAuth")
+    def test_wechat_registration_validates_supplied_avatar_and_keeps_provider_photo(
+        self, auth
+    ):
+        auth.return_value.get_openid.return_value = "fixture-wechat-avatar"
+        provider_photo = "https://thirdwx.qlogo.cn/mmopen/fixture/132"
+        auth.return_value.get_user_info.return_value = {"headimgurl": provider_photo}
+        endpoint = "/login/wechat/web/register"
+        invalid = self.client.post(
+            endpoint,
+            {
+                "username": "avatar-wechat",
+                "code": "fixture",
+                "avatar": "http://localhost:8000/admin/",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(invalid.status_code, 400)
+        self.assertFalse(User.objects.filter(username="avatar-wechat").exists())
+        response = self.client.post(
+            endpoint,
+            {"username": "avatar-wechat", "code": "fixture"},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(
+            UserInfo.objects.get(wechat="fixture-wechat-avatar").avatar, provider_photo
+        )

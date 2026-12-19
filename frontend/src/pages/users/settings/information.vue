@@ -140,13 +140,14 @@
 
       <SectionBlock title="公开档案">
         <t-cell
+          v-if="!originalAccount"
           title="用户名"
-          :note="user.username || '未填写'"
+          :note="displayUsername || '未填写'"
           arrow
           hover
           :custom-style="profileCellStyle"
           :note-style="profileCellNoteStyle"
-          :aria-label="`修改用户名，当前为${user.username || '未填写'}`"
+          :aria-label="`修改用户名，当前为${displayUsername || '未填写'}`"
           role="button"
           tabindex="0"
           @click="goUserUsername"
@@ -155,13 +156,13 @@
         />
         <t-cell
           title="昵称"
-          :note="user.nickname || '未填写'"
+          :note="displayNickname || '未填写'"
           arrow
           hover
           :bordered="false"
           :custom-style="profileCellStyle"
           :note-style="profileCellNoteStyle"
-          :aria-label="`修改昵称，当前为${user.nickname || '未填写'}`"
+          :aria-label="`修改昵称，当前为${displayNickname || '未填写'}`"
           role="button"
           tabindex="0"
           @click="goUserNickname"
@@ -171,6 +172,27 @@
       </SectionBlock>
 
       <SectionBlock title="账号与安全（仅自己可见）">
+        <t-cell
+          v-if="originalContact"
+          title="预留联系方式"
+          :description="originalContact"
+          :custom-style="profileCellStyle"
+        />
+        <t-cell
+          v-if="originalAccount && user.has_password === true"
+          title="登录用户名"
+          :note="displayUsername || '未设置'"
+          arrow
+          hover
+          :custom-style="profileCellStyle"
+          :note-style="profileCellNoteStyle"
+          aria-label="修改登录用户名"
+          role="button"
+          tabindex="0"
+          @click="goUserUsername"
+          @keydown.enter="goUserUsername"
+          @keydown.space.prevent="goUserUsername"
+        />
         <t-cell
           title="邮箱"
           :note="user.email || '未填写'"
@@ -216,16 +238,17 @@
         />
       </SectionBlock>
 
-      <SectionBlock title="录音默认地区">
+      <SectionBlock title="发音偏好">
         <t-cell
-          title="发音默认地点"
+          :title="dialectFieldTitle"
           :note="selectedDialectLabel"
+          :description="dialectPreferenceHelp"
           arrow
           hover
           :bordered="false"
           :custom-style="profileCellStyle"
           :note-style="profileCellNoteStyle"
-          :aria-label="`修改发音默认地点，当前为${selectedDialectLabel}`"
+          :aria-label="`修改${dialectFieldTitle}，当前为${selectedDialectLabel}`"
           role="button"
           tabindex="0"
           @click="openDialectPicker"
@@ -255,7 +278,7 @@
         :dialects="dialectOptions"
         :default-dialect="user.primary_dialect"
         :owner-scope="user.id || 'guest'"
-        title="发音默认地点"
+        :title="dialectFieldTitle"
         @change="onDialectChange"
       />
     </view>
@@ -281,9 +304,10 @@ import {
   goUserUsername,
   ROUTES,
 } from '@/services/navigation';
-import { resolveSessionUserId } from '@/services/session';
+import { readAppSession, resolveSessionUserId } from '@/services/session';
 import { changeUserInfo, getUserInfo } from '@/services/user';
 import { dialectBreadcrumb } from '@/utils/dialectTree';
+import visibleProfileName from '@/services/users/profileIdentity';
 
 const app = getApp();
 // 微信头像只能写在原生 button[open-type=chooseAvatar] 上，因此保留小程序条件编译。
@@ -334,6 +358,9 @@ export default {
     return {
       ROUTES,
       user: {},
+      visible: false,
+      requestVersion: 0,
+      chooseDialectOnLoad: false,
       date: '未知',
       dialectIndex: -1,
       dialectOptions: [],
@@ -353,6 +380,30 @@ export default {
     };
   },
   computed: {
+    owner() {
+      return String(readAppSession().id);
+    },
+    originalAccount() {
+      return this.user.original_account === true;
+    },
+    displayUsername() {
+      return visibleProfileName(this.user.username);
+    },
+    displayNickname() {
+      return visibleProfileName(this.user.nickname);
+    },
+    dialectFieldTitle() {
+      return '常用口音';
+    },
+    originalContact() {
+      const hint = this.user.original_contact_hint;
+      return [hint?.mail, hint?.phone].filter(Boolean).join(' · ');
+    },
+    dialectPreferenceHelp() {
+      const original = this.user.original_pronunciation_area;
+      return !this.selectedDialect && original ? `原发音地点为${original}，可另选常用口音。`
+        : '查词和录音时优先使用。听音范围可单独选择。';
+    },
     selectedDialect() {
       return this.dialectOptions[this.dialectIndex] || null;
     },
@@ -368,7 +419,8 @@ export default {
       return this.avatarPreview || this.user.avatar;
     },
     profileDisplayName() {
-      return this.user.nickname || this.user.username || '未命名乡友';
+      if (this.displayNickname) return this.displayNickname;
+      return (!this.originalAccount && this.displayUsername) || '未命名乡友';
     },
     avatarFallback() {
       return String(this.profileDisplayName).trim().slice(0, 1) || '乡';
@@ -386,7 +438,30 @@ export default {
       return '选好照片后立刻上传并保存。';
     },
   },
+  watch: {
+    owner(id) {
+      this.requestVersion += 1;
+      this.user = {};
+      this.dialectIndex = -1;
+      this.date = '未知';
+      this.saving = false;
+      this.loading = true;
+      this.saveError = '';
+      this.loadError = '';
+      this.avatarPreview = '';
+      this.avatarBusy = false;
+      this.pickingAvatar = false;
+      this.avatarSheetOpen = false;
+      this.birthdayPickerOpen = false;
+      this.dialectPickerOpen = false;
+      if (id && this.visible) this.getInfo();
+    },
+  },
+  onLoad(query = {}) {
+    this.chooseDialectOnLoad = String(query.choose_dialect) === '1';
+  },
   onShow() {
+    this.visible = true;
     this.canUseWechatAuth = isCapabilityEnabled(CAPABILITIES.WECHAT_AUTH);
     if (!resolveSessionUserId()) {
       goLogin({}, { reset: true });
@@ -395,7 +470,16 @@ export default {
     if (this.pickingAvatar || this.avatarBusy || this.saving) return;
     this.getInfo();
   },
+  onHide() { this.visible = false; },
+  onUnload() {
+    this.visible = false;
+    this.requestVersion += 1;
+  },
   methods: {
+    currentOwner(version) {
+      return version === this.requestVersion && this.user.id
+        && String(this.user.id) === String(readAppSession().id);
+    },
     goUserNickname,
     goUserEmail,
     goUserPhone,
@@ -452,52 +536,52 @@ export default {
       });
     },
     async saveAvatarFromPath(path, { closeSheet = true } = {}) {
-      if (!path || this.saving || this.avatarBusy) return;
+      const version = this.requestVersion;
+      if (!path || this.saving || this.avatarBusy || !this.currentOwner(version)) return;
       this.avatarBusy = true;
       this.saveError = '';
       this.avatarPreview = path;
       try {
-        const uploaded = await uploadFile(path);
+        const uploaded = await uploadFile(path, { formData: { purpose: 'avatar' } });
+        if (!this.currentOwner(version)) return;
         const url = uploaded?.url;
         if (!url) {
           throw new Error('头像上传失败，请检查网络后重试');
         }
-        await this.persistUser({ ...this.user, avatar: url });
+        await this.persistUser({ avatar: url });
+        if (!this.currentOwner(version)) return;
         this.avatarPreview = '';
         if (closeSheet) this.avatarSheetOpen = false;
       } catch (error) {
+        if (!this.currentOwner(version)) return;
         this.avatarPreview = '';
         this.saveError = fieldErrorMessage(error, 'avatar')
           || error?.message
           || '头像上传失败，请检查网络后重试';
         notify({ title: this.saveError });
       } finally {
-        this.avatarBusy = false;
+        if (version === this.requestVersion) this.avatarBusy = false;
       }
     },
     async withAvatarPicker(run, failMessage) {
+      const version = this.requestVersion;
       this.pickingAvatar = true;
       try {
-        await run();
+        const path = await run();
+        if (this.currentOwner(version)) await this.saveAvatarFromPath(path);
       } catch (error) {
-        if (this.isUserCancel(error)) return;
+        if (!this.currentOwner(version) || this.isUserCancel(error)) return;
         this.saveError = failMessage;
         notify({ title: this.saveError });
       } finally {
-        this.pickingAvatar = false;
+        if (version === this.requestVersion) this.pickingAvatar = false;
       }
     },
     async pickFromAlbum() {
-      await this.withAvatarPicker(async () => {
-        const path = await this.chooseImagePath(['album']);
-        await this.saveAvatarFromPath(path);
-      }, '选择相册图片失败');
+      await this.withAvatarPicker(() => this.chooseImagePath(['album']), '选择相册图片失败');
     },
     async pickFromCamera() {
-      await this.withAvatarPicker(async () => {
-        const path = await this.chooseImagePath(['camera']);
-        await this.saveAvatarFromPath(path);
-      }, '拍照失败');
+      await this.withAvatarPicker(() => this.chooseImagePath(['camera']), '拍照失败');
     },
     async pickFromChat() {
       await this.withAvatarPicker(async () => {
@@ -517,7 +601,7 @@ export default {
             fail: reject,
           });
         });
-        await this.saveAvatarFromPath(path);
+        return path;
       }, '选择聊天记录图片失败');
     },
     async onChooseWechatAvatar(event) {
@@ -525,11 +609,19 @@ export default {
       await this.saveAvatarFromPath(path);
     },
     async getInfo() {
+      const id = resolveSessionUserId();
+      if (!id) return;
+      this.requestVersion += 1;
+      const version = this.requestVersion;
+      const current = () => version === this.requestVersion
+        && String(id) === String(readAppSession().id);
       this.loading = true;
       this.loadError = '';
       try {
-        this.dialectOptions = await listAllDialects();
-        const userInfo = await getUserInfo(resolveSessionUserId(), true);
+        const [options, userInfo] = await Promise.all([listAllDialects(), getUserInfo(id, true)]);
+        if (!current()) return;
+        if (String(userInfo.user.id) !== String(id)) throw new Error('账户已更换，请重新查看');
+        this.dialectOptions = options;
         this.user = { ...userInfo.user };
         this.date = userInfo.user.birthday || '未知';
         this.dialectIndex = userInfo.user.primary_dialect
@@ -538,22 +630,32 @@ export default {
           )
           : -1;
       } catch (error) {
+        if (!current()) return;
         this.loadError = error?.message || '资料加载失败，请检查网络后重试';
       } finally {
-        this.loading = false;
+        if (current()) this.loading = false;
+      }
+      if (this.chooseDialectOnLoad && !this.loadError) {
+        this.chooseDialectOnLoad = false;
+        this.openDialectPicker();
       }
     },
-    async persistUser(nextUser) {
-      if (this.saving) return false;
+    async persistUser(changes) {
+      const version = this.requestVersion;
+      if (this.saving || !this.currentOwner(version)) return false;
+      const nextUser = { ...this.user, ...changes };
       this.saving = true;
       this.saveError = '';
       try {
-        const res = await changeUserInfo(resolveSessionUserId(), nextUser);
+        const fields = this.originalAccount ? changes : nextUser;
+        const res = await changeUserInfo(this.user.id, fields);
+        if (!this.currentOwner(version)) return false;
         this.user = { ...(res.user || nextUser) };
         app.globalData.userInfo = this.user;
         notifySuccess('修改成功');
         return true;
       } catch (error) {
+        if (!this.currentOwner(version)) return false;
         this.saveError = fieldErrorMessage(error, 'primary_dialect')
           || fieldErrorMessage(error, 'birthday')
           || fieldErrorMessage(error, 'telephone')
@@ -564,7 +666,7 @@ export default {
         notify({ title: this.saveError });
         return false;
       } finally {
-        this.saving = false;
+        if (version === this.requestVersion) this.saving = false;
       }
     },
     async onBirthdayConfirm(event) {
@@ -572,7 +674,7 @@ export default {
       this.closeBirthdayPicker();
       if (!isDateValue(value) || value < BIRTHDAY_START || value > BIRTHDAY_END) return;
       if (value === this.date) return;
-      if (await this.persistUser({ ...this.user, birthday: value })) this.date = value;
+      if (await this.persistUser({ birthday: value })) this.date = value;
     },
     async onDialectChange({ value }) {
       const dialectId = Number(value);
@@ -580,7 +682,7 @@ export default {
       if (nextIndex < 0) return;
       if (nextIndex === this.dialectIndex) return;
       const dialect = this.dialectOptions[nextIndex];
-      if (await this.persistUser({ ...this.user, primary_dialect_id: dialect.id })) {
+      if (await this.persistUser({ primary_dialect_id: dialect.id })) {
         this.dialectIndex = nextIndex;
       }
     },

@@ -7,14 +7,14 @@ for (const theme of ['light', 'dark']) {
     await installVisualFixture(page, { persona: 'member', theme });
     await openVisualRoute(page, '/pages/collections/details?id=1', { persona: 'member' });
     await expect(page.getByText('雨落故乡', { exact: true })).toBeVisible();
+    await page.getByText('整理目录', { exact: true }).click();
     await expect(page.getByText('展开 1 段录音', { exact: true })).toBeVisible();
     await page.getByText('展开 1 段录音', { exact: true }).click();
     await expect(page.getByText('查看全部录音', { exact: true })).toBeVisible();
     await expect(page.getByText('录音详情', { exact: true })).toBeVisible();
-    await page.getByText('听录音', { exact: true }).first().click();
+    await page.getByRole('button', { name: /^播放真人录音/ }).first().click();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(2);
     await page.screenshot({ path: testInfo.outputPath(`collection-${theme}.png`), fullPage: true });
-    await page.getByText('整理目录', { exact: true }).click();
     await expect(page.getByText('挑选录音', { exact: true })).toBeVisible();
     await page.getByText('录音详情', { exact: true }).click();
     await expect(page.getByText('乡音留言', { exact: true })).toBeVisible();
@@ -47,14 +47,14 @@ for (const theme of ['light', 'dark']) {
       },
     }));
     await openVisualRoute(page, '/pages/collections/details?id=19');
-    await page.getByText('逐词阅读', { exact: true }).click();
-    await expect(page.getByText('面线', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '面线', exact: true }).click();
+    await expect(page.getByRole('button', { name: '第 1 个词，面线' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.box-directory', { hasText: '莆田城里' }).getByText('示例 1')).toBeVisible();
     await expect(page.locator('.box-directory', { hasText: '仙游' }).getByText('示例 2')).toBeVisible();
     await page.getByText('下一个词', { exact: true }).click();
     await expect(page.getByText('第 2 / 2 个词', { exact: true })).toBeVisible();
-    await expect(page.getByText('红团', { exact: true })).toBeVisible();
-    await expect(page.getByText('本集盒暂未收录这个词的读音。')).toBeVisible();
+    await expect(page.getByRole('button', { name: '第 2 个词，红团' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('本集盒暂未收录这个词的真人录音。')).toBeVisible();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(2);
     await page.screenshot({ path: testInfo.outputPath(`collection-word-${theme}.png`) });
     await page.getByText('打开词条', { exact: true }).click();
@@ -62,8 +62,8 @@ for (const theme of ['light', 'dark']) {
     await page.goBack();
     await expect(page.getByText('第 2 / 2 个词', { exact: true })).toBeVisible();
     if (theme === 'dark') await page.locator('.shell-back:visible').click();
-    else await page.getByText('返回目录', { exact: true }).click();
-    await expect(page.getByText('逐词阅读', { exact: true })).toBeVisible();
+    else await page.getByRole('button', { name: '返回目录' }).click();
+    await expect(page.getByRole('button', { name: '面线', exact: true })).toBeVisible();
   });
 });
 
@@ -94,7 +94,7 @@ test('text draft survives refresh and resumes into recording form', async ({ pag
   });
   await expect(restoreButton).toBeVisible();
   await restoreButton.click();
-  await page.getByText('草稿箱', { exact: true }).click();
+  await page.getByRole('button', { name: /^草稿箱（\d+）$/ }).click();
   await expect(page.getByText('窗外开始落大雨', { exact: true })).toBeVisible();
   await page.getByText('继续录制', { exact: true }).click();
   await expect(page.locator('textarea').first()).toHaveValue('窗外开始落大雨');
@@ -140,7 +140,7 @@ test('editing saves automatically before leaving the recording page', async ({ p
     return drafts.some((draft) => draft.form.original_gloss === '没有点保存也留住了');
   })).toBe(true);
   await expect(page.locator('.record-draft-message')).toHaveCount(0);
-  await page.getByText('草稿箱', { exact: true }).click();
+  await page.getByRole('button', { name: /^草稿箱（\d+）$/ }).click();
   await expect(page.getByText('没有点保存也留住了', { exact: true })).toBeVisible();
   await page.getByText('继续录制', { exact: true }).click();
   await expect(page.locator('textarea').first()).toHaveValue('没有点保存也留住了');
@@ -150,6 +150,6 @@ test('opening drafts immediately waits for the latest edit to persist', async ({
   await installVisualFixture(page, { persona: 'member', preserveStorage: true });
   await openVisualRoute(page, '/pages/recordings/create', { persona: 'member' });
   await page.locator('textarea').first().fill('立即离开也保留');
-  await page.getByText('草稿箱', { exact: true }).click();
+  await page.getByRole('button', { name: /^草稿箱（\d+）$/ }).click();
   await expect(page.getByText('立即离开也保留', { exact: true })).toBeVisible();
 });

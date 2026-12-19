@@ -186,13 +186,15 @@
             {{ isItemFav('theme', theme.id) ? '取消收藏' : '加入收藏' }}
           </BaseButton>
           <BaseButton
+            toolbar
+            icon="share"
+            title="分享"
+            aria-label="分享"
             variant="ghost"
             size="small"
             :disabled="!theme.available"
             @click="$emit('share', 'theme', theme)"
-          >
-            分享
-          </BaseButton>
+          />
           <BaseButton
             variant="ghost"
             size="small"

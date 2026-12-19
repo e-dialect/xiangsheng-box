@@ -6,6 +6,10 @@ import {
 } from 'vitest';
 
 import BaseButton from '@/components/BaseButton.vue';
+import { productProfile } from '@/services/productProfile';
+import {
+  defaultListenName, readListenScope, saveListenScope,
+} from '@/services/listenFeed';
 import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
 import RecordingFeed from '@/components/home/RecordingFeed.vue';
 import HomePage from '@/pages/index.vue';
@@ -28,19 +32,10 @@ vi.mock('@/services/capabilities', () => ({
   isCapabilityEnabled: vi.fn(() => false),
 }));
 
-vi.mock('@/services/listenFeed', () => ({
-  LISTEN_FEED_TABS: [
-    { key: 'today', label: '新近' },
-    { key: 'dialect', label: '本地' },
-    { key: 'phrase', label: '短语' },
-    { key: 'recommended', label: '全部' },
-  ],
-  resolveDefaultListenTab: vi.fn(() => 'recommended'),
-}));
+vi.mock('@/services/feedback', () => ({ notify: vi.fn() }));
 
-vi.mock('@/services/feedback', () => ({ notifySuccess: vi.fn() }));
-
-vi.mock('@/services/navigation', () => ({
+vi.mock('@/services/navigation', async (importOriginal) => ({
+  ...await importOriginal(),
   goRecordingDetail: vi.fn(),
   goRecordingDrafts: vi.fn(),
   goCircleList: vi.fn(),
@@ -58,6 +53,7 @@ vi.mock('@/services/productAnalytics', () => ({
 
 vi.mock('@/services/theme', () => ({
   getAccentPreference: vi.fn(() => 'pine'),
+  getFontSizePreference: vi.fn(() => 'standard'),
   paintNativeChrome: vi.fn(),
   resolveTheme: vi.fn(() => 'light'),
 }));
@@ -75,9 +71,9 @@ const scrollViewStub = {
   template: '<div><slot /></div>',
 };
 
-function mountFeed(tab = 'recommended') {
+function mountFeed(tab = 'recommended', listenScope = null) {
   return shallowMount(RecordingFeed, {
-    props: { tab },
+    props: { tab, listenScope },
     global: {
       stubs: {
         PlatformScroll: scrollViewStub,
@@ -103,7 +99,7 @@ describe('listening feed visual states', () => {
 
     expect(wrapper.get('[data-feed-state="loading"]').exists()).toBe(true);
     expect(wrapper.findAll('.recording-feed__skeleton-button')).toHaveLength(2);
-    expect(wrapper.text()).toContain('先听这一句');
+    expect(wrapper.text()).not.toContain('正在听');
     wrapper.unmount();
   });
 
@@ -112,11 +108,13 @@ describe('listening feed visual states', () => {
 
     isLoggedIn.mockReturnValue(true);
     getApp.mockReturnValue({ globalData: { userInfo: { primary_dialect: { id: 5 } } } });
-    const wrapper = mountFeed('dialect');
+    const wrapper = mountFeed();
     await flushPromises();
 
     expect(wrapper.get('[data-feed-state="empty"]').text()).toContain('等你开声');
-    expect(wrapper.text()).toContain('我的本地');
+    expect(entryRecording.listRecordings).toHaveBeenCalledWith({
+      page: 1, page_size: 12, public: true,
+    });
     wrapper.get('[data-feed-state="empty"]').getComponent(BaseButton).vm.$emit('click');
     await wrapper.vm.$nextTick();
 
@@ -127,8 +125,6 @@ describe('listening feed visual states', () => {
 
   it.each([
     ['following', false, '登录后查看关注的声音'],
-    ['dialect', false, '登录后设置主方言'],
-    ['dialect', true, '设置主方言后'],
   ])('shows scope guidance for %s (signed in: %s) before requesting recordings', async (tab, auth, title) => {
     isLoggedIn.mockReturnValue(auth);
     const wrapper = mountFeed(tab);
@@ -140,12 +136,32 @@ describe('listening feed visual states', () => {
     wrapper.unmount();
   });
 
+  it('lets a guest hear a chosen subtree across pages and phrase filtering', async () => {
+    entryRecording.listRecordings.mockResolvedValue({ results: [], next: 'page2' });
+    const wrapper = mountFeed('phrase', { id: 7, name: '江口' });
+    await flushPromises();
+    await wrapper.vm.loadMore();
+    [1, 2].forEach((page) => {
+      expect(entryRecording.listRecordings).toHaveBeenCalledWith({
+        page,
+        page_size: 12,
+        public: true,
+        recording_type: 'phrase',
+        dialect_id: 7,
+        dialect_scope: 'subtree',
+      });
+    });
+    wrapper.unmount();
+  });
+
   it('offers discovery when the followed feed is empty', async () => {
     isLoggedIn.mockReturnValue(true);
     entryRecording.listRecordings.mockResolvedValue({ results: [] });
     const wrapper = mountFeed('following');
     await flushPromises();
-    expect(entryRecording.listRecordings).toHaveBeenCalledWith(expect.objectContaining({ following: true }));
+    expect(entryRecording.listRecordings).toHaveBeenCalledWith(
+      expect.objectContaining({ following: true }),
+    );
     expect(wrapper.text()).toContain('暂无新录音');
     wrapper.unmount();
   });
@@ -165,7 +181,7 @@ describe('listening feed visual states', () => {
     wrapper.unmount();
   });
 
-  it('labels the loaded recording as the current listening object', async () => {
+  it('shows the recording list without claiming playback before a tap', async () => {
     entryRecording.listRecordings.mockResolvedValue({
       results: [{ id: 11, entry_links: [] }],
       next: null,
@@ -174,9 +190,13 @@ describe('listening feed visual states', () => {
     const wrapper = mountFeed();
     await flushPromises();
 
-    expect(wrapper.get('[data-feed-state="normal"]').text()).toContain('正在听');
-    expect(wrapper.text()).toContain('已载入 1 段');
+    expect(wrapper.get('.recording-feed__list-title').text()).toContain('真人录音');
+    expect(wrapper.get('[data-feed-state="normal"]').getComponent(EntryRecordingCard).props('listenFeed')).toBe(true);
+    expect(wrapper.text()).not.toContain('已载入');
     expect(wrapper.findAllComponents(EntryRecordingCard)).toHaveLength(1);
+    await wrapper.setData({ featured: { id: 11, entry_links: [] } });
+    expect(wrapper.findAllComponents(EntryRecordingCard)).toHaveLength(1);
+    expect(wrapper.get('.recording-feed__discovery').findComponent(EntryRecordingCard).exists()).toBe(true);
     wrapper.unmount();
   });
 
@@ -224,7 +244,9 @@ describe('listening maintenance state', () => {
   });
 
   it('keeps search available when the recording stream is disabled', async () => {
-    const wrapper = shallowMount(HomePage);
+    const wrapper = shallowMount(HomePage, {
+      global: { stubs: { DualPaneFrame: scrollViewStub } },
+    });
 
     expect(wrapper.get('[data-feed-state="maintenance"]').text()).toContain('录音流正在维护');
     expect(wrapper.findComponent(RecordingFeed).exists()).toBe(false);
@@ -239,7 +261,9 @@ describe('listening maintenance state', () => {
     getAppliedOutfitVars.mockReturnValue({
       '--dress-card-background': 'var(--accent-subtle-color)',
     });
-    const wrapper = shallowMount(HomePage);
+    const wrapper = shallowMount(HomePage, {
+      global: { stubs: { DualPaneFrame: scrollViewStub } },
+    });
     wrapper.vm.visitedTabs = ['today', 'recommended'];
     wrapper.vm.feedRevision = 3;
 
@@ -252,5 +276,49 @@ describe('listening maintenance state', () => {
       '--dress-card-background': 'var(--accent-subtle-color)',
     });
     wrapper.unmount();
+  });
+});
+
+describe('listening range on this device', () => {
+  it('isolates the active station, accounts and guests and resets to the whole station', () => {
+    const originalStation = productProfile.key;
+    const originalDialect = productProfile.default_dialect;
+    const values = new Map();
+    globalThis.uni = {
+      getStorageSync: (key) => values.get(key),
+      setStorageSync: (key, value) => values.set(key, value),
+      removeStorageSync: (key) => values.delete(key),
+    };
+    try {
+      productProfile.key = 'pxm';
+      productProfile.default_dialect = '闽.莆仙';
+      const dialect = { id: 7, name: '江口', qualified_code: '闽.莆仙.莆田.江口' };
+      values.set('token', 'session-a');
+      values.set('id', 100);
+      expect(readListenScope()).toBeNull();
+      expect(defaultListenName()).toBe('莆仙话');
+      saveListenScope(dialect);
+      expect(readListenScope()).toEqual({ id: 7, name: '江口' });
+      values.set('id', 101);
+      expect(readListenScope()).toBeNull();
+      values.delete('token');
+      expect(readListenScope()).toBeNull();
+      values.set('token', 'session-a');
+      values.set('id', 100);
+      productProfile.key = 'general';
+      productProfile.default_dialect = '';
+      expect(readListenScope()).toBeNull();
+      expect(defaultListenName()).toBe('全部地区');
+      productProfile.key = 'pxm';
+      productProfile.default_dialect = '闽.莆仙';
+      expect(readListenScope().id).toBe(7);
+      saveListenScope({ id: 4, name: '城里', qualified_code: '闽.莆仙.莆田.城里' });
+      expect(readListenScope().name).toBe('莆田城里');
+      saveListenScope({ id: 3, name: '莆仙话', qualified_code: '闽.莆仙' });
+      expect(readListenScope()).toBeNull();
+    } finally {
+      productProfile.key = originalStation;
+      productProfile.default_dialect = originalDialect;
+    }
   });
 });

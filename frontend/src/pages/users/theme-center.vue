@@ -2,7 +2,7 @@
   <PageShell
     class="theme-center-page"
     title="主题中心"
-    :back-fallback="ROUTES.mine"
+    :back-fallback="ROUTES.appearanceSettings"
     :intercept-back="navInterceptBack"
     @back="onThemeNavBack"
     @scroll="onShellScroll"

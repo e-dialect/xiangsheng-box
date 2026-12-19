@@ -18,7 +18,7 @@ export function quizShareMessage(dialect, material) {
   if (!dialect || !material?.version) return null;
   return {
     title: material.title,
-    path: pageUrl(ROUTES.localTools, { dialect, tool: 'quiz', quiz: material.version }),
+    path: pageUrl(ROUTES.phonologyFilter, { dialect, tool: 'quiz', quiz: material.version }),
   };
 }
 

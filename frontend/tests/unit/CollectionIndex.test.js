@@ -12,6 +12,26 @@ const { default: CollectionIndex } = await import('@/pages/collections/index.vue
 
 beforeEach(() => { listCollections.mockReset(); });
 
+it('clears personal boxes and drafts immediately when a different viewer takes over', async () => {
+  const page = { ...CollectionIndex.data(), ...CollectionIndex.methods, mine: true };
+  const change = (id) => CollectionIndex.watch.viewerId.call(page, id);
+  let finish;
+  listCollections.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  listCollections.mockResolvedValueOnce({ results: [{ id: 28 }] });
+  const previous = page.load();
+  page.boxes = [{ id: 17 }];
+  page.form.title = '上个账号的标题';
+  change('new-account');
+  expect(page.boxes).toEqual([]);
+  expect(page.form.title).toBe('');
+  finish({ results: [{ id: 17 }] });
+  await previous;
+  expect(page.boxes).toEqual([{ id: 28 }]);
+  change('');
+  expect(page.boxes).toEqual([]);
+  expect(listCollections).toHaveBeenCalledTimes(2);
+});
+
 it('keeps the newer collection mode when an earlier search resolves late', async () => {
   let resolvePublic;
   listCollections.mockReturnValueOnce(new Promise((resolve) => { resolvePublic = resolve; }));
