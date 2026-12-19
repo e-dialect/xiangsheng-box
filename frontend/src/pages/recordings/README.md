@@ -8,6 +8,8 @@
 
 ## 试听正常，投稿音频却不对
 
+人声偏短的提示只供试听参考，不禁止单字投稿。两侧底噪稳定且能辨认出持续发声时，处理版会按有效帧的能量和整段峰值适当调高轻声。左右声道使用同一增益。原音仍保存在草稿中，只有主动选中处理版才用它投稿。
+
 [AudioCapture](../../components/AudioCapture.vue) 采集原音。处理版从 `prepareAudio` 进入包内的[平台解码与临时文件处理](services/audioPreparation.js)，裁剪和降噪算法在[信号处理](services/audioPreparationSignal.js)。先核对 `audio_selection` 和 `submit` 保存的音频路径。部分平台保存草稿时会移动临时文件，上传时需要使用保存后的路径。
 
 ## 口音确认与授权

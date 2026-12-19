@@ -50,6 +50,7 @@ function resultAudio(path, bytes, result) {
     size: bytes.byteLength,
     removedMs: result.removedMs,
     denoised: result.denoised,
+    normalized: result.normalized,
   };
 }
 
@@ -57,8 +58,11 @@ function analyzePCM(pcm) {
   if (!pcm?.channels) return pcm || { reason: 'unavailable' };
   const result = prepareSignal(pcm.channels, pcm.sampleRate);
   const originalDurationMs = Math.round((pcm.channels[0].length * 1000) / pcm.sampleRate);
-  return result.changed
-    ? { result, originalDurationMs } : { reason: result.reason, originalDurationMs };
+  return {
+    ...(result.changed ? { result } : { reason: result.reason }),
+    originalDurationMs,
+    emptyVoiceWarning: result.emptyVoiceWarning,
+  };
 }
 
 // #ifdef MP-WEIXIN
@@ -92,7 +96,11 @@ async function prepareWechat(platform, audio) {
     fs.unlink?.({ filePath: path, fail() {} });
     throw error;
   }
-  return { audio: resultAudio(path, bytes, result), originalDurationMs };
+  return {
+    audio: resultAudio(path, bytes, result),
+    originalDurationMs,
+    emptyVoiceWarning: result.emptyVoiceWarning,
+  };
 }
 // #endif
 
@@ -137,7 +145,11 @@ async function prepareWeb(audio) {
   const { result, originalDurationMs } = analysis;
   const bytes = encodeWave(result.channels, result.sampleRate);
   const path = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
-  return { audio: resultAudio(path, bytes, result), originalDurationMs };
+  return {
+    audio: resultAudio(path, bytes, result),
+    originalDurationMs,
+    emptyVoiceWarning: result.emptyVoiceWarning,
+  };
 }
 // #endif
 
