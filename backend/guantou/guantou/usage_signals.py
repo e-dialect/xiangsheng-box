@@ -4,6 +4,7 @@ import re
 
 from django.db import transaction
 from django.db.models import Count, F, Q
+from django.utils.crypto import salted_hmac
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from rest_framework import serializers
@@ -66,6 +67,64 @@ def active_signals(scope):
     if scope is not None:
         rows = rows.filter(group__area_id__in=scope, dialect_id__in=scope)
     return rows
+
+
+def review_revisions(groups, scope):
+    """Bind the form to the effective evidence, not just the distinct headcount.
+
+    Include changes outside the signal API (primary accent, publication, relinks).
+    Stream one ordered query for the whole page. No voter IDs leave the server.
+    """
+    digests = {}
+    for group in groups:
+        state = (
+            group.pk,
+            group.entry_id,
+            group.area_id,
+            group.decision,
+            group.reviewed_by_id,
+            group.reviewed_at,
+        )
+        digests[group.pk] = salted_hmac(
+            "guantou.usage-signal-review", repr(state), algorithm="sha256"
+        )
+    if not digests:
+        return {}
+    evidence = (
+        active_signals(scope)
+        .filter(group_id__in=digests)
+        .order_by("group_id", "pk")
+        .values_list(
+            "group_id",
+            "pk",
+            "user_id",
+            "dialect_id",
+            "link_id",
+            "link__recording_id",
+            "kind",
+            "updated_at",
+        )
+    )
+    for row in evidence.iterator():
+        digests[row[0]].update(repr(row).encode())
+    return {pk: digest.hexdigest() for pk, digest in digests.items()}
+
+
+def lock_signal_groups(existing, target=None):
+    """Take the same lock as review, including both ends of a change of area.
+
+    The caller already holds the voter's profile lock. Always lock in PK order
+    so concurrent transfers in opposite directions cannot deadlock.
+    """
+    ids = set(existing.values_list("group_id", flat=True))
+    if target is not None:
+        ids.add(target.pk)
+    list(
+        UsageSignalGroup.objects.select_for_update()
+        .filter(pk__in=ids)
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    )
 
 
 def signal_totals(scope, *, entry_ids=None):
@@ -238,11 +297,13 @@ class UsageSignalView(APIView):
         if data["kind"] == "withdraw":
             # Withdrawing one's own feedback still works after a link, preference,
             # station permission or the recording's publication status changes.
-            UsageSignal.objects.filter(
+            existing = UsageSignal.objects.filter(
                 user=request.user,
                 link__recording_id=recording_id,
                 link__entry_id=entry_id,
-            ).delete()
+            )
+            lock_signal_groups(existing)
+            existing.delete()
         else:
             if (
                 not profile
@@ -263,6 +324,9 @@ class UsageSignalView(APIView):
                 require_action(request, "usage_attestation", dialect_id)
             group, _ = UsageSignalGroup.objects.get_or_create(
                 entry_id=entry_id, area=area
+            )
+            lock_signal_groups(
+                UsageSignal.objects.filter(link=link, user=request.user), group
             )
             UsageSignal.objects.update_or_create(
                 link=link,

@@ -1,7 +1,10 @@
+import re
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import User
+from django.contrib.messages import get_messages
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -9,6 +12,7 @@ from rest_framework.test import APIClient
 
 from siteconfig.models import RegionalGrant, StationRule
 from user.models import UserInfo
+from .usage_signals import signal_totals
 from .models import (
     CuratorGrant,
     Dialect,
@@ -237,6 +241,119 @@ class SignalTests(TestCase):
         self.voters[7].is_active = False
         self.voters[7].save()
         self.assertEqual(self.fetch()["results"][0]["public_count"], 6)
+
+    def dispute(self):
+        for i, kind in enumerate((SAME, SAME, SAME, SOUND, WORD)):
+            self.vote(i, kind)
+        editor = User.objects.create_user(username="reviewer", is_staff=True)
+        CuratorGrant.objects.create(
+            user=editor, role="regional_curator", dialect=self.area
+        )
+        self.reviewer = APIClient()
+        self.reviewer.force_login(editor)
+        self.queue = reverse("admin:guantou_usagesignalgroup_changelist")
+        return UsageSignalGroup.objects.get()
+
+    def review_form(self, group):
+        page = self.reviewer.get(self.queue)
+        self.assertContains(page, self.entry.summary)
+        token = re.search(r'name="revision" value="([^"]+)"', page.content.decode())
+        self.assertIsNotNone(token)
+        return {"group_id": group.pk, "decision": "coexist", "revision": token[1]}
+
+    def test_plain_group_revision_matches_the_review_form(self):
+        group = self.dispute()
+        self.assertEqual(group.revision, self.review_form(group)["revision"])
+        self.assertEqual(group.revision, signal_totals(None).get().revision)
+
+    def test_withdraw_older_clip_rejects_stale_decision_with_identical_totals(self):
+        older = self.add_clip()
+        self.vote(0, link=older)
+        group = self.dispute()
+        form = self.review_form(group)
+
+        def summary():
+            stats = signal_totals(None).get()
+            return (
+                stats.total,
+                stats.dissent,
+                group.signals.latest("updated_at").updated_at,
+            )
+
+        before = summary()
+        self.vote(0, "withdraw", link=older)
+        self.assertEqual(before, summary())
+        response = self.reviewer.post(self.queue, form, follow=True)
+        group.refresh_from_db()
+        self.assertEqual(group.decision, "open")
+        self.assertIsNone(group.reviewed_at)
+        self.assertFalse(LogEntry.objects.filter(object_id=str(group.pk)).exists())
+        self.assertIn(
+            "反馈有变化，请重新核对。",
+            [str(message) for message in get_messages(response.wsgi_request)],
+        )
+        fresh = self.review_form(group)
+        self.assertNotEqual(fresh["revision"], form["revision"])
+        self.assertEqual(self.reviewer.post(self.queue, fresh).status_code, 302)
+        group.refresh_from_db()
+        self.assertEqual(group.decision, "coexist")
+
+    def test_snapshot_covers_edits_and_clip_eligibility_with_a_fixed_clock(self):
+        group = self.dispute()
+        extra = self.add_clip()
+        clock = timezone.now()
+        with patch("django.utils.timezone.now", return_value=clock):
+            original = self.review_form(group)
+            self.vote(4, WORD, link=extra)
+            added = self.review_form(group)
+            self.vote(4, SOUND, link=extra)
+            edited = self.review_form(group)
+        self.assertEqual(len({f["revision"] for f in (original, added, edited)}), 3)
+        self.reviewer.post(self.queue, added)
+        Recording.objects.filter(pk=extra.recording_id).update(visibility=False)
+        self.reviewer.post(self.queue, edited)
+        group.refresh_from_db()
+        self.assertIsNone(group.reviewed_at)
+        self.assertNotContains(
+            self.reviewer.get(self.queue), f"录音 {extra.recording_id}　"
+        )
+
+    def test_switching_area_invalidates_source_and_destination_snapshots(self):
+        source = self.dispute()
+        target = UsageSignalGroup.objects.create(entry=self.entry, area=self.outside)
+        original_source, original_target = source.revision, target.revision
+        UserInfo.objects.filter(user=self.voters[0]).update(
+            primary_dialect=self.outside
+        )
+        self.assertNotEqual(source.revision, original_source)
+        self.vote(0, dialect_id=self.outside.pk)
+        self.assertNotEqual(target.revision, original_target)
+        self.assertFalse(source.signals.filter(user=self.voters[0]).exists())
+        self.assertEqual(target.signals.get().user_id, self.voters[0].pk)
+
+    def test_legacy_version_and_audit_failure_leave_group_unchanged(self):
+        group = self.dispute()
+        action = self.review_form(group)
+        legacy = f"open:None:5:2:{group.signals.latest('updated_at').updated_at}"
+        self.assertEqual(
+            self.reviewer.post(self.queue, {**action, "revision": legacy}).status_code,
+            302,
+        )
+        group.refresh_from_db()
+        self.assertIsNone(group.reviewed_at)
+        with patch(
+            "guantou.admin_usage_signals.SignalGroupAdmin.log_change",
+            side_effect=RuntimeError("audit unavailable"),
+        ) as audit:
+            with self.assertLogs("log", level="ERROR"):
+                response = self.reviewer.post(self.queue, action)
+            audit.assert_called_once()
+            self.assertEqual(response.status_code, 500)
+        group.refresh_from_db()
+        self.assertEqual(group.decision, "open")
+        self.assertIsNone(group.reviewed_by_id)
+        self.assertIsNone(group.reviewed_at)
+        self.assertEqual(group.revision, action["revision"])
 
     def test_only_the_responsible_region_sees_one_dispute_and_actions_are_audited(self):
         path = reverse("admin:guantou_usagesignalgroup_changelist")
