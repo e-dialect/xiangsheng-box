@@ -5,15 +5,27 @@ async function signedIn(page) {
     localStorage.setItem('token', 'curator-token');
     localStorage.setItem('id', '7');
   });
+  await page.route('**/login', (route) => route.fulfill({ json: { token: 'curator-token', id: '7' } }));
+  await page.route('**/users/7', (route) => route.fulfill({
+    json: { user: { id: 7, has_password: true, primary_dialect: { id: 3, name: '测试方言' } } },
+  }));
 }
 
 test('ordinary contributor can prepare a scoped curator application', async ({ page }) => {
   await signedIn(page);
   await page.route('**/curator-applications/**', async (route) => {
-    await route.fulfill({ json: { count: 0, next: null, previous: null, results: [] } });
+    await route.fulfill({
+      json: {
+        count: 0, next: null, previous: null, results: [],
+      },
+    });
   });
   await page.route('**/curator-grants/**', async (route) => {
-    await route.fulfill({ json: { count: 0, next: null, previous: null, results: [] } });
+    await route.fulfill({
+      json: {
+        count: 0, next: null, previous: null, results: [],
+      },
+    });
   });
   await page.route('**/dialects/**', async (route) => {
     await route.fulfill({
@@ -45,6 +57,14 @@ test('ordinary contributor can prepare a scoped curator application', async ({ p
 
 test('authorized curator can record a scoped decision and view history', async ({ page }) => {
   await signedIn(page);
+  // Direct visits can render the first page before startup renews the bearer.
+  let release;
+  const renewal = new Promise((resolve) => { release = resolve; });
+  await page.route('**/login', async (route) => {
+    await renewal;
+    await route.fulfill({ json: { token: 'renewed-curator-token', id: 7 } });
+  });
+  const queueAccess = [];
   const actions = [];
   await page.route('**/curation/', async (route) => {
     await route.fulfill({
@@ -59,6 +79,7 @@ test('authorized curator can record a scoped decision and view history', async (
     });
   });
   await page.route('**/curation/tasks/**', async (route) => {
+    queueAccess.push(route.request().headers().authorization);
     await route.fulfill({
       json: {
         count: 1,
@@ -81,7 +102,9 @@ test('authorized curator can record a scoped decision and view history', async (
   await page.route('**/contributions/me/**', async (route) => {
     await route.fulfill({
       json: {
-        summary: { recordings: 2, evidence: 1, revisions: 3, dialects: 1 },
+        summary: {
+          recordings: 2, evidence: 1, revisions: 3, dialects: 1,
+        },
         dialect_footprint: [],
         recent_activity: [],
       },
@@ -90,6 +113,8 @@ test('authorized curator can record a scoped decision and view history', async (
 
   await page.goto('/pages/curation/index');
   await expect(page.getByText('表示害怕')).toBeVisible();
+  release();
+  await expect.poll(() => queueAccess).toEqual(['Bearer curator-token', 'Bearer renewed-curator-token']);
   await expect(page.getByText('准备记录这项判断')).toHaveCount(0);
   await page.getByRole('button', { name: '录音：保留争议' }).click();
   await expect(page.getByText('准备记录这项判断')).toBeVisible();
@@ -110,4 +135,42 @@ test('authorized curator can record a scoped decision and view history', async (
   await expect(metrics.locator('.metric-item').filter({ hasText: '录音' }).locator('.metric-number')).toHaveText('2');
   await expect(metrics.locator('.metric-label')).toHaveText(['录音', '补证', '修订', '地区足迹']);
   await expect(page.getByText('积分')).toHaveCount(0);
+});
+
+test('expired login clears pending evidence and cancels a quick decision', async ({ page }) => {
+  await signedIn(page);
+  let expire;
+  const expired = new Promise((resolve) => { expire = resolve; });
+  await page.route('**/login', async (route) => {
+    await expired;
+    await route.fulfill({ status: 401, json: {} });
+  });
+  const actions = [];
+  await page.route('**/curation/', (route) => route.fulfill({ json: { grants: [], pending: {} } }));
+  await page.route('**/curation/tasks/**', (route) => route.fulfill({
+    json: {
+      count: 1,
+      results: [{
+        id: 6,
+        kind: 'recording',
+        target_type: 'recording',
+        actions: ['published'],
+        title: '待审的合成素材',
+        revision: '2026-12-01T00:00:00Z',
+        media_id: '00000000-0000-4000-8000-000000000001',
+      }],
+    },
+  }));
+  await page.route('**/curation/actions/**', (route) => {
+    actions.push(route.request().postDataJSON());
+    return route.fulfill({ status: 201, json: {} });
+  });
+  await page.goto('/pages/curation/index');
+  await page.getByText('通过并发布').click();
+  await expect(page.locator('.undo-bar')).toBeVisible();
+  expire();
+  await expect(page.getByText('账号已变更，请重新加载')).toBeVisible();
+  await expect(page.getByText('待审的合成素材')).toHaveCount(0);
+  await expect(page.locator('.undo-bar')).toHaveCount(0);
+  expect(actions).toHaveLength(0);
 });

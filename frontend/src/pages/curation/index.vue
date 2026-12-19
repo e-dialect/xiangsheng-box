@@ -388,7 +388,11 @@ export default {
       this.sessionChanged();
       return false;
     },
-    sessionChanged() {
+    sessionChanged(renewed = false) {
+      if (renewed) {
+        this.load();
+        return;
+      }
       this.error = '账号已变更，请重新加载';
       this.loading = false;
     },

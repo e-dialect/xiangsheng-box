@@ -1,3 +1,5 @@
+import { watch } from 'vue';
+import { readAppSession } from '@/services/session';
 import request from '@/utils/request';
 import { buildDialectTree, findDialectPath, dialectBreadcrumb } from '@/utils/dialectTree';
 
@@ -110,26 +112,33 @@ const sessionListeners = new WeakMap();
 export const reviewIdentity = {
   data() { return { reviewEpoch: 0 }; },
   mounted() {
-    // #ifdef H5
     let token = uni.getStorageSync('token');
     let id = uni.getStorageSync('id');
     const check = () => {
       const nextToken = uni.getStorageSync('token');
       const nextId = uni.getStorageSync('id');
       if (token === nextToken && id === nextId) return;
+      const renewed = Boolean(token && nextToken && id && String(id) === String(nextId));
       token = nextToken; id = nextId;
       this.clearReview();
-      this.sessionChanged();
+      this.sessionChanged(renewed);
     };
+    // The app's startup renewal updates this tab without a storage event.
+    // Discard old decisions and recheck access instead of reusing the old queue.
+    const unwatch = watch(readAppSession, check);
+    // #ifdef H5
     window.addEventListener('storage', check);
     window.addEventListener('focus', check);
     document.addEventListener('visibilitychange', check);
+    // #endif
     sessionListeners.set(this, () => {
+      unwatch();
+      // #ifdef H5
       window.removeEventListener('storage', check);
       window.removeEventListener('focus', check);
       document.removeEventListener('visibilitychange', check);
+      // #endif
     });
-    // #endif
   },
   beforeUnmount() { sessionListeners.get(this)?.(); sessionListeners.delete(this); },
   onUnload() { this.clearReview(); },
