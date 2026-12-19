@@ -16,6 +16,7 @@ from .reading_scheme import plan_values, citation_plan
 from lexicon.models import RegisterSuggestion
 from .register_review import review_suggestion
 from .admin_pronunciation_register import ReadingRegisterForm
+from utils.admin.audio import audio_player
 from . import admin_usage_signals  # noqa: F401
 from .pronunciation_register import (
     reading_register_editor_state,
@@ -663,9 +664,7 @@ class RecordingAdmin(admin.ModelAdmin):
             src = obj.audio_url
         else:
             return "未开放试听"
-        return format_html(
-            '<audio controls preload="none" src="{}">浏览器不支持音频播放</audio>', src
-        )
+        return audio_player(src, f"试听录音 {obj.pk or ''}".strip())
 
     def has_change_permission(self, request, obj=None):
         # Managed audio changes require the audited moderation transitions.
