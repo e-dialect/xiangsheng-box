@@ -49,15 +49,16 @@ describe('recording region catalog recovery', () => {
     expect(page.form.usage_dialect_id).toBe(3);
   });
 
-  it('does not overwrite a selection made while the initial request was pending', async () => {
+  it.each([null, 2])('preserves a manual choice while loading requested region %s', async (requested) => {
     let resolve;
     listAllDialects.mockReturnValue(new Promise((done) => { resolve = done; }));
     const page = pageContext();
+    page.circleDialectId = requested;
     const pending = page.loadDialects({ applyDefault: true });
     await page.loadDialects();
     expect(listAllDialects).toHaveBeenCalledTimes(1);
     expect(page.dialectsLoading).toBe(true);
-    page.form.usage_dialect_id = 3;
+    page.onDialectChange({ value: 3 });
     resolve(catalog);
     await pending;
     expect(page.form.usage_dialect_id).toBe(3);
@@ -88,6 +89,30 @@ describe('recording region catalog recovery', () => {
     page.onDialectChange({ value: 2 });
     expect(page.dialectAvailable()).toBe(true);
     expect(suggestion()).toBeNull();
+  });
+
+  it.each([
+    [7, '甲.乙', 2],
+    [7, '丙.丁', null],
+    [8, '甲.乙', null],
+  ])('uses only a verified shortcut inside the picker for account %s and code %s', async (id, code, expected) => {
+    const userInfo = { id, primary_dialect: { id: 2, qualified_code: code } };
+    vi.stubGlobal('getApp', () => ({ globalData: { userInfo } }));
+    const wrapper = shallowMount(RecordingCreate, {
+      global: { renderStubDefaultSlot: true, stubs: { DialectSelector: false } },
+    });
+    try {
+      await wrapper.setData({
+        ownerScope: 'user:7',
+        dialects: [{ id: 2, name: '乙', qualified_code: '甲.乙' }],
+        dialectPickerVisible: true,
+      });
+      const picker = wrapper.findComponent({ name: 'DialectSelector' });
+      expect(picker.vm.resolvedDefaultDialect?.id ?? null).toBe(expected);
+      expect(wrapper.vm.form.usage_dialect_id).toBe('');
+    } finally {
+      wrapper.unmount();
+    }
   });
 
   it('ignores another account’s preference and refuses confirmation after switching owners', () => {

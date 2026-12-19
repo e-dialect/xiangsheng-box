@@ -421,7 +421,8 @@
         v-model:visible="dialectPickerVisible"
         :value="form.usage_dialect_id"
         :dialects="dialects"
-        :default-dialect="primaryDialect"
+        :default-dialect="preferredDialect()"
+        :allow-profile-fallback="false"
         :owner-scope="dialectOwnerScope"
         title="选择使用地区"
         @change="onDialectChange"
@@ -871,9 +872,11 @@ export default {
         if (!dialects.length) throw new Error('地区列表为空');
         this.dialects = dialects;
         this.dialectsError = '';
-        if (!this.form.usage_dialect_id && !this.isSubmissionLocked() && !this.draftId) {
+        if (!this.form.usage_dialect_id && !this.isSubmissionLocked()) {
+          // A draft may have been autosaved while the requested region was offline.
           const target = this.circleDialectId === null
-            ? applyDefault && this.preferredDialect() : this.catalogDialect(this.circleDialectId);
+            ? applyDefault && !this.draftId && this.preferredDialect()
+            : this.catalogDialect(this.circleDialectId);
           if (target) this.form.usage_dialect_id = target.id;
         }
         if (this.catalogDialect(this.form.usage_dialect_id)) this.clearFieldError('usage_dialect_id');

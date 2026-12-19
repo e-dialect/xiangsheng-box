@@ -79,6 +79,28 @@ describe('recording page draft reuse by entry', () => {
     expect(createRecording).not.toHaveBeenCalled();
   });
 
+  it('recovers the requested region after an offline start and an automatic save', async () => {
+    const page = pageContext();
+    page.primaryDialect = { id: 3 };
+    listAllDialects.mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([{ id: 3 }, { id: 8 }]);
+    saveRecordingDraft.mockImplementationOnce(async (draft) => draft);
+
+    await RecordingCreate.onLoad.call(page, { dialect_id: '8' });
+    expect(page.dialectsError).toContain('请重试');
+    page.form.original_gloss = '已填的大意';
+    page.audio = { path: 'blob:recording' };
+    await page.persistDirtyDraft();
+    expect(page.draftId).toBe('reserved-draft');
+    expect(page.form.usage_dialect_id).toBe('');
+
+    await page.loadDialects();
+    expect(page.form.usage_dialect_id).toBe(8);
+    expect(page.form.original_gloss).toBe('已填的大意');
+    expect(page.audio.path).toBe('blob:recording');
+    expect(uploadFile).not.toHaveBeenCalled();
+  });
+
   it('reopens the exact private draft captured on expiry without uploading', async () => {
     takeResumedEditor.mockReturnValueOnce({ draftId: 'interrupted', entryId: 17, dialectId: 3 });
     restoreRecordingDraft.mockResolvedValueOnce({
