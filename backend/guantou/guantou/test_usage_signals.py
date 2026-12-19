@@ -353,10 +353,43 @@ class SignalTests(TestCase):
             primary_dialect=self.outside
         )
         self.assertNotEqual(source.revision, original_source)
+        old_version = source.evidence_version
+        new_version = target.evidence_version
         self.vote(0, dialect_id=self.outside.pk)
+        source.refresh_from_db()
+        target.refresh_from_db()
+        self.assertEqual(source.evidence_version, old_version + 1)
+        self.assertEqual(target.evidence_version, new_version + 1)
         self.assertNotEqual(target.revision, original_target)
         self.assertFalse(source.signals.filter(user=self.voters[0]).exists())
         self.assertEqual(target.signals.get().user_id, self.voters[0].pk)
+
+    def test_same_clock_round_trip_invalidates_the_review_and_rolls_back_failed_vote(
+        self,
+    ):
+        group = self.dispute()
+        with patch("django.utils.timezone.now", return_value=timezone.now()):
+            self.vote(0, SAME)
+            before = self.review_form(group)
+            group.refresh_from_db()
+            version = group.evidence_version
+            self.vote(0, SOUND)
+            self.vote(0, SAME)
+        self.reviewer.post(self.queue, before)
+        group.refresh_from_db()
+        self.assertEqual(group.decision, "open")
+        self.assertEqual(group.evidence_version, version + 2)
+        with patch.object(
+            UsageSignal, "save", side_effect=RuntimeError("write failed")
+        ):
+            with self.assertLogs("log", level="ERROR"):
+                self.vote(0, SOUND, expected=500)
+        group.refresh_from_db()
+        self.assertEqual(group.evidence_version, version + 2)
+        self.assertEqual(group.signals.get(user=self.voters[0]).kind, SAME)
+        self.reviewer.post(self.queue, self.review_form(group))
+        group.refresh_from_db()
+        self.assertEqual(group.evidence_version, version + 3)
 
     def test_legacy_version_and_audit_failure_leave_group_unchanged(self):
         group = self.dispute()

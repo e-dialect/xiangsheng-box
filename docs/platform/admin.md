@@ -26,3 +26,5 @@ ENV_FILE=/dev/null SQLITE_PATH=/tmp/station-admin-check.sqlite3 .venv/bin/python
 [统计与公开规则](../../backend/guantou/guantou/usage_signals.py)集中定义最低人数和分歧比例。词条按口音范围和不同的有效账号统计，具体录音另算。一个账号在不同录音上同时表达赞同与异议时，词条汇总只计入异议。账号停用、主方言变化、关联被替代或资料停止公开时重新判断资格。反馈不改词典主记录，不加积分。
 
 [后台处理](../../backend/guantou/guantou/admin_usage_signals.py)每次只提交当前一组，并核对授权、处理状态和当前有效的逐条反馈。同一人在两段录音上留下相同反馈后撤回其中一条，即使总人数没变，也要重新核对。录音停止公开、主口音改变或他人已处理时，旧表单同样不能覆盖当前结果。处理结果和审核日志一起保存。若需正式修改词典，仍按[整理和审核](curation.md)执行。测试入口是 [test_usage_signals.py](../../backend/guantou/guantou/test_usage_signals.py)。
+
+每次提交、修改或撤回反馈，以及作出或撤销裁决，都会在同一事务内递增所在组的证据版本。跨口音移动时两个组一起更新。表单同时校验有效证据，覆盖账号、主口音或公开资格的间接变化。数据库写入冲突后请重新核对，不会自动重放裁决。
