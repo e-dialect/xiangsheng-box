@@ -2564,6 +2564,7 @@ class UsageSignalGroup(models.Model):
         verbose_name="核对人",
     )
     reviewed_at = models.DateTimeField(null=True, blank=True, verbose_name="核对时间")
+    evidence_version = models.PositiveIntegerField(default=1, editable=False)
 
     class Meta:
         constraints = [

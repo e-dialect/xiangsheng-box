@@ -228,7 +228,15 @@ class SignalGroupAdmin(admin.ModelAdmin):
             group.decision = decision
             group.reviewed_by = request.user
             group.reviewed_at = timezone.now()
-            group.save(update_fields=["decision", "reviewed_by", "reviewed_at"])
+            group.evidence_version += 1
+            group.save(
+                update_fields=[
+                    "decision",
+                    "reviewed_by",
+                    "reviewed_at",
+                    "evidence_version",
+                ]
+            )
             self.log_change(
                 request, group, f"{previous} → {group.get_decision_display()}"
             )

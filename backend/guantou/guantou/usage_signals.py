@@ -81,7 +81,8 @@ def review_revisions(groups, scope):
             group.pk,
             group.entry_id,
             group.area_id,
-            group.decision,
+            group.evidence_version,
+            str(group.decision),
             group.reviewed_by_id,
             group.reviewed_at,
         )
@@ -110,21 +111,26 @@ def review_revisions(groups, scope):
     return {pk: digest.hexdigest() for pk, digest in digests.items()}
 
 
-def lock_signal_groups(existing, target=None):
-    """Take the same lock as review, including both ends of a change of area.
+def advance_signal_groups(existing, target=None):
+    """Advance both sides of a transfer within the vote transaction.
 
     The caller already holds the voter's profile lock. Always lock in PK order
-    so concurrent transfers in opposite directions cannot deadlock.
+    so concurrent transfers in opposite directions cannot deadlock. Count edits
+    even when a vote changes back within the same clock tick.
     """
     ids = set(existing.values_list("group_id", flat=True))
     if target is not None:
         ids.add(target.pk)
-    list(
+    locked = list(
         UsageSignalGroup.objects.select_for_update()
         .filter(pk__in=ids)
         .order_by("pk")
         .values_list("pk", flat=True)
     )
+    if locked:
+        UsageSignalGroup.objects.filter(pk__in=locked).update(
+            evidence_version=F("evidence_version") + 1
+        )
 
 
 def signal_totals(scope, *, entry_ids=None):
@@ -302,7 +308,7 @@ class UsageSignalView(APIView):
                 link__recording_id=recording_id,
                 link__entry_id=entry_id,
             )
-            lock_signal_groups(existing)
+            advance_signal_groups(existing)
             existing.delete()
         else:
             if (
@@ -325,7 +331,7 @@ class UsageSignalView(APIView):
             group, _ = UsageSignalGroup.objects.get_or_create(
                 entry_id=entry_id, area=area
             )
-            lock_signal_groups(
+            advance_signal_groups(
                 UsageSignal.objects.filter(link=link, user=request.user), group
             )
             UsageSignal.objects.update_or_create(
