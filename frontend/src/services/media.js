@@ -41,26 +41,23 @@ export function mediaPreviewPath(item) {
 }
 
 export async function downloadMediaPreview(item, { requireLogin = true } = {}) {
-  const url = `${BASE_URL}${mediaPreviewPath(item)}`;
+  const path = `${BASE_URL}${mediaPreviewPath(item)}`;
   const token = requireLogin ? uni.getStorageSync('token') : '';
   if (requireLogin && !token) throw new Error('请先登录');
   const header = { ...stationHeaders(), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
 
   let preview;
   // #ifdef H5
-  const response = await fetch(url, {
-    headers: header,
-    cache: 'no-store',
-    redirect: 'error',
-    credentials: requireLogin ? 'same-origin' : 'omit',
-  });
+  // Public playback must never inherit a same-origin staff session.
+  const url = requireLogin ? path : new Request(path, { credentials: 'omit' });
+  const response = await fetch(url, { headers: header, cache: 'no-store', redirect: 'error' });
   if (!response.ok) throw new Error('文件暂时无法预览');
   const source = URL.createObjectURL(await response.blob());
   preview = { source, release: () => URL.revokeObjectURL(source) };
   // #endif
 
   // #ifndef H5
-  const result = await uni.downloadFile({ url, header });
+  const result = await uni.downloadFile({ url: path, header });
   if (result.statusCode !== 200) {
     if (result.tempFilePath) {
       uni.getFileSystemManager?.().unlink({ filePath: result.tempFilePath, fail() {} });

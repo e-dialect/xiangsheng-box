@@ -1,6 +1,7 @@
 import {
   CITY_DIALECT, CITY_SPEECH_LIMIT, synthesizeAccentSpeech, synthesizeCitySpeech,
 } from '@/services/citySpeech';
+import { publicArticleClip, validEntryId } from '@/services/articleReferences';
 import { getRecording } from '@/services/entryRecording';
 import recordingAudio from '@/services/recordingMedia';
 import { cityPlanIpa } from '@/utils/cityReading';
@@ -8,7 +9,6 @@ import { legacyIpaKey } from '@/utils/pronunciationAlignment';
 import {
   onExternalStop, playManaged, reservePlayback, stopManagedAudio,
 } from '@/utils/audio';
-import { publicArticleClip, validEntryId } from './articleReferences';
 
 const listeners = new Set();
 let current = null;
@@ -22,8 +22,7 @@ function url(value) {
   return /^(?:https?:\/\/|blob:|wxfile:\/\/|file:\/\/|\/(?!\/))\S+$/iu.test(source) ? source : '';
 }
 
-function humanSource({ recordingId, audioUrl, articleEntryId }) {
-  if (articleEntryId) return validEntryId(articleEntryId) ? { articleEntryId } : null;
+function humanSource({ recordingId, audioUrl }) {
   if (recordingId) return /^[1-9]\d*$/u.test(recordingId) ? { recordingId } : null;
   return url(audioUrl) || null;
 }
@@ -60,6 +59,19 @@ export function speechSource(payload) {
     checkedIpa: payload.checkedIpa,
     checkedCityIpa: payload.checkedCityIpa,
   };
+}
+
+function publicMedia(row) {
+  if (row.media_id) return recordingAudio(row.media_id, { requireLogin: false });
+  return { source: url(row.audio_url) };
+}
+
+function playableSource(input) {
+  if (typeof input === 'string') return url(input);
+  if (input?.articleEntryId) {
+    return validEntryId(input.articleEntryId) ? { articleEntryId: input.articleEntryId } : null;
+  }
+  return humanSource(input || {}) || (speechSource(input) && input);
 }
 
 export function phoneticSource(props) {
@@ -111,15 +123,20 @@ async function preview(plan) {
   return { source: result.url };
 }
 
-async function recording({ recordingId, articleEntryId }, session) {
-  const row = articleEntryId
-    ? await publicArticleClip(articleEntryId) : await getRecording(recordingId);
+async function recording(id, session) {
+  const row = await getRecording(id);
   if (session !== current) return null;
-  if (!publicRecordingAvailable(row, recordingId ?? row.id)) {
+  if (!publicRecordingAvailable(row, id)) {
     throw new Error('录音暂未公开');
   }
-  if (row.media_id) return recordingAudio(row.media_id, { requireLogin: false });
-  return { source: url(row.audio_url) };
+  return publicMedia(row);
+}
+
+async function articleRecording(entryId, session) {
+  const row = await publicArticleClip(entryId);
+  if (session !== current) return null;
+  if (!publicRecordingAvailable(row, row.id)) throw new Error('录音暂未公开');
+  return publicMedia(row);
 }
 
 function snapshot() {
@@ -194,7 +211,8 @@ async function start(item, options) {
     const { source } = item;
     let media;
     if (typeof source === 'string') media = { source };
-    else if (source.recordingId || source.articleEntryId) media = await recording(source, session);
+    else if (source.articleEntryId) media = await articleRecording(source.articleEntryId, session);
+    else if (source.recordingId) media = await recording(source.recordingId, session);
     else media = await preview(speechSource(source));
     if (current !== session) {
       media?.release?.();
@@ -233,8 +251,7 @@ function togglePlay(uid, input, onError, { onTimeUpdate, startAt } = {}) {
     stop();
     return null;
   }
-  const source = typeof input === 'string' ? url(input) : humanSource(input || {})
-    || (speechSource(input) && input);
+  const source = playableSource(input);
   if (!source) return null;
   start({ uid, source }, { onError, onTimeUpdate, startAt });
   return current?.uid === uid ? current.cancel : null;

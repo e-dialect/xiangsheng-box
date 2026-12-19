@@ -31,7 +31,9 @@ describe('managed media', () => {
   it('constructs previews from opaque identifiers and ignores server supplied hosts', () => {
     const unsafe = 'https://example.test/redirect';
     expect(mediaPreviewPath({ kind: 'image', id: imageId, url: unsafe })).toBe(`/files/assets/${imageId}/`);
-    expect(mediaPreviewPath({ kind: 'audio', id: imageId, recording_media_id: recordingId, url: unsafe }))
+    expect(mediaPreviewPath({
+      kind: 'audio', id: imageId, recording_media_id: recordingId, url: unsafe,
+    }))
       .toBe(`/files/recording-media/${recordingId}/`);
     expect(() => mediaPreviewPath({ kind: 'audio', id: imageId, url: unsafe })).toThrow('文件预览地址无效');
   });
@@ -40,13 +42,16 @@ describe('managed media', () => {
     const fetch = vi.fn().mockResolvedValue({ ok: true, blob: async () => ({}) });
     const downloadFile = vi.fn().mockResolvedValue({ statusCode: 200, tempFilePath: 'wxfile://sample' });
     vi.stubGlobal('fetch', fetch);
-    vi.stubGlobal('URL', { createObjectURL: () => 'blob:sample' });
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL() { return 'blob:sample'; }
+    });
     vi.stubGlobal('uni', { getStorageSync: vi.fn(() => 'fixture-token'), downloadFile });
     await downloadMediaPreview({ kind: 'audio', recording_media_id: recordingId }, { requireLogin });
     const headers = { 'X-Box-Station': 'pxm', ...(requireLogin ? { Authorization: 'Bearer fixture-token' } : {}) };
     const url = `http://localhost:8000/files/recording-media/${recordingId}/`;
-    expect(fetch).toHaveBeenCalledWith(url, {
-      headers, cache: 'no-store', redirect: 'error', credentials: requireLogin ? 'same-origin' : 'omit',
+    const target = requireLogin ? url : expect.objectContaining({ url, credentials: 'omit' });
+    expect(fetch).toHaveBeenCalledWith(target, {
+      headers, cache: 'no-store', redirect: 'error',
     });
     expect(downloadFile).toHaveBeenCalledWith({ url, header: headers });
   });
@@ -55,9 +60,13 @@ describe('managed media', () => {
     const now = Date.parse('2026-12-15T05:00:00+08:00');
     const temporary = { state: 'pending', expires_at: '2026-12-15T04:59:00+08:00' };
     expect(mediaState(temporary, now)).toBe('expired');
-    expect(mediaActions(temporary, now)).toEqual({ preview: false, quarantine: true, restore: false });
-    expect(mediaActions({ state: 'attached' })).toEqual({ preview: true, quarantine: false, restore: false });
-    expect(mediaActions({ state: 'quarantined' })).toEqual({ preview: false, quarantine: false, restore: true });
-    expect(mediaActions({ state: 'purged' })).toEqual({ preview: false, quarantine: false, restore: false });
+    expect(mediaActions(temporary, now))
+      .toEqual({ preview: false, quarantine: true, restore: false });
+    expect(mediaActions({ state: 'attached' }))
+      .toEqual({ preview: true, quarantine: false, restore: false });
+    expect(mediaActions({ state: 'quarantined' }))
+      .toEqual({ preview: false, quarantine: false, restore: true });
+    expect(mediaActions({ state: 'purged' }))
+      .toEqual({ preview: false, quarantine: false, restore: false });
   });
 });
