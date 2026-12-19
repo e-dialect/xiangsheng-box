@@ -359,6 +359,22 @@ describe('集盒内资料的发布状态', () => {
     page.unmount();
   });
 
+  it('shows coverage slots only for valid concept counts', async () => {
+    const box = { title: '示例集盒', recorded_concept_count: 4, concept_count: 6 };
+    const card = mount(CollectionBoxCard, { props: { box } });
+    expect(card.findAll('.case__slot')).toHaveLength(6);
+    expect(card.findAll('.case__slot--covered')).toHaveLength(4);
+    expect(card.text()).toContain('有录音 4/6');
+    await card.setProps({ box: { ...box, recorded_concept_count: 0 } });
+    expect(card.findAll('.case__slot--covered')).toHaveLength(0);
+    expect(card.text()).toContain('有录音 0/6');
+    await card.setProps({ box: { ...box, concept_count: undefined } });
+    expect(card.findAll('.case__slot')).toHaveLength(0);
+    await card.setProps({ box: { ...box, recorded_concept_count: 7 } });
+    expect(card.findAll('.case__slot')).toHaveLength(0);
+    card.unmount();
+  });
+
   it('only marks a box itself when it is explicitly private', async () => {
     const card = mount(CollectionBoxCard, { props: { box: { title: '示例集盒' } } });
     expect(card.text()).not.toContain('私有');

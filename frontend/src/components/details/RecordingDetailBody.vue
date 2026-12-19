@@ -23,6 +23,18 @@
         :feed="feed"
         @choose="switchRecording"
       />
+      <view
+        v-if="submissionStamp"
+        class="recording-submission-stamp"
+        role="status"
+      >
+        <text v-if="submissionStamp.dialect">
+          {{ submissionStamp.dialect }}
+        </text>
+        <text v-if="submissionStamp.date">
+          提交日期 {{ submissionStamp.date }}
+        </text>
+      </view>
       <view class="box-panel">
         <EntryRecordingCard
           ref="player"
@@ -248,7 +260,8 @@ import {
 import { returnFromUnavailable } from '@/services/authJourney';
 import { requireAuth } from '@/services/authGuard';
 import { recordingPlaceLabel } from '@/services/recordingLocation';
-import { resolveSessionUserId } from '@/services/session';
+import { readAppSession, resolveSessionUserId } from '@/services/session';
+import { recordingSubmissionStamp, takeRecordingSubmission } from '@/services/recordingSubmissionFeedback';
 import { chooseAudioFile, uploadFile } from '@/services/file';
 import { confirm, notify } from '@/services/feedback';
 import { stopAudio } from '@/utils/audio';
@@ -302,6 +315,7 @@ export default {
     anchorCommentId: null,
     anchorRootId: null,
     discussionActive: false,
+    justSubmitted: false,
     recording: null,
     // #ifdef H5
     adminViewer: null,
@@ -329,6 +343,10 @@ export default {
 
   }),
   computed: {
+    submissionStamp() {
+      if (!this.justSubmitted || !this.discussionActive) return null;
+      return recordingSubmissionStamp(this.recording, readAppSession().id);
+    },
     showPrivateLocation() {
       return Boolean(this.discussionActive && this.sessionUserId && this.recording?.recorder?.id
         && String(this.recording.recorder.id) === String(this.sessionUserId));
@@ -383,6 +401,7 @@ export default {
   methods: {
     loadDetail(options = {}) {
       this.id = options.id;
+      this.justSubmitted = takeRecordingSubmission(this.id);
       this.tabState = takeRecordingTabs(this.id);
       this.anchorCommentId = Number(options.comment) || null;
       this.anchorRootId = Number(options.root) || this.anchorCommentId;
@@ -398,6 +417,7 @@ export default {
       this.load();
     },
     hideDetail() {
+      this.justSubmitted = false;
       this.discussionActive = false;
       this.recordedPlaceLabel = '';
       this.$refs.player?.stopPlayback?.();
@@ -623,3 +643,31 @@ export default {
 };
 </script>
 <style src="@/styles/collections.scss" lang="scss"></style>
+
+<style scoped>
+.recording-submission-stamp {
+  display: flex;
+  flex-wrap: wrap;
+  align-self: flex-end;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: var(--space-1) var(--space-2);
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 3px double var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--surface-color);
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .recording-submission-stamp { animation: recording-stamp-in 180ms ease-out both; }
+  @keyframes recording-stamp-in {
+    from { opacity: 0; transform: translateY(-4px) scale(1.02); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+}
+</style>
