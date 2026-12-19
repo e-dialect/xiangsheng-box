@@ -84,6 +84,15 @@
           v-if="!recording.media_id || recording.visibility"
           :recording="recording"
         />
+        <!-- #ifdef H5 -->
+        <DetailAdminLink
+          v-if="routeActive && adminViewer && String(recording.id) === String(id)"
+          kind="recording"
+          :item="recording"
+          :route="routeParams"
+          :viewer="adminViewer"
+        />
+        <!-- #endif -->
       </view>
       <view
         v-if="showPrivateLocation"
@@ -253,11 +262,17 @@ import {
 import { carryRecordingTabs, takeRecordingTabs } from '@/services/recordingTabs';
 import { membershipSession } from '@/services/circleMembership';
 import { detailBody } from './detailLifecycle';
+// #ifdef H5
+import DetailAdminLink, { detailAdminViewer, watchDetailLogin } from './DetailAdminLink.vue';
+// #endif
 import RecordingTabs from './RecordingTabs.vue';
 
 export default {
   name: 'RecordingDetailBody',
   components: {
+    // #ifdef H5
+    DetailAdminLink,
+    // #endif
     UsageSignalPicker,
     RecordingTabs,
     RecordingSpeakerDeclaration,
@@ -274,7 +289,12 @@ export default {
     RecordingPrivateLocation,
     CollectionPicker,
   },
-  mixins: [detailBody],
+  mixins: [
+    // #ifdef H5
+    watchDetailLogin,
+    // #endif
+    detailBody,
+  ],
   provide: provideUsagePicker,
   data: () => ({
     id: null,
@@ -283,6 +303,9 @@ export default {
     anchorRootId: null,
     discussionActive: false,
     recording: null,
+    // #ifdef H5
+    adminViewer: null,
+    // #endif
     recordedPlaceLabel: '',
     placeBusy: false,
     loading: true,
@@ -475,6 +498,9 @@ export default {
       this.placeBusy = false;
       const token = uni.getStorageSync('token');
       const version = this.loadVersion + 1;
+      // #ifdef H5
+      const viewer = detailAdminViewer();
+      // #endif
       this.loadVersion = version;
       this.sessionToken = token;
       this.recording = null;
@@ -490,6 +516,9 @@ export default {
           speaker_label: recording.speaker_label || '',
           reading_type: recordingReadingType(recording.reading_type),
         };
+        // #ifdef H5
+        this.adminViewer = recording.admin_url ? viewer : null;
+        // #endif
         this.replacement = null;
         this.takedown.reason = '';
         observeSharedOpen(recordingShareMessage(recording)?.path);

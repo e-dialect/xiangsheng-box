@@ -23,6 +23,8 @@
 
 ## 同一页在不同屏幕上的行为
 
+网页版在[共享详情](../../frontend/src/components/details/DetailAdminLink.vue)和整理工作台显示服务端授权的后台入口。详情只接受当前对象对应的相对路径，拼接运行时后端地址。换账号、打开分享链接或切换对象时不能复用上一份入口。小程序不包含后台跳转。分歧裁决和多表核对统一在 [Django 管理后台](admin.md#signals)完成。
+
 - 布局按当前可用宽度决定，自动分栏和用户选择双栏使用[同一个判定函数](../../frontend/src/services/layoutState.js)。展开或收起折叠屏时重新测量。屏幕不足时保留单栏和页面返回路径。
 - [查词](../../frontend/src/pages/search.vue)只保留一组查词工具。播放按钮只管发音，卡片主体打开内容，释义可以用整行。用户可以留在结果列表旁看详情，切换读音不需要关掉整页。
 - [集盒详情](../../frontend/src/components/details/CollectionDetailBody.vue)可以占满导航以外的可用区域，自带目录的页面不再套一层结果栏。官方主题和自定义内容各自保留编号及可见性。

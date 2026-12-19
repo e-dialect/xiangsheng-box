@@ -83,6 +83,15 @@
           :aria-label="`查看「${heroConcept.label}」的各地说法`"
           @click="compareConcept"
         />
+        <!-- #ifdef H5 -->
+        <DetailAdminLink
+          v-if="routeActive && adminViewer && entry.id === id"
+          kind="entry"
+          :item="entry"
+          :route="routeParams"
+          :viewer="adminViewer"
+        />
+        <!-- #endif -->
       </view>
 
       <view
@@ -512,6 +521,9 @@ import {
 } from '@/services/contentShare';
 import { canUseNativeMiniProgramShare, isQQMiniProgram } from '@/services/platform';
 import { hasShareTarget, WECHAT_SHARE_IMAGE } from '@/services/pageShare';
+// #ifdef H5
+import DetailAdminLink, { detailAdminViewer, watchDetailLogin } from './DetailAdminLink.vue';
+// #endif
 import { detailBody } from './detailLifecycle';
 
 function normalizedMeaning(value) {
@@ -523,6 +535,9 @@ function normalizedMeaning(value) {
 export default {
   name: 'EntryDetailBody',
   components: {
+    // #ifdef H5
+    DetailAdminLink,
+    // #endif
     UsageSignalPicker,
     UsageSignalNote,
     EntryPhoneticGroup,
@@ -544,7 +559,12 @@ export default {
     EntryRecordingCard,
     PageShell,
   },
-  mixins: [detailBody],
+  mixins: [
+    // #ifdef H5
+    watchDetailLogin,
+    // #endif
+    detailBody,
+  ],
   provide: provideUsagePicker,
   setup() {
     const detailDialect = ref('');
@@ -563,6 +583,9 @@ export default {
       anchorSenseId: null,
       senseAnchor: '',
       entry: null,
+      // #ifdef H5
+      adminViewer: null,
+      // #endif
       readerEntryId: null,
       readerSenses: {},
       readerHeading: null,
@@ -1009,10 +1032,17 @@ export default {
       this.recordingsError = '';
       this.hasMoreRecordings = false;
       const recordings = this.loadRecordings(1);
+      // #ifdef H5
+      this.adminViewer = null;
+      const viewer = detailAdminViewer();
+      // #endif
       try {
         const entry = await getEntry(this.id, { include_writing_index: 1 });
         if (version !== this.loadVersion) return;
         this.entry = entry;
+        // #ifdef H5
+        if (entry.admin_url) this.adminViewer = viewer;
+        // #endif
         if (entry.senses?.length || entry.evidence_count) this.loadReader(entry.id);
         observeSharedOpen(entryShareMessage(entry)?.path);
         await this.resumeBookmark();

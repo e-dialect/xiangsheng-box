@@ -18,6 +18,7 @@ from config.product_origins import product_profile_origins
 from siteconfig.capabilities import resolved_remote_capabilities
 from siteconfig.models import SiteSettings
 from .models import (
+    Entry,
     EntryWriting,
     PronunciationVariant,
     Recording,
@@ -56,7 +57,9 @@ def queue_access(request):
 
 def admin_links(request, available_apps=None, *, count_disputes=False):
     """Relative links only, for the current signed-in user, never a public profile."""
-    if not admin.site.has_permission(request):
+    if getattr(
+        request, "station_platform", "h5"
+    ) != "h5" or not admin.site.has_permission(request):
         return []
     kinds, _ = queue_access(request)
     if not kinds:
@@ -88,6 +91,48 @@ def admin_links(request, available_apps=None, *, count_disputes=False):
             }
         )
     return links
+
+
+def add_review_link(request, obj, response):
+    """Offer only server-authorized, object-specific H5 destinations."""
+    if not request.user.is_authenticated:
+        return response
+    response["Cache-Control"] = "private, no-store"
+    if getattr(
+        request, "station_platform", "h5"
+    ) != "h5" or not admin.site.has_permission(request):
+        return response
+    station = getattr(request, "station_scope_ids", None)
+    if station is not None and obj.usage_dialect_id not in station:
+        return response
+    reviews = admin.site.get_model_admin(UsageSignalGroup)
+    key = "entry_id" if isinstance(obj, Entry) else "recording_id"
+    target = {key: obj.pk}
+    if (
+        reviews.has_view_permission(request)
+        and reviews.target_rows(request, target)
+        .filter(decision=UsageSignalGroup.Decision.OPEN)
+        .exists()
+    ):
+        queue = reverse("admin:guantou_usagesignalgroup_changelist")
+        response.data["admin_url"] = f"{queue}?{urlencode(target)}"
+        return response
+    kinds, regions = queue_access(request)
+    if not kinds or (
+        regions is not None
+        and obj.usage_dialect_id not in regions
+        and not (isinstance(obj, Entry) and "entry" in kinds)
+    ):
+        return response
+    model_admin = admin.site.get_model_admin(type(obj))
+    if (
+        model_admin.has_view_permission(request, obj)
+        and model_admin.get_queryset(request).filter(pk=obj.pk).exists()
+    ):
+        response.data["admin_url"] = reverse(
+            f"admin:guantou_{obj._meta.model_name}_change", args=[obj.pk]
+        )
+    return response
 
 
 def frontend_workbench(request):

@@ -101,6 +101,14 @@
         <view class="task-summary">
           {{ task.summary }}
         </view>
+        <!-- #ifdef MP-WEIXIN || MP-QQ -->
+        <view
+          v-if="task.kind === 'recording_link'"
+          class="task-summary"
+        >
+          涉及多表拆分或分歧仲裁，请在电脑端管理后台处理。
+        </view>
+        <!-- #endif -->
         <BaseButton
           v-if="task.target_type === 'entry' || task.target_type === 'recording'"
           size="small"

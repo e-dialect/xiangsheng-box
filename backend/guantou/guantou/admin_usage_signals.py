@@ -1,11 +1,13 @@
 """Scoped, aggregate-only moderation for listening feedback."""
 
 import sqlite3
+from urllib.parse import urlencode
 
 from django.contrib import admin, messages
 from django.core.paginator import Paginator
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
+from django.urls import reverse
 from siteconfig.models import SiteSettings
 from siteconfig.capabilities import resolved_remote_capabilities
 from django.core.exceptions import PermissionDenied
@@ -43,6 +45,25 @@ def review_scope(request):
         return station
     allowed = regional_curator_scope_ids(user) | role_ids(user, "manager")
     return allowed if station is None else allowed.intersection(station)
+
+
+def review_target(request):
+    """Only a positive entry or recording ID may narrow the review queue."""
+    fields = [key for key in ("entry_id", "recording_id") if key in request.GET]
+    if not fields:
+        return {}
+    key = fields[0]
+    value = request.GET[key]
+    if (
+        len(fields) != 1
+        or len(request.GET.getlist(key)) != 1
+        or not value.isascii()
+        or not value.isdecimal()
+        or len(value) > 19
+        or not 0 < int(value) < 2**63
+    ):
+        raise PermissionDenied
+    return {key: int(value)}
 
 
 @admin.register(UsageSignalGroup)
@@ -95,6 +116,24 @@ class SignalGroupAdmin(admin.ModelAdmin):
                 signals = signals.filter(dialect_id__in=scope)
             obj.local_signals = signals.filter(group=obj)
         return obj
+
+    def target_rows(self, request, target):
+        rows = self.get_queryset(request)
+        if "entry_id" in target:
+            return rows.filter(entry_id=target["entry_id"])
+        if "recording_id" in target:
+            # Only a clip the reviewer can actually see in this queue may
+            # identify a group. Keep the aggregate over the whole group.
+            signals = active_signals(getattr(request, "station_scope_ids", None))
+            scope = review_scope(request)
+            if scope is not None:
+                signals = signals.filter(dialect_id__in=scope)
+            return rows.filter(
+                pk__in=signals.filter(link__recording_id=target["recording_id"]).values(
+                    "group_id"
+                )
+            )
+        return rows
 
     @admin.display(description="对应词条")
     def word(self, obj):
@@ -160,13 +199,16 @@ class SignalGroupAdmin(admin.ModelAdmin):
                 feedback = ("反馈正被更新，请重新核对。", messages.WARNING)
             if feedback:
                 self.message_user(request, *feedback)
-            return redirect("admin:guantou_usagesignalgroup_changelist")
+            url = reverse("admin:guantou_usagesignalgroup_changelist")
+            target = review_target(request)
+            return redirect(url + ("?" + urlencode(target) if target else ""))
         return self.review_page(request)
 
     @transaction.atomic
     def review_page(self, request):
         closed = request.GET.get("closed") == "1"
-        rows = self.get_queryset(request)
+        target = review_target(request)
+        rows = self.target_rows(request, target)
         rows = (
             rows.exclude(decision=Decision.OPEN)
             if closed
@@ -193,6 +235,7 @@ class SignalGroupAdmin(admin.ModelAdmin):
                 "title": "乡音反馈分歧",
                 "page": page,
                 "closed": closed,
+                "target": urlencode(target),
                 "decisions": [item for item in Decision if item != Decision.OPEN],
             },
         )
@@ -211,7 +254,7 @@ class SignalGroupAdmin(admin.ModelAdmin):
             raise PermissionDenied
         # Lock the group rather than an aggregate query. Re-check eligibility
         # inside the transaction. One click only ever affects one dispute.
-        groups = self.get_queryset(request)
+        groups = self.target_rows(request, review_target(request))
         locked = (
             UsageSignalGroup.objects.select_for_update()
             .filter(pk=int(raw), pk__in=groups.order_by().values("pk"))

@@ -856,9 +856,12 @@ class EntryViewSet(viewsets.ModelViewSet):
                 item["in_writing_index"] = item["id"] in indexed
 
     def retrieve(self, request, *args, **kwargs):
-        response = super().retrieve(request, *args, **kwargs)
+        from .admin_workbench import add_review_link
+
+        entry = self.get_object()
+        response = Response(self.get_serializer(entry).data)
         self.annotate_writing_index(request, [response.data])
-        return response
+        return add_review_link(request, entry, response)
 
     def list(self, request, *args, **kwargs):
         if self.search.term:
@@ -1234,6 +1237,7 @@ class RecordingViewSet(viewsets.ModelViewSet):
         raise MethodNotAllowed("DELETE")
 
     def retrieve(self, request, *args, **kwargs):
+        from .admin_workbench import add_review_link
         from .restoration import recording_data
 
         recording = self.get_object()
@@ -1252,7 +1256,7 @@ class RecordingViewSet(viewsets.ModelViewSet):
                 data["review_reason"] = recording.review_reason
                 data["speaker_consent_source"] = recording.speaker_consent_source
                 data["speaker_label"] = recording.speaker_label
-        return Response(data)
+        return add_review_link(request, recording, Response(data))
 
     @action(
         detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated]
@@ -1780,7 +1784,8 @@ class CurationView(APIView):
                     "disputed_recordings": disputed_recordings.count(),
                     "disputed_recording_links": disputed_recording_links.count(),
                 },
-            }
+            },
+            headers={"Cache-Control": "private, no-store"},
         )
 
 
