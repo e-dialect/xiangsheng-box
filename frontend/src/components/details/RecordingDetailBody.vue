@@ -401,13 +401,13 @@ export default {
   methods: {
     loadDetail(options = {}) {
       this.id = options.id;
-      this.justSubmitted = takeRecordingSubmission(this.id);
       this.tabState = takeRecordingTabs(this.id);
       this.anchorCommentId = Number(options.comment) || null;
       this.anchorRootId = Number(options.root) || this.anchorCommentId;
     },
     showDetail() {
       this.discussionActive = true;
+      this.justSubmitted = takeRecordingSubmission(this.id);
       this.sessionUserId = resolveSessionUserId();
       if (this.tabState?.session !== membershipSession()) {
         this.tabState = takeRecordingTabs(this.id);
@@ -642,8 +642,6 @@ export default {
   },
 };
 </script>
-<style src="@/styles/collections.scss" lang="scss"></style>
-
 <style scoped>
 .recording-submission-stamp {
   display: flex;
@@ -671,3 +669,4 @@ export default {
   }
 }
 </style>
+<style src="@/styles/collections.scss" lang="scss"></style>
