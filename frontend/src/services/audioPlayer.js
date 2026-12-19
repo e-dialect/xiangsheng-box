@@ -8,6 +8,7 @@ import { legacyIpaKey } from '@/utils/pronunciationAlignment';
 import {
   onExternalStop, playManaged, reservePlayback, stopManagedAudio,
 } from '@/utils/audio';
+import { publicArticleClip, validEntryId } from './articleReferences';
 
 const listeners = new Set();
 let current = null;
@@ -21,7 +22,8 @@ function url(value) {
   return /^(?:https?:\/\/|blob:|wxfile:\/\/|file:\/\/|\/(?!\/))\S+$/iu.test(source) ? source : '';
 }
 
-function humanSource({ recordingId, audioUrl }) {
+function humanSource({ recordingId, audioUrl, articleEntryId }) {
+  if (articleEntryId) return validEntryId(articleEntryId) ? { articleEntryId } : null;
   if (recordingId) return /^[1-9]\d*$/u.test(recordingId) ? { recordingId } : null;
   return url(audioUrl) || null;
 }
@@ -109,10 +111,11 @@ async function preview(plan) {
   return { source: result.url };
 }
 
-async function recording(id, session) {
-  const row = await getRecording(id);
+async function recording({ recordingId, articleEntryId }, session) {
+  const row = articleEntryId
+    ? await publicArticleClip(articleEntryId) : await getRecording(recordingId);
   if (session !== current) return null;
-  if (!publicRecordingAvailable(row, id)) {
+  if (!publicRecordingAvailable(row, recordingId ?? row.id)) {
     throw new Error('录音暂未公开');
   }
   if (row.media_id) return recordingAudio(row.media_id, { requireLogin: false });
@@ -191,7 +194,7 @@ async function start(item, options) {
     const { source } = item;
     let media;
     if (typeof source === 'string') media = { source };
-    else if (source.recordingId) media = await recording(source.recordingId, session);
+    else if (source.recordingId || source.articleEntryId) media = await recording(source, session);
     else media = await preview(speechSource(source));
     if (current !== session) {
       media?.release?.();

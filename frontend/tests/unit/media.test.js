@@ -45,7 +45,9 @@ describe('managed media', () => {
     await downloadMediaPreview({ kind: 'audio', recording_media_id: recordingId }, { requireLogin });
     const headers = { 'X-Box-Station': 'pxm', ...(requireLogin ? { Authorization: 'Bearer fixture-token' } : {}) };
     const url = `http://localhost:8000/files/recording-media/${recordingId}/`;
-    expect(fetch).toHaveBeenCalledWith(url, { headers, cache: 'no-store', redirect: 'error' });
+    expect(fetch).toHaveBeenCalledWith(url, {
+      headers, cache: 'no-store', redirect: 'error', credentials: requireLogin ? 'same-origin' : 'omit',
+    });
     expect(downloadFile).toHaveBeenCalledWith({ url, header: headers });
   });
 

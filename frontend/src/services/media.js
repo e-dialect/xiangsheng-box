@@ -48,7 +48,12 @@ export async function downloadMediaPreview(item, { requireLogin = true } = {}) {
 
   let preview;
   // #ifdef H5
-  const response = await fetch(url, { headers: header, cache: 'no-store', redirect: 'error' });
+  const response = await fetch(url, {
+    headers: header,
+    cache: 'no-store',
+    redirect: 'error',
+    credentials: requireLogin ? 'same-origin' : 'omit',
+  });
   if (!response.ok) throw new Error('文件暂时无法预览');
   const source = URL.createObjectURL(await response.blob());
   preview = { source, release: () => URL.revokeObjectURL(source) };

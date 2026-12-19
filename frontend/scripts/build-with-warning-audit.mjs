@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -63,6 +64,17 @@ function targetCommand(target) {
   throw new Error(`Unknown build target: ${target || '(missing)'}`);
 }
 
+export function auditWechatMarkup(root) {
+  const files = readdirSync(root, { recursive: true }).filter((file) => file.endsWith('.wxml'));
+  if (!files.length) throw new Error('No compiled WXML to audit');
+  const violations = files.filter((file) => {
+    const markup = readFileSync(path.join(root, file), 'utf8').replace(/<!--[\s\S]*?-->/gu, '');
+    return /<(?:video|web-view)(?=[\s/>])/iu.test(markup);
+  });
+  if (violations.length) throw new Error(`Unexpected embedded video in ${violations.join(', ')}`);
+  return files.length;
+}
+
 export function runCheckedBuild(target) {
   const { command, args } = targetCommand(target);
   const result = spawnSync(command, args, {
@@ -87,6 +99,10 @@ export function runCheckedBuild(target) {
     return 1;
   }
 
+  if (target === 'mp-weixin') {
+    const root = process.env.UNI_OUTPUT_DIR || path.join(frontendRoot, 'dist/build/mp-weixin');
+    process.stdout.write(`[wechat-markup] checked ${auditWechatMarkup(root)} WXML files\n`);
+  }
   const allowedSummary = audit.allowed.length
     ? audit.allowed.map((item) => `${item.issue}:${item.kind}${item.module ? `:${item.module}` : ''}`).join(', ')
     : 'none';
