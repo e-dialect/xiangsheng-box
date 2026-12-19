@@ -204,6 +204,21 @@ body {
   color: var(--workbench-text);
 }
 
+/* The theme forces a blue link color, including current and visited links. */
+#content .station-nav a,
+#content .station-workbench a {
+  color: var(--workbench-accent) !important;
+}
+
+#content .station-nav a {
+  text-decoration: none;
+}
+
+#content .station-nav a[aria-current],
+#content .station-nav a:hover {
+  color: var(--workbench-surface) !important;
+}
+
 .station-nav--jump,
 .station-workbench__intro .station-nav {
   margin: 18px 0 0;
@@ -279,6 +294,49 @@ body {
 .station-queue .signal-decisions button {
   justify-content: center;
   min-height: 44px;
+}
+
+.station-task-links a {
+  gap: 12px;
+  justify-content: space-between;
+  flex: 1 0 auto;
+}
+
+.station-task-links span {
+  min-width: 2ch;
+  padding: 1px 6px;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid currentColor;
+  border-radius: 1em;
+  text-align: center;
+}
+
+.station-task-links .has-tasks {
+  color: var(--workbench-surface);
+  background: var(--workbench-accent);
+}
+
+.review-diff {
+  max-width: 42rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+
+.review-diff del,
+.review-diff ins {
+  border-radius: 3px;
+  padding-inline: 2px;
+}
+
+.review-diff del {
+  background: #ffe3de;
+  color: #872d1e;
+}
+
+.review-diff ins {
+  background: #d6f2df;
+  color: #145535;
 }
 
 .station-queue label,
