@@ -5,6 +5,26 @@ import {
   collectionShareMessage, entryShareMessage, openQQSharedContent,
   qqContentShareMessage, recordingShareMessage,
 } from '@/services/contentShare';
+import { fallbackProductProfile, productProfile } from '@/services/productProfile';
+
+describe.each([
+  ['box.test.edialect.top', '乡声集盒内测版'],
+  ['pxm.test.edialect.top', '兴化语记 2.0 内测版'],
+])('recording shares on %s', (host, name) => {
+  const original = { key: productProfile.key, name: productProfile.name };
+  afterEach(() => Object.assign(productProfile, original));
+
+  it('keeps visible legacy recordings shareable but blocks withdrawn cards', () => {
+    const profile = fallbackProductProfile(host);
+    Object.assign(productProfile, { key: profile.key, name: profile.name });
+    const legacy = { id: 34, visibility: true, original_gloss: '走路' };
+    expect(recordingShareMessage(legacy)).toMatchObject({
+      title: `乡音｜走路 · 地区待补充 · ${name}`,
+      path: '/pages/recordings/details?id=34',
+    });
+    expect(recordingShareMessage({ ...legacy, status: 'withdrawn' })).toBeNull();
+  });
+});
 
 const dialect = {
   path_names: ['闽语', '莆仙方言', '仙游'],
