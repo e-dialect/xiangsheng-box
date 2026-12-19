@@ -14,7 +14,7 @@
           发现旧版草稿
         </text>
         <text>
-          有 {{ legacyWarnings.length }} 条旧版装罐草稿无法确认能否映射到录音字段，未自动导入；清理前不会删除当前 V2 草稿。
+          有 {{ legacyWarnings.length }} 条旧版录音草稿格式不同，暂未导入。清理旧版草稿不会影响当前的录音草稿。
         </text>
         <BaseButton
           variant="ghost"
@@ -171,7 +171,7 @@ export default {
       if (this.cleaningLegacy) return;
       if (!(await confirm({
         title: '清理旧版草稿',
-        content: '无法确认字段对应关系的旧版草稿将被删除，当前录音草稿不会受影响。',
+        content: '将删除这些未导入的旧版录音草稿。当前的录音草稿会保留。',
         danger: true,
       }))) return;
       this.cleaningLegacy = true;

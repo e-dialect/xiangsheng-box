@@ -642,6 +642,32 @@ class ThemeApiTests(TestCase):
         with self.assertRaises(ValidationError):
             item.full_clean()
 
+    def test_installed_recording_card_keeps_identity_and_accepts_both_labels(self):
+        DecorationItem.objects.filter(pk="cards-plain").update(
+            name="系统默认罐头卡", desc="罐头卡片说明", style_tags=["罐头卡片", "简约"]
+        )
+        for field in ("style_tag", "keyword"):
+            for label in ("罐头卡片", "录音卡片"):
+                with self.subTest(field=field, label=label):
+                    response = self.client.get(
+                        "/decorations/", {field: label, "page_size": 100}
+                    )
+                    cards = {
+                        row["decoration_id"]: row for row in response.json()["results"]
+                    }
+                    self.assertEqual(cards["cards-plain"]["name"], "系统默认录音卡")
+        detail = self.client.get("/decorations/cards-plain/").json()
+        self.assertEqual(detail["desc"], "录音卡片说明")
+        self.assertEqual(detail["component_type"], "card")
+        self.assertEqual(detail["style_tags"], ["录音卡片", "简约"])
+        item = DecorationItem.objects.get(pk="cards-plain")
+        self.assertEqual(item.name, "系统默认罐头卡")
+        self.assertEqual(item.style_tags, ["罐头卡片", "简约"])
+        from .services import clean_catalog_item
+
+        clean_catalog_item(item)
+        self.assertEqual(item.style_tags, ["录音卡片", "简约"])
+
     def test_catalog_search_filters_and_free_sort(self):
         by_desc = self.client.get("/themes/", {"keyword": "巴蜀"})
         self.assertEqual(by_desc.status_code, 200)

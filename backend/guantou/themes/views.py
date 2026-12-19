@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 
 from utils.exceptions.types.bad_request import BadRequestException
 
+from .catalog_labels import catalog_aliases
 from .models import (
     CatalogVersion,
     DecorationItem,
@@ -84,11 +85,12 @@ def _json_needles(value):
     return [item for item in needles if item]
 
 
-def _match_json_text(queryset, alias, field, value):
+def _match_json_text(queryset, alias, field, *values):
     queryset = queryset.annotate(**{alias: _json_text(field)})
     query = Q()
-    for needle in _json_needles(value):
-        query |= Q(**{f"{alias}__icontains": needle})
+    for value in values:
+        for needle in _json_needles(value):
+            query |= Q(**{f"{alias}__icontains": needle})
     return queryset.filter(query) if query else queryset
 
 
@@ -105,21 +107,23 @@ def apply_catalog_filters(queryset, params, *, decoration=False):
         queryset = _match_json_text(queryset, "_dialect_text", "dialect_tags", dialect)
     style = params.get("style_tag")
     if style:
-        queryset = _match_json_text(queryset, "_style_text", "style_tags", style)
+        queryset = _match_json_text(
+            queryset, "_style_text", "style_tags", *catalog_aliases(style)
+        )
     keyword = clean_search_keyword(params.get("keyword"))
     if keyword:
         queryset = queryset.annotate(
             _style_kw=_json_text("style_tags"),
             _dialect_kw=_json_text("dialect_tags"),
         )
-        tag_query = Q()
-        for needle in _json_needles(keyword):
-            tag_query |= Q(_style_kw__icontains=needle) | Q(
-                _dialect_kw__icontains=needle
-            )
-        queryset = queryset.filter(
-            Q(name__icontains=keyword) | Q(desc__icontains=keyword) | tag_query
-        )
+        match = Q()
+        for text in catalog_aliases(keyword):
+            match |= Q(name__icontains=text) | Q(desc__icontains=text)
+            for needle in _json_needles(text):
+                match |= Q(_style_kw__icontains=needle) | Q(
+                    _dialect_kw__icontains=needle
+                )
+        queryset = queryset.filter(match)
     if decoration and params.get("component_type"):
         queryset = queryset.filter(component_type=params["component_type"])
     sort = params.get("sort")

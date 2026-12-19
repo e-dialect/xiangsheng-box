@@ -1,5 +1,5 @@
 export const THEME_EMPTY_SCENE_LABELS = {
-  catalog: '货架空',
+  catalog: '暂无可选装扮',
   filter: '筛选无命中',
   search: '搜索无命中',
   favorites: '收藏空',
