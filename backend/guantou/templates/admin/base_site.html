@@ -6,6 +6,16 @@
 {% block extrastyle %}
   {{ block.super }}
   <link rel="stylesheet" href="{% static 'admin/hinghwa/admin.css' %}">
+  {% if has_permission %}
+    <link rel="stylesheet" href="{% static 'admin/hinghwa/review-audio.css' %}">
+  {% endif %}
+{% endblock %}
+
+{% block extrahead %}
+  {{ block.super }}
+  {% if has_permission %}
+    <script defer src="{% static 'admin/hinghwa/review-audio.js' %}"></script>
+  {% endif %}
 {% endblock %}
 
 {% block branding %}

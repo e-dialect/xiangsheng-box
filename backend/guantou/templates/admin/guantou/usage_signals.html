@@ -11,7 +11,7 @@
   </header>
   <section class="station-workbench__section station-queue" aria-label="乡音反馈">
     {% for row in page %}
-      <article class="station-module">
+      <article class="station-module" data-review-audio-row>
         <p class="station-workbench__eyebrow">{{ row.area.name }} · {{ row.get_decision_display }}</p>
         <h3>{{ row.entry }}</h3>
         <p>同音 {{ row.agree }} 人 · 异读或异词 {{ row.dissent }} 人</p>
