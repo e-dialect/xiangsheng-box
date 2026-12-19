@@ -11,6 +11,7 @@ const RecordingCreate = (await import('@/pages/recordings/create.vue')).default;
 function pageContext(audio = {}, fields = {}) {
   return {
     ...RecordingCreate.methods,
+    dialects: [{ id: 2 }],
     audio,
     form: fields,
     fieldErrors: {},

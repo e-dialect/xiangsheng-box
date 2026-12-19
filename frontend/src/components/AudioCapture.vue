@@ -180,11 +180,12 @@ export default {
         return `${formatSeconds(this.recordingElapsed)} / ${formatSeconds(MAX_RECORD_MS)}`;
       }
       if (this.playing) {
+        if (!this.resolvedDurationMs) return formatSeconds(this.playbackPosition);
         return `${formatSeconds(this.playbackPosition)} / ${formatSeconds(this.resolvedDurationMs)}`;
       }
       if (this.invalid) return '请重新录制，或选择一段录音';
       if (this.audio.path) {
-        return `${formatSeconds(this.resolvedDurationMs)} · 点击播放检查一下`;
+        return this.resolvedDurationMs ? formatSeconds(this.resolvedDurationMs) : '可试听原音';
       }
       return '点击开始，说一次你熟悉的家乡话，最长 15 秒';
     },

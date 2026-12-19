@@ -136,6 +136,7 @@ describe('low-threshold recording flow', () => {
       draftReady: true,
     });
     page.audio = { path: '/tmp/voice.mp3', durationMs: 2300 };
+    page.dialects = [{ id: 11 }];
     page.form.usage_dialect_id = 11;
     page.form.original_gloss = '表示害怕的意思';
     page.form.speaker_consent_source = 'self';
@@ -174,6 +175,7 @@ describe('low-threshold recording flow', () => {
       draftReady: true,
     });
     page.audio = { path: '/tmp/voice.mp3', durationMs: 1200 };
+    page.dialects = [{ id: 11 }];
     page.form.usage_dialect_id = 11;
     page.form.original_gloss = '意思还不太确定';
     page.form.speaker_consent_source = 'self';
@@ -186,6 +188,7 @@ describe('low-threshold recording flow', () => {
   it('exposes the three required steps without treating professional fields as progress', () => {
     const page = context(RecordingCreate);
     page.audio = { path: '/tmp/voice.mp3', durationMs: 1200, invalid: false };
+    page.dialects = [{ id: 11 }];
     page.form.usage_dialect_id = 11;
     page.form.original_writing = '行';
     page.form.original_pronunciation = 'hiŋ';

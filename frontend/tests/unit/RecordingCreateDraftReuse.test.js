@@ -93,6 +93,7 @@ describe('recording page draft reuse by entry', () => {
     expect(createRecording).not.toHaveBeenCalled();
   });
   it('restores the newest draft for the selected entry instead of opening a duplicate', async () => {
+    listAllDialects.mockResolvedValueOnce([{ id: 3 }]);
     listRecordingDrafts.mockReturnValue([
       { id: 'older', entryId: 17, updatedAt: 10 },
       { id: 'newest', entryId: '17', updatedAt: 20 },
@@ -105,11 +106,13 @@ describe('recording page draft reuse by entry', () => {
       audio: { path: 'blob:saved', invalid: false },
     });
     const page = pageContext();
+    page.primaryDialect = { id: 3 };
 
     await RecordingCreate.onLoad.call(page, { entry_id: '17' });
 
     expect(restoreRecordingDraft).toHaveBeenCalledWith('newest', 'user:1');
     expect(page.draftId).toBe('newest');
+    expect(page.form.usage_dialect_id).toBe('');
     expect(page.form.original_gloss).toBe('已写的大意');
     expect(page.audio.path).toBe('blob:saved');
     expect(page.selectedEntry).toEqual({ id: 17, title: '已有词条' });
@@ -119,9 +122,9 @@ describe('recording page draft reuse by entry', () => {
   it.each([
     [{ dialect_id: '8' }, 8],
     [{ dialect_id: '8', entry_id: '17' }, 8],
-    [{ dialect_id: '999' }, 3],
-    [{ dialect_id: '-8' }, 3],
-  ])('selects the circle region or a safe default for %j', async (options, expected) => {
+    [{ dialect_id: '999' }, ''],
+    [{ dialect_id: '-8' }, ''],
+  ])('never substitutes another region for the requested recording in %j', async (options, expected) => {
     const page = pageContext();
     page.primaryDialect = { id: 3 };
     listAllDialects.mockResolvedValueOnce([{ id: 3 }, { id: 8 }]);
@@ -172,6 +175,7 @@ describe('recording entry association survives unavailable metadata', () => {
   });
 
   it('keeps the restored association when editing and saving, then submitting', async () => {
+    listAllDialects.mockResolvedValueOnce([{ id: 11 }]);
     const page = pageContext();
     await RecordingCreate.onLoad.call(page, { draft_id: 'existing' });
     expect(page.selectedEntry).toBeNull();
