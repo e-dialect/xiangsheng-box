@@ -21,6 +21,7 @@ from .models import (
     EntryWriting,
     PronunciationVariant,
     Recording,
+    UsageSignalGroup,
 )
 from .v2_governance import perform_curation_action
 from .v2_serializers import CurationActionRequestSerializer
@@ -53,7 +54,7 @@ def queue_access(request):
     return kinds, regions
 
 
-def admin_links(request, available_apps=None):
+def admin_links(request, available_apps=None, *, count_disputes=False):
     """Relative links only, for the current signed-in user, never a public profile."""
     if not admin.site.has_permission(request):
         return []
@@ -68,6 +69,24 @@ def admin_links(request, available_apps=None):
         links.append({"label": "后台整理工作台", "path": reverse(QUEUE)})
     if admin.site.get_model_admin(PronunciationVariant).has_view_permission(request):
         links.append({"label": "本调校订", "path": reverse(TONE)})
+    reviews = admin.site.get_model_admin(UsageSignalGroup)
+    if reviews.has_view_permission(request):
+        label = "乡音反馈分歧"
+        # Only the workbench summary needs a live count, not every admin page.
+        if count_disputes:
+            pending = (
+                reviews.get_queryset(request)
+                .filter(decision=UsageSignalGroup.Decision.OPEN)
+                .count()
+            )
+            if pending:
+                label += f" · 待核对 {pending}"
+        links.append(
+            {
+                "label": label,
+                "path": reverse("admin:guantou_usagesignalgroup_changelist"),
+            }
+        )
     return links
 
 

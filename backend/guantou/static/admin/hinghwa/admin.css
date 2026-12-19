@@ -270,6 +270,17 @@ body {
   width: 100%;
 }
 
+.station-queue .signal-decisions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
+  gap: 8px;
+}
+
+.station-queue .signal-decisions button {
+  justify-content: center;
+  min-height: 44px;
+}
+
 .station-queue label,
 .station-queue select,
 .station-queue textarea {

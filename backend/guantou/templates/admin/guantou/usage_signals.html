@@ -17,7 +17,7 @@
         <p>同音 {{ row.agree }} 人 · 异读或异词 {{ row.dissent }} 人</p>
         {{ row.accents }}
         {{ row.clips }}
-        <form method="post">
+        <form method="post" class="signal-decisions">
           {% csrf_token %}
           <input type="hidden" name="group_id" value="{{ row.pk }}">
           <input type="hidden" name="revision" value="{{ row.form_revision }}">
