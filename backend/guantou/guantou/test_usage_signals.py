@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from siteconfig.models import RegionalGrant, StationRule
+from siteconfig.models import RegionalGrant, SiteSettings, StationRule
 from user.models import UserInfo
 from .usage_signals import signal_totals
 from .models import (
@@ -266,6 +266,74 @@ class SignalTests(TestCase):
         self.assertEqual(group.revision, self.review_form(group)["revision"])
         self.assertEqual(group.revision, signal_totals(None).get().revision)
 
+    def test_h5_deep_links_match_the_reviewers_visible_object_and_scope(self):
+        group = self.dispute()
+        paths = {
+            f"/recordings/{self.link.recording_id}/": f"recording_id={self.link.recording_id}",
+            f"/entries/{self.entry.pk}/": f"entry_id={self.entry.pk}",
+        }
+        outside = User.objects.create_user(username="remote", is_staff=True)
+        CuratorGrant.objects.create(
+            user=outside, role="regional_curator", dialect=self.outside
+        )
+        for path, query in paths.items():
+            for who in (None, self.voters[0], outside):
+                self.client.force_authenticate(who)
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("admin_url", response.json())
+            link = f"{self.queue}?{query}"
+            local = self.reviewer.get(path)
+            self.assertIn("no-store", local.headers["Cache-Control"])
+            self.assertEqual(local.json()["admin_url"], link)
+            self.assertContains(self.reviewer.get(link), self.entry.summary)
+            mobile = self.reviewer.get(path, HTTP_X_BOX_PLATFORM="mp-weixin")
+            self.assertNotIn("admin_url", mobile.json())
+        self.assertNotContains(self.reviewer.get("/recordings/"), "admin_url")
+        self.assertNotContains(self.reviewer.get("/entries/"), "admin_url")
+        form = self.review_form(group)
+        other = self.add_clip()
+        wrong = f"{self.queue}?recording_id={other.recording_id}"
+        self.assertNotContains(self.reviewer.get(wrong), self.entry.summary)
+        self.assertEqual(self.reviewer.post(wrong, form).status_code, 403)
+        for query in (
+            "entry_id=x",
+            "entry_id=1&entry_id=2",
+            "entry_id=1&recording_id=1",
+        ):
+            self.assertEqual(
+                self.reviewer.get(f"{self.queue}?{query}").status_code, 403
+            )
+        group.refresh_from_db()
+        self.assertIsNone(group.reviewed_at)
+        self.assertEqual(self.reviewer.post(link, form).url, link)
+        self.assertContains(self.reviewer.get(link + "&closed=1"), self.entry.summary)
+        # Pending feedback on an ancestor's entry never grants change-form access.
+        for path in paths:
+            self.assertNotIn("admin_url", self.reviewer.get(path).json())
+
+    def test_direct_admin_links_require_model_access_and_feature_enabled(self):
+        admin = User.objects.create_superuser("supervisor")
+        self.client.force_login(admin)
+        for kind, pk in (
+            ("recording", self.link.recording_id),
+            ("entry", self.entry.pk),
+        ):
+            path = f"/{'entries' if kind == 'entry' else 'recordings'}/{pk}/"
+            target = reverse(f"admin:guantou_{kind}_change", args=[pk])
+            self.assertEqual(self.client.get(path).json()["admin_url"], target)
+            self.assertEqual(self.client.get(target).status_code, 200)
+        SiteSettings.objects.update_or_create(
+            pk=1, defaults={"remote_capabilities": {"curation_workbench": False}}
+        )
+        self.assertNotIn("admin_url", self.client.get(path).json())
+        self.assertEqual(
+            self.client.get(
+                reverse("admin:guantou_usagesignalgroup_changelist")
+            ).status_code,
+            403,
+        )
+
     def test_workbench_dispute_link_uses_admin_permissions_and_local_pending_count(
         self,
     ):
@@ -274,11 +342,16 @@ class SignalTests(TestCase):
         def links(client):
             response = client.get("/curation/")
             self.assertEqual(response.status_code, 200)
+            self.assertIn("no-store", response.headers["Cache-Control"])
             return {
                 item["path"]: item["label"] for item in response.json()["admin_links"]
             }
 
         self.assertEqual(links(self.reviewer)[self.queue], "乡音反馈分歧 · 待核对 1")
+        self.assertContains(
+            self.reviewer.get("/admin/"),
+            '乡音反馈分歧 <span class="has-tasks">1</span>',
+        )
         outside = User.objects.create_user(username="outside-reviewer", is_staff=True)
         CuratorGrant.objects.create(
             user=outside, role="regional_curator", dialect=self.outside

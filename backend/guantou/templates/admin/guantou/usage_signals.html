@@ -5,8 +5,9 @@
     <h1>乡音反馈分歧</h1>
     <p>按说话人自选的主口音统计。同人在不同录音中留下不同意见时，只计入异读或异词。处理结果只影响乡亲提示。</p>
     <nav class="station-nav" aria-label="处理进度">
-      <a href="?"{% if not closed %} aria-current="page"{% endif %}>待核对</a>
-      <a href="?closed=1"{% if closed %} aria-current="page"{% endif %}>已处理</a>
+      <a href="?{{ target }}"{% if not closed %} aria-current="page"{% endif %}>待核对</a>
+      <a href="?{% if target %}{{ target }}&amp;{% endif %}closed=1"{% if closed %} aria-current="page"{% endif %}>已处理</a>
+      {% if target %}<a href="{% url 'admin:guantou_usagesignalgroup_changelist' %}">查看全部分歧</a>{% endif %}
     </nav>
   </header>
   <section class="station-workbench__section station-queue" aria-label="乡音反馈">
@@ -35,9 +36,9 @@
   </section>
   {% if page.has_other_pages %}
     <nav class="station-nav" aria-label="翻页">
-      {% if page.has_previous %}<a href="?closed={{ closed|yesno:'1,0' }}&amp;page={{ page.previous_page_number }}">上一页</a>{% endif %}
+      {% if page.has_previous %}<a href="?{% if target %}{{ target }}&amp;{% endif %}closed={{ closed|yesno:'1,0' }}&amp;page={{ page.previous_page_number }}">上一页</a>{% endif %}
       第 {{ page.number }} 页，共 {{ page.paginator.num_pages }} 页
-      {% if page.has_next %}<a href="?closed={{ closed|yesno:'1,0' }}&amp;page={{ page.next_page_number }}">下一页</a>{% endif %}
+      {% if page.has_next %}<a href="?{% if target %}{{ target }}&amp;{% endif %}closed={{ closed|yesno:'1,0' }}&amp;page={{ page.next_page_number }}">下一页</a>{% endif %}
     </nav>
   {% endif %}
 </main>
