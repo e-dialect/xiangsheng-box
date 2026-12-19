@@ -1,5 +1,5 @@
-import { mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushPromises, mount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/services/entryRecording', () => ({
   createCurationAction: vi.fn(),
@@ -56,6 +56,7 @@ function mountPage(component) {
 describe('V2 governance journeys', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    globalThis.uni = { getStorageSync: vi.fn() };
     globalThis.getApp = vi.fn(() => ({ globalData: { userInfo: {} } }));
     governance.listCuratorApplications.mockResolvedValue({ results: [] });
     governance.listCuratorGrants.mockResolvedValue({ results: [] });
@@ -215,5 +216,136 @@ describe('V2 governance journeys', () => {
     ]);
     expect(wrapper.text()).not.toContain('积分');
     expect(wrapper.text()).not.toContain('权威等级');
+  });
+});
+
+function pendingRecording(id) {
+  return {
+    kind: 'recording', target_type: 'recording', id, title: `合成样本 ${id}`,
+    revision: '2026-12-01T00:00:00Z', actions: ['published', 'rejected'],
+    media_id: `00000000-0000-4000-8000-${String(id).padStart(12, '0')}`,
+  };
+}
+
+describe('curation queue', () => {
+  let wrapper;
+  let vm;
+  let account;
+  const task = pendingRecording(1);
+  const first = { results: [task], next_cursor: 'p2' };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    account = 7;
+    globalThis.uni = { getStorageSync: () => account };
+    governance.getCurationSummary.mockResolvedValue({ grants: [] });
+    governance.listCurationTasks.mockResolvedValue({ results: [task] });
+    governance.createCurationAction.mockResolvedValue({ id: 42 });
+    wrapper = mountPage(WorkbenchPage);
+    vm = wrapper.vm;
+  });
+  afterEach(() => {
+    wrapper.unmount();
+    vi.useRealTimers();
+  });
+
+  it('prefetches once, coalesces bottom events and appends without duplicate rows', async () => {
+    let finish;
+    governance.listCurationTasks.mockResolvedValueOnce(first)
+      .mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await vm.load();
+    await flushPromises();
+    expect(governance.listCurationTasks).toHaveBeenLastCalledWith({ limit: 12, cursor: 'p2' });
+    expect(vm.tasks).toEqual([task]);
+    const appending = vm.appendPage();
+    vm.appendPage();
+    finish({ results: [task, pendingRecording(2), pendingRecording(2)], next_cursor: null });
+    await appending;
+    expect(governance.listCurationTasks).toHaveBeenCalledTimes(2);
+    expect(vm.tasks.map((item) => item.id)).toEqual([1, 2]);
+  });
+
+  it('discards a late page after switching to a filtered queue', async () => {
+    let finish;
+    governance.listCurationTasks.mockResolvedValueOnce(first)
+      .mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce({ results: [pendingRecording(3)] });
+    await vm.load();
+    await flushPromises();
+    const stale = vm.appendPage();
+    await vm.toggleQueue();
+    finish({ results: [pendingRecording(2)] });
+    await stale;
+    expect(governance.listCurationTasks).toHaveBeenLastCalledWith({ kind: 'recording', limit: 12 });
+    expect(vm.tasks).toEqual([pendingRecording(3)]);
+    expect(vm.prefetchBuffer).toBeNull();
+  });
+
+  it('preserves the current page on network failure and retries the same cursor', async () => {
+    governance.listCurationTasks.mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(new Error('连接超时'))
+      .mockResolvedValueOnce({ results: [pendingRecording(2)] });
+    await vm.load();
+    await flushPromises();
+    expect(vm.pageFailed).toBe(true);
+    expect(vm.tasks).toEqual([task]);
+    await vm.appendPage();
+    expect(vm.tasks).toHaveLength(2);
+    expect(governance.listCurationTasks.mock.calls.slice(1)).toEqual([
+      [{ limit: 12, cursor: 'p2' }], [{ limit: 12, cursor: 'p2' }],
+    ]);
+  });
+
+  it('clears previously displayed material when the cursor scope is lost', async () => {
+    governance.listCurationTasks.mockResolvedValueOnce(first)
+      .mockRejectedValueOnce({ statusCode: 403 });
+    await vm.load();
+    await flushPromises();
+    expect(vm.tasks).toEqual([]);
+    expect(vm.summary).toBeNull();
+    expect(vm.error).toContain('范围已变化');
+  });
+
+  it.each(['undo', 'hide', 'account'])('does not POST after %s', async (operation) => {
+    await vm.load();
+    vi.useFakeTimers();
+    vm.schedule(task, 'published', '同意公开', '通过并发布');
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(governance.createCurationAction).not.toHaveBeenCalled();
+    if (operation === 'undo') vm.undo();
+    if (operation === 'hide') WorkbenchPage.onHide.call(vm);
+    if (operation === 'account') account = 8;
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(governance.createCurationAction).not.toHaveBeenCalled();
+    expect(vm.pendingDecision).toBeNull();
+    if (operation === 'account') expect(vm.tasks).toEqual([]);
+  });
+
+  it('submits once with revision, only removes the resolved task and ignores stale duplicates', async () => {
+    governance.listCurationTasks.mockResolvedValueOnce(first)
+      .mockResolvedValueOnce({ results: [task, pendingRecording(2)] });
+    await vm.load();
+    await flushPromises();
+    vi.useFakeTimers();
+    vm.schedule(task, 'published', '同意公开', '通过并发布');
+    vm.schedule(task, 'rejected', '授权不明', '退回');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(governance.createCurationAction).toHaveBeenCalledTimes(1);
+    expect(governance.createCurationAction).toHaveBeenCalledWith({
+      action_type: 'review', target_type: 'recording', target_id: 1,
+      reason: '同意公开', changes: { status: 'published', revision: task.revision },
+    });
+    expect(vm.tasks).toEqual([pendingRecording(2)]);
+  });
+
+  it('preserves the failed decision for manual inspection instead of optimistic removal', async () => {
+    await vm.load();
+    vi.useFakeTimers();
+    governance.createCurationAction.mockRejectedValueOnce({ statusCode: 400, message: '版本已变化' });
+    vm.schedule(task, 'rejected', '授权不明', '退回');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(vm.tasks).toEqual([task]);
+    expect(vm.reason).toBe('授权不明');
+    expect(vm.selectedAction).toBe('rejected');
+    expect(vm.busy).toBe(false);
   });
 });

@@ -107,7 +107,7 @@ export function evidenceSummary(source) {
 // compare the authenticated session before committing any asynchronous result.
 const sessionListeners = new WeakMap();
 
-export const reviewSession = {
+export const reviewIdentity = {
   data() { return { reviewEpoch: 0 }; },
   mounted() {
     // #ifdef H5
@@ -132,7 +132,6 @@ export const reviewSession = {
     // #endif
   },
   beforeUnmount() { sessionListeners.get(this)?.(); sessionListeners.delete(this); },
-  onHide() { this.clearReview(); },
   onUnload() { this.clearReview(); },
   methods: {
     clearReview() {
@@ -147,4 +146,11 @@ export const reviewSession = {
         && id === uni.getStorageSync('id');
     },
   },
+};
+
+// Full-page evidence views drop their state on navigation. The workbench
+// retains an unfinished form on return within the same authenticated session.
+export const reviewSession = {
+  ...reviewIdentity,
+  onHide() { this.clearReview(); },
 };

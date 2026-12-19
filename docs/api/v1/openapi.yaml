@@ -1417,9 +1417,28 @@ paths:
       tags: [Curation]
       operationId: listCurationTasks
       summary: 获取整理待办
-      description: 新录音任务返回 revision。审核时需在 changes.revision 原样传回，版本已变化时重新试听。
+      description: |
+        按创建时间、任务类型和编号倒序。count 仅表示本页项数，总数见 /curation/。
+        后续请求保持相同 kind 并回传 next_cursor。账号或有效范围变化后从首页重载。
+        新录音任务返回 revision，审核时需在 changes.revision 原样传回，版本已变化时重新试听。
+        录音草稿的 media_id 用于访问受保护的试听接口，访问时仍需鉴权。
+      parameters:
+        - { name: kind, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 40 } }
+        - { name: cursor, in: query, schema: { type: string } }
       responses:
-        "200": { description: 整理待办, content: { application/json: { schema: { type: object } } } }
+        "200":
+          description: 整理待办
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [count, results, next_cursor]
+                properties:
+                  count: { type: integer }
+                  results: { type: array, items: { type: object } }
+                  next_cursor: { type: string, nullable: true, description: 末页为 null }
+        "400": { description: 无效的游标或分页参数 }
   /contributions/me/:
     get:
       tags: [Curation]

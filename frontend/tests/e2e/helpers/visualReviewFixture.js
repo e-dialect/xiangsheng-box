@@ -2,7 +2,7 @@
 const FIXTURE_AUDIO = '/test-audio/fixture.wav';
 const FIXTURE_DURATION_MS = 3200;
 
-function fixtureWav() {
+export function fixtureWav() {
   const sampleRate = 8000;
   const audioBytes = 2 * sampleRate * (FIXTURE_DURATION_MS / 1000);
   const wav = Buffer.alloc(44 + audioBytes);
