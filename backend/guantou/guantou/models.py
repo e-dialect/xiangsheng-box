@@ -2576,7 +2576,10 @@ class UsageSignalGroup(models.Model):
 
     @property
     def revision(self):
-        return f"{self.decision}:{self.reviewed_at}:{self.total}:{self.dissent}:{self.latest}"
+        """Current unscoped review token, also available on plain ORM instances."""
+        from .usage_signals import review_revisions
+
+        return review_revisions([self], None)[self.pk]
 
     def __str__(self):
         return f"词条 {self.entry_id} · {self.area.name}"

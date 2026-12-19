@@ -20,7 +20,7 @@
         <form method="post">
           {% csrf_token %}
           <input type="hidden" name="group_id" value="{{ row.pk }}">
-          <input type="hidden" name="revision" value="{{ row.revision }}">
+          <input type="hidden" name="revision" value="{{ row.form_revision }}">
           {% for decision in decisions %}
             {% if decision.value != row.decision %}
               <button name="decision" type="submit" value="{{ decision.value }}">{{ decision.label }}</button>

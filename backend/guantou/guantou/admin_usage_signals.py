@@ -1,5 +1,7 @@
 """Scoped, aggregate-only moderation for listening feedback."""
 
+import sqlite3
+
 from django.contrib import admin, messages
 from django.core.paginator import Paginator
 from django.shortcuts import redirect
@@ -7,14 +9,21 @@ from django.template.response import TemplateResponse
 from siteconfig.models import SiteSettings
 from siteconfig.capabilities import resolved_remote_capabilities
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
-from django.db.models import Count, Max, Q
+from django.db import OperationalError, transaction
+from django.db.models import Count, Q
 from django.utils import timezone
 from django.utils.html import format_html_join
 
 from siteconfig.stations import role_ids
 from .models import Recording, UsageSignalGroup
-from .usage_signals import Decision, Kind, active_signals, disputed, signal_totals
+from .usage_signals import (
+    Decision,
+    Kind,
+    active_signals,
+    disputed,
+    review_revisions,
+    signal_totals,
+)
 from .v2_permissions import regional_curator_scope_ids
 
 
@@ -73,7 +82,6 @@ class SignalGroupAdmin(admin.ModelAdmin):
             rows = rows.filter(area_id__in=scope)
         return (
             rows.filter(disputed() | ~Q(decision=Decision.OPEN))
-            .annotate(latest=Max("signals__updated_at"))
             .select_related("area", "entry")
             .order_by("decision", "-dissent", "pk")
         )
@@ -140,7 +148,23 @@ class SignalGroupAdmin(admin.ModelAdmin):
         if not self.has_view_permission(request):
             raise PermissionDenied
         if request.method == "POST":
-            return self.decide(request)
+            try:
+                feedback = self.decide(request)
+            except OperationalError as exc:
+                # SQLite has no row locks. A concurrent writer can invalidate
+                # the read snapshot as we try to write. The transaction (including
+                # the audit record) has rolled back. Never replay the decision.
+                code = getattr(exc.__cause__, "sqlite_errorcode", 0) or 0
+                if (code & 0xFF) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                    raise
+                feedback = ("反馈正被更新，请重新核对。", messages.WARNING)
+            if feedback:
+                self.message_user(request, *feedback)
+            return redirect("admin:guantou_usagesignalgroup_changelist")
+        return self.review_page(request)
+
+    @transaction.atomic
+    def review_page(self, request):
         closed = request.GET.get("closed") == "1"
         rows = self.get_queryset(request)
         rows = (
@@ -150,10 +174,14 @@ class SignalGroupAdmin(admin.ModelAdmin):
         )
         page = Paginator(rows, 12).get_page(request.GET.get("page"))
         scope = review_scope(request)
-        signals = active_signals(getattr(request, "station_scope_ids", None))
+        station = getattr(request, "station_scope_ids", None)
+        signals = active_signals(station)
         if scope is not None:
             signals = signals.filter(dialect_id__in=scope)
+        # Freeze the posted value here, not during deferred template rendering.
+        revisions = review_revisions(page, station)
         for row in page:
+            row.form_revision = revisions[row.pk]
             row.local_signals = signals.filter(group=row)
             row.accents = self.breakdown(row)
             row.clips = self.players(row)
@@ -192,11 +220,10 @@ class SignalGroupAdmin(admin.ModelAdmin):
         group = groups.filter(pk=locked.pk).first() if locked else None
         if group is None:
             raise PermissionDenied
-        if request.POST.get("revision") != group.revision:
-            self.message_user(
-                request, "反馈有变化，请重新核对。", level=messages.WARNING
-            )
-        elif group.decision != decision:
+        current = review_revisions([group], getattr(request, "station_scope_ids", None))
+        if request.POST.get("revision") != current[group.pk]:
+            return "反馈有变化，请重新核对。", messages.WARNING
+        if group.decision != decision:
             previous = group.get_decision_display()
             group.decision = decision
             group.reviewed_by = request.user
@@ -205,5 +232,4 @@ class SignalGroupAdmin(admin.ModelAdmin):
             self.log_change(
                 request, group, f"{previous} → {group.get_decision_display()}"
             )
-            self.message_user(request, f"已处理 · {group.get_decision_display()}")
-        return redirect("admin:guantou_usagesignalgroup_changelist")
+            return f"已处理 · {group.get_decision_display()}", messages.SUCCESS
