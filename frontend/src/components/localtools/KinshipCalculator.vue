@@ -201,29 +201,40 @@
         :key="index"
         :term="term"
       />
-      <BaseButton
-        v-if="current.personToken !== 'p0'"
-        size="small"
-        variant="ghost"
-        text="对方怎么称呼我"
-        :aria-expanded="String(reverseOpen)"
-        @click="reverseOpen = !reverseOpen"
-      />
       <view
-        v-if="reverseOpen"
+        v-if="reciprocalRoles.length"
         class="kinship-reverse"
         aria-live="polite"
       >
         <text class="kinship-label">
-          {{ reciprocalRole?.label || '这条反向关系暂无法确定' }}
+          对方称呼我
         </text>
-        <KinshipTermReading
-          v-for="(term, index) in reciprocalRole?.terms || []"
-          ref="reciprocalReadings"
-          :key="index"
-          :term="term"
-          compact
-        />
+        <view class="kinship-reverse__roles">
+          <view
+            v-for="option in reciprocalRoles"
+            :key="option.role.id"
+            class="kinship-reverse__role"
+          >
+            <view>
+              <text
+                v-if="option.condition"
+                class="kinship-note"
+              >
+                {{ option.condition }}：
+              </text>
+              <text class="kinship-label">
+                {{ option.role.label }}
+              </text>
+            </view>
+            <KinshipTermReading
+              v-for="(term, index) in option.role.terms"
+              ref="reciprocalReadings"
+              :key="index"
+              :term="term"
+              compact
+            />
+          </view>
+        </view>
       </view>
     </view>
   </view>
@@ -366,30 +377,29 @@ function reverseField(field, sex) {
   if (field === 'fa' || field === 'mu') return male ? 'zi' : 'nv';
   if (field === 'zi' || field === 'nv') return male ? 'fa' : 'mu';
   if (field === 'xiong' || field === 'jie') return male ? 'di' : 'mei';
-  return male ? 'xiong' : 'jie';
+  if (field === 'di' || field === 'mei') return male ? 'xiong' : 'jie';
+  return '';
 }
 
-function reciprocalKinship(engine, session, person, nodes) {
+function reciprocalKinship(engine, session, person, nodes, egoSex) {
   const { people } = person.graph;
-  const fields = session.path.map(({ field }, index) => {
-    const snapshot = session.history[index];
-    const source = snapshot?.candidates.find(({ candidateId }) => (
-      candidateId === snapshot.selectedCandidateId
-    ));
-    return reverseField(field, people[source?.personToken]?.sex);
-  }).reverse();
-  if (fields.some((field) => !field)) return null;
-  const initial = engine.createSession({ sex: people[person.personToken].sex });
-  const result = fields.reduce((state, field) => (
-    engine.selected(state) && !state.diagnostic
-      ? engine.reduce(state, { type: 'advance', field }) : state
-  ), initial);
-  if (result.path.length !== fields.length || result.hasUnlistedPossibilities
-    || result.diagnostic) {
-    return null;
+  let state = engine.createSession({ sex: person.sex });
+  // Tokens are local to each traversal. Repeated steps must revisit the same
+  // people in both directions, even when several people share a role.
+  const pairs = [[person.personToken, 'p0']];
+  for (let index = session.path.length - 1; index >= 0; index -= 1) {
+    const source = engine.selected(session.history[index])?.personToken;
+    const sex = source === 'p0' ? egoSex : people[source]?.sex;
+    const field = reverseField(session.path[index].field, sex);
+    if (!source || !field) return null;
+    state = engine.reduce(state, { type: 'advance', field });
+    const target = engine.selected(state)?.personToken;
+    if (!target || state.diagnostic || state.hasUnlistedPossibilities) return null;
+    if (pairs.some(([from, to]) => (from === source) !== (to === target))) return null;
+    pairs.push([source, target]);
   }
-  const candidate = engine.selected(result);
-  return nodes.find(({ id }) => id === candidate?.roleId) || null;
+  const { roleId } = engine.selected(state);
+  return nodes.find(({ id, kind }) => id === roleId && (!kind || kind === 'person'));
 }
 
 export default {
@@ -415,7 +425,6 @@ export default {
       sexOptions: SEX_OPTIONS,
       missingSex: false,
       helpOpen: false,
-      reverseOpen: false,
       modelNotice: MODEL_NOTICE,
     };
   },
@@ -435,9 +444,22 @@ export default {
     current() {
       return this.engine.selected(this.session);
     },
-    reciprocalRole() {
-      if (!this.current || !this.reverseOpen) return null;
-      return reciprocalKinship(this.engine, this.session, this.current, this.content.nodes);
+    reciprocalRoles() {
+      const person = this.current;
+      if (!person || person.personToken === 'p0' || (this.role?.kind && this.role.kind !== 'person')) {
+        return [];
+      }
+      const options = person.egoSex === 'unknown'
+        ? [{ sex: 'male', condition: '我是男性' }, { sex: 'female', condition: '我是女性' }]
+        : [{ sex: person.egoSex, condition: '' }];
+      const results = options.map(({ sex, condition }) => ({
+        condition,
+        role: reciprocalKinship(this.engine, this.session, person, this.content.nodes, sex),
+      })).filter(({ role }) => role);
+      if (results.length === 2 && results[0].role.id === results[1].role.id) {
+        return [{ condition: '', role: results[0].role }];
+      }
+      return results;
     },
     role() {
       return this.content.nodes.find((node) => node.id === this.current?.roleId);
@@ -473,10 +495,13 @@ export default {
       handler(value) { this.$emit('result-change', value); },
     },
   },
+  beforeUnmount() {
+    this.stopPlayback();
+  },
   methods: {
     openConcept,
     stopPlayback() {
-      [this.$refs.termReadings, this.$refs.reciprocalReadings].flat().forEach((term) => {
+      [this.$refs.termReadings, this.$refs.reciprocalReadings].flat(2).forEach((term) => {
         term?.stopPlayback();
       });
     },
@@ -508,7 +533,6 @@ export default {
       );
       if (!restored) return;
       this.stopPlayback();
-      this.reverseOpen = false;
       this.missingSex = false;
       this.session = restored.session;
       this.pendingConceptRestore = restored.pending;
@@ -520,7 +544,6 @@ export default {
     },
     update(action) {
       if (action.type === 'choose' && action.candidateId === this.session.selectedCandidateId) return;
-      this.reverseOpen = false;
       this.missingSex = action.type === 'advance'
         && this.current?.sex === 'unknown'
         && this.current.personToken === 'p0'
@@ -570,6 +593,7 @@ export default {
   line-height: 1.6;
 }
 .kinship-results {
+  grid-template-columns: minmax(0, 1fr);
   padding: 12px;
   border-radius: var(--radius-md);
   background-color: var(--accent-subtle-color);
@@ -620,8 +644,22 @@ export default {
   .kinship-keys { gap: 4px; }
 }
 .kinship-reverse {
+  width: 100%;
   padding-top: var(--space-2);
   border-top: 1px solid var(--border-color);
+}
+.kinship-reverse__roles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.kinship-reverse__role {
+  display: grid;
+  flex: 1 1 8em;
+  min-width: 0;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
 }
 .kinship-path {
   padding: var(--space-2);
