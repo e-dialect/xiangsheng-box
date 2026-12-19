@@ -1766,7 +1766,7 @@ class CurationView(APIView):
         )
         return Response(
             {
-                "admin_links": admin_links(request),
+                "admin_links": admin_links(request, count_disputes=True),
                 "grants": CuratorGrantSerializer(grants, many=True).data,
                 "pending": {
                     "legacy_candidates": queues["legacy_candidate"].count(),

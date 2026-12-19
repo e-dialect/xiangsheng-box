@@ -266,6 +266,33 @@ class SignalTests(TestCase):
         self.assertEqual(group.revision, self.review_form(group)["revision"])
         self.assertEqual(group.revision, signal_totals(None).get().revision)
 
+    def test_workbench_dispute_link_uses_admin_permissions_and_local_pending_count(
+        self,
+    ):
+        group = self.dispute()
+
+        def links(client):
+            response = client.get("/curation/")
+            self.assertEqual(response.status_code, 200)
+            return {
+                item["path"]: item["label"] for item in response.json()["admin_links"]
+            }
+
+        self.assertEqual(links(self.reviewer)[self.queue], "乡音反馈分歧 · 待核对 1")
+        outside = User.objects.create_user(username="outside-reviewer", is_staff=True)
+        CuratorGrant.objects.create(
+            user=outside, role="regional_curator", dialect=self.outside
+        )
+        self.client.force_authenticate(outside)
+        self.assertEqual(links(self.client)[self.queue], "乡音反馈分歧")
+        self.client.force_authenticate(self.voters[0])
+        CuratorGrant.objects.create(
+            user=self.voters[0], role="regional_curator", dialect=self.area
+        )
+        self.assertNotIn(self.queue, links(self.client))
+        self.reviewer.post(self.queue, self.review_form(group))
+        self.assertEqual(links(self.reviewer)[self.queue], "乡音反馈分歧")
+
     def test_withdraw_older_clip_rejects_stale_decision_with_identical_totals(self):
         older = self.add_clip()
         self.vote(0, link=older)
