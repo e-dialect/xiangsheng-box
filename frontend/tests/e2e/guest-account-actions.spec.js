@@ -29,7 +29,7 @@ const VIEWPORTS = [
 async function openGuestAccount(page, theme = 'light') {
   await installVisualFixture(page, { persona: 'guest', theme });
   await openVisualRoute(page, TARGET, { persona: 'guest' });
-  await expect(page.getByText('还没有登录 · 也可以先逛')).toBeVisible();
+  await expect(page.getByText('还没有登录', { exact: true })).toBeVisible();
 }
 
 VIEWPORTS.forEach((viewport) => {
@@ -40,12 +40,12 @@ VIEWPORTS.forEach((viewport) => {
 
     await expect(page.getByRole('button', { name: '登录或创建账户' })).toHaveCount(1);
     await expect(page.locator('.guest-shortcuts .t-cell')).toHaveCount(2);
-    await expect(page.locator('.guest-theme .t-cell')).toHaveCount(1);
+    await expect(page.locator('.account-settings .t-cell')).toHaveCount(1);
     await expect(page.getByRole('button', { name: '先去听乡音' })).toBeVisible();
     await expect(page.getByRole('button', { name: '先去查词条' })).toBeVisible();
-    await expect(page.getByRole('button', { name: '打开主题中心，当前 默认方言主题' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '外观设置，调整明暗、配色、字号和主题' })).toBeVisible();
 
-    const actionRegion = page.locator('.guest-shortcuts, .guest-theme');
+    const actionRegion = page.locator('.guest-shortcuts, .account-settings');
     const cells = await actionRegion.locator('.t-cell').evaluateAll((elements) => elements.map((element) => {
       const rect = element.getBoundingClientRect();
       return { height: rect.height, width: rect.width };
@@ -57,7 +57,7 @@ VIEWPORTS.forEach((viewport) => {
     });
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(2);
 
-    await page.locator('.guest-theme').evaluate((element) => element.scrollIntoView({
+    await page.locator('.account-settings').evaluate((element) => element.scrollIntoView({
       behavior: 'instant',
       block: 'center',
       inline: 'nearest',
@@ -85,7 +85,11 @@ test('guest account keeps keyboard access to all three secondary destinations', 
   await expect(page).toHaveURL(/\/pages\/search$/);
 
   await openGuestAccount(page);
-  const themes = page.getByRole('button', { name: '打开主题中心，当前 默认方言主题' });
+  const appearance = page.getByRole('button', { name: '外观设置，调整明暗、配色、字号和主题' });
+  await appearance.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/pages\/users\/settings\/appearance$/);
+  const themes = page.getByRole('button', { name: '打开主题中心，当前主题 默认方言主题' });
   await themes.focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/pages\/users\/theme-center$/);

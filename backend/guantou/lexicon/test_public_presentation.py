@@ -1,0 +1,211 @@
+from django.test import SimpleTestCase, TestCase
+
+from guantou.models import (
+    Concept,
+    Dialect,
+    Entry,
+    EntrySense,
+    EntrySenseConcept,
+    EntryWriting,
+    EvidenceRecord,
+    WritingForm,
+)
+
+from .models import (
+    ConceptProfile,
+    ConceptRelation,
+    DictionaryEdition,
+    SenseRelation,
+    SourceRecord,
+)
+from .presentation import public_book_gloss, public_regional_note
+from .sources import DICTIONARY, LEGACY
+
+
+class BookDisplayTests(SimpleTestCase):
+    def test_presentation_preserves_prose_and_plain_numbers(self):
+        ordinary = "《玉篇》成书于543年。第246页有两说；表格 A4 保留3个例字。"
+        self.assertEqual(public_book_gloss(ordinary, archived=True), ordinary)
+        authored = "这句话含有 hɒ55 写法，作者在正文解释。"
+        self.assertEqual(public_book_gloss(authored), authored)
+        self.assertEqual(
+            public_book_gloss("头疼：我有人～。○另见【头疼】tʰau13。", archived=True),
+            "头疼：我有人～。",
+        )
+        self.assertEqual(
+            public_book_gloss("“平～”读如ba2 tüo3。", archived=True),
+            "“平～”读音见原文。",
+        )
+        self.assertEqual(
+            public_book_gloss(
+                "曲谱的‘尺tse533、工kɒŋ533、六liu533’三个音。", archived=True
+            ),
+            "曲谱的‘尺、工、六’三个音。",
+        )
+
+    def test_regional_note_retains_usage_and_has_no_raw_spelling_or_old_label(self):
+        self.assertEqual(
+            public_regional_note("仙游游洋一带有此说法。《玉篇》：“齿露也。”"),
+            "游洋一带有此说法。《玉篇》：“齿露也。”",
+        )
+        self.assertEqual(
+            public_regional_note("▲〔仙〕也念ɑ21bênɡ55nɡui453。"),
+            "仙游另有读音，见原文。",
+        )
+        self.assertEqual(
+            public_regional_note("莆田也念dệ21nɡ533，游洋则念bi21nnɡ13。"),
+            "莆田另有读音，见原文，游洋另有读音，见原文。",
+        )
+        self.assertEqual(
+            public_regional_note("仙游也念lik1dnɡ533。"),
+            "仙游另有读音，见原文。",
+        )
+
+
+class PublicBookPresentationTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.station = Dialect.objects.get(code="莆仙", parent__code="闽")
+        cls.dictionary = DictionaryEdition.objects.create(
+            source=DICTIONARY,
+            edition="sample",
+            title="莆仙方言大词典（校对版）",
+            scope=cls.station,
+            public=True,
+        )
+        cls.archive = DictionaryEdition.objects.create(
+            source=LEGACY,
+            edition="sample",
+            title="兴化语记旧词条",
+            scope=cls.station,
+            public=True,
+        )
+        cls.archive_gloss = "烧香。○另见上方【点火】[tiaŋ21ŋuai453]。"
+        cls.legacy_sense, cls.legacy_record = cls.make_sense(
+            "点火",
+            cls.archive_gloss,
+            cls.archive,
+            cls.archive_gloss,
+        )
+        cls.main_sense, cls.main_record = cls.make_sense(
+            "鸦片鬼",
+            "对鸦片成瘾者的鄙称。",
+            cls.dictionary,
+            "对鸦片成瘾者的鄙称。‖▲〔仙〕也念ɑ21bênɡ55nɡui453。",
+        )
+        cls.concept = Concept.objects.create(
+            code="sample-opium", label="对鸦片成瘾者的鄙称"
+        )
+        cls.alt_concept = Concept.objects.create(code="sample-incense", label="烧香")
+        for sense, concept in (
+            (cls.main_sense, cls.concept),
+            (cls.legacy_sense, cls.alt_concept),
+        ):
+            ConceptProfile.objects.create(
+                concept=concept, scope=cls.station, public=True
+            )
+            EntrySenseConcept.objects.create(concept=concept, sense=sense)
+        relation = SenseRelation.objects.create(
+            source=cls.main_sense,
+            target=cls.legacy_sense,
+            status="published",
+            origin="dictionary",
+            kind="same_meaning",
+        )
+        relation.evidence.add(cls.main_record, cls.legacy_record)
+        edge = ConceptRelation.objects.create(
+            source=cls.concept,
+            target=cls.alt_concept,
+            status="published",
+            origin="editor",
+            kind="related",
+            note="来源核对 · hhs-example · tiaŋ21",
+        )
+        edge.evidence.add(cls.main_record)
+
+    @classmethod
+    def make_sense(cls, word, gloss, edition, original):
+        entry = Entry.objects.create(
+            usage_dialect=cls.station,
+            summary=gloss,
+            visibility=True,
+            status=Entry.Status.REVIEWED,
+        )
+        writing = WritingForm.objects.create(text=word)
+        EntryWriting.objects.create(
+            entry=entry,
+            writing=writing,
+            status="reviewed",
+            relation_type="primary",
+        )
+        sense = EntrySense.objects.create(
+            entry=entry,
+            gloss=gloss,
+            status=EntrySense.Status.REVIEWED,
+        )
+        source = SourceRecord.objects.create(
+            edition=edition,
+            entry=entry,
+            owns_entry=edition.source != LEGACY,
+            source_key=word,
+            locator="PDF 第 13 页 · 点火 · tiaŋ21",
+            kind=SourceRecord.Kind.ENTRY,
+            headword=word,
+            raw={},
+            evidence=EvidenceRecord.objects.create(
+                source_type="book", original_gloss=original
+            ),
+        )
+        return sense, source
+
+    def get(self, path, params=None):
+        response = self.client.get(path, params or {}, HTTP_X_BOX_STATION="pxm")
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def test_expressions_relations_recommendations_and_default_citation_metadata(self):
+        source = self.get(f"/concepts/{self.concept.pk}/expressions/")["results"][0][
+            "sources"
+        ][0]
+        self.assertEqual(source["regional_note"], "仙游另有读音，见原文。")
+        self.assertEqual(source["source"]["title"], "莆仙方言大词典")
+        self.assertEqual(source["locator"], "第13页")
+        expression = self.get(f"/concepts/{self.alt_concept.pk}/expressions/")[
+            "results"
+        ][0]
+        self.assertEqual(expression["gloss"], "烧香。")
+        self.assertEqual(expression["original_gloss"], self.archive_gloss)
+        relations = self.get(f"/entries/{self.main_sense.entry_id}/relations/")
+        self.assertEqual(relations["results"][0]["expression"]["gloss"], "烧香。")
+        self.assertEqual(
+            relations["results"][0]["expression"]["original_gloss"], self.archive_gloss
+        )
+        recommendations = self.get(f"/concepts/{self.concept.pk}/recommendations/")
+        self.assertEqual(recommendations["results"][0]["note"], "")
+
+    def test_reader_tokens_and_popover_summaries_display_sanitized_excerpt(self):
+        reader = self.get("/lexicon/reader/", {"entry_id": self.legacy_sense.entry_id})
+        self.assertEqual(reader["definition"]["text"], "烧香。")
+        self.assertEqual(reader["senses"][0]["gloss"]["text"], "烧香。")
+        self.assertEqual(reader["sources"][0]["original_text"], self.archive_gloss)
+
+        other_sense, _ = self.make_sense(
+            "引例", "可指点火。", self.dictionary, "可指点火。"
+        )
+        reader = self.get("/lexicon/reader/", {"entry_id": other_sense.entry_id})
+        targets = [
+            target
+            for token in reader["senses"][0]["gloss"]["tokens"]
+            for target in token["entries"]
+        ]
+        self.assertEqual(
+            [(item["writing"], item["summary"]) for item in targets],
+            [("点火", "烧香。")],
+        )
+
+    def test_human_edited_text_without_matching_book_is_preserved(self):
+        edited = "本地补述：与词典原条无关，录音编号a21。"
+        EntrySense.objects.filter(pk=self.legacy_sense.pk).update(gloss=edited)
+        result = self.get("/lexicon/reader/", {"entry_id": self.legacy_sense.entry_id})
+        self.assertEqual(result["senses"][0]["gloss"]["text"], edited)
+        self.assertEqual(result["sources"][0]["original_text"], self.archive_gloss)

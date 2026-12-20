@@ -4,6 +4,7 @@ import { clearInterceptIntent, clearResumedTask } from '@/services/authGuard';
 import { afterLogin } from '@/services/login';
 import { endGuestDraftSession } from '@/services/recordingDrafts';
 import { afterThemeLogout } from '@/services/themeApi';
+import { hydrateAppSessionFromStorage, readAppSession } from '@/services/session';
 
 const PAGE_LOAD_OPTIONS = Object.freeze({ loading: false });
 
@@ -109,9 +110,12 @@ export async function searchUsers(query, limit = 8) {
  * @returns {Promise<unknown>}
  */
 export async function changeUserInfo(id, userInfo) {
+  const sessionOwner = readAppSession().id;
   const res = await request.put(`/users/${id}`, { user: userInfo }, true);
+  if (sessionOwner !== readAppSession().id) throw new Error('账号已切换，请重新打开资料页');
   if (res.token) uni.setStorageSync('token', res.token);
   getApp().globalData.userInfo = res.user || userInfo;
+  hydrateAppSessionFromStorage();
   return res;
 }
 
@@ -199,6 +203,7 @@ export function clearUserInfo() {
   const app = getApp();
   delete app.globalData.userInfo;
   delete app.globalData.contribution;
+  hydrateAppSessionFromStorage(app.globalData);
   delete app.globalData.id;
   endGuestDraftSession();
   afterThemeLogout();

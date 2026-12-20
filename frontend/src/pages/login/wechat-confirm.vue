@@ -37,7 +37,7 @@
             v-if="account"
             class="wechat-confirm__reference"
           >
-            将绑定到 {{ account.nickname || account.username }}（{{ account.username }}）
+            将绑定到 {{ bindingAccountLabel }}
           </text>
           <BaseButton
             v-if="account"
@@ -84,7 +84,8 @@
 <script>
 import BaseButton from '@/components/BaseButton.vue';
 import PageShell from '@/components/PageShell.vue';
-import AuthJourney from '@/pages/login/components/AuthJourney.vue';
+import AuthJourney from '@/components/login/AuthJourney.vue';
+import visibleProfileName from '@/services/users/profileIdentity';
 import { peekInterceptIntent, saveInterceptIntent } from '@/services/authGuard';
 import {
   mpLogin, pendingLoginProfileKey, registerWithWechatCode, resumeInterruptedPageAfterLogin,
@@ -115,6 +116,11 @@ export default {
     };
   },
   computed: {
+    bindingAccountLabel() {
+      const nickname = visibleProfileName(this.account?.nickname);
+      const username = visibleProfileName(this.account?.username);
+      return username ? `${nickname || username}（${username}）` : nickname || '当前账号';
+    },
     destination() {
       return this.details?.channel === 'app' ? '乡声集盒 App' : '网页';
     },
@@ -126,8 +132,8 @@ export default {
     },
     lead() {
       if (this.confirmed) return this.native ? '微信已绑定到当前账号。' : `请切回${this.destination}继续使用。`;
-      if (this.stage === 'bind') return '核对账号后再绑定。原账号的录音和收藏会保留。';
-      if (this.stage === 'choose') return '以前有录音或收藏？绑定原账号即可继续使用。';
+      if (this.stage === 'bind') return '请核对页面上的账号，再确认绑定。';
+      if (this.stage === 'choose') return '已有账号可以先登录，再绑定当前微信。';
       if (this.details) return '请核对发起登录页面上的编号。';
       return this.requestId && !this.message ? '正在读取登录请求…' : '请从发起登录的页面重新打开小程序。';
     },

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted for the demo and API v1.
+历史决定。以下外键和操作举例适用于早期模型。有关当前资料、撤回和权限，请看[平台架构](../platform/architecture.md)、[身份与审计](../platform/auth.md)和[旧模型退役决定](0007-retire-legacy-can-nameplate-runtime.md)。
 
 ## Context
 

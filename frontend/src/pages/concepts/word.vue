@@ -1,0 +1,871 @@
+<template>
+  <PageShell
+    title="读音与释义"
+    :back-fallback="browseRoute"
+  >
+    <ReadingTabs
+      v-if="wordTabs.length > 1"
+      id-prefix="written-form"
+      label="同一概念的说法"
+      :rows="wordTabs"
+      :active-key="writing"
+      @choose="chooseWriting"
+    />
+    <BaseLoading
+      v-if="busy && !active"
+      text="正在查读音…"
+    />
+    <EmptyState
+      v-else-if="!active && !examples.length"
+      title="这个写法暂时没有可读的词条"
+      :action-text="failed ? '重试' : '返回查词'"
+      @action="retry"
+    />
+    <view
+      v-else
+      class="word-page"
+    >
+      <view
+        id="word-head"
+        class="word-head"
+      >
+        <view class="word-head__line">
+          <ReaderText
+            class="word-title"
+            :text="writing"
+            :tokens="heading?.tokens"
+            :headword="writing"
+            :entry-id="primaryRecord?.id"
+          />
+          <view class="word-place">
+            <BaseButton
+              v-if="showSynthesizer && speechAvailable"
+              size="small"
+              variant="ghost"
+              toolbar
+              icon="voice-synthetic"
+              aria-label="合成试读"
+              title="合成试读"
+              @click="speechOpen = true"
+            />
+          </view>
+        </view>
+        <ReadingLanguages
+          :nav="navigatorState"
+          id-prefix="word-language"
+          @choose="choose"
+        />
+        <ReadingTabs
+          :rows="readingTabs"
+          :active-key="activeFamily?.key"
+          id-prefix="word-reading"
+          label="词语读音"
+          panel-id="word-reading-panel"
+          @choose="choose"
+        />
+        <BaseButton
+          v-if="more"
+          class="word-reading-more"
+          size="small"
+          variant="text"
+          :loading="busy"
+          :text="failed ? '重试加载' : '加载更多读音'"
+          @click="load(more)"
+        />
+        <text
+          v-if="activePlace && missingAccent && !activeFamily?.selection.inferred"
+          class="word-caption"
+        >
+          {{ preferredPlace }}未收录，以下为{{ activePlace }}读音。
+        </text>
+        <ReadingSeries
+          v-if="active"
+          :family="activeFamily"
+          :active-key="active.key"
+          :show-projection="readingTabs.length < 2"
+          :context-dialect="contextDialect"
+          @choose="choose"
+        />
+        <view
+          v-if="activeFamily?.mandarin"
+          class="word-standard"
+        >
+          <text>普通话</text>
+          <text class="word-standard__sound">
+            {{ activeFamily.mandarin }}
+          </text>
+        </view>
+        <ReadingFamilyAtlas
+          v-if="active && (caps.hasAtlas || browseCaps.hasAtlas)"
+          :family="activeFamily"
+          :active-key="active.key"
+          @choose="choose"
+        />
+        <view
+          v-if="active"
+          id="word-reading-panel"
+          :role="readingTabs.length > 1 ? 'tabpanel' : undefined"
+          :aria-labelledby="activeReadingTab"
+          class="word-reading-panel"
+        >
+          <EntryPhoneticGroup
+            v-for="card in phoneticCards"
+            ref="phoneticPlayers"
+            :key="card.key"
+            :group="card"
+            :context-dialect="contextDialect"
+            :tts-payload="readingSpeech(card)"
+            hide-writing
+          >
+            <template #supporting-forms>
+              <RegisterSuggestion
+                v-if="caps.hasCorrections && card.canSuggestRegister"
+                :key="card.variant.id"
+                :group="card"
+                :drafts="registerDrafts"
+              />
+              <view
+                v-for="form in card.otherForms"
+                :key="form.key"
+                class="word-sound"
+              >
+                <text class="word-caption">
+                  {{ form.label }}音标
+                </text>
+                <InlinePhonetic
+                  :ipa="form.ipa"
+                  source-type="muted"
+                  size="sm"
+                />
+                <text v-if="form.meanings.length && form.meanings.length < card.senses.length">
+                  释义 {{ form.meanings.join('、') }}
+                </text>
+              </view>
+            </template>
+            <template #sense="{ sense, displayGloss }">
+              <view class="word-meaning expression-sense">
+                <view class="word-meaning__line">
+                  <ReadingDoubt v-if="sense.readingUncertain" />
+                  <text
+                    v-if="card.senses.length > 1"
+                    class="word-number"
+                  >
+                    {{ sense.sense_number }}
+                  </text>
+                  <view class="word-meaning__body">
+                    <view
+                      v-if="sense.revision?.corrected || sense.revision?.questionable"
+                      class="word-revision"
+                    >
+                      <text v-if="sense.revision.corrected">
+                        {{ correctedSpelling(sense.revision) }}
+                      </text>
+                      <text v-if="sense.revision.questionable">
+                        {{ revisionWarning(sense.revision) }}
+                      </text>
+                    </view>
+                    <BaseButton
+                      v-if="sense.supplementary"
+                      class="word-passage"
+                      variant="text"
+                      size="small"
+                      shape="rectangle"
+                      :text="shownPassages.includes(sense.key) ? '收起原文' : '展开原文与例句'"
+                      :aria-expanded="String(shownPassages.includes(sense.key))"
+                      @click="togglePassage(sense.key)"
+                    />
+                    <ReaderText
+                      v-if="displayGloss && showSense(sense)"
+                      class="word-meaning__text"
+                      :text="sense.readingUncertain ? sense.gloss : displayGloss"
+                      :tokens="sense.readingUncertain || displayGloss === sense.gloss
+                        ? sense.tokens : []"
+                      :entry-id="sense.entryId"
+                      :headword="writing"
+                    />
+                    <text
+                      v-if="!displayGloss && !sense.examples.length"
+                      class="word-caption"
+                    >
+                      {{ sense.readingOnly ? '仅收字音' : '释义待补充' }}
+                    </text>
+                    <text
+                      v-if="sense.note && !sense.readingOnly"
+                      class="word-caption"
+                    >
+                      {{ sense.note }}
+                    </text>
+                    <text
+                      v-if="showOriginals && sense.sourceLine"
+                      class="word-caption"
+                    >
+                      {{ sense.sourceLine }}
+                    </text>
+                    <SenseExamples
+                      v-if="showSense(sense)"
+                      :examples="sense.examples"
+                      :compounds="sense.compounds"
+                      :entry-id="sense.entryId"
+                      :headword="writing"
+                      compact
+                    />
+                  </view>
+                </view>
+              </view>
+            </template>
+          </EntryPhoneticGroup>
+        </view>
+        <AccentRecordings
+          v-if="separateRecordings.length"
+          ref="players"
+          :key="active.key"
+          :recordings="separateRecordings"
+          :label="activePlace"
+        />
+        <ExampleAttestations
+          v-if="examples.length"
+          :writing="writing"
+          :examples="examples"
+        />
+        <SpeechSynthesizerSheet
+          v-model:visible="speechOpen"
+          :probe="showSynthesizer"
+          :text="writing"
+          :dialect-code="synthesisDialect"
+          :expected-ipa="expectedIpa"
+          @availability="speechAvailable = $event"
+        />
+        <view
+          v-if="links.length || otherUses"
+          class="word-concepts"
+        >
+          <BaseButton
+            v-for="item in links"
+            :key="item.id"
+            variant="text"
+            shape="rectangle"
+            size="small"
+            :text="item.title"
+            @click="openRelated(item)"
+          />
+          <BaseButton
+            v-if="otherUses"
+            size="small"
+            shape="rectangle"
+            variant="text"
+            text="查看全部释义 ›"
+            @click="showAll"
+          />
+        </view>
+      </view>
+
+      <view
+        v-if="active"
+        class="word-records"
+      >
+        <BaseButton
+          size="small"
+          variant="ghost"
+          icon="book-open"
+          toolbar
+          title="来源记录"
+          :aria-label="active.originals.length > 1 && showOriginals ? '收起来源记录' : '查看来源记录'"
+          :aria-expanded="active.originals.length > 1 ? String(showOriginals) : undefined"
+          @click="chooseOriginal"
+        />
+        <BaseButton
+          v-if="canCompareAccents"
+          size="small"
+          variant="text"
+          icon="swap"
+          text="口音对比"
+          @click="openAccents"
+        />
+        <BaseButton
+          v-if="wordCard"
+          size="small"
+          variant="ghost"
+          icon="image"
+          toolbar
+          aria-label="看词卡"
+          title="看词卡"
+          @click="previewCard"
+        />
+        <view
+          v-if="showOriginals"
+          class="word-originals"
+        >
+          <BaseButton
+            v-for="(record, index) in active.originals"
+            :key="record.key"
+            size="small"
+            variant="text"
+            :text="record.title || (activePlace + '记录 ' + (index + 1))"
+            @click="openOriginal(record)"
+          />
+        </view>
+      </view>
+    </view>
+  </PageShell>
+</template>
+
+<script>
+import ReadingDoubt from '@/components/lexicon/ReadingDoubt.vue';
+import { ref } from 'vue';
+import BaseButton from '@/components/BaseButton.vue';
+import BaseLoading from '@/components/BaseLoading.vue';
+import EmptyState from '@/components/EmptyState.vue';
+import PageShell from '@/components/PageShell.vue';
+import SenseExamples from '@/components/SenseExamples.vue';
+import AccentRecordings from '@/components/lexicon/AccentRecordings.vue';
+import ExampleAttestations from '@/components/lexicon/ExampleAttestations.vue';
+import EntryPhoneticGroup from '@/components/lexicon/EntryPhoneticGroup.vue';
+import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
+import SpeechSynthesizerSheet from '@/components/lexicon/SpeechSynthesizerSheet.vue';
+import { useDialectCapabilities } from '@/services/dialectCapabilities';
+import { CITY_DIALECT } from '@/services/citySpeech';
+import {
+  citationSpeechPayload, groupEntryPhonetics, readingStratumOf, sameRecordingDialect,
+} from '@/utils/entryPhoneticGrouper';
+import ReadingSeries from '@/components/lexicon/ReadingSeries.vue';
+import ReadingFamilyAtlas from '@/components/lexicon/ReadingFamilyAtlas.vue';
+import ReadingLanguages from '@/components/lexicon/ReadingLanguages.vue';
+import { readingFamilies, readingNavigator } from '@/utils/readingFamilies';
+import { selectionPriority } from '@/utils/regionalReadings';
+import ReadingTabs from '@/components/lexicon/ReadingTabs.vue';
+import readingTab from '@/components/lexicon/readingTab';
+import { writingTabs } from '@/services/writingTabs';
+import replaceReadingLink from '@/services/readingSelectionLink';
+import { hanCharacters } from '@/utils/pronunciationAlignment';
+import ReaderText from '@/components/lexicon/ReaderText.vue';
+import { chooseSound, correctedSpelling, wordReadings } from '@/components/lexicon/wordPresentation';
+import { openPage, pageUrl, ROUTES } from '@/services/navigation';
+import {
+  LEXICON_ROUTE, listWrittenForms, indexReaderItems, openConcept,
+} from '@/services/lexicon';
+import { primaryAccent, refreshReadingAccent } from '@/utils/readingPreference';
+import { readingPlace } from '@/utils/readingContext';
+import { writtenFormShare } from '@/services/contentShare';
+import { showWechatShareMenu } from '@/services/pageShare';
+import { isWechatMiniProgram } from '@/services/platform';
+import RegisterSuggestion from './components/RegisterSuggestion.vue';
+
+function comparableIpa(value) {
+  return (value || '').normalize('NFC').replace(/(^|[0-9\s])[ǾØ]/gu, '$1').replace(/\s+/gu, '');
+}
+
+function groupsAudio(sound, uniqueReading) {
+  if (!sound.variant || sound.disputed
+    || sound.forms.length > 1 || !uniqueReading) return [];
+  return sound.recordings.filter((row) => row.link_role === 'primary'
+    && row.recording_type === 'word'
+    && (!row.reading_type || row.reading_type === 'unknown'
+      || row.reading_type === readingStratumOf(sound.variant)));
+}
+
+function positive(value) {
+  return /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
+}
+
+function decodeWriting(value) {
+  if (typeof value !== 'string') return '';
+  try {
+    const writing = /%[A-F0-9]{2}/iu.test(value) ? decodeURIComponent(value) : value;
+    return Array.from(writing).length <= 160 ? writing.trim() : '';
+  } catch { return ''; }
+}
+
+function knownDialect(value) {
+  const code = decodeWriting(value);
+  return /^[\p{Script=Han}A-Za-z0-9_-]+(?:\.[\p{Script=Han}A-Za-z0-9_-]+)*$/u.test(code)
+    ? code : '';
+}
+
+export default {
+  components: {
+    BaseButton,
+    BaseLoading,
+    AccentRecordings,
+    EmptyState,
+    PageShell,
+    ExampleAttestations,
+    EntryPhoneticGroup,
+    InlinePhonetic,
+    SpeechSynthesizerSheet,
+    ReaderText,
+    ReadingDoubt,
+    ReadingTabs,
+    ReadingSeries,
+    ReadingLanguages,
+    ReadingFamilyAtlas,
+    RegisterSuggestion,
+    SenseExamples,
+  },
+  setup() {
+    const detailDialect = ref('');
+    return {
+      detailDialect,
+      caps: useDialectCapabilities(detailDialect),
+      browseCaps: useDialectCapabilities(),
+    };
+  },
+  data() {
+    return {
+      browseRoute: LEXICON_ROUTE,
+      writing: '',
+      wordTabs: [],
+      conceptId: null,
+      rankEntry: null,
+      rankDialect: null,
+      sharedReading: false,
+      concept: null,
+      otherUses: false,
+      preferred: {},
+      rows: [],
+      senses: {},
+      heading: null,
+      examples: [],
+      more: null,
+      busy: false,
+      failed: false,
+      showOriginals: false,
+      speechOpen: false,
+      speechAvailable: false,
+      registerDrafts: new Map(),
+      shownPassages: [],
+      requestId: 0,
+    };
+  },
+  computed: {
+    readingAccent: primaryAccent,
+    preferredDialectId() {
+      return this.sharedReading ? null : positive(this.readingAccent?.id);
+    },
+    singleHan() {
+      return Array.from(this.writing).length === 1 && hanCharacters(this.writing).length === 1;
+    },
+    families() { return readingFamilies(this.sounds, this.readingAccent); },
+    navigatorState() {
+      return readingNavigator(this.families, this.readingAccent, this.active?.key);
+    },
+    activeFamily() { return this.navigatorState.current; },
+    contextDialect() {
+      return this.navigatorState.choices.length > 1 ? this.active?.dialect : this.readingAccent;
+    },
+    activePlace() {
+      return readingPlace(this.active?.dialect, this.active?.region, this.contextDialect);
+    },
+    readingTabs() {
+      return this.navigatorState.families.map(({ key, lead, selection }) => readingTab({
+        ...lead, key, projection: selection, value: lead, local: this.contextDialect,
+      }));
+    },
+    activeReadingTab() {
+      const index = this.readingTabs.findIndex(({ key }) => key === this.activeFamily?.key);
+      return this.readingTabs.length > 1 && index >= 0 ? `word-reading-${index}` : undefined;
+    },
+    sounds() { return wordReadings(this.rows, this.senses, this.readingAccent); },
+    active() {
+      const {
+        key, reading, point, dialect,
+      } = this.preferred;
+      if (key || reading || point || dialect) {
+        return chooseSound(this.sounds, this.preferred);
+      }
+      const preferredFamily = this.families.find(({ lead, selection }) => (
+        (lead.variant || lead.recordings.length) && selectionPriority(selection, this.readingAccent)
+      ));
+      return preferredFamily?.lead || chooseSound(this.sounds, this.preferred);
+    },
+    canCompareAccents() {
+      return Boolean(this.caps.hasAccents || this.browseCaps.hasAccents);
+    },
+    expectedIpa() {
+      const variant = this.active?.variant;
+      return this.singleHan && variant?.status === 'reviewed'
+        && variant.ipa_context === 'citation' ? comparableIpa(variant.ipa) : '';
+    },
+    synthesisDialect() {
+      return this.active?.dialect?.qualified_code || (!this.active && this.examples.length
+        && this.browseCaps.hasCityTts ? CITY_DIALECT : '');
+    },
+    canSynthesize() {
+      const code = this.synthesisDialect;
+      if (!this.active) return Boolean(code);
+      if (!code) return false;
+      return code === CITY_DIALECT ? this.caps.hasCityTts : this.caps.hasAccentTts;
+    },
+    showSynthesizer() {
+      if (!this.canSynthesize || this.activeFamily?.selection.inferred) return false;
+      if (this.active && (!this.expectedIpa || this.active.recordings.length
+        || this.active.disputed || this.active.questionable || this.active.stratumConflict
+        || /待核|未核|跨书异注/u.test(this.active.variant?.plan_note || ''))) return false;
+      return !this.phoneticCards.some((group) => this.readingSpeech(group));
+    },
+    missingAccent() {
+      return this.preferredPlace && this.activePlace
+        && this.preferredPlace !== this.activePlace
+        && !this.preferred.key && !this.preferred.reading
+        && !this.preferred.point && !this.preferred.dialect
+        && !this.sounds.some((sound) => (
+          sound.accentPriority && (sound.variant || sound.recordings.length)
+        ));
+    },
+    preferredPlace() { return readingPlace(this.readingAccent); },
+    wordCard() { return writtenFormShare(this)?.imageUrl || ''; },
+    primaryRecord() {
+      const { entry, reading } = this.preferred;
+      return this.active?.originals.find((row) => (
+        Number(row.id) === entry && (!reading || row.reading === reading)
+      )) || this.active?.originals[0];
+    },
+    shownSounds() { return this.active ? [this.active] : []; },
+    phoneticCards() {
+      return this.shownSounds.map((sound) => {
+        const senses = sound.meanings.map((value, index) => ({
+          ...value, gloss: value.text, id: value.key, sense_number: index + 1,
+        }));
+        const [group] = groupEntryPhonetics({
+          ...sound.entry, senses, pronunciation_variants: sound.variant ? [sound.variant] : [],
+        });
+        if (!group) return null;
+        const uniqueReading = !this.sounds.some((other) => (
+          other !== sound && other.variant && sameRecordingDialect(other.dialect, sound.dialect)
+          && other.originals.some((row) => sound.originals.some(({ id }) => id === row.id))
+        ));
+        return {
+          ...group,
+          entryDialectId: sound.entry.usage_dialect?.id,
+          canSuggestRegister: sound.variant?.status === 'reviewed' && !sound.disputed
+            && !sound.questionable && sound.writing === this.writing
+            && !this.activeFamily?.selection.inferred,
+          stratumConflict: sound.stratumConflict || group.stratumConflict,
+          key: sound.key,
+          otherForms: sound.forms.filter(
+            ({ ipa }) => comparableIpa(ipa) !== comparableIpa(sound.variant?.ipa),
+          ),
+          recordings: groupsAudio(sound, uniqueReading),
+        };
+      }).filter(Boolean);
+    },
+    separateRecordings() {
+      const inlineIds = new Set(
+        this.phoneticCards.map(({ recordings }) => recordings[0]?.id).filter(Boolean),
+      );
+      const available = new Map(this.shownSounds.flatMap(({ recordings }) => (
+        recordings.filter(({ id }) => !inlineIds.has(id)).map((row) => [row.id, row])
+      )));
+      return [...available.values()];
+    },
+    links() {
+      const unique = new Map();
+      this.shownSounds.flatMap(({ meanings }) => meanings).forEach((meaning) => {
+        if (meaning.readingUncertain) return;
+        meaning.concepts.forEach((link) => {
+          const action = link.relation_type === 'exact' ? '各地说法' : link.relation_label || '相关说法';
+          unique.set(link.id, { ...link, title: `${link.label} · ${action} ›` });
+        });
+      });
+      return [...unique.values()];
+    },
+  },
+  watch: {
+    'active.dialect.qualified_code': 'setDetailDialect',
+    preferredDialectId() {
+      if (this.writing && this.preferredDialectId !== this.rankDialect) this.load();
+    },
+  },
+  onLoad(options = {}) {
+    this.writing = decodeWriting(options.writing);
+    this.preferred = {
+      entry: positive(options.entry),
+      reading: positive(options.reading),
+      point: positive(options.point),
+      dialect: knownDialect(options.dialect),
+    };
+    this.showOriginals = options.basis === '1';
+    this.rankEntry = this.preferred.entry;
+    this.sharedReading = Boolean(
+      this.preferred.reading || this.preferred.point || this.preferred.dialect,
+    );
+    this.conceptId = positive(options.concept);
+    if (!this.conceptId) this.wordTabs = writingTabs(options.from_concept, this.writing);
+    if (this.writing) this.load();
+  },
+  onShow() {
+    refreshReadingAccent();
+    if (isWechatMiniProgram()) showWechatShareMenu();
+  },
+  onHide() { this.stopSound(); },
+  onUnload() {
+    this.requestId += 1;
+    this.stopSound();
+  },
+  methods: {
+    showSense(sense) {
+      return !sense.supplementary || this.shownPassages.includes(sense.key);
+    },
+    togglePassage(key) {
+      this.shownPassages = this.shownPassages.includes(key)
+        ? this.shownPassages.filter((item) => item !== key) : [...this.shownPassages, key];
+    },
+    correctedSpelling,
+    revisionWarning(revision) {
+      return revision.labels?.filter((label) => label !== '正字修订').join(' · ') || '读音待核';
+    },
+    setDetailDialect(code) {
+      this.detailDialect = code || '';
+      this.speechOpen = false;
+    },
+    openAccents() {
+      const shown = this.missingAccent ? this.readingAccent : this.active?.dialect;
+      openPage(ROUTES.accents, { left: shown?.qualified_code });
+    },
+    stopSound() {
+      this.speechOpen = false;
+      [this.$refs.players, this.$refs.phoneticPlayers].flat().forEach((player) => {
+        player?.stopPlayback?.();
+      });
+    },
+    readingSpeech(card) {
+      return this.caps.hasCityTts && card.dialect?.qualified_code === CITY_DIALECT
+        && !card.recordings.length && !card.stratumConflict
+        && !this.shownSounds.some((sound) => sound.key === card.key
+          && (sound.questionable || sound.recordings.length || sound.disputed))
+        ? citationSpeechPayload(card.variant, card.writing, CITY_DIALECT) : null;
+    },
+    async load(page = 1) {
+      if (!this.writing || (this.busy && page > 1)) return;
+      if (page === 1) this.rankDialect = this.preferredDialectId;
+      this.busy = true;
+      this.failed = false;
+      this.requestId += 1;
+      const { requestId } = this;
+      try {
+        const result = await listWrittenForms(this.writing, {
+          page,
+          ...(this.singleHan ? { view: 'character' } : {}),
+          ...(this.conceptId ? { concept_id: this.conceptId } : {}),
+          ...(this.rankEntry ? { entry_id: this.rankEntry } : {}),
+          ...(this.rankDialect ? { preferred_dialect_id: this.rankDialect } : {}),
+        });
+        if (requestId !== this.requestId) return;
+        if (result.writing !== this.writing || !Array.isArray(result.results)) throw Error();
+        if (page === 1) {
+          this.heading = result.heading;
+          this.examples = (result.example_uses || []).filter((item) => (
+            item.writing === this.writing
+          ));
+        }
+        this.rows = [...(page === 1 ? [] : this.rows), ...result.results];
+        this.senses = {
+          ...(page === 1 ? {} : this.senses), ...indexReaderItems(result.senses),
+        };
+        this.more = result.next;
+        this.concept = result.concept;
+        this.otherUses = result.other_uses;
+      } catch {
+        if (requestId === this.requestId) this.failed = true;
+      } finally {
+        if (requestId === this.requestId) this.busy = false;
+      }
+    },
+    retry() {
+      if (this.failed) this.load();
+      else openPage(ROUTES.search);
+    },
+    chooseWriting(writing) {
+      if (writing === this.writing || !this.wordTabs.some((tab) => tab.value === writing)) return;
+      this.stopSound();
+      Object.assign(this, {
+        writing,
+        rankEntry: null,
+        preferred: {},
+        sharedReading: false,
+        rows: [],
+        senses: {},
+        shownPassages: [],
+        examples: [],
+        more: null,
+        showOriginals: false,
+        heading: null,
+        speechAvailable: false,
+      });
+      // Keep the strip mounted, discard late responses through requestId and
+      // let the new word pick its own local reading and evidence.
+      replaceReadingLink(
+        { path: pageUrl(ROUTES.writtenForm, { writing }) },
+        ['writing', 'entry', 'reading', 'point', 'dialect', 'basis'],
+      );
+      this.load();
+    },
+    choose(item) {
+      if (this.active?.key === item.key && !this.missingAccent) return;
+      this.shownPassages = [];
+      this.stopSound();
+      this.preferred = { key: item.key };
+      this.showOriginals = false;
+      replaceReadingLink(writtenFormShare(this), ['entry', 'reading', 'point', 'dialect', 'basis']);
+    },
+    chooseOriginal() {
+      if (this.active.originals.length === 1) this.openOriginal(this.primaryRecord);
+      else this.showOriginals = !this.showOriginals;
+    },
+    previewCard() {
+      if (this.wordCard) uni.previewImage({ urls: [this.wordCard], current: this.wordCard });
+    },
+    openOriginal(item) {
+      openPage(ROUTES.entryDetail, {
+        id: item.id, reading: item.reading,
+      });
+    },
+    openRelated(item) { openConcept(item.id, item.code); },
+    showAll() {
+      openPage(ROUTES.writtenForm, {
+        writing: this.writing,
+        entry: this.primaryRecord.id,
+        reading: this.primaryRecord.reading,
+        point: this.primaryRecord.reading ? undefined : this.active.point,
+      });
+    },
+  },
+};
+</script>
+
+<style scoped>
+.word-page,
+.word-head,
+.word-panel,
+.word-originals {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.word-page {
+  max-width: 46rem;
+  margin-inline: auto;
+  padding-bottom: 24px;
+}
+.word-head,
+.word-panel {
+  padding: 16px;
+  background: var(--surface-color);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-color);
+}
+.word-head {
+  border-top: 3px solid var(--accent-color);
+}
+.word-head__line,
+.word-section-heading,
+.word-concepts,
+.word-place,
+.word-sound {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.word-head__line,
+.word-section-heading {
+  justify-content: space-between;
+}
+.word-title {
+  min-width: 0;
+  font-family: 'Box Rare Han', STSong, SimSun, serif;
+  font-size: 54rpx;
+  font-weight: 800;
+  line-height: 1.22;
+}
+.word-place {
+  color: var(--accent-color);
+  font-weight: 700;
+  line-height: 1.6;
+  font-size: 15px;
+}
+.word-sound { font-size: 16px; }
+.word-ipa {
+  font-family: 'Helvetica Neue', Arial, sans-serif;
+  word-spacing: .25em;
+  line-height: 1.55;
+}
+.word-heading,
+.word-meaning__text {
+  font-size: 18px;
+  line-height: 1.6;
+  font-weight: 650;
+}
+.word-caption {
+  color: var(--text-secondary-color);
+  font-size: 13px;
+  line-height: 1.6;
+  font-weight: 400;
+}
+.word-meaning + .word-meaning,
+.word-concepts {
+  border-top: 1px solid var(--border-color);
+  padding-top: 10px;
+}
+.word-meaning__line { display: flex; gap: 12px; }
+.word-meaning__body { flex: 1; min-width: 0; }
+.word-number {
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--accent-color);
+  line-height: 1.8;
+}
+.word-meaning :deep(.sense-examples__label) {
+  color: var(--accent-color);
+  font-weight: 650;
+}
+.word-meaning :deep(.sense-examples__content) {
+  font-size: 16px;
+}
+.word-meaning :deep(.sense-examples__item) {
+  border-color: var(--accent-color);
+}
+.word-records {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding-block: 6px;
+}
+.word-originals {
+  width: 100%;
+  border-top: 1px solid var(--border-color);
+  padding-block: 6px;
+  justify-items: start;
+}
+.word-revision {
+  display: flex;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-sm);
+}
+.word-passage { justify-self: start; }
+.word-reading-more { justify-self: start; }
+.word-standard {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-sm);
+}
+.word-standard__sound { color: var(--text-color); font-weight: 650; }
+.word-reading-panel { min-width: 0; }
+.word-meaning__body { display: grid; gap: 6px; }
+.word-head__line { align-items: flex-start; }
+.word-page :deep(.word-meaning__body .accent-recordings) { margin-block: 4px; }
+@media (min-width: 700px) {
+  .word-head, .word-panel { padding: 24px; }
+  .word-title :deep(.headword__writing) { font-size: 46px; }
+  .word-records { padding-block: 12px; }
+}
+@media (max-width: 354px) {
+  .word-panel { padding: 12px; }
+}
+</style>

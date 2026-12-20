@@ -90,8 +90,8 @@ test('guest reply returns to its author and text, and sends only on a second tap
     return route.fulfill({ json: { results, count: results.length, next: null } });
   });
   await openVisualRoute(page, '/pages/entries/details?id=21');
-  await page.locator('#comment-43').getByText('回复', { exact: true }).click();
-  await page.locator('#reply-44').getByText('回复', { exact: true }).click();
+  await page.locator('#comment-43').getByRole('button', { name: '回复', exact: true }).click();
+  await page.locator('#reply-44').getByRole('button', { name: '回复', exact: true }).click();
   const editor = page.locator('.reply-sheet textarea');
   await editor.fill('我家乡也读这个音');
   await page.getByText('发送回复', { exact: true }).click();
@@ -120,7 +120,11 @@ test('recording from a circle restores that area and the selected entry before s
     }
   });
   await openVisualRoute(page, '/pages/circles/details?id=13');
-  await page.getByText('录下我这边的说法', { exact: true }).click();
+  const more = page.getByRole('button', { name: '更多：落大雨', exact: true });
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await more.click();
+  await expect(page.getByRole('button', { name: '收起：落大雨' })).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('button', { name: '录下我这边的说法', exact: true }).click();
   await expect(page).toHaveURL(/\/pages\/login\/login/);
   await signIn(page);
   await expect(page).toHaveURL(/\/pages\/recordings\/create\?/);

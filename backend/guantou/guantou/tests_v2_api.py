@@ -5,9 +5,10 @@ from files.recording_media import media_url
 from audit.models import ObjectChangeLog
 
 from django.contrib.auth.models import User
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
+from user.models import UserInfo
 
 from .models import (
     Concept,
@@ -68,6 +69,50 @@ class EntryFirstApiTests(TestCase):
             created_by=owner or self.owner,
         )
         return entry, sense
+
+    @override_settings(BOX_STATION_ROOTS={"pxm": "闽.莆仙"})
+    def test_scoped_corrections_check_source_and_destination(self):
+        local, _ = self.make_entry("资料甲", "甲")
+        # Use a free sense number on the destination so uniqueness cannot mask a scope error.
+        sense = EntrySense.objects.create(
+            entry=local, sense_number=2, gloss="资料甲二", created_by=self.owner
+        )
+        other, _ = self.make_entry("他人资料", "乙", owner=self.other)
+        outside = Dialect.objects.create(name="外区", code="外区")
+        foreign, _ = self.make_entry("资料丙", "丙", dialect=outside)
+        reading = PronunciationVariant.objects.create(
+            entry=local,
+            dialect=self.city,
+            ipa="a",
+            status="draft",
+            created_by=self.owner,
+        )
+        reading_path = f"/pronunciation-variants/{reading.pk}/"
+        sense_path = f"/entry-senses/{sense.pk}/"
+
+        def patch(path, **data):
+            return self.client.patch(
+                path, data, format="json", HTTP_X_BOX_STATION="pxm"
+            )
+
+        for path in (sense_path, reading_path):
+            with self.subTest(path=path):
+                self.assertEqual(patch(path, entry_id=foreign.pk).status_code, 403)
+                self.assertEqual(patch(path, entry_id=other.pk).status_code, 403)
+        self.assertEqual(patch(reading_path, dialect_id=outside.pk).status_code, 403)
+        sense.refresh_from_db()
+        reading.refresh_from_db()
+        self.assertEqual(sense.entry_id, local.pk)
+        self.assertEqual(
+            (reading.entry_id, reading.dialect_id), (local.pk, self.city.pk)
+        )
+
+        # A partial update without IDs still has the entry and reading's original scope.
+        self.assertEqual(patch(sense_path, gloss="修订").status_code, 200)
+        self.assertEqual(patch(reading_path, ipa="b").status_code, 200)
+        self.assertEqual(patch(reading_path, dialect_id=self.group.pk).status_code, 200)
+        reading.refresh_from_db()
+        self.assertEqual((reading.dialect_id, reading.ipa), (self.group.pk, "b"))
 
     def test_search_keeps_homographs_separate_and_supports_advanced_filters(self):
         walking, walking_sense = self.make_entry("行走的行", "行")
@@ -584,7 +629,9 @@ class EntryFirstApiTests(TestCase):
             recorder=self.owner,
             original_gloss="old submission",
         )
-        curator = User.objects.create_user(username="duty", is_staff=True)
+        curator = User.objects.create_user(
+            username="duty", is_staff=True, is_superuser=True
+        )
         reviewer = APIClient()
         reviewer.force_authenticate(curator)
         detail = reviewer.get(f"/recordings/{recording.pk}/").data
@@ -931,6 +978,67 @@ class EntryFirstApiTests(TestCase):
         for path in retired:
             with self.subTest(path=path):
                 self.assertEqual(self.client.get(path).status_code, 404)
+
+    def test_listen_scope_uses_public_usage_dialect_without_membership(self):
+        putian = Dialect.objects.create(name="莆田", code="莆田", parent=self.group)
+        jiangkou = Dialect.objects.create(name="江口", code="江口", parent=putian)
+        sibling = Dialect.objects.create(name="仙游", code="仙游", parent=self.group)
+        outside = Dialect.objects.create(name="其他方言", code="其他")
+        circle = DialectCircle.objects.create(name="莆仙话圈", dialect=self.group)
+        UserInfo.objects.create(user=self.owner, primary_dialect=jiangkou)
+        records = [
+            Recording.objects.create(
+                usage_dialect=node,
+                recorder=self.owner,
+                visibility=public,
+                audio_url="https://example.test/voice.mp3",
+            )
+            for node, public in [
+                (jiangkou, True),
+                (sibling, True),
+                (outside, True),
+                (jiangkou, False),
+            ]
+        ]
+        for client in (self.client, APIClient()):
+            headers = {"HTTP_X_BOX_STATION": "pxm"}
+            result = client.get("/circles/", {"station_root": "true"}, **headers)
+            self.assertEqual([row["id"] for row in result.data["results"]], [circle.pk])
+            self.assertFalse(result.data["results"][0]["is_member"])
+            for route, params in [
+                ("/recordings/", {"public": "true"}),
+                (f"/circles/{circle.pk}/recordings/", {}),
+            ]:
+                response = client.get(route, params, **headers)
+                self.assertEqual(
+                    {row["id"] for row in response.data["results"]},
+                    {records[0].pk, records[1].pk},
+                )
+            params = {"dialect_id": sibling.pk, "dialect_scope": "subtree"}
+            narrowed = client.get(
+                "/recordings/", {**params, "public": "true"}, **headers
+            )
+            self.assertEqual(
+                [row["id"] for row in narrowed.data["results"]], [records[1].pk]
+            )
+            for kind in ("daily", "random"):
+                route = f"/recordings/{kind}/"
+                self.assertEqual(
+                    client.get(route, params, **headers).data["id"], records[1].pk
+                )
+                self.assertEqual(
+                    client.get(
+                        route, {"dialect_id": outside.pk}, **headers
+                    ).status_code,
+                    204,
+                )
+            general = client.get("/recordings/", {"public": "true"})
+            self.assertEqual(
+                {r["id"] for r in general.data["results"]}, {r.id for r in records[:3]}
+            )
+        self.owner.user_info.refresh_from_db()
+        self.assertEqual(self.owner.user_info.primary_dialect_id, jiangkou.pk)
+        self.assertFalse(circle.members.exists())
 
     def test_invalid_scope_and_boolean_use_standard_error_contract(self):
         response = self.client.get(

@@ -12,7 +12,10 @@
       <text class="record-title">
         {{ titleText }}
       </text>
-      <text class="record-subtitle">
+      <text
+        v-if="subtitleText"
+        class="record-subtitle"
+      >
         {{ subtitleText }}
       </text>
     </view>
@@ -79,12 +82,14 @@
         <BaseButton
           class="record-ready-action record-ready-action--primary"
           size="large"
-          :icon="playing ? 'pause-circle' : 'play-circle'"
-          block
+          shape="circle"
+          :icon="previewIcon"
+          :title="previewLabel"
+          :aria-label="previewLabel"
+          :aria-pressed="String(playing)"
+          :disabled="!canPreview"
           @click="togglePlayback"
-        >
-          {{ playing ? '暂停播放' : '播放录音' }}
-        </BaseButton>
+        />
       </view>
     </view>
   </view>
@@ -92,9 +97,11 @@
 
 <script>
 import { reactive } from 'vue';
+import voiceGlyph from '@/components/voiceGlyph';
 import BaseButton from '@/components/BaseButton.vue';
 import { notify } from '@/services/feedback';
 import { chooseAudioFile, supportsAudioFileSelection } from '@/services/file';
+import { releaseDraftAudioUrl } from '@/services/recordingDraftAudio';
 import {
   onExternalStop, playAudio, playManaged, stopManagedAudio,
 } from '@/utils/audio';
@@ -105,7 +112,9 @@ const MIN_RECORD_MS = 1000;
 const nativeSessions = reactive(new WeakMap());
 
 function formatSeconds(milliseconds) {
-  return `${Math.max(0, Math.ceil(Number(milliseconds || 0) / 1000))} 秒`;
+  if (milliseconds > 0 && milliseconds < 100) return '不足 0.1 秒';
+  if (milliseconds >= 950 && milliseconds < 1000) return '不足 1 秒';
+  return `${Math.round(milliseconds / 100) / 10} 秒`;
 }
 
 export default {
@@ -113,6 +122,8 @@ export default {
   components: { BaseButton },
   props: {
     disabled: { type: Boolean, default: false },
+    maxSeconds: { type: Number, default: 15 },
+    ephemeral: { type: Boolean, default: false },
     audio: {
       type: Object,
       default: () => ({}),
@@ -150,6 +161,9 @@ export default {
     };
   },
   computed: {
+    recordLimit() {
+      return Math.min(MAX_RECORD_MS, Math.max(MIN_RECORD_MS, (this.maxSeconds || 15) * 1000));
+    },
     nativeBusy() {
       return Boolean(this.recorderManager && nativeSessions.has(this.recorderManager));
     },
@@ -157,11 +171,25 @@ export default {
       return Boolean(this.recorderManager && nativeSessions.get(this.recorderManager)?.stopFailed);
     },
     resolvedDurationMs() {
-      return Number(this.audio.durationMs || this.audio.duration || this.playbackDuration || 0);
+      return [this.audio.durationMs, this.audio.duration, this.playbackDuration]
+        .map(Number).find((value) => Number.isFinite(value) && value > 0) || 0;
     },
     playbackProgress() {
       if (!this.resolvedDurationMs) return 0;
       return Math.min(1, this.playbackPosition / this.resolvedDurationMs);
+    },
+    canPreview() {
+      const source = this.audio.path?.trim?.();
+      return Boolean(source && source !== 'null' && !this.invalid && !this.disabled && !this.selectingFile
+        && !this.starting && !this.recording && !this.nativeBusy && !this.disposed);
+    },
+    previewLabel() {
+      if (!this.canPreview) return '录音暂时无法试听';
+      return this.playing ? '停止试听' : '试听录音';
+    },
+    previewIcon() {
+      if (!this.canPreview) return voiceGlyph('disabled');
+      return voiceGlyph(this.playing ? 'playing' : 'idle');
     },
     titleText() {
       if (this.nativeStopFailed) return '录音尚未结束';
@@ -169,15 +197,15 @@ export default {
       if (this.playing) return '正在播放';
       if (this.recording) return '录音中';
       if (this.invalid) return '录音已失效';
-      if (this.audio.path) return '录好了';
+      if (this.audio.path) return this.audio.origin === 'upload' ? '已选录音' : '已录制';
       if (!this.supported) return '当前环境不能直接录音';
-      return '让这句乡音留下来';
+      return this.ephemeral ? '试读' : '录音';
     },
     subtitleText() {
       if (this.nativeStopFailed) return '停止录音失败，请重试停止后继续';
       if (this.starting) return '请允许使用麦克风，也可选择已有录音';
       if (this.recording) {
-        return `${formatSeconds(this.recordingElapsed)} / ${formatSeconds(MAX_RECORD_MS)}`;
+        return `${formatSeconds(this.recordingElapsed)} / ${formatSeconds(this.recordLimit)}`;
       }
       if (this.playing) {
         if (!this.resolvedDurationMs) return formatSeconds(this.playbackPosition);
@@ -187,31 +215,36 @@ export default {
       if (this.audio.path) {
         return this.resolvedDurationMs ? formatSeconds(this.resolvedDurationMs) : '可试听原音';
       }
-      return '点击开始，说一次你熟悉的家乡话，最长 15 秒';
+      return `最长 ${formatSeconds(this.recordLimit)}`;
     },
     primaryIcon() {
-      if (this.playing) return 'Ⅱ';
       if (this.recording) return '■';
-      if (this.audio.path) return '▶';
       return '●';
     },
     primaryLabel() {
       if (this.nativeStopFailed) return '重试停止';
       if (this.starting) return '等待授权';
-      if (this.playing) return '暂停';
-      if (this.recording) return '点击完成';
-      if (this.audio.path) return '播放';
+      if (this.recording) return '完成录音';
       return '开始录音';
     },
   },
   watch: {
+    canPreview(value) {
+      if (!value && this.playing) this.stopPlayback();
+    },
     disabled(value) {
-      if (value) this.selectionRequest += 1;
+      if (value) {
+        this.selectionRequest += 1;
+        if (this.ephemeral) this.stopActiveSession();
+      }
     },
     audio: {
       deep: true,
-      handler() {
+      handler(current, previous) {
+        if (current?.path === previous?.path) return;
         this.stopPlayback();
+        this.playbackDuration = 0;
+        if (this.ephemeral) this.releaseTemporary(previous);
       },
     },
   },
@@ -220,13 +253,43 @@ export default {
       if (handle === this.playbackHandle) this.resetPlayback();
     });
     this.initRecorder();
+    // #ifdef H5
+    if (this.ephemeral && typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.suspendTemporaryAudio);
+    }
+    // #endif
   },
   beforeUnmount() {
     this.disposed = true;
     this.unsubscribeAudio?.();
     this.stopActiveSession();
+    if (this.ephemeral) {
+      this.releaseTemporary(this.audio);
+      // #ifdef H5
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', this.suspendTemporaryAudio);
+      }
+      // #endif
+    }
   },
   methods: {
+    suspendTemporaryAudio() {
+      if (!this.ephemeral || !document.hidden) return;
+      this.stopActiveSession();
+      this.$emit('clear');
+    },
+    releaseTemporary(audio) {
+      const path = audio?.path;
+      if (typeof path !== 'string' || !path) return;
+      if (path.startsWith('blob:')) {
+        releaseDraftAudioUrl(audio);
+        return;
+      }
+      // #ifdef MP-WEIXIN
+      if (audio.origin !== 'record') return;
+      uni.getFileSystemManager?.()?.unlink?.({ filePath: path, fail() {} });
+      // #endif
+    },
     emitAudio(payload) {
       if (!this.disabled) this.$emit('change', payload);
     },
@@ -242,6 +305,7 @@ export default {
       this.progressTimer = null;
     },
     stopActiveSession() {
+      if (this.ephemeral) this.selectionRequest += 1;
       if (this.recorderManager) this.recordingRequest += 1;
       if (this.nativeSession) this.cancelNativeRecording();
       this.cancelH5Recording();
@@ -271,8 +335,10 @@ export default {
             this.nativeSession = null;
             this.recording = false;
             this.clearTimer();
-            if (!this.disposed && session && !session.cancelled) {
+            if (!this.disposed && !this.disabled && !session.cancelled) {
               this.onRecordStop(res.tempFilePath, res.duration);
+            } else if (this.ephemeral) {
+              this.releaseTemporary({ path: res.tempFilePath, origin: 'record' });
             }
           },
         );
@@ -421,15 +487,15 @@ export default {
         this.recordingElapsed = 0;
         this.startAt = Date.now();
         this.progressTimer = setInterval(() => {
-          this.recordingElapsed = Math.min(MAX_RECORD_MS, Date.now() - this.startAt);
+          this.recordingElapsed = Math.min(this.recordLimit, Date.now() - this.startAt);
         }, 200);
-        this.stopTimer = setTimeout(() => this.stopRecord(true), MAX_RECORD_MS);
+        this.stopTimer = setTimeout(() => this.stopRecord(true), this.recordLimit);
 
         // #ifdef MP-WEIXIN
         if (this.recorderManager) {
           this.nativeSession = { cancelled: false };
           nativeSessions.set(this.recorderManager, this.nativeSession);
-          activeRecorder.start({ duration: MAX_RECORD_MS, format: 'mp3' });
+          activeRecorder.start({ duration: this.recordLimit, format: 'mp3' });
         }
         // #endif
         // #ifdef H5
@@ -456,7 +522,11 @@ export default {
       try {
         if (this.nativeSession) this.nativeSession.stopFailed = false;
         activeRecorder.stop();
-        if (autoStopped) notify({ title: '已自动截取前15秒', icon: 'none' });
+        if (autoStopped) {
+          const seconds = this.recordLimit / 1000;
+          const title = this.ephemeral ? `已到 ${seconds} 秒，录音结束` : `已自动截取前${seconds}秒`;
+          notify({ title, icon: 'none' });
+        }
       } catch (error) {
         if (this.nativeSession) {
           // Preserve callback ownership until a successful retry settles it.
@@ -468,23 +538,28 @@ export default {
     },
     onRecordStop(path, duration, blob = null) {
       const resolvedDuration = Number(duration || this.recordingElapsed || 0);
+      if (this.ephemeral && (this.disabled || this.disposed || resolvedDuration < MIN_RECORD_MS)) {
+        this.releaseTemporary({ path, origin: 'record' });
+        if (this.disabled || this.disposed) return;
+      }
       if (resolvedDuration < MIN_RECORD_MS) {
+        if (blob && !this.ephemeral) releaseDraftAudioUrl({ path });
         notify({ title: '录音太短了，再试一次吧', icon: 'none' });
         return;
       }
       this.emitAudio({
         path,
         name: '刚录好的乡音',
-        durationMs: Math.min(resolvedDuration, MAX_RECORD_MS),
+        durationMs: Math.min(resolvedDuration, this.recordLimit),
         origin: 'record',
         available: true,
         invalid: false,
         mimeType: blob?.type || 'audio/mpeg',
-        ...(blob ? { blob } : {}),
+        ...(blob && !this.ephemeral ? { blob } : {}),
       });
     },
     togglePlayback() {
-      if (!this.audio.path) return;
+      if (!this.canPreview) return;
       if (this.playing) {
         this.stopPlayback();
         return;
@@ -510,7 +585,7 @@ export default {
       });
     },
     previewAudio() {
-      if (this.audio.path) playAudio(this.audio.path);
+      if (this.canPreview) playAudio(this.audio.path);
     },
     clearAudio() {
       if (this.disabled) return;
@@ -545,7 +620,10 @@ export default {
         const selected = await chooseAudioFile();
         if (
           this.disposed || !selected || this.disabled || request !== this.selectionRequest
-        ) return;
+        ) {
+          if (selected && this.ephemeral) releaseDraftAudioUrl(selected);
+          return;
+        }
         this.emitAudio({ ...selected, origin: selected.origin || 'upload' });
       } catch (error) {
         if (this.disposed || this.disabled || request !== this.selectionRequest) return;
@@ -686,7 +764,7 @@ export default {
 
 .record-ready-actions {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--space-3);
   width: 100%;
   max-width: 520rpx;

@@ -6,6 +6,8 @@ from django.db.models import Case, IntegerField, Q, Value, When
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from user.dto.user_all import user_all
 from user.passwords import validate_password_policy
 from user.tokens import (
@@ -15,7 +17,9 @@ from user.tokens import (
     token_check,
 )
 from user.avatar import upload_avatar
+from user.preview_staff import is_managed_staff
 from user.recipients import eligible_recipients
+from user.public_identity import visible_search_field
 from user.verification import (
     check_email_code,
     check_phone_code,
@@ -47,11 +51,13 @@ def router_users(request):
                 except (TypeError, ValueError):
                     return JsonResponse({"message": "搜索数量无效"}, status=400)
 
-                matches = Q(username__icontains=query) | Q(
-                    user_info__nickname__icontains=query
+                handle = visible_search_field("username")
+                display = visible_search_field("user_info__nickname")
+                matches = (handle & Q(username__icontains=query)) | (
+                    display & Q(user_info__nickname__icontains=query)
                 )
-                exact_matches = Q(username__iexact=query) | Q(
-                    user_info__nickname__iexact=query
+                exact_matches = (handle & Q(username__iexact=query)) | (
+                    display & Q(user_info__nickname__iexact=query)
                 )
                 id_match = Q(pk__in=[])
                 if query.isdigit():
@@ -80,15 +86,9 @@ def router_users(request):
                     status=200,
                 )
 
-            result = User.objects.all()
-            if "email" in request.GET:
-                result = result.filter(email=request.GET["email"])
-            if "username" in request.GET:
-                result = result.filter(username=request.GET["username"])
-            users = []
-            for user in result:
-                users.append(user_all(user, private=False))
-            return JsonResponse({"users": users}, status=200)
+            # A blank lookup must not publish the entire migrated directory.
+            # Email and login names are not a public reverse lookup service.
+            return JsonResponse({"users": []}, status=200)
 
         # US0101 新建用户
         elif request.method == "POST":
@@ -133,14 +133,17 @@ def router_users(request):
         return JsonResponse({"msg": str(e)}, status=500)
 
 
+@never_cache
 @csrf_exempt
+@sensitive_post_parameters()
+@sensitive_variables()
 def login(request):
     try:
         if request.method == "POST":
             body = demjson3.decode(request.body)
             username = body["username"]
             password = body["password"]
-            user = authenticate(username=username, password=password)
+            user = authenticate(request=request, username=username, password=password)
             if user:
                 user.last_login = timezone.now()
                 # 超级管理员初始状况下没有 userinfo 字段
@@ -148,12 +151,13 @@ def login(request):
                     user.userinfo = UserInfo.objects.create(
                         user=user, nickname=user.username
                     )
-                user.save()
+                user.save(update_fields=["last_login"])
                 return JsonResponse(
                     {"token": generate_token(user), "id": user.id}, status=200
                 )
-            else:
-                return JsonResponse({}, status=401)
+            from user.view.hinghwa_login import fallback
+
+            return fallback(request)
         elif request.method == "PUT":
             token = get_authorization_token(request)
             if not token:
@@ -165,8 +169,9 @@ def login(request):
                 )
             else:
                 return JsonResponse({}, status=401)
-    except Exception as e:
-        return JsonResponse({"msg": str(e)}, status=500)
+        return JsonResponse({}, status=405)
+    except Exception:
+        return JsonResponse({"message": "暂时无法登录，请稍后重试"}, status=500)
 
 
 @csrf_exempt
@@ -188,18 +193,20 @@ def phone_login(request):
                 .first()
             )
             if user_info is None:
-                username = f"phone_{phone[-4:]}_{secrets.token_hex(4)}"
+                username = f"phone_{secrets.token_hex(16)}"
                 user = User(username=username)
                 user.set_unusable_password()
                 user.save()
                 user_info = UserInfo.objects.create(
                     user=user,
-                    nickname=f"乡友{phone[-4:]}",
+                    nickname=f"乡友 {user.pk}",
                     telephone=phone,
                 )
                 is_new = True
             else:
                 user = user_info.user
+            if not user.is_active or is_managed_staff(user):
+                return JsonResponse({"message": "请使用用户名和密码登录"}, status=403)
             user.last_login = timezone.now()
             user.save(update_fields=["last_login"])
     except IntegrityError:
@@ -209,6 +216,8 @@ def phone_login(request):
         if user_info is None:
             return JsonResponse({"message": "手机号已被其他账号使用"}, status=409)
         user = user_info.user
+        if not user.is_active or is_managed_staff(user):
+            return JsonResponse({"message": "请使用用户名和密码登录"}, status=403)
 
     return JsonResponse(
         {

@@ -1,7 +1,8 @@
+import { isWechatMiniProgram } from '@/services/platform';
 import { BASE_URL } from '@/const/urls';
 import { currentEditorIntent, saveInterceptIntent } from '@/services/authGuard';
 import { livePages } from '@/services/authOrigin';
-import { toLoginPage } from '@/routers/login';
+import { goLogin } from '@/services/navigation';
 import {
   hideLoading as hideGlobalLoading,
   notifyError as notifyGlobalError,
@@ -45,9 +46,18 @@ function visitorHeaders() {
   };
 }
 
+export function stationHeaders() {
+  const key = import.meta.env.VITE_BOX_STATION || import.meta.env.VITE_BOX_PRODUCT_PROFILE;
+  return {
+    ...(key ? { 'X-Box-Station': key } : {}),
+    ...(isWechatMiniProgram() ? { 'X-Box-Platform': 'mp-weixin' } : {}),
+  };
+}
+
 function buildHeaders(options) {
   return {
     'content-type': 'application/json',
+    ...stationHeaders(),
     ...(options.visitor ? visitorHeaders() : {}),
     ...authHeaders(options.auth),
   };
@@ -134,7 +144,7 @@ function notifyError(error, options) {
       delete state.contribution;
       delete state.id;
     }
-    toLoginPage();
+    goLogin();
   }, 1000);
 }
 
@@ -206,7 +216,9 @@ export async function upload(file, options = {}) {
       url: `${BASE_URL}${options.url || '/files'}`,
       filePath: file,
       name: options.name || 'file',
+      ...(options.formData ? { formData: options.formData } : {}),
       header: {
+        ...stationHeaders(),
         ...visitorHeaders(),
         ...authHeaders(resolvedOptions.auth),
       },

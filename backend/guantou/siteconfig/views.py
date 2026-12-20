@@ -5,12 +5,14 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_safe
 from django.views.decorators.vary import vary_on_headers
 
+from guantou.models import Dialect
 from announcements.dto.announcement import announcement_normal
 from announcements.models import Announcement
 from user.dto.user_simple import user_simple
 from user.tokens import get_authorization_token, token_check
 from utils.collections import order_by_id_list
 
+from .stations import effective_actions
 from .models import SiteSettings
 from .capabilities import resolved_remote_capabilities
 from .product_profiles import (
@@ -127,13 +129,29 @@ def carousel(request):
     return JsonResponse({}, status=405)
 
 
+@never_cache
 def capabilities(request):
     if request.method != "GET":
         return JsonResponse({}, status=405)
+    dialect_id = None
+    if "dialect_id" in request.GET:
+        raw = request.GET.get("dialect_id", "")
+        if not (
+            raw.isascii() and raw.isdecimal() and 0 < len(raw) <= 18 and int(raw) > 0
+        ):
+            return JsonResponse({"detail": "地区编号无效"}, status=400)
+        dialect_id = int(raw)
+        scope = getattr(request, "station_scope_ids", None)
+        if (
+            scope is not None and dialect_id not in scope
+        ) or not Dialect.objects.filter(pk=dialect_id).exists():
+            return JsonResponse({"detail": "地区不可用"}, status=404)
     item = SiteSettings.get_solo()
     return JsonResponse(
         {
             "version": 1,
+            "actions": effective_actions(request, dialect_id, settings_row=item),
+            "actions_cache_seconds": 0,
             "capabilities": resolved_remote_capabilities(item.remote_capabilities),
             "updated_at": item.updated_at.isoformat(),
             "cache_seconds": 300,

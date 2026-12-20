@@ -2,11 +2,12 @@ import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
 
-vi.mock('@/routers/login', () => ({
-  toLoginPage: vi.fn(),
+vi.mock('@/services/navigation', async (original) => ({
+  ...await original(),
+  goLogin: vi.fn(),
 }));
 
-const { toLoginPage } = await import('@/routers/login');
+const { goLogin } = await import('@/services/navigation');
 const feedback = await import('@/services/feedback');
 const httpClient = await import('@/utils/httpClient');
 const { registerAuthEditor, peekInterceptIntent } = await import('@/services/authGuard');
@@ -216,9 +217,9 @@ describe('httpClient compatibility wrappers', () => {
       title: '未登录',
       icon: 'error',
     }));
-    expect(toLoginPage).not.toHaveBeenCalled();
+    expect(goLogin).not.toHaveBeenCalled();
     vi.runAllTimers();
-    expect(toLoginPage).toHaveBeenCalledTimes(1);
+    expect(goLogin).toHaveBeenCalledTimes(1);
   });
 
   it('opens one recovery for concurrent unauthorized requests and ignores a replaced token', async () => {
@@ -228,11 +229,11 @@ describe('httpClient compatibility wrappers', () => {
     await both();
     uni.setStorageSync('token', 'another-session');
     vi.runAllTimers();
-    expect(toLoginPage).not.toHaveBeenCalled();
+    expect(goLogin).not.toHaveBeenCalled();
     expect(uni.getStorageSync('token')).toBe('another-session');
     await both();
     vi.runAllTimers();
-    expect(toLoginPage).toHaveBeenCalledOnce();
+    expect(goLogin).toHaveBeenCalledOnce();
     expect(uni.getStorageSync('token')).toBe('');
   });
 
@@ -265,7 +266,7 @@ describe('httpClient compatibility wrappers', () => {
     await expect(pending).rejects.toMatchObject({ statusCode: 401 });
     expect(uni.showToast).not.toHaveBeenCalled();
     vi.runAllTimers();
-    expect(toLoginPage).not.toHaveBeenCalled();
+    expect(goLogin).not.toHaveBeenCalled();
   });
 
   it('rechecks whether the page is current before a delayed login redirect', async () => {
@@ -281,7 +282,7 @@ describe('httpClient compatibility wrappers', () => {
     expect(uni.showToast).toHaveBeenCalledTimes(1);
     active = false;
     vi.runAllTimers();
-    expect(toLoginPage).not.toHaveBeenCalled();
+    expect(goLogin).not.toHaveBeenCalled();
   });
 
   it('request noPrompt remains silent and does not redirect', async () => {
@@ -297,7 +298,7 @@ describe('httpClient compatibility wrappers', () => {
 
     expect(uni.showToast).not.toHaveBeenCalled();
     vi.runAllTimers();
-    expect(toLoginPage).not.toHaveBeenCalled();
+    expect(goLogin).not.toHaveBeenCalled();
   });
 
   it('rawRequest remains silent and does not redirect on 401', async () => {
@@ -312,7 +313,7 @@ describe('httpClient compatibility wrappers', () => {
     });
 
     expect(uni.showToast).not.toHaveBeenCalled();
-    expect(toLoginPage).not.toHaveBeenCalled();
+    expect(goLogin).not.toHaveBeenCalled();
   });
 
   it('rawRequest supports explicit anonymous public requests', async () => {
@@ -398,6 +399,15 @@ describe('httpClient compatibility wrappers', () => {
     await expect(httpClient.upload('/tmp/audio.mp3')).resolves.toEqual({
       data: 'not-json',
     });
+  });
+
+  it('passes an explicit media purpose in the multipart request', async () => {
+    uni.uploadFile.mockResolvedValue({ statusCode: 200, data: '{}' });
+    await httpClient.upload('blob:avatar', { formData: { purpose: 'avatar' } });
+    expect(uni.uploadFile).toHaveBeenCalledWith(expect.objectContaining({
+      filePath: 'blob:avatar',
+      formData: { purpose: 'avatar' },
+    }));
   });
 
   it('preserves a JSON-string upload error and structured diagnostics', async () => {

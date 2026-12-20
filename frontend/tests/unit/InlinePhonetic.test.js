@@ -1,0 +1,320 @@
+import { runInNewContext } from 'node:vm';
+import { markRaw, toRaw } from 'vue';
+import { flushPromises, mount } from '@vue/test-utils';
+import {
+  afterEach, beforeEach, describe, expect, it, vi,
+} from 'vitest';
+import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
+import { resetPlaybackChecks } from '@/services/playbackAvailability';
+import SpeechSynthesizerSheet from '@/components/lexicon/SpeechSynthesizerSheet.vue';
+import audioPlayer from '@/services/audioPlayer';
+import { citationSpeechPayload } from '@/utils/entryPhoneticGrouper';
+import { CITY_DIALECT } from '@/services/citySpeech';
+import { getRecording } from '@/services/entryRecording';
+import recordingAudio from '@/services/recordingMedia';
+import rawRequest from '@/utils/rawRequest';
+// Vite loads the conditional platform source here, without executing it.
+// eslint-disable-next-line import/no-unresolved, import/extensions
+import source from '@/utils/audio.js?raw';
+
+const api = vi.hoisted(() => ({}));
+vi.mock('@/utils/audio', () => Object.fromEntries([
+  'reservePlayback', 'playManaged', 'stopManagedAudio', 'onExternalStop',
+].map((name) => [name, (...args) => api[name](...args)])));
+vi.mock('@/services/entryRecording', () => ({ getRecording: vi.fn() }));
+vi.mock('@/services/recordingMedia', () => ({ default: vi.fn() }));
+vi.mock('@/utils/rawRequest', () => ({ default: { post: vi.fn(), get: vi.fn() } }));
+vi.mock('@/services/feedback', () => ({ notify: vi.fn() }));
+
+const clips = [];
+const wrappers = [];
+const ttsPayload = { text: '月', dialect: CITY_DIALECT, ipa: 'gua11' };
+const preview = {
+  ipa: 'gua11', count: 1, expires_in: 30, url: 'https://example.test/voice',
+};
+
+function context(src) {
+  const events = {};
+  const clip = {
+    src,
+    events,
+    play: vi.fn(),
+    pause: vi.fn(),
+    destroy: vi.fn(),
+    stop: vi.fn(),
+    onTimeUpdate: vi.fn(),
+    onEnded(fn) { events.ended = fn; },
+    onError(fn) { events.error = fn; },
+    addEventListener(name, fn) { events[name] = fn; },
+    removeEventListener(name) { delete events[name]; },
+  };
+  clips.push(clip);
+  return clip;
+}
+
+function capsule(props) {
+  const wrapper = mount(InlinePhonetic, { props: { romanization: 'gua2', ...props } });
+  wrappers.push(wrapper);
+  return wrapper;
+}
+
+describe.each(['H5', 'MP-WEIXIN'])('%s inline audio', (platform) => {
+  beforeEach(() => {
+    resetPlaybackChecks();
+    getRecording.mockReset();
+    rawRequest.post.mockReset().mockImplementation(async (url) => (
+      url.endsWith('/check/') ? { supported: true, ipa: 'gua11', count: 1 } : undefined
+    ));
+    rawRequest.get.mockReset().mockResolvedValue({ ids: [3] });
+    const code = source.replace(/import .* from 'vue';/g, '').replaceAll('export function ', 'function ')
+      .replace(platform === 'H5' ? /\/\/ #ifndef H5[\s\S]*?\/\/ #endif/g : /\/\/ #ifdef H5[\s\S]*?\/\/ #endif/g, '');
+    Object.assign(api, runInNewContext(`${code}\n({reservePlayback,playManaged,stopManagedAudio,onExternalStop,stopAudio})`, {
+      markRaw, toRaw, Audio: context, uni: { createInnerAudioContext: context },
+    }));
+  });
+  afterEach(() => {
+    audioPlayer.stop();
+    wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
+    clips.length = 0;
+  });
+  it('uses an accessible human action first and stops the context on second tap', async () => {
+    const row = capsule({ audioUrl: '/human.wav', ttsPayload, uid: 'a' });
+    expect(row.attributes('role')).toBe('button');
+    expect(row.text()).not.toContain('合成');
+    await row.trigger('keydown.enter');
+    expect(clips[0].src).toBe('/human.wav');
+    expect(row.emitted('play')).toEqual([['a']]);
+    await row.trigger('click');
+    expect(platform === 'H5' ? clips[0].pause : clips[0].destroy).toHaveBeenCalledOnce();
+    expect(row.attributes('aria-pressed')).toBe('false');
+    expect(rawRequest.post).not.toHaveBeenCalled();
+  });
+  it('keeps reading semantics in icon mode and offers only explicitly enabled contribution', async () => {
+    const row = capsule({ iconOnly: true, ipa: 'gua²', label: '词头' });
+    expect(row.find('.phonetic').exists()).toBe(false);
+    await row.setProps({ allowContributePrompt: true });
+    expect(row.vm.glyph).toBe('microphone');
+    expect(row.attributes('title')).toBe('补录 词头 gua2 gua²');
+    await row.trigger('click');
+    expect(row.emitted('request-record')).toHaveLength(1);
+    expect(clips).toHaveLength(0);
+    await row.setProps({ ttsPayload });
+    await flushPromises();
+    expect(row.vm.glyph).toBe('voice-synthetic');
+    expect(row.text()).toBe('');
+    await row.setProps({ audioUrl: '/human.wav' });
+    expect(row.vm.glyph).toBe('voice-human');
+    expect(row.attributes('aria-label')).toBe('播放真人录音 词头 gua2 gua²');
+    await row.trigger('keydown.enter');
+    expect(row.vm.glyph).toBe('stop-circle');
+    expect(row.attributes('title')).toContain('停止真人录音');
+  });
+  it('does not imply a model exists at another accent or expose fake muted buttons', async () => {
+    const row = capsule({ ttsPayload: { ...ttsPayload, dialect: '另一口音' }, audioUrl: 'null' });
+    expect(row.attributes('role')).toBeUndefined();
+    expect(row.find('.phonetic__icon').exists()).toBe(false);
+    await row.setProps({ allowContributePrompt: true });
+    await row.trigger('click');
+    expect(row.emitted('request-record')).toHaveLength(1);
+    expect(clips).toHaveLength(0);
+  });
+  it('does not expose unchecked or mismatched plans, including late responses', async () => {
+    let finish;
+    rawRequest.post.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce({ supported: true, count: 1, ipa: 'different' });
+    const row = capsule({ ttsPayload, iconOnly: true });
+    expect(row.find('.phonetic').exists()).toBe(false);
+    await row.setProps({ ttsPayload: { ...ttsPayload, ipa: 'a53' } });
+    finish({ supported: true, ipa: 'gua11', count: 1 });
+    await flushPromises();
+    expect(row.find('.phonetic').exists()).toBe(false);
+    expect(clips).toHaveLength(0);
+    expect(rawRequest.post.mock.calls.map(([path]) => path))
+      .toEqual(['/local-tools/city-speech/check/', '/local-tools/city-speech/check/']);
+  });
+  it('binds the exact book variant on both requests and rejects a changed mapped contour', async () => {
+    const variant = {
+      id: 412,
+      status: 'reviewed',
+      plan_version: 'pxm-jmch-repair-v1',
+      plan_romanization: 'ga2 na2',
+      ipa_context: 'connected',
+      ipa: 'ka21na13',
+    };
+    const payload = citationSpeechPayload(variant, '甲禾', CITY_DIALECT);
+    const mapped = {
+      ...preview, source_ipa: 'ka21 na13', city_ipa: 'kue11 nieu13', ipa: 'kue11 nieu13', count: 2,
+    };
+    rawRequest.post.mockResolvedValueOnce({ ...mapped, supported: true })
+      .mockResolvedValueOnce(mapped)
+      .mockResolvedValueOnce({ ...mapped, city_ipa: 'kue13 nieu13', ipa: 'kue13 nieu13' });
+    const row = capsule({ ttsPayload: payload });
+    await flushPromises();
+    await row.trigger('click');
+    await flushPromises();
+    expect(clips).toHaveLength(1);
+    expect(rawRequest.post.mock.calls[0][1].reference).toEqual({
+      variant_id: 412, writing: '甲禾', spelling: 'ga2 na2',
+    });
+    expect(rawRequest.post.mock.calls[0][1]).toEqual({
+      ...rawRequest.post.mock.calls[1][1], include_plan: true,
+    });
+    await row.trigger('click');
+    await row.trigger('click');
+    await flushPromises();
+    expect(clips).toHaveLength(1);
+    expect(row.emitted('error')).toHaveLength(1);
+  });
+  it('rejects mismatched source and conflicting records, without reusing a homograph', async () => {
+    const payload = (id) => citationSpeechPayload({
+      id,
+      status: 'reviewed',
+      plan_version: 'pxm-plan-test',
+      plan_romanization: 'ga2 na2',
+      ipa_context: 'connected',
+      ipa: 'ka21na13',
+    }, '甲禾', CITY_DIALECT);
+    rawRequest.post.mockResolvedValueOnce({ supported: false, reason: 'source_conflict' })
+      .mockResolvedValueOnce({
+        supported: true, source_ipa: 'ka13 na13', city_ipa: 'kue11 nieu13', ipa: 'kue11 nieu13', count: 2,
+      });
+    const row = capsule({ ttsPayload: payload(101), iconOnly: true });
+    await flushPromises();
+    expect(row.find('.phonetic').exists()).toBe(false);
+    await row.setProps({ ttsPayload: payload(102) });
+    await flushPromises();
+    expect(row.find('.phonetic').exists()).toBe(false);
+    expect(rawRequest.post.mock.calls.map(([, body]) => body.reference.variant_id))
+      .toEqual([101, 102]);
+    expect(clips).toHaveLength(0);
+  });
+  it('retains independently checked citation fallback when the connected plan is missing', async () => {
+    const payload = citationSpeechPayload({
+      id: 301,
+      status: 'reviewed',
+      plan_version: 'pxm-plan-test',
+      plan_romanization: 'cai4 gua1',
+      ipa_context: 'connected',
+      ipa: 'tshai55ua533',
+    }, '菜瓜', CITY_DIALECT);
+    const audio = { ...preview, ipa: 'tsʰai42 kua533', count: 2 };
+    rawRequest.post.mockResolvedValueOnce({ supported: false, reason: 'missing' })
+      .mockResolvedValueOnce({ ...audio, supported: true })
+      .mockResolvedValueOnce(audio);
+    const row = capsule({ ttsPayload: payload });
+    await flushPromises();
+    await row.trigger('click');
+    await flushPromises();
+    const [, check, speak] = rawRequest.post.mock.calls;
+    expect(check[1]).toEqual({ ...speak[1], include_plan: true });
+    expect(speak[1]).toEqual({
+      notation: 'pinyin', style: 'citation', text: 'cai4 gua1', exact_citation: true,
+    });
+    expect(clips).toHaveLength(1);
+  });
+  it('removes a play action if the generated sound differs from the verified plan', async () => {
+    const row = capsule({ ttsPayload });
+    await flushPromises();
+    expect(row.text()).toContain('合成');
+    rawRequest.post.mockResolvedValueOnce({ ...preview, ipa: 'wrong' });
+    await row.trigger('click');
+    await flushPromises();
+    expect(row.emitted('error')).toHaveLength(1);
+    expect(row.attributes('role')).toBeUndefined();
+    expect(clips).toHaveLength(0);
+  });
+  it('batches recording checks and never exposes withdrawn or absent media', async () => {
+    const first = capsule({ recordingId: 3, iconOnly: true });
+    const second = capsule({ recordingId: 4, iconOnly: true });
+    capsule({ recordingId: 3, iconOnly: true });
+    await flushPromises();
+    expect(rawRequest.get).toHaveBeenCalledTimes(1);
+    expect(rawRequest.get.mock.calls[0][1]).toEqual({ ids: '3,4' });
+    expect(first.find('.phonetic').exists()).toBe(true);
+    expect(second.find('.phonetic').exists()).toBe(false);
+    expect(getRecording).not.toHaveBeenCalled();
+  });
+  it.each(['tap', 'hide', 'unmount', 'external', 'replacement'])('discards late synthesis after %s', async (action) => {
+    const row = capsule({ ttsPayload });
+    await flushPromises();
+    let finish;
+    rawRequest.post.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await row.trigger('click');
+    if (action === 'tap') await row.trigger('click');
+    if (action === 'hide') InlinePhonetic.onPageHide.call(row.vm);
+    if (action === 'unmount') wrappers.pop().unmount();
+    if (action === 'external') api.stopAudio();
+    if (action === 'replacement') api.playManaged('/other.wav');
+    finish(preview);
+    await flushPromises();
+    expect(clips.map((clip) => clip.src)).toEqual(action === 'replacement' ? ['/other.wav'] : []);
+  });
+  it('refuses unpublished recordings and releases media obtained after a switch', async () => {
+    const row = capsule({ recordingId: 3 });
+    await flushPromises();
+    getRecording.mockResolvedValueOnce({ id: 3, visibility: false, status: 'published' })
+      .mockResolvedValueOnce({
+        id: 3, visibility: true, status: 'published', media_id: 'm',
+      });
+    let finish;
+    recordingAudio.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await row.trigger('click');
+    await flushPromises();
+    expect(recordingAudio).not.toHaveBeenCalled();
+    expect(row.attributes('role')).toBeUndefined();
+    const next = capsule({ recordingId: 3 });
+    await flushPromises();
+    await next.trigger('click');
+    await flushPromises();
+    expect(recordingAudio).toHaveBeenCalledWith('m', { requireLogin: false });
+    const release = vi.fn();
+    audioPlayer.togglePlay('b', '/b.wav');
+    finish({ source: 'blob:stale', release });
+    await flushPromises();
+    expect(release).toHaveBeenCalledOnce();
+    expect(clips.map((clip) => clip.src)).toEqual(['/b.wav']);
+  });
+  it('synchronizes both views, skips missing clips and cancels the queue on manual playback', async () => {
+    const row = capsule({ uid: 'b', audioUrl: '/b' });
+    const sibling = capsule({ uid: 'b', audioUrl: '/b' });
+    const cancel = audioPlayer.playQueue([
+      { uid: 'none' }, { uid: 'a', audioUrl: '/a' }, { uid: 'b', audioUrl: '/b' }, { uid: 'c', audioUrl: '/c' },
+    ]);
+    expect(clips[0].src).toBe('/a');
+    clips[0].events.ended();
+    await flushPromises();
+    expect(row.attributes('aria-pressed')).toBe('true');
+    expect(sibling.attributes('aria-pressed')).toBe('true');
+    expect(clips[1].src).toBe('/b');
+    const late = clips[1].events.ended;
+    audioPlayer.togglePlay('manual', '/manual');
+    late();
+    cancel();
+    expect(clips).toHaveLength(3);
+    expect(clips[2].src).toBe('/manual');
+    expect(platform === 'H5' ? clips[2].pause : clips[2].destroy).not.toHaveBeenCalled();
+  });
+  it('only offers supported styles in the sheet and stops when dismissed', async () => {
+    const site = {
+      dialect_code: '山里', id: 'v1', label: '山里', styles: ['citation'], notations: ['text'],
+    };
+    const sheet = mount(SpeechSynthesizerSheet, {
+      props: {
+        visible: true, text: '月', site, dialectCode: '山里',
+      },
+      global: { stubs: { BaseButton: true } },
+    });
+    wrappers.push(sheet);
+    await flushPromises();
+    expect(sheet.text()).toContain('逐字本调');
+    expect(sheet.text()).not.toContain('连读');
+    rawRequest.post.mockResolvedValueOnce({
+      ...preview, dialect_code: '山里', site: 'v1', audio_type: 'parametric_approximation',
+    });
+    await sheet.get('.phonetic').trigger('click');
+    await flushPromises();
+    expect(clips[0].src).toBe(preview.url);
+    await sheet.setProps({ visible: false });
+    expect(platform === 'H5' ? clips[0].pause : clips[0].destroy).toHaveBeenCalledOnce();
+  });
+});

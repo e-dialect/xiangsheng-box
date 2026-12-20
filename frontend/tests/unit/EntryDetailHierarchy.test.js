@@ -1,7 +1,10 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import {
   describe, expect, it, vi,
 } from 'vitest';
+
+vi.mock('station-materials.json', () => import('../fixtures/stationExample'));
+
 
 vi.mock('@/services/entryRecording', () => ({
   bookmarkEntry: vi.fn(),
@@ -18,16 +21,20 @@ vi.mock('@/services/authGuard', () => ({
   requireAuth: vi.fn(() => true),
 }));
 vi.mock('@/services/feedback', () => ({ notifySuccess: vi.fn(), notify: vi.fn() }));
-vi.mock('@/services/navigation', () => ({
+vi.mock('@/services/navigation', async (importOriginal) => ({
+  ...await importOriginal(),
+  goEntryDetail: vi.fn(),
   goRecordingDetail: vi.fn(),
   goRecordingDrafts: vi.fn(),
-  ROUTES: { home: '/pages/index' },
   goBack: vi.fn(),
   goRecord: vi.fn(),
 }));
 vi.mock('@/services/capabilities', () => ({
   CAPABILITIES: { USAGE_ATTESTATION: 'usage_attestation' },
   ensureCapability: vi.fn(() => true),
+  stationActionEnabled: vi.fn(() => true),
+  observeStationActions: vi.fn(() => () => {}),
+  refreshStationActionOnDenial: vi.fn(() => false),
 }));
 vi.mock('@/services/productAnalytics', () => ({
   PRODUCT_EVENTS: { EVIDENCE_SUBMIT: 'evidence_submit' },
@@ -39,6 +46,8 @@ const { requireAuth } = await import('@/services/authGuard');
 const { goRecord } = await import('@/services/navigation');
 
 const EntryDetails = (await import('@/pages/entries/details.vue')).default;
+const EntryLexicon = (await import('@/components/lexicon/EntryLexicon.vue')).default;
+const ReadingDoubt = (await import('@/components/lexicon/ReadingDoubt.vue')).default;
 
 const entry = {
   id: 21,
@@ -68,6 +77,12 @@ const entry = {
   }],
 };
 
+function setLocalAccent(dialect) {
+  const stored = { id: 4, token: 'test' };
+  vi.stubGlobal('uni', { ...globalThis.uni, getStorageSync: (key) => stored[key] });
+  vi.stubGlobal('getApp', () => ({ globalData: { userInfo: { id: 4, primary_dialect: dialect } } }));
+}
+
 function mountPage() {
   return mount(EntryDetails, {
     global: {
@@ -75,9 +90,11 @@ function mountPage() {
         PageShell: { template: '<main><slot /></main>' },
         BaseButton: {
           props: ['text'],
-          template: '<button>{{ text }}</button>',
+          emits: ['click'],
+          template: '<button @click="$emit(\'click\')">{{ text }}</button>',
         },
         BaseLoading: true,
+        DiscussionThread: true,
         EmptyState: true,
         DialectLabel: {
           props: ['dialect'],
@@ -99,6 +116,277 @@ function mountPage() {
 }
 
 describe('entry detail information hierarchy', () => {
+  it('names the documented accent and keeps its sound available when local data is missing', async () => {
+    const city = { id: 21, name: '城里', qualified_code: '闽.莆仙.莆田.城里' };
+    const local = { id: 22, name: '枫亭', qualified_code: '闽.莆仙.仙游.枫亭' };
+    setLocalAccent(local);
+    const wrapper = mountPage();
+    try {
+      await wrapper.setData({
+        entry: {
+          ...entry,
+          usage_dialect: city,
+          pronunciation_variants: [{
+            id: 19, dialect: city, status: 'reviewed', plan_version: 'v1', plan_romanization: 'gia1',
+          }],
+        },
+        recordings: [{ id: 12, usage_dialect: city, pronunciation_id: 19 }],
+      });
+      expect(wrapper.get('.entry-hero').text()).toContain('下路 · 枫亭暂无读音资料');
+      expect(wrapper.get('.entry-hero').text()).toContain('这里显示洋面 · 城里的读法');
+      expect(wrapper.vm.displayedRecordings).toEqual([]);
+      expect(wrapper.findAllComponents({ name: 'EntryRecordingCard' })).toHaveLength(0);
+      const group = wrapper.get('.phonetic-group');
+      expect(group.getComponent({ name: 'InlinePhonetic' }).props('recordingId')).toBe(12);
+      expect(group.text()).toContain('gia1');
+      expect(group.text()).toContain('洋面 · 城里');
+    } finally {
+      wrapper.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('looks up preferred recordings beyond the ordinary page and deduplicates the lists', async () => {
+    const city = { id: 21, name: '城里', qualified_code: '闽.莆仙.莆田.城里' };
+    const local = { id: 22, name: '枫亭', qualified_code: '闽.莆仙.仙游.枫亭' };
+    setLocalAccent(local);
+    const wrapper = mountPage();
+    try {
+      listRecordings.mockResolvedValueOnce({
+        results: [
+          { id: 15, usage_dialect: local, pronunciation_id: 19 },
+          { id: 16, usage_dialect: local, pronunciation_id: 19 },
+        ],
+      });
+      await wrapper.setData({
+        id: 21,
+        entry: {
+          ...entry,
+          usage_dialect: city,
+          pronunciation_variants: [{
+            id: 19, dialect: local, ipa: 'gia13', status: 'reviewed',
+          }],
+        },
+        hasMoreRecordings: true,
+        recordings: [
+          { id: 12, usage_dialect: city }, { id: 15, usage_dialect: local, pronunciation_id: 19 },
+        ],
+      });
+      await flushPromises();
+      expect(listRecordings).toHaveBeenLastCalledWith({
+        entry_id: 21, dialect_id: 22, dialect_scope: 'subtree', page: 1, page_size: 50,
+      });
+      expect(wrapper.vm.candidateRecordings.map(({ id }) => id)).toEqual([12, 15, 16]);
+      expect(wrapper.vm.displayedRecordings.map(({ id }) => id)).toEqual([15, 16]);
+    } finally {
+      wrapper.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps a shared sense and reading together and folds repeated evidence into the entry', async () => {
+    const wrapper = mountPage();
+    const book = { title: '示例词典', locator: '第245页' };
+    const source = { id: 6144, source: { id: 1, title: book.title }, locator: book.locator };
+    const senses = ['月亮', '月份', '另义'].map((term, i) => ({
+      id: 70 + i,
+      status: 'reviewed',
+      sense_number: i + 1,
+      pronunciation_id: i === 1 ? 91 : 90,
+      gloss: `${term}。`,
+      concepts: [{
+        id: i + 1,
+        label: term,
+        relation_type: 'exact',
+        note: i === 2 ? '限某地使用' : '示例词典 · 第 245 页',
+      }],
+    }));
+    const variants = ['闽.莆仙.莆田.城里', '闽.莆仙.仙游.城关'].map((code, i) => ({
+      id: 90 + i,
+      dialect: { id: 30 + i, qualified_code: code },
+      plan_version: 'v1',
+      plan_romanization: i ? 'guoi2' : 'ga2',
+      status: 'reviewed',
+    }));
+    const item = {
+      ...entry,
+      display_writing: '月',
+      summary: '月亮。',
+      visibility: true,
+      senses,
+      book_sources: [book],
+      pronunciation_variants: variants,
+      evidence_count: 0,
+    };
+    getEntry.mockResolvedValueOnce(item);
+    listRecordings.mockResolvedValueOnce({ results: [] });
+    await wrapper.setData({ id: item.id, selectedReading: 91, anchorSenseId: 71 });
+    await wrapper.vm.load();
+    await wrapper.setData({
+      readerSenses: {
+        70: { sources: [{ ...source, source_sense_number: 1 }] },
+        71: { sources: [{ ...source, source_sense_number: 2 }] },
+        72: { sources: [{ ...source, source_sense_number: 3 }] },
+      },
+    });
+    expect(wrapper.vm.senseAnchor).toBe('');
+    const selectedReading = wrapper.get('.phonetic-group');
+    expect(selectedReading.text()).toContain('月份');
+    expect(selectedReading.text()).toContain('guoi2');
+    expect(wrapper.text()).not.toContain('大词典');
+    expect(wrapper.findAll('.citation')).toHaveLength(0);
+    await wrapper.get('.entry-hero__source-toggle').trigger('click');
+    expect(wrapper.findAll('.citation')).toHaveLength(1);
+    expect(wrapper.get('.citation').text()).toContain('第 245 页');
+    expect(wrapper.get('.citation').text()).not.toContain('义');
+    expect(wrapper.vm.shareMessage.query).toBe('id=21&reading=91&sense=71&basis=1');
+    expect(wrapper.vm.shareMessage.title).toContain('月份');
+    await wrapper.setData({
+      readerSenses: {
+        70: { sources: [source] }, 71: { sources: [] }, 72: { sources: [source] },
+      },
+    });
+    expect(wrapper.get('.citation').text()).toContain('第 1、3 义');
+    expect(selectedReading.isVisible()).toBe(true);
+    expect(wrapper.findAll('.phonetic-group')).toHaveLength(1);
+    await wrapper.get('[role=tablist] [aria-selected=false]').trigger('click');
+    expect(wrapper.get('.phonetic-group').text()).toContain('ga2');
+    expect(wrapper.get('.phonetic-group').text()).not.toContain('月份');
+    expect(wrapper.text()).toContain('限某地使用');
+    expect(wrapper.vm.shareMessage.query).toBe('id=21&reading=90&basis=1');
+    wrapper.unmount();
+  });
+
+  it('shows an unassigned sense on its reading tabs and shares the sense without a reading', async () => {
+    const wrapper = mountPage();
+    const [original] = entry.pronunciation_variants;
+    const variants = [
+      { ...original, status: 'reviewed' },
+      {
+        ...original, id: 4, surface_romanization: 'hong', ipa: 'haŋ', status: 'reviewed',
+      },
+    ];
+    const ambiguous = {
+      id: 72,
+      status: 'reviewed',
+      sense_number: 2,
+      gloss: '往来',
+      usage_note: '保留原释义备注',
+      examples: [{ content: '示例原句', explain: '示例的解释', type: '例' }],
+      concepts: [{ id: 55, label: '原有概念', relation_type: 'exact' }],
+      revision: { questionable: true, labels: ['原有校记'] },
+    };
+    await wrapper.setData({
+      selectedReading: 3,
+      recordings: [
+        { id: 101, pronunciation_id: 3, usage_dialect: original.dialect },
+        {
+          id: 102,
+          usage_dialect: original.dialect,
+          entry_links: [{
+            entry_id: entry.id,
+            sense_id: ambiguous.id,
+            role: 'primary',
+            status: 'accepted',
+            is_current: true,
+          }],
+        },
+      ],
+      entry: {
+        ...entry,
+        visibility: true,
+        pronunciation_variants: variants,
+        senses: [
+          {
+            ...entry.senses[0], id: 71, status: 'reviewed', pronunciation_id: 3,
+          },
+          ambiguous,
+          {
+            id: 73, status: 'draft', sense_number: 3, gloss: '未定的草稿释义',
+          },
+          {
+            id: 74,
+            status: 'reviewed',
+            sense_number: 4,
+            gloss: '另一明确读音的释义',
+            pronunciation_id: 99,
+          },
+        ],
+      },
+    });
+    const tabs = () => wrapper.findAll('[role=tablist] [role=tab]');
+    const sense = (id) => wrapper.get(`#entry-sense-${id}`);
+    expect(tabs()).toHaveLength(2);
+    expect(wrapper.vm.availableRecordings.map(({ id }) => id)).toEqual([101]);
+    expect(sense(71).findComponent(ReadingDoubt).exists()).toBe(false);
+    expect(sense(72).findComponent(ReadingDoubt).exists()).toBe(true);
+    expect(sense(72).text()).toContain('保留原释义备注');
+    expect(sense(72).text()).toContain('示例原句');
+    expect(sense(72).text()).toContain('原有概念');
+    expect(sense(73).findComponent(ReadingDoubt).exists()).toBe(true);
+    expect(sense(73).find('button.sense-row__choice').exists()).toBe(false);
+    expect(sense(74).findComponent(ReadingDoubt).exists()).toBe(false);
+    const uncertain = wrapper.vm.visiblePhoneticGroups[0].senses.find(({ id }) => id === 72);
+    expect(uncertain.revision).toEqual(ambiguous.revision);
+    expect(wrapper.vm.phoneticGroups[0].senses.some(({ id }) => id === 72)).toBe(false);
+
+    await sense(72).get('.sense-row__choice').trigger('click');
+    expect(wrapper.vm.shareMessage.query).toBe('id=21&sense=72');
+    await wrapper.get('[role=tablist] [aria-selected=false]').trigger('click');
+    expect(wrapper.find('#entry-sense-71').exists()).toBe(false);
+    expect(wrapper.vm.availableRecordings).toEqual([]);
+    expect(sense(72).findComponent(ReadingDoubt).exists()).toBe(true);
+    expect(sense(72).classes()).toContain('sense-row--highlight');
+    expect(sense(73).text()).toContain('未定的草稿释义');
+    expect(sense(74).text()).toContain('另一明确读音的释义');
+    expect(wrapper.vm.shareMessage.query).toBe('id=21&sense=72');
+    wrapper.unmount();
+  });
+
+  it('selects a public meaning without hiding the numbered gloss, and can share the whole entry again', async () => {
+    const wrapper = mountPage();
+    await wrapper.setData({
+      entry: {
+        ...entry,
+        visibility: true,
+        senses: [
+          {
+            id: 71, status: 'reviewed', sense_number: 1, gloss: '走路',
+          },
+          {
+            id: 72, status: 'reviewed', sense_number: 2, gloss: '离开',
+          },
+          {
+            id: 73, status: 'draft', sense_number: 3, gloss: '待考',
+          },
+        ],
+      },
+    });
+    const choices = wrapper.findAll('.sense-row__choice');
+    expect(choices).toHaveLength(2);
+    await choices[1].trigger('click');
+    expect(wrapper.vm.shareMessage.path).toContain('sense=72');
+    expect(wrapper.vm.heroSummary).toBe('离开');
+    expect(wrapper.get('#entry-sense-72').text()).toContain('离开');
+    expect(wrapper.get('#entry-sense-71').text()).toContain('走路');
+    expect(wrapper.get('#entry-sense-72').classes()).toContain('sense-row--highlight');
+    await choices[1].trigger('click');
+    expect(wrapper.vm.shareMessage.path).not.toContain('sense=');
+    expect(wrapper.vm.anchorSenseId).toBeNull();
+    wrapper.unmount();
+  });
+  it('keeps its rendered content when returning from inline lookup', async () => {
+    const wrapper = mountPage();
+    await wrapper.setData({ id: entry.id, readerLookupPending: true });
+    const load = vi.spyOn(wrapper.vm, 'load');
+    EntryDetails.onShow.call(wrapper.vm);
+    await wrapper.vm.$nextTick();
+    expect(load).not.toHaveBeenCalled();
+    expect(wrapper.vm.readerLookupPending).toBe(false);
+    expect(wrapper.find('.sense-row').text()).toContain('本义项的原文例句');
+    wrapper.unmount();
+  });
+
   it('serializes bookmark clicks and permits retry after failure', async () => {
     const wrapper = mountPage();
     let reject;
@@ -115,7 +403,7 @@ describe('entry detail information hierarchy', () => {
     wrapper.vm.entry.is_bookmarked = false;
   });
 
-  it('presents meaning, recordings, pronunciation, evidence, then actions', () => {
+  it('presents the headword, pronunciation with meanings, recordings, evidence, then actions', () => {
     const wrapper = mountPage();
     const sections = wrapper.findAll('[data-detail-section]').map(
       (section) => section.attributes('data-detail-section'),
@@ -123,33 +411,181 @@ describe('entry detail information hierarchy', () => {
 
     expect(sections).toEqual([
       'meaning',
-      'recordings',
       'pronunciation',
+      'recordings',
       'evidence',
       'actions',
     ]);
   });
 
-  it('keeps identity evidence and contribution actions out of the hero', () => {
+  it('keeps identity evidence and contribution actions out of the hero', async () => {
     const wrapper = mountPage();
 
     expect(wrapper.find('.sense-row').text()).toContain('本义项的原文例句');
     expect(wrapper.find('.sense-row').text()).toContain('本义项的原文解释');
     expect(wrapper.find('[data-detail-section="meaning"]').text()).not.toContain('辨识说明');
+    expect(wrapper.find('.entry-hero').text()).not.toContain('查依据');
+    expect(wrapper.find('[data-detail-section="evidence"]').text()).not.toContain('辨识说明');
+    await wrapper.get('[data-detail-section="evidence"] button').trigger('click');
     expect(wrapper.find('[data-detail-section="evidence"]').text()).toContain('辨识说明');
     expect(wrapper.find('[data-detail-section="evidence"]').text()).toContain('已整理');
     expect(wrapper.find('[data-detail-section="actions"]').text()).toContain('录下我这边的说法');
-    expect(wrapper.find('[data-detail-section="actions"]').text()).toContain('收藏词条');
+    expect(wrapper.find('[data-detail-section="actions"] [aria-label="收藏词条"]').exists()).toBe(true);
+  });
+
+  it('shows the single meaning in its phonetic group and folds book details separately', async () => {
+    const wrapper = mountPage();
+    const regionalEntry = {
+      ...entry,
+      display_writing: '甲禾',
+      summary: '月亮',
+      recording_count: 0,
+      evidence_count: 1,
+      senses: [{
+        id: 4,
+        sense_number: 1,
+        gloss: '月亮。',
+        examples: [],
+        concepts: [],
+      }],
+      writings: [],
+      book_sources: [{ title: '示例词典', locator: '第 246 页' }],
+      pronunciation_variants: [{
+        id: 5,
+        dialect: { id: 5, name: '城里', qualified_code: '闽.莆仙.莆田.城里' },
+        plan_version: 'pxm-plan-test',
+        plan_romanization: 'ga2 na2',
+        ipa: 'ka21na13',
+        ipa_context: 'connected',
+      }],
+    };
+    await wrapper.setData({
+      entry: regionalEntry,
+      recordings: [],
+      recordingPage: 1,
+      recordingsLoading: false,
+    });
+
+    expect(wrapper.get('.sense-row__gloss').text()).toBe('月亮。');
+    expect(wrapper.findAll('.sense-row')).toHaveLength(1);
+    expect(wrapper.text()).not.toContain('1 个义项');
+    expect(wrapper.text()).not.toContain('示例词典');
+    const pronunciation = wrapper.get('[data-detail-section="pronunciation"]');
+    expect(pronunciation.text()).toContain('实际连读（IPA）');
+    expect(pronunciation.text()).toContain('ka21na13');
+    expect(pronunciation.text()).toContain('ga2');
+    expect(pronunciation.text().match(/ga2/gu)).toHaveLength(1);
+    expect(wrapper.get('#entry-evidence').get('button').text()).toBe('查依据');
+    const recordingSection = wrapper.get('[data-detail-section="recordings"]');
+    expect(recordingSection.text()).toContain('暂无真人录音');
+    expect(recordingSection.text()).toContain('补第一段录音');
+    expect(recordingSection.text()).not.toContain('关联录音');
+
+    await wrapper.get('.entry-hero__source-toggle').trigger('click');
+    expect(wrapper.get('.entry-hero__source-toggle').attributes('aria-expanded')).toBe('true');
+    expect(wrapper.get('.entry-hero__source-line').text()).toBe('《示例词典》 第 246 页');
+    await wrapper.get('.entry-hero__source-toggle').trigger('click');
+    const source = {
+      id: 12, source: { title: '示例词典', id: 9 }, locator: '第246页',
+    };
+    const concept = {
+      id: 1,
+      code: 'hinghwa-moon',
+      label: '月亮',
+      relation_type: 'exact',
+      note: '示例词典 · 第246页',
+    };
+    await wrapper.setData({
+      entry: { ...regionalEntry, senses: [{ ...regionalEntry.senses[0], concepts: [concept] }] },
+      readerSenses: { 4: { sources: [source], gloss: { text: '月亮。' } } },
+      readerSources: { 12: { ...source, original_text: '月亮。' } },
+    });
+    expect(wrapper.findAll('.sense-row')).toHaveLength(1);
+    expect(wrapper.get('.entry-hero__compare').attributes('aria-label')).toContain('月亮');
+    const graph = wrapper.getComponent(EntryLexicon);
+    const same = { concept: { id: '1', label: '月亮' }, sense_number: '1', relation_type: 'exact' };
+    await graph.setData({ concepts: [same] });
+    expect(wrapper.text()).not.toContain('义 1 · 月亮');
+    expect(wrapper.text()).not.toContain('方言说法与概念');
+    await graph.setData({
+      concepts: [
+        same, { ...same, sense_number: 2 },
+        { ...same, concept: { id: 7, label: '月光' } },
+        { ...same, relation_type: 'related' },
+      ],
+    });
+    expect(graph.vm.visibleConcepts).toHaveLength(3);
+    expect(graph.text()).toContain('第 2 义 · 月亮');
+    expect(graph.text()).toContain('第 1 义 · 月光');
+    expect(wrapper.text()).not.toContain('大词典');
+    await wrapper.get('.entry-hero__source-toggle').trigger('click');
+    expect(wrapper.findAll('.citation')).toHaveLength(1);
+    expect(wrapper.get('.citation').text()).toContain('第 246 页');
+    expect(wrapper.get('.citation').text()).toContain('看原文');
+    await wrapper.setData({
+      entry: {
+        ...regionalEntry,
+        senses: [{ ...regionalEntry.senses[0], concepts: [{ ...concept, note: '只在当地使用' }] }],
+      },
+    });
+    expect(wrapper.find('.entry-hero__compare').exists()).toBe(false);
+    expect(wrapper.get('.sense-row').text()).toContain('只在当地使用');
+    wrapper.unmount();
+  });
+
+  it('keeps a disputed reading visible and does not call isolated IPA connected speech', async () => {
+    const wrapper = mountPage();
+    const variant = {
+      id: 7,
+      status: 'disputed',
+      plan_version: 'v1',
+      plan_romanization: 'gang1',
+      ipa: 'kaŋ13',
+      ipa_context: 'citation',
+    };
+    await wrapper.setData({ entry: { ...entry, pronunciation_variants: [variant] } });
+    const section = wrapper.get('[data-detail-section="pronunciation"]');
+    expect(section.text()).toContain('读音有分歧');
+    expect(section.text()).not.toContain('实际连读');
+    expect(section.text()).toContain('gang1');
+    const reading = section.get('.phonetic-group__reading');
+    expect(reading.attributes('aria-expanded')).toBe('false');
+    await reading.trigger('keydown', { key: 'Enter' });
+    expect(reading.attributes('aria-expanded')).toBe('true');
+    expect(section.text()).toContain('kaŋ13');
+    expect(section.text()).not.toContain('实际连读');
+    await wrapper.setData({
+      entry: { ...entry, pronunciation_variants: [{ ...variant, plan_romanization: '' }] },
+    });
+    expect(section.text()).toContain('kaŋ13');
+    expect(section.text()).not.toContain('读音细节');
+    wrapper.unmount();
+  });
+
+  it('opens a shared source directly at the expanded evidence', async () => {
+    const wrapper = mountPage();
+    const item = { ...entry, book_sources: [{ title: '方言辞典', locator: '第12页' }] };
+    getEntry.mockResolvedValueOnce(item);
+    listRecordings.mockResolvedValueOnce({ results: [] });
+    EntryDetails.onLoad.call(wrapper.vm, { id: String(entry.id), basis: '1' });
+    await flushPromises();
+    expect(wrapper.vm.senseAnchor).toBe('entry-evidence');
+    expect(wrapper.get('#entry-evidence').text()).toContain('方言辞典');
+    expect(wrapper.get('.entry-hero').text()).not.toContain('方言辞典');
+    wrapper.unmount();
   });
 
   it('keeps examples and explanations inside their own sense when senses reorder', async () => {
     const wrapper = mountPage();
     const first = entry.senses[0];
     const second = {
-      id: 2, sense_number: 2, gloss: '另一义项', concepts: [],
+      id: 2,
+      sense_number: 2,
+      gloss: '另一义项',
+      concepts: [],
       examples: [{ content: '第二义项例句', explain: '第二义项解释', type: '俗' }],
     };
-    for (const senses of [[first, second], [second, first]]) {
+    const checkOrder = async (senses) => {
       await wrapper.setData({ entry: { ...entry, senses } });
       const rows = wrapper.findAll('.sense-row');
       expect(rows).toHaveLength(2);
@@ -161,9 +597,10 @@ describe('entry detail information hierarchy', () => {
         expect(rows[index].text()).not.toContain(other.content);
         expect(rows[index].text()).not.toContain(other.explain);
       });
-    }
+    };
+    await checkOrder([first, second]);
+    await checkOrder([second, first]);
   });
-
 });
 
 describe.each([['guest', false], ['signed-in user', true]])('entry recording actions for a %s', (_, signedIn) => {
@@ -171,9 +608,16 @@ describe.each([['guest', false], ['signed-in user', true]])('entry recording act
     const wrapper = mountPage();
     await wrapper.setData({
       id: entry.id,
+      entry: {
+        ...entry,
+        pronunciation_variants: [
+          { id: 5, dialect: { id: 5 }, ipa: 'ga1' },
+          { id: 8, dialect: { id: 8 }, ipa: 'ga2' },
+        ],
+      },
       recordings: [
-        { id: 11, usage_dialect: { id: 5 } },
-        { id: 12, usage_dialect: { id: 8 } },
+        { id: 11, usage_dialect: { id: 5 }, pronunciation_id: 5 },
+        { id: 12, usage_dialect: { id: 8 }, pronunciation_id: 8 },
       ],
     });
     const cards = wrapper.findAllComponents({ name: 'EntryRecordingCard' });

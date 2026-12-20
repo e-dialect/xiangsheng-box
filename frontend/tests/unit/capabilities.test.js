@@ -1,6 +1,7 @@
 import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
+import { computed } from 'vue';
 import { notify } from '@/services/feedback';
 import { isWechatMiniProgram } from '@/services/platform';
 import { trackProductEvent } from '@/services/productAnalytics';
@@ -9,6 +10,10 @@ import {
   compiledCapabilities,
   ensureCapability,
   getCapabilityStatus,
+  stationActionEnabled,
+  observeStationActions,
+  refreshStationActions,
+  refreshStationActionOnDenial,
   hydrateCapabilities,
   resetCapabilitiesForTests,
 } from '@/services/capabilities';
@@ -105,5 +110,110 @@ describe('capability matrix', () => {
       result: 'unavailable',
       metadata: { capability: 'recording', reason: 'disabled_remotely' },
     });
+  });
+
+  it('starts WeChat in read-only mode and only trusts explicit remote booleans for writing', async () => {
+    isWechatMiniProgram.mockReturnValue(true);
+    globalThis.uni.getStorageSync.mockReturnValue({
+      saved_at: Date.now(),
+      capabilities: { article_write: true },
+      actions: { article_write: true, comment_write: true },
+    });
+    expect(stationActionEnabled('article_read')).toBe(true);
+    expect(stationActionEnabled('comment_read')).toBe(true);
+    expect(stationActionEnabled('article_write')).toBe(false);
+    expect(stationActionEnabled('comment_write')).toBe(false);
+    request.mockResolvedValueOnce({
+      actions: { article_write: 'true', comment_write: 1 },
+      capabilities: { article_write: true, comment_write: true },
+    });
+    await hydrateCapabilities();
+    expect(stationActionEnabled('article_write')).toBe(false);
+    expect(stationActionEnabled('comment_write')).toBe(false);
+    request.mockResolvedValueOnce({
+      actions: { article_write: true, article_read: false, comment_write: true },
+    });
+    await hydrateCapabilities();
+    expect(stationActionEnabled('article_write')).toBe(false);
+    expect(stationActionEnabled('comment_write')).toBe(true);
+    expect(globalThis.uni.setStorageSync.mock.lastCall[1]).not.toHaveProperty('actions');
+    request.mockRejectedValueOnce(new Error('offline'));
+    await hydrateCapabilities();
+    expect(stationActionEnabled('article_read')).toBe(false);
+    expect(stationActionEnabled('comment_read')).toBe(true);
+    expect(stationActionEnabled('comment_write')).toBe(false);
+  });
+
+  it('invalidates an exposed WeChat composer reactively when its last configuration expires', async () => {
+    vi.useFakeTimers();
+    try {
+      isWechatMiniProgram.mockReturnValue(true);
+      request.mockResolvedValue({ actions: { article_write: true, comment_write: true } });
+      const canPublish = computed(() => stationActionEnabled('article_write'));
+      await hydrateCapabilities();
+      expect(canPublish.value).toBe(true);
+      vi.advanceTimersByTime(60_000);
+      expect(canPublish.value).toBe(false);
+      expect(stationActionEnabled('article_read')).toBe(true);
+    } finally {
+      resetCapabilitiesForTests();
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses effective target actions independently and refreshes observed regions only', async () => {
+    isWechatMiniProgram.mockReturnValue(true);
+    request.mockImplementation(async (_method, _path, { dialect_id: dialectId }) => ({
+      actions: { comment_read: dialectId !== 9, comment_write: dialectId === 7 },
+    }));
+    const stopAllowed = observeStationActions('7');
+    const stopClosed = observeStationActions(9);
+    await Promise.all([hydrateCapabilities(), hydrateCapabilities(7), hydrateCapabilities(9)]);
+    expect(stationActionEnabled('comment_write')).toBe(false);
+    expect(stationActionEnabled('comment_write', 7)).toBe(true);
+    expect(stationActionEnabled('comment_write', 8)).toBe(false);
+    expect(stationActionEnabled('comment_read', 9)).toBe(false);
+    stopClosed();
+    request.mockClear();
+    refreshStationActions({ activeOnly: true });
+    await Promise.all([hydrateCapabilities(), hydrateCapabilities(7)]);
+    expect(request.mock.calls.map((call) => call[2])).toEqual([{ dialect_id: 7 }, {}]);
+    stopAllowed();
+    request.mockClear();
+    refreshStationActions({ activeOnly: true });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('invalidates a denial immediately and ignores an older in-flight allow result', async () => {
+    isWechatMiniProgram.mockReturnValue(true);
+    request.mockResolvedValueOnce({ actions: { comment_write: true } });
+    await hydrateCapabilities();
+    let replyWithOldActions;
+    request.mockReturnValueOnce(new Promise((resolve) => { replyWithOldActions = resolve; }));
+    const older = hydrateCapabilities();
+    await Promise.resolve();
+    request.mockResolvedValueOnce({ actions: { comment_write: false } });
+    const denied = refreshStationActionOnDenial(
+      { statusCode: 403, message: '当前地区或客户端暂未开放该操作' },
+      'comment_write',
+    );
+    expect(denied).toBe(true);
+    expect(stationActionEnabled('comment_write')).toBe(false);
+    await hydrateCapabilities();
+    replyWithOldActions({ actions: { comment_write: true } });
+    await older;
+    expect(stationActionEnabled('comment_write')).toBe(false);
+  });
+
+  it('keeps legacy web writes available and still honors explicit read and write closures', async () => {
+    request.mockResolvedValueOnce({ capabilities: {} });
+    await hydrateCapabilities();
+    expect(stationActionEnabled('article_write')).toBe(true);
+    expect(stationActionEnabled('comment_write')).toBe(true);
+    request.mockResolvedValueOnce({ actions: { article_write: false, comment_read: false } });
+    await hydrateCapabilities();
+    expect(stationActionEnabled('article_read')).toBe(true);
+    expect(stationActionEnabled('article_write')).toBe(false);
+    expect(stationActionEnabled('comment_write')).toBe(false);
   });
 });

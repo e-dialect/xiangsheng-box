@@ -70,8 +70,9 @@ async function originalAudio(page, mediaId) {
     await expect.poll(async () => (await savedDraft(page))?.audio?.mediaId).toBeTruthy();
     const draft = await savedDraft(page);
     expect(draft.form.usage_dialect_id).toBe('');
-    await region.getByRole('button', { name: '选择使用地区' }).click();
-    await page.getByRole('dialog', { name: '选择使用地区' }).getByText('关闭').click();
+    await region.getByRole('button', { name: '选择方言点' }).click();
+    await page.getByRole('dialog', { name: '选择方言点' })
+      .getByRole('button', { name: '关闭', exact: true }).click();
     await expect(useMine).toBeVisible();
     await expect(meaning).toHaveValue('保存的原声');
     expect((await originalAudio(page, draft.audio.mediaId)).equals(wav)).toBe(true);
@@ -84,7 +85,7 @@ async function originalAudio(page, mediaId) {
     expect(uploads).toBe(0);
     await useMine.click();
     await expect(useMine).toBeHidden();
-    await expect(region).toContainText('莆仙方言');
+    await expect(region).toContainText('莆仙话');
     await expect.poll(async () => (await savedDraft(page)).form.usage_dialect_id).toBe(3);
     await submit.click();
     await expect(page.locator('.record-draft-message')).toContainText('草稿已保存');
@@ -95,10 +96,10 @@ async function originalAudio(page, mediaId) {
     expect(restored.form.original_gloss).toBe('保存的原声');
     expect((await originalAudio(page, restored.audio.mediaId)).equals(wav)).toBe(true);
     await page.goto(`/pages/recordings/create?draft_id=${restored.id}`);
-    await expect(page.getByText('播放录音', { exact: true })).toBeVisible();
-    await expect(page.getByText('可试听原音', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '试听录音', exact: true })).toBeVisible();
+    await expect(page.getByText(/^(可试听原音|1 秒)$/u)).toBeVisible();
     await expect(meaning).toHaveValue('保存的原声');
-    await expect(region).toContainText('莆仙方言');
+    await expect(region).toContainText('莆仙话');
     await expect(useMine).toBeHidden();
     await page.screenshot({ path: testInfo.outputPath(`restored-${theme}.png`) });
     expect(uploads).toBe(1);
@@ -128,7 +129,7 @@ async function originalAudio(page, mediaId) {
     await expect(page.locator('.record-action')).toHaveAttribute('aria-disabled', 'true');
     await expect(page.locator('.record-primary')).toHaveAttribute('aria-disabled', 'true');
     await firstChooser.setFiles({ name: 'test.wav', mimeType: 'audio/wav', buffer: shortWav() });
-    await expect(page.getByText('播放录音', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '试听录音', exact: true })).toBeVisible();
     await expect(page.locator('.record-action')).toHaveAttribute('aria-disabled', 'false');
     const replacement = page.waitForEvent('filechooser');
     await page.getByText('选择其他录音', { exact: true }).click();
@@ -204,7 +205,9 @@ async function originalAudio(page, mediaId) {
     await expect(page.getByText('发声人 · 他人发声，由投稿人代录')).toBeVisible();
     await expect(page.getByText(/投稿时的同意来源.*家中长辈/)).toBeVisible();
     await expect(page.getByRole('button', { name: /分享乡音|复制乡音链接/ })).toHaveCount(0);
-    await page.getByRole('button', { name: '听录音', exact: true }).click();
+    await page.getByRole('button', {
+      name: '播放真人录音 · 其他录音 · 地区待补充', exact: true,
+    }).click();
     await expect.poll(() => preview).toBe(true);
     await page.getByText('同意并重新提交审核', { exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`returned-${theme}.png`) });
@@ -246,7 +249,7 @@ test('submits for an elder with oral permission and no speaker name', async ({ p
   await page.getByRole('button', { name: '帮他人录，发声人已口头同意' }).click();
   await page.getByRole('button', { name: '同意并提交审核', exact: true }).click();
   await expect(page.getByText('发声人 · 他人发声，由投稿人代录')).toBeVisible();
-  await expect(page.getByText(/投稿账号 登录投稿人/)).toBeVisible();
+  await expect(page.getByText('代录投稿 · 登录投稿人', { exact: true })).toBeVisible();
   expect(submitted).toMatchObject({
     audio_url: url, speaker_consent_source: 'speaker_oral', speaker_label: '',
     publication_consent: 'public-display-v1',

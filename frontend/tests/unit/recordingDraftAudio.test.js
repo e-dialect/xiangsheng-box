@@ -89,7 +89,7 @@ describe('interrupted browser draft restoration', () => {
     globalThis.indexedDB = indexedDatabase();
     const audio = await persistDraftAudio({ path: 'blob:tmp', blob: new Blob(['audio']) }, 'saved');
     const draft = {
-      id: 'draft', owner: 'user:1', form: { original_gloss: '月娘' }, entryId: 3, audio,
+      id: 'draft', owner: 'user:1', form: { original_gloss: '甲禾' }, entryId: 3, audio,
     };
     uni.getStorageSync = vi.fn(() => JSON.stringify([draft]));
     URL.createObjectURL.mockImplementationOnce(() => { throw new Error('preview unavailable'); });

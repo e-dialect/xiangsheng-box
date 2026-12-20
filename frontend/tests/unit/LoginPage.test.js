@@ -1,5 +1,17 @@
-import { mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushPromises, mount } from '@vue/test-utils';
+import {
+  afterEach, beforeEach, describe, expect, it, vi,
+} from 'vitest';
+
+import { clearUserInfo } from '@/services/user';
+import {
+  normalLogin,
+  pendingLoginProfileKey, retryLoginProfile,
+} from '@/services/login';
+import { cancelLogin } from '@/services/authJourney';
+import { clearInterceptIntent, peekInterceptIntent } from '@/services/authGuard';
+import { loginWithPhone, requestPhoneCode } from '@/services/phoneAuth';
+import { goLoginForget, goLoginRegister } from '@/services/navigation';
 
 vi.mock('@/services/authGuard', () => ({
   keepCancelledEditor: vi.fn(),
@@ -26,20 +38,14 @@ vi.mock('@/services/phoneAuth', () => ({
   requestPhoneCode: vi.fn(),
 }));
 
-vi.mock('@/routers/login', () => ({
-  toForgetPage: vi.fn(),
-  toRegisterPage: vi.fn(),
-  toWechatRegisterPage: vi.fn(),
+vi.mock('@/services/navigation', async (original) => ({
+  ...await original(),
+  goLoginForget: vi.fn(),
+  goLoginRegister: vi.fn(),
+  goLoginWechatRegister: vi.fn(),
 }));
 
 vi.mock('@/services/user', () => ({ clearUserInfo: vi.fn() }));
-
-import { clearUserInfo } from '@/services/user';
-import { pendingLoginProfileKey, retryLoginProfile } from '@/services/login';
-import { cancelLogin } from '@/services/authJourney';
-import { clearInterceptIntent, peekInterceptIntent } from '@/services/authGuard';
-import { loginWithPhone, requestPhoneCode } from '@/services/phoneAuth';
-import { toForgetPage, toRegisterPage } from '@/routers/login';
 
 globalThis.getApp = vi.fn(() => ({
   globalData: {
@@ -75,8 +81,25 @@ describe('login page intent', () => {
       onThemeChange: vi.fn(),
       offThemeChange: vi.fn(),
       showToast: vi.fn(),
+      showModal: vi.fn(),
+      setClipboardData: vi.fn(),
     };
     loginWithPhone.mockResolvedValue({});
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('uses one account form and keeps recovery and registration available', async () => {
+    peekInterceptIntent.mockReturnValue(null);
+    const wrapper = mountLogin();
+    wrapper.vm.openAccountLogin();
+    await flushPromises();
+    expect(wrapper.findAll('.password-form')).toHaveLength(1);
+    expect(wrapper.text()).not.toMatch(/原账号|测试账号/);
+    await wrapper.setData({ username: 'member', password: 'example-password' });
+    await wrapper.vm.passwordLogin();
+    expect(normalLogin).toHaveBeenCalledWith('member', 'example-password', expect.any(Object));
+    wrapper.vm.forgotPassword();
+    expect(goLoginForget).toHaveBeenCalledOnce();
   });
 
   it('explains the intercepted action and lets the guest return to search', async () => {
@@ -109,8 +132,8 @@ describe('login page intent', () => {
 
     textButtons.find((component) => component.props('ariaLabel') === '忘记密码').vm.$emit('click');
     textButtons.find((component) => component.props('ariaLabel') === '用户注册').vm.$emit('click');
-    expect(toForgetPage).toHaveBeenCalledTimes(1);
-    expect(toRegisterPage).toHaveBeenCalledTimes(1);
+    expect(goLoginForget).toHaveBeenCalledTimes(1);
+    expect(goLoginRegister).toHaveBeenCalledTimes(1);
   });
 
   it('uses distinct copy for voluntary login', async () => {
@@ -147,7 +170,7 @@ describe('login page intent', () => {
     const wrapper = mountLogin({ mode: 'phone', loginMode: 'phone' });
 
     wrapper.vm.changeMode({ detail: { value: 'phone' } });
-    wrapper.vm.phone = '13800000000';
+    wrapper.vm.phone = '13' + '1'.repeat(9);
     wrapper.vm.code = '123456';
     await wrapper.vm.sendPhoneCode();
     await wrapper.vm.phoneLogin();
@@ -168,18 +191,18 @@ describe('login page intent', () => {
     expect(wrapper.vm.errors.username).toBe('请输入用户名');
 
     wrapper.vm.changeMode({ detail: { value: 'phone' } });
-    wrapper.vm.phone = '13800000000';
+    wrapper.vm.phone = '13' + '1'.repeat(9);
     wrapper.vm.code = '123456';
     await wrapper.vm.phoneLogin();
 
     expect(wrapper.vm.errors.username).toBe('');
-    expect(loginWithPhone).toHaveBeenCalledWith('13800000000', '123456');
+    expect(loginWithPhone).toHaveBeenCalledWith('13' + '1'.repeat(9), '123456');
   });
 
   it.skipIf(!phoneCodeLoginEnabled)('maps server field errors onto the matching field without a toast', async () => {
     peekInterceptIntent.mockReturnValue(null);
     const wrapper = mountLogin();
-    wrapper.vm.phone = '13800000000';
+    wrapper.vm.phone = '13' + '1'.repeat(9);
     wrapper.vm.code = '000000';
     loginWithPhone.mockRejectedValue({
       statusCode: 400,
@@ -197,7 +220,7 @@ describe('login page intent', () => {
   it.skipIf(!phoneCodeLoginEnabled)('falls back to a single toast when the server error has no field', async () => {
     peekInterceptIntent.mockReturnValue(null);
     const wrapper = mountLogin();
-    wrapper.vm.phone = '13800000000';
+    wrapper.vm.phone = '13' + '1'.repeat(9);
     wrapper.vm.code = '000000';
     loginWithPhone.mockRejectedValue({ statusCode: 401, message: '手机号或验证码错误' });
 

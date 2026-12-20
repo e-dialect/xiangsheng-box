@@ -1,0 +1,23 @@
+# Station configuration
+
+The checked-in station profiles use reserved DNS names and invented mini program IDs. Replace the example settings in a deployment copy. For a fixed environment the API and H5 values must agree with the catalog. The regional build command also accepts the environment variables listed by `scripts/build-station.mjs --help`.
+
+The application can run with an empty accent catalog. To supply material that a particular deployment owns, set `STATION_MATERIALS_FILE` to a JSON file path when building the front end. Its contents are shipped to clients of that deployment. The default `empty-materials.json` contains no records.
+
+All fields are optional. Set `accentRoot` to the exact qualified root of the corresponding survey. A catalog with another root cannot reuse its point keys, even if the local place names match. Older packs without this field cover `闽.莆仙`. This setting does not publish a backend survey or grant access to one. `questions` is an array of objects with `key`, `title`, `prompt`, `options` (each with a key and label), and `sources` (an array of public labels). `pointOptions`, `pointNotes`, `clueNotes` and `missingClueNotes` are keyed by local accent code without the regional prefix. `sliceOptions` is keyed by the catalog's slice key. `samples` maps a question key to its sample spelling. `exampleForms` maps a question key and an answer key to an array of allowed transcriptions. Readings still require matching evidence for the selected accent. `defaultLeft` and `defaultRight` can select initial comparison points by qualified code.
+
+Regional display settings may supply `displayNames`, `accentNotes`, `codeAliases`, `placeParents`, and `sliceNames`. A `codeAliases` pair may use full paths or omit the common `闽.莆仙.` prefix on both sides. `searchSuggestions` is an optional list of starting queries. For a deployment with a licensed rare-character font, set `VITE_RARE_HAN_FONT_PATH` to its root-relative WOFF path on the API origin.
+
+Account recovery and feedback require an operator-provided `VITE_ORIGINAL_RECOVERY_URL`, `VITE_FEEDBACK_URL` or `VITE_FEEDBACK_MINI_APPID` for the respective link. The public builds do not send user records to another site by default.
+
+## Puxian reading materials
+
+See [station registration](../../docs/stations/README.md), [export options](../../docs/stations/build.md) and the [Hinghwa example](../../docs/stations/pxm/README.md).
+
+The [zone index](../src/utils/puxianTaxonomy.js) provides the broad Puxian division names. The public dialect directory supplies more specific zone names and point memberships through `taxonomy_v2`. For operation before the directory loads or without an external connection, the station material file can also contain the following optional fields.
+
+- `puxianZones` accepts the object produced by `tools/materials/dialect_seed/build_reading_zones.py`. Its `names` map uses zone IDs as keys and short labels as values. Its `points` map connects point codes without the `闽.莆仙.` prefix to microzone IDs. Directory tags take precedence when the full catalog loads.
+- `puxianRules` accepts the output of `tools/materials/derive_puxian_rules.py`. It contains a qualified `source` and `targets` keyed by qualified dialect code. Without a rule, the interface keeps the recorded form and skips the projected spelling.
+- `bucToneMasks` controls the optional BUC transcription. Each final maps to a mask with one encoded character per initial. See the [transcription code](../src/utils/puxianBuc.js) for the expected order and encoding. Missing coverage falls back to the default spelling.
+
+Set `VITE_PINYIN_AUDIO_BASE_URL` to an HTTPS folder containing authorized audio examples for the spelling guide. The player appends the URL-encoded symbol and `.mp3`. Without a folder it uses matching public clips or supported synthetic audio. The station bundle should only contain material cleared for distribution to its users.

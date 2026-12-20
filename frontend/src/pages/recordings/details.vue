@@ -15,16 +15,11 @@
       v-else-if="recording"
       class="box-stack"
     >
-      <view class="box-cover">
-        <text class="box-kicker">
-          {{ productName }} · 听见一个地方
-        </text>
-        <text class="box-title">
-          录音详情
-        </text>
-        <text>{{ dialectLabel(recording.usage_dialect) }} · 投稿账号 {{ recorderName }}</text>
-        <text>{{ speakerRoleLabel }}</text>
-      </view>
+      <RecordingTabs
+        :recording="recording"
+        :feed="feed"
+        @choose="switchRecording"
+      />
       <view class="box-panel">
         <EntryRecordingCard
           ref="player"
@@ -34,13 +29,38 @@
           @open-entry="goEntryDetail"
           @continue="recordFor"
         />
+        <BaseButton
+          v-if="recording.has_recorded_place === true"
+          size="small"
+          variant="ghost"
+          icon="location"
+          :loading="placeBusy"
+          :aria-expanded="String(!!recordedPlaceLabel)"
+          :text="recordedPlaceLabel ? '隐藏录音地点' : '查看录音地点'"
+          @click="toggleRecordedPlace"
+        />
+        <view
+          v-if="recordedPlaceLabel || speakerRoleLabel"
+          class="box-note"
+        >
+          <text v-if="recordedPlaceLabel">
+            录音地点 · {{ recordedPlaceLabel }}
+          </text>
+          <text v-if="speakerRoleLabel">
+            {{ speakerRoleLabel }}
+          </text>
+        </view>
         <view
           v-if="!recording.media_id || recording.visibility"
           class="box-actions"
         >
           <BaseButton
             :variant="recording.liked ? 'primary' : 'ghost'"
-            :text="`${recording.liked ? '已赞' : '赞'} · ${recording.like_count || 0}`"
+            :icon="recording.liked ? 'thumb-up-filled' : 'thumb-up'"
+            :text="String(recording.like_count || 0)"
+            :aria-pressed="String(!!recording.liked)"
+            :aria-label="likeLabel"
+            :title="likeLabel"
             :disabled="busy"
             @click="toggleLike"
           />
@@ -48,7 +68,10 @@
             v-if="shareMessage"
             variant="ghost"
             :open-type="shareType"
-            :text="shareType || canSystemShare ? '分享乡音' : '复制乡音链接'"
+            icon="share"
+            shape="circle"
+            :title="shareLabel"
+            :aria-label="shareLabel"
             @click="share"
           />
           <RecordingContributorButton :recording="recording" />
@@ -56,6 +79,16 @@
         <CollectionPicker
           v-if="!recording.media_id || recording.visibility"
           :recording="recording"
+        />
+      </view>
+      <view
+        v-if="showPrivateLocation"
+        class="box-panel"
+      >
+        <RecordingPrivateLocation
+          :key="`${recording.id}-${sessionUserId}`"
+          :recording-id="recording.id"
+          :owner-id="sessionUserId"
         />
       </view>
       <view
@@ -82,6 +115,11 @@
             label="修改录音大意"
             type="textarea"
             required
+          />
+          <RecordingReadingType
+            v-if="recording.recording_type === 'word'"
+            v-model="revision.reading_type"
+            :disabled="busy"
           />
           <BaseButton
             variant="ghost"
@@ -132,18 +170,12 @@
           />
         </BaseForm>
       </view>
-      <view class="box-panel">
-        <text class="box-heading">
-          关联词条与整理内容
-        </text>
-        <text
-          v-if="!recording.entry_links?.length"
-          class="box-note"
-        >
-          写法还在整理中，先听听贡献者的原话。
-        </text>
+      <view
+        v-if="additionalLinks.length || recordingTarget"
+        class="box-actions"
+      >
         <BaseButton
-          v-for="link in recording.entry_links"
+          v-for="link in additionalLinks"
           :key="link.id"
           variant="ghost"
           :text="`${entryTitle(link.entry)} · ${linkLabel(link)}`"
@@ -159,8 +191,10 @@
       </view>
       <DiscussionThread
         v-if="!recording.media_id || recording.visibility"
+        ref="discussion"
         :key="id"
         :page-active="discussionActive"
+        :dialect-id="recording.usage_dialect?.id"
         :target-id="id"
         :anchor-comment-id="anchorCommentId"
         :anchor-root-id="anchorRootId"
@@ -180,24 +214,29 @@ import BaseButton from '@/components/BaseButton.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import UnavailableContent from '@/components/UnavailableContent.vue';
 import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
+import RecordingReadingType from '@/components/RecordingReadingType.vue';
+import confirmedHeadword from '@/utils/recordingPresentation';
+import { recordingReadingType } from '@/services/recordingReadingType';
 import RecordingContributorButton from '@/components/RecordingContributorButton.vue';
+import RecordingPrivateLocation from '@/components/RecordingPrivateLocation.vue';
 import CollectionPicker from '@/components/CollectionPicker.vue';
 import {
-  getRecording, entryTitle, dialectLabel,
+  getRecording, entryTitle,
   withdrawRecording, resubmitRecording, createCurationAction,
 } from '@/services/entryRecording';
 import {
   likeRecording,
 } from '@/services/recordingSocial';
 import {
-  goEntryDetail, goRecord,
+  goEntryDetail, goRecord, goRecordingDetail,
 } from '@/services/navigation';
 import { returnFromUnavailable } from '@/services/authJourney';
 import { requireAuth } from '@/services/authGuard';
+import { recordingPlaceLabel } from '@/services/recordingLocation';
+import { resolveSessionUserId } from '@/services/session';
 import { chooseAudioFile, uploadFile } from '@/services/file';
 import { confirm, notify } from '@/services/feedback';
 import { stopAudio } from '@/utils/audio';
-import { currentProductName } from '@/services/productProfile';
 import {
   defaultContentShareMessage, qqContentShareMessage, recordingShareMessage, syncContentShareMenu,
 } from '@/services/contentShare';
@@ -205,10 +244,15 @@ import { canUseNativeMiniProgramShare, isQQMiniProgram } from '@/services/platfo
 import {
   canUseSystemShare, hasShareTarget, sharePage, WECHAT_SHARE_IMAGE,
 } from '@/services/pageShare';
+import { carryRecordingTabs, takeRecordingTabs } from '@/services/recordingTabs';
+import { membershipSession } from '@/services/circleMembership';
+import RecordingTabs from './components/RecordingTabs.vue';
 
 export default {
   components: {
+    RecordingTabs,
     RecordingSpeakerDeclaration,
+    RecordingReadingType,
     BaseField,
     BaseForm,
     DiscussionThread,
@@ -218,18 +262,24 @@ export default {
     UnavailableContent,
     EntryRecordingCard,
     RecordingContributorButton,
+    RecordingPrivateLocation,
     CollectionPicker,
   },
   data: () => ({
     id: null,
+    feed: [],
     anchorCommentId: null,
     anchorRootId: null,
     discussionActive: false,
     recording: null,
+    recordedPlaceLabel: '',
+    placeBusy: false,
     loading: true,
     error: '',
     busy: false,
-    revision: { original_gloss: '', speaker_consent_source: '', speaker_label: '' },
+    revision: {
+      original_gloss: '', speaker_consent_source: '', speaker_label: '', reading_type: 'unknown',
+    },
     revisionRules: {
       original_gloss: [{ validator: (value) => Boolean(value?.trim()), message: '请填写录音大意' }],
       speaker_consent_source: [{ required: true, message: '请选择发声人及其同意方式' }],
@@ -240,16 +290,20 @@ export default {
       reason: [{ validator: (value) => (value?.trim().length || 0) >= 4, message: '请写下至少 4 个字的下架理由' }],
     },
     sessionToken: '',
+    sessionUserId: '',
     loadVersion: 0,
 
   }),
   computed: {
-    productName: currentProductName,
+    showPrivateLocation() {
+      return Boolean(this.discussionActive && this.sessionUserId && this.recording?.recorder?.id
+        && String(this.recording.recorder.id) === String(this.sessionUserId));
+    },
     speakerRoleLabel() {
       return {
         self: '发声人 · 投稿人本人',
         other: '发声人 · 他人发声，由投稿人代录',
-      }[this.recording?.speaker_role] || '发声人与投稿人关系 · 历史未记录';
+      }[this.recording?.speaker_role] || '';
     },
     showModeration() {
       const r = this.recording;
@@ -269,13 +323,19 @@ export default {
         && link.status === 'accepted' && link.entry?.id);
       return primary.length === 1 ? primary[0].entry : null;
     },
-    recorderName() {
-      return this.recording?.recorder?.nickname || this.recording?.recorder?.username || '乡音贡献者';
+    additionalLinks() {
+      const headword = confirmedHeadword(this.recording);
+      return (this.recording?.entry_links || []).filter((link) => link !== headword
+        && link.entry?.id && link.is_current !== false && link.status !== 'rejected');
     },
     shareType() {
       return canUseNativeMiniProgramShare() ? 'share' : '';
     },
     canSystemShare: canUseSystemShare,
+    shareLabel() { return this.shareType || this.canSystemShare ? '分享乡音' : '复制乡音链接'; },
+    likeLabel() {
+      return `${this.recording.liked ? '取消点赞' : '点赞'}，${this.recording.like_count || 0} 人赞`;
+    },
     shareMessage() {
       if (!hasShareTarget() || this.loading || this.error) return null;
       return recordingShareMessage(this.recording);
@@ -288,16 +348,21 @@ export default {
   },
   onLoad(options = {}) {
     this.id = options.id;
+    this.tabState = takeRecordingTabs(this.id);
     this.anchorCommentId = Number(options.comment) || null;
     this.anchorRootId = Number(options.root) || this.anchorCommentId;
   },
   onShow() {
     this.discussionActive = true;
+    this.sessionUserId = resolveSessionUserId();
+    if (this.tabState?.session !== membershipSession()) this.tabState = takeRecordingTabs(this.id);
+    this.feed = this.tabState.feed;
     syncContentShareMenu(this, false);
     this.load();
   },
   onHide() {
     this.discussionActive = false;
+    this.recordedPlaceLabel = '';
     this.$refs.player?.stopPlayback?.();
     stopAudio();
   },
@@ -320,8 +385,33 @@ export default {
   methods: {
     declarationLabel,
     entryTitle,
-    dialectLabel,
     goEntryDetail,
+    switchRecording(id) {
+      if (this.busy || this.loading || !this.discussionActive
+        || this.tabState?.session !== membershipSession()
+        || !Number.isSafeInteger(id) || id <= 0 || id === Number(this.id)) return;
+      const editor = this.$refs.discussion;
+      if (editor?.sendingTop || editor?.sendingReply) return;
+      const draft = editor?.discussionEditor?.(false)?.context;
+      if (draft?.body && !draft.parentId && Number(draft.recordingId) === Number(this.id)) {
+        this.tabState.drafts.set(Number(this.id), draft);
+      } else this.tabState.drafts.delete(Number(this.id));
+      this.$refs.player?.stopPlayback?.();
+      stopAudio();
+      carryRecordingTabs(id, this.tabState);
+      goRecordingDetail(id, { replace: true, sibling: true });
+    },
+    restoreTabDraft() {
+      const editor = this.$refs.discussion;
+      const draft = this.tabState?.drafts.get(Number(this.id));
+      if (draft && this.discussionActive && editor?.canWrite && !editor.form.body
+        && Number(this.recording?.id) === Number(draft.recordingId)
+        && this.tabState.session === membershipSession()) {
+        editor.restoreDiscussion(draft);
+        editor.commentFocused = false;
+        this.tabState.drafts.delete(Number(this.id));
+      }
+    },
     recordFor(id) {
       if (!requireAuth('record_recording', { entryId: id })) return;
       goRecord({
@@ -340,7 +430,35 @@ export default {
         recordingId: this.id,
       });
     },
+    async toggleRecordedPlace() {
+      if (this.recordedPlaceLabel) {
+        this.recordedPlaceLabel = '';
+        return;
+      }
+      const { recording, loadVersion } = this;
+      if (!this.discussionActive || this.placeBusy
+        || recording?.has_recorded_place !== true) return;
+      const current = () => this.discussionActive && this.loadVersion === loadVersion
+        && this.recording === recording && this.sessionToken === uni.getStorageSync('token');
+      this.placeBusy = true;
+      try {
+        const row = await getRecording(recording.id, { include_place: true });
+        if (!current()) return;
+        const place = row?.recorded_place;
+        if (String(row?.id) === String(recording.id)
+          && ['province', 'city', 'district', 'town'].includes(place?.level)) {
+          this.recordedPlaceLabel = recordingPlaceLabel(place);
+        }
+        if (!this.recordedPlaceLabel) notify({ title: '暂无可查看的录音地点' });
+      } catch {
+        if (current()) notify({ title: '暂时无法读取录音地点' });
+      } finally {
+        if (loadVersion === this.loadVersion) this.placeBusy = false;
+      }
+    },
     async load() {
+      this.recordedPlaceLabel = '';
+      this.placeBusy = false;
       const token = uni.getStorageSync('token');
       const version = this.loadVersion + 1;
       this.loadVersion = version;
@@ -356,6 +474,7 @@ export default {
           original_gloss: recording.original_gloss || '',
           speaker_consent_source: recording.speaker_consent_source || '',
           speaker_label: recording.speaker_label || '',
+          reading_type: recordingReadingType(recording.reading_type),
         };
         this.replacement = null;
         this.takedown.reason = '';
@@ -365,7 +484,10 @@ export default {
         this.recording = null;
         if (!returnFromUnavailable(error.statusCode)) this.error = '录音不存在、未公开或暂时无法读取';
       } finally {
-        if (version === this.loadVersion) this.loading = false;
+        if (version === this.loadVersion) {
+          this.loading = false;
+          if (this.recording) this.$nextTick(this.restoreTabDraft);
+        }
       }
     },
     chooseDeclaration(value) {
@@ -377,6 +499,7 @@ export default {
         const file = await chooseAudioFile();
         if (file && this.sessionToken === uni.getStorageSync('token')) {
           this.replacement = file;
+          this.revision.reading_type = 'unknown';
           this.chooseDeclaration('');
         }
       } catch (error) {
@@ -415,7 +538,14 @@ export default {
           speaker_consent_source: this.revision.speaker_consent_source,
           speaker_label: this.revision.speaker_label,
         };
-        if (this.replacement) payload.audio_url = (await uploadFile(this.replacement.path)).url;
+        if (this.recording.recording_type === 'word'
+          && (this.revision.reading_type !== 'unknown' || recordingReadingType(this.recording.reading_type) !== 'unknown')) {
+          payload.reading_type = this.revision.reading_type;
+        }
+        if (this.replacement) {
+          const uploaded = await uploadFile(this.replacement.path, { formData: { purpose: 'recording' } });
+          payload.audio_url = uploaded.url;
+        }
         if (isCurrent()) await resubmitRecording(this.id, payload);
       }, 'revisionForm');
     },

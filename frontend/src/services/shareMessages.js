@@ -1,6 +1,9 @@
 import { SHARE_TAGLINE } from '@/const/branding';
 import { currentProductName } from '@/services/productProfile';
+import { paneShareMessage } from '@/services/layoutState';
 import { ROUTES } from '@/services/navigation';
+import { currentPageShareMessage } from '@/services/contentShare';
+import { WECHAT_SHARE_IMAGE } from '@/services/pageShare';
 
 export function message(successMessage, failMessage) {
   return {
@@ -23,11 +26,22 @@ export function defaultMessage() {
   return message('分享成功', '分享失败');
 }
 export default {
-  onShareTimeline() {
+  onShareAppMessage() {
+    const share = paneShareMessage() || currentPageShareMessage();
     return {
-      title: `${currentProductName()}：${SHARE_TAGLINE}`,
-      path: ROUTES.home,
-      imageUrl: 'https://cos.edialect.top/miniprogram/fm.gif',
+      title: share.title || currentProductName(),
+      path: share.path || ROUTES.home,
+      imageUrl: share.imageUrl || WECHAT_SHARE_IMAGE,
+      ...defaultMessage(),
+    };
+  },
+  onShareTimeline() {
+    const share = paneShareMessage() || currentPageShareMessage();
+    return {
+      title: share.query ? share.title : `${currentProductName()}：${SHARE_TAGLINE}`,
+      path: share.path || ROUTES.home,
+      query: share.query || '',
+      imageUrl: share.imageUrl || WECHAT_SHARE_IMAGE,
       ...defaultMessage(),
     };
   },

@@ -1,16 +1,22 @@
 import { reactive } from 'vue';
-import { APP_NAME } from '@/const/branding';
+import {
+  APP_NAME, compiledStation, registeredStation, stationTitle,
+} from '@/const/branding';
 import { BASE_URL } from '@/const/urls';
 import { appRoutePath, ROUTES } from '@/services/navigation';
 
 const endpoint = '/site-settings/product-profile';
-const localDialect = '闽.莆仙';
+const compiledName = import.meta.env.VITE_PRODUCT_NAME || '';
+const compiledCredit = import.meta.env.VITE_PRODUCT_CREDIT;
+const pinnedDialect = compiledStation
+  ? import.meta.env.VITE_PRODUCT_DIALECT ?? registeredStation(compiledStation)?.dialect
+  : undefined;
 const homeSectionKeys = ['tools', 'featured', 'entries', 'recordings', 'collections'];
 const defaultHomeSections = ['tools', 'featured'];
 
 export const LOCAL_TOOL_OPTIONS = Object.freeze([
   { id: 'pinyin', label: '拼音方案' },
-  { id: 'quiz', label: '聪明花开' },
+  { id: 'quiz', label: '口音挑战' },
   { id: 'kinship', label: '亲戚计算器' },
 ]);
 
@@ -22,45 +28,31 @@ function orderedKeys(value, fallback, known) {
 }
 const profileKey = /^[a-z][a-z0-9-]{0,39}$/;
 
-const betaHosts = new Map([
-  ['box.test.edialect.top', 'box'],
-  ['pxm.test.edialect.top', 'pxm'],
-]);
+function configuredClientKey() {
+  const key = import.meta.env.VITE_BOX_PRODUCT_PROFILE || '';
+  return compiledStation || (profileKey.test(key) ? key : '');
+}
 
-const betaFallbacks = {
-  box: { name: '乡声集盒内测版', local_tools_dialect: localDialect },
-  pxm: {
-    name: '兴化语记 2.0 内测版',
-    credit: 'powered by 乡声集盒',
-    default_dialect: localDialect,
-    local_tools_dialect: localDialect,
-  },
-};
+function dialectCode(value) {
+  return typeof value === 'string' && value.trim() !== 'all' ? value.trim() : '';
+}
 
-export function fallbackProductProfile(hostname = '', compiledKey = '') {
-  const key = betaHosts.get(hostname.toLowerCase()) ?? compiledKey;
-  const beta = Object.prototype.hasOwnProperty.call(betaFallbacks, key) ? betaFallbacks[key] : null;
+export function fallbackProductProfile(hostname = '', clientKey = '') {
+  const key = compiledStation || (profileKey.test(clientKey) ? clientKey : '');
+  const station = registeredStation(key, hostname);
+  const dialect = dialectCode(pinnedDialect ?? station?.dialect);
   return {
-    key: beta ? key : 'general',
-    name: APP_NAME,
-    credit: '',
-    default_dialect: '',
-    local_tools_dialect: '',
+    key: station?.key || compiledStation || 'general',
+    name: (compiledStation && stationTitle(compiledName, station)) || station?.name || APP_NAME,
+    credit: (compiledStation ? compiledCredit : undefined) ?? station?.credit ?? '',
+    default_dialect: dialect,
+    local_tools_dialect: dialect,
     home_sections: [...defaultHomeSections],
     enabled_tools: [...toolIds],
     featured: [],
     version: null,
     switchTargets: [],
-    ...beta,
   };
-}
-
-function configuredClientKey() {
-  let key = '';
-  // #ifdef MP-WEIXIN
-  if (typeof window === 'undefined') key = import.meta.env.VITE_BOX_PRODUCT_PROFILE || '';
-  // #endif
-  return profileKey.test(key) ? key : '';
 }
 
 export const productProfile = reactive(fallbackProductProfile(
@@ -68,8 +60,17 @@ export const productProfile = reactive(fallbackProductProfile(
   configuredClientKey(),
 ));
 
-export function enabledLocalTools() {
-  return productProfile.enabled_tools
+export function hasStationDialect() {
+  return Boolean(dialectCode(productProfile.default_dialect));
+}
+
+export function enabledLocalTools(capabilities = {}, packs = {}) {
+  const available = {
+    pinyin: capabilities.hasReadingScheme || packs.pinyin,
+    quiz: capabilities.hasQuiz || packs.quiz,
+    kinship: capabilities.hasKinship || packs.kinship,
+  };
+  return productProfile.enabled_tools.filter((id) => available[id])
     .map((id) => LOCAL_TOOL_OPTIONS.find((item) => item.id === id))
     .filter(Boolean);
 }
@@ -110,37 +111,47 @@ export async function loadProductProfile() {
   if (requestInFlight) return requestInFlight;
   const h5 = typeof window !== 'undefined';
   const configuredKey = configuredClientKey();
+  const fixedStation = Boolean(compiledStation);
   if (!h5 && !configuredKey) return productProfile;
 
   requestInFlight = (async () => {
     try {
       const response = await uni.request({
         method: 'GET',
-        url: `${BASE_URL}${endpoint}${h5 ? '' : `/${configuredKey}`}`,
+        url: `${BASE_URL}${endpoint}${configuredKey ? `/${configuredKey}` : ''}`,
         dataType: 'json',
         timeout: 3500,
       });
       const profile = response?.data?.profile;
       if (response?.statusCode === 200 && typeof profile?.key === 'string'
-        && profileKey.test(profile.key) && typeof profile.name === 'string' && profile.name) {
+        && profileKey.test(profile.key) && typeof profile.name === 'string' && profile.name.trim()
+        && (!fixedStation || profile.key === compiledStation)) {
         const targets = response.data.switch_targets;
+        const registration = registeredStation(profile.key);
+        const dialect = dialectCode(
+          pinnedDialect ?? profile.default_dialect ?? registration?.dialect,
+        );
         Object.assign(productProfile, {
           key: profile.key,
-          name: profile.name,
-          credit: profile.credit || '',
-          default_dialect: profile.default_dialect || '',
-          local_tools_dialect: profile.local_tools_dialect || '',
+          name: stationTitle((fixedStation && compiledName) || profile.name, registration),
+          credit: (fixedStation ? compiledCredit : undefined) ?? profile.credit ?? '',
+          default_dialect: dialect,
+          local_tools_dialect: (fixedStation && dialect)
+            || dialectCode(profile.local_tools_dialect ?? dialect),
           home_sections: orderedKeys(profile.home_sections, defaultHomeSections, homeSectionKeys),
           enabled_tools: orderedKeys(profile.enabled_tools, toolIds, toolIds),
           featured: Array.isArray(profile.featured) ? profile.featured : [],
           version: profile.version,
-          switchTargets: h5 && Array.isArray(targets) ? targets.filter(validTarget) : [],
+          switchTargets: !fixedStation && h5 && Array.isArray(targets)
+            ? targets.filter(validTarget).map(({ key, name, origin }) => ({
+              key, origin, name: stationTitle(name, registeredStation(key)),
+            })) : [],
         });
         loaded = true;
         syncProductTitle();
       }
     } catch {
-      // The registered beta hosts keep their built-in identities if the API is down.
+      // Registered station hosts keep their built-in identities if the API is down.
     }
     return productProfile;
   })();
@@ -151,23 +162,28 @@ export async function loadProductProfile() {
   }
 }
 
-export const LOCAL_TOOLS_ROUTE = '/pages/tools/local';
-
 function publicQueryKeys(path) {
   const keys = {
     [ROUTES.search]: [
       'keywords', 'key', 'q', 'dialect', 'dialect_id', 'usage_dialect_id', 'dialect_scope', 'scope',
-      'recorded', 'has_recording', 'has_evidence', 'status', 'sort',
+      'recorded', 'has_recording', 'has_evidence', 'status', 'sort', 'mode', 'sound_scope',
       'writing_type', 'source_type', 'ipa', 'romanization', 'source', 'concept',
     ],
-    [ROUTES.entryDetail]: ['id'],
+    [ROUTES.entryDetail]: ['id', 'sense', 'reading', 'basis'],
+    [ROUTES.writtenForm]: ['writing', 'entry', 'reading', 'concept', 'point'],
+    [ROUTES.concepts]: ['q', 'source_id', 'topic_id', 'mode', 'view', 'concept', 'dialect'],
+    [ROUTES.conceptDetail]: ['id', 'code', 'view', 'mode', 'place', 'layer', 'compare'],
+    [ROUTES.dialectAtlas]: ['place', 'layer'],
+    [ROUTES.accents]: ['tab', 'left', 'right'],
+    [ROUTES.synthesizer]: ['accent'],
     [ROUTES.recordingDetail]: ['id'],
-    [ROUTES.collectionDetail]: ['id'],
-    [ROUTES.record]: ['entry_id', 'sense_id'],
-    [ROUTES.collections]: ['search'],
+    [ROUTES.collectionDetail]: ['id', 'topic_id', 'preset', 'mode', 'dialect', 'concept'],
+    [ROUTES.record]: ['entry_id', 'sense_id', 'pron_id', 'tab'],
+    [ROUTES.collections]: ['search', 'shelf'],
+    [ROUTES.articleDetail]: ['id'],
     [ROUTES.circleDetail]: ['id'],
     [ROUTES.userDetail]: ['id'],
-    [LOCAL_TOOLS_ROUTE]: ['dialect', 'tool', 'quiz'],
+    [ROUTES.phonologyFilter]: ['dialect', 'tool', 'quiz'],
   };
   return keys[path] || [];
 }
@@ -175,7 +191,7 @@ function publicQueryKeys(path) {
 export function productSwitchUrl(target, location, base = '/', params = null) {
   if (!validTarget(target)) return null;
   const path = appRoutePath(location.pathname, base);
-  if (path !== '/' && path !== LOCAL_TOOLS_ROUTE && !Object.values(ROUTES).includes(path)) {
+  if (path !== '/' && !Object.values(ROUTES).includes(path)) {
     return new URL(base, target.origin).href;
   }
   const safePath = path === ROUTES.notFound || path.startsWith('/pages/login/') ? '/' : path;

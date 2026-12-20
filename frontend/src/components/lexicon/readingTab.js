@@ -1,0 +1,47 @@
+import { alternateSpelling } from '@/services/puxianSpelling';
+import { readingPlace } from '@/utils/readingContext';
+import { hanCharacters, schemeSpelling } from '@/utils/pronunciationAlignment';
+import { readingMarks } from '@/utils/wordRegister';
+
+export default function readingTab({
+  local, detailed, dialect: point,
+  key, writing, entry, variant, region, projection, stratum, stratumConflict, recordings, value,
+}) {
+  const inferred = Boolean(projection?.inferred && projection.spelling);
+  const dialect = projection?.dialect || point || variant?.dialect
+    || variant?.region || entry?.usage_dialect;
+  const place = readingPlace(dialect, projection?.region || region, local, detailed);
+  const supported = !/推导|推测|拟音|待核|未核/u.test(variant?.plan_note || '');
+  const plan = schemeSpelling(variant?.plan_romanization);
+  const planReading = entry?.planView !== false
+    && (variant?.plan_version || variant?.plan_romanization);
+  const alternate = supported && !variant?.questionable && alternateSpelling(writing, variant);
+  let spelling = '';
+  if (inferred) spelling = projection.spelling;
+  else if (alternate?.text) spelling = alternate.text;
+  else if (supported && planReading && variant?.status === 'reviewed' && plan.complete) spelling = plan.text;
+  else if (supported && !planReading) {
+    spelling = variant?.base_romanization || variant?.romanization
+      || variant?.surface_romanization || variant?.ipa;
+  }
+  const fallback = recordings?.length ? '有录音' : '未注音';
+  const text = spelling || (variant ? '读音待核' : fallback);
+  const characters = hanCharacters(writing);
+  const marks = readingMarks(writing, variant, stratum, stratumConflict);
+  const syllables = String(spelling || '').trim().split(/\s+/u).filter(Boolean);
+  const aligned = syllables.length === characters.length && characters.length > 0;
+  const units = aligned ? syllables.map((syllable, index) => ({
+    text: syllable, mark: marks[index], inferred,
+  })) : [
+    { text, inferred },
+    ...marks.filter(Boolean).map((mark) => ({ mark })),
+  ];
+  const registers = marks.map((mark, index) => (mark ? `${characters[index]}${mark}读` : ''));
+  return {
+    key,
+    value,
+    region: place,
+    units,
+    label: [text, place, ...registers, inferred ? '推读' : ''].filter(Boolean).join('，'),
+  };
+}

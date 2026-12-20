@@ -220,3 +220,15 @@ export default {
   showLoading,
   unregisterFeedbackHost,
 };
+
+export function toTuxiaochaoPage() {
+  const site = import.meta.env.VITE_FEEDBACK_URL;
+  const appId = import.meta.env.VITE_FEEDBACK_MINI_APPID;
+  if (uni.getSystemInfoSync().uniPlatform === 'mp-weixin' && appId) {
+    uni.navigateToMiniProgram({ appId });
+  } else if (uni.getSystemInfoSync().uniPlatform === 'web' && site) {
+    window.location.assign(site);
+  } else {
+    notify({ title: '本站暂未配置反馈入口', icon: 'none' });
+  }
+}

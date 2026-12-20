@@ -69,7 +69,7 @@
             {{ username }}
           </view>
           <view class="identity-proof__note">
-            验证码将发送到 {{ emailMasked }}
+            {{ emailMasked === '***' ? '如果用户名已绑定邮箱，请在邮箱中查收验证码。' : '验证码将发送到 ' + emailMasked }}
           </view>
         </view>
 
@@ -116,13 +116,36 @@
           返回修改用户名
         </t-button>
       </view>
+      <view
+        v-if="alternateRecovery"
+        class="recovery-help"
+      >
+        <text>收不到验证码？如果你曾在另一入口绑定邮箱，也可以在那里重设密码，再回来登录。</text>
+        <!-- #ifdef H5 -->
+        <a
+          class="recovery-link"
+          :href="recoveryUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          referrerpolicy="no-referrer"
+        >打开备用邮箱找回</a>
+        <!-- #endif -->
+        <!-- #ifndef H5 -->
+        <BaseButton
+          variant="ghost"
+          text="复制备用邮箱找回链接"
+          @click="copyRecovery"
+        />
+        <!-- #endif -->
+      </view>
     </AuthJourney>
   </PageShell>
 </template>
 
 <script>
+import rawRequest from '@/utils/rawRequest';
 import TButton from '@tdesign/uniapp/button/button.vue';
-import AuthJourney from '@/pages/login/components/AuthJourney.vue';
+import AuthJourney from '@/components/login/AuthJourney.vue';
 import PageShell from '@/components/PageShell.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';
@@ -131,10 +154,10 @@ import {
   requestPasswordResetCode,
   resetPassword,
 } from '@/services/user';
-import { notify, notifySuccess } from '@/services/feedback';
+import { confirm, notify, notifySuccess } from '@/services/feedback';
 import { applyFieldErrors, readableErrorMessage } from '@/utils/apiError';
 import { goBack, openPage, ROUTES } from '@/services/navigation';
-import { openSecondStep, previousForm, returnAfterPasswordReset } from './formNavigation';
+import { openSecondStep, previousForm, returnAfterPasswordReset } from '@/services/login/formNavigation';
 import getCodeMixin from './mixin/getCodeMixin';
 
 export default {
@@ -146,6 +169,9 @@ export default {
   data() {
     return {
       loginRoute: ROUTES.login,
+      recoveryUrl: import.meta.env.VITE_ORIGINAL_RECOVERY_URL || '',
+      alternateRecovery: false,
+      skipLookup: false,
       username: '',
       emailMasked: '',
       steps: 0,
@@ -164,6 +190,7 @@ export default {
     };
   },
   onLoad(query = {}) {
+    this.recoveryCheck = this.loadRecoveryHelp();
     if (String(query.step) === '2') {
       const first = previousForm(ROUTES.loginForget);
       if (!first?.username || !first.emailMasked) {
@@ -189,14 +216,38 @@ export default {
       return this.steps === 1 ? this.username.trim() : '';
     },
     journeyTitle() {
-      return this.steps === 0 ? '先确认你的账号' : '换一把新的钥匙';
+      return this.steps === 0 ? '确认用户名' : '设置新密码';
     },
     journeyLead() {
-      if (this.steps === 0) return '先找到账号，再通过已绑定的邮箱验证身份。不会展示完整邮箱。';
+      if (this.steps === 0) return '输入登录时使用的用户名，再通过已绑定的邮箱验证身份。';
       return '设置新密码后，你的录音、收藏和贡献记录都会原样保留。';
     },
   },
   methods: {
+    async loadRecoveryHelp() {
+      this.skipLookup = true;
+      try {
+        const settings = await rawRequest.get('/login/hinghwa/availability', {}, {
+          auth: false, visitor: false, loading: false, silent: true, timeout: 4000,
+        });
+        this.alternateRecovery = settings?.enabled === true
+          && /^https:\/\/[^/\s]+/.test(this.recoveryUrl);
+        this.skipLookup = settings?.enabled !== false;
+      } catch { /* Normal verification can continue without an account lookup. */ }
+    },
+    async copyRecovery() {
+      if (!this.alternateRecovery) return;
+      const { recoveryUrl, formGeneration } = this;
+      const approved = await confirm({
+        title: '复制找回链接',
+        content: '仅复制网址，请在浏览器中打开。链接中不含账号信息。',
+        confirmText: '复制',
+      });
+      if (approved && this.alternateRecovery && this.formGeneration === formGeneration
+        && this.recoveryUrl === recoveryUrl) {
+        uni.setClipboardData({ data: recoveryUrl });
+      }
+    },
     returnToAccountStep() {
       goBack(ROUTES.loginForget);
     },
@@ -212,7 +263,9 @@ export default {
       this.checking = true;
       const generation = this.formGeneration;
       try {
-        const res = await getEmailByUsername(username);
+        if (this.recoveryCheck) await this.recoveryCheck;
+        if (generation !== this.formGeneration || this.username.trim() !== username) return;
+        const res = this.skipLookup ? { email_masked: '***' } : await getEmailByUsername(username);
         if (generation !== this.formGeneration || this.username.trim() !== username) return;
         this.username = username;
         this.emailMasked = res.email_masked;
@@ -235,7 +288,7 @@ export default {
         () => requestPasswordResetCode(username),
         (response) => {
           this.emailMasked = response.email_masked;
-          notifySuccess('验证码已发送');
+          notifySuccess(this.emailMasked === '***' ? '如已绑定邮箱，请查收验证码' : '验证码已发送');
         },
         (error) => {
           if (!applyFieldErrors(this.errors, error, ['username', 'code'])) {
@@ -285,6 +338,16 @@ export default {
 </script>
 
 <style scoped>
+.recovery-help {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-sm);
+  line-height: 1.7;
+}
+.recovery-link { color: var(--accent-color); text-decoration: underline; }
+
 .identity-proof {
   padding: 20rpx 22rpx;
   border-left: 5rpx solid var(--accent-color);

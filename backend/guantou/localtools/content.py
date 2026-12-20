@@ -1,6 +1,7 @@
 """Version-one content contract shared by admin edits, import and publication."""
 
 import json
+import re
 
 from django.core.exceptions import ValidationError
 
@@ -110,6 +111,10 @@ def validate_quiz(payload):
 
 def validate_kinship(payload):
     string(payload.get("selfId"), "起始角色", 100)
+    check(
+        type(payload.get("allow_as_reference", False)) is bool,
+        "下属方言点参考标识必须为布尔值",
+    )
     nodes = items(payload.get("nodes"), "角色", 150)
     node_ids = set()
     for node in nodes:
@@ -118,6 +123,7 @@ def validate_kinship(payload):
         check(node_id not in node_ids, f"重复角色 {node_id}")
         node_ids.add(node_id)
         string(node.get("label"), f"{node_id} 的角色名称", 120)
+        string(node.get("note", ""), f"{node_id} 的用法说明", 400, optional=True)
         check(
             node.get("sex", "unknown") in ("male", "female", "unknown"),
             f"{node_id} 的性别无效",
@@ -126,10 +132,42 @@ def validate_kinship(payload):
             node.get("kind", "person") in ("person", "group"),
             f"{node_id} 的角色类型无效",
         )
+        concept_code = node.get("concept_code", "")
+        check(
+            isinstance(concept_code, str)
+            and (
+                not concept_code or re.fullmatch(r"[A-Za-z0-9_-]{1,80}", concept_code)
+            ),
+            f"{node_id} 的概念代码无效",
+        )
         for term in items(node.get("terms", []), "地方称谓", 12, minimum=0):
             string(term.get("text"), "称谓", 120)
             string(term.get("usage", ""), "称谓用法", optional=True)
+            status = term.get(
+                "status", "bound" if term.get("entry_id") else "missingWord"
+            )
+            check(status in ("bound", "missingWord", "rolePending"), "称谓状态无效")
+            string(term.get("displayDefinition", ""), "称谓说明", 1000, optional=True)
+            check(
+                type(term.get("legacy_mapping_pending", False)) is bool,
+                "旧词条关联状态无效",
+            )
+            check(
+                status != "rolePending" or not term.get("entry_id"),
+                "待核称谓不能直接绑定词条",
+            )
             public_references(term)
+            sense_id, sense_entry_id = term.get("sense_id"), term.get("sense_entry_id")
+            if sense_id is not None or sense_entry_id is not None:
+                check(
+                    status == "bound"
+                    and concept_code
+                    and all(
+                        type(value) is int and 1 <= value <= 2**53 - 1
+                        for value in (sense_id, sense_entry_id)
+                    ),
+                    "义项关联需要概念代码、词条编号和义项编号",
+                )
     check(payload["selfId"] in node_ids, "找不到起始角色")
     for node in nodes:
         relations = mapping(node.get("relations", {}), "角色关系")

@@ -8,7 +8,10 @@ from django.shortcuts import redirect, render
 from django.urls import path, reverse
 from django.utils.html import format_html
 
+from django.db.models import F, Q
+from siteconfig.stations import role_ids
 from guantou.models import Dialect
+from lexicon.queries import public_topics
 
 from .models import MaterialPack, MaterialRevision, RegionalMaintainer
 from .public import public_material
@@ -65,8 +68,15 @@ class RegionalMaterialAdmin(admin.ModelAdmin):
         return request.user.has_perm(permission)
 
     def assigned_regions(self, request):
-        return RegionalMaintainer.objects.filter(user_id=request.user.pk).values(
+        legacy = RegionalMaintainer.objects.filter(user_id=request.user.pk).values(
             "dialect_id"
+        )
+        return (
+            Dialect.objects.filter(
+                Q(pk__in=legacy) | Q(pk__in=role_ids(request.user, "tools"))
+            )
+            .annotate(dialect_id=F("id"))
+            .values("dialect_id")
         )
 
     def restrict_regions(self, request, queryset, action, dialect_field):
@@ -108,7 +118,8 @@ class RegionalMaterialAdmin(admin.ModelAdmin):
 
 @admin.register(MaterialPack)
 class MaterialPackAdmin(RegionalMaterialAdmin):
-    list_display = ["dialect", "kind", "active_revision"]
+    list_display = ["dialect", "kind", "active_revision", "official_topic"]
+    list_select_related = ["dialect", "active_revision", "official_topic"]
     list_filter = ["kind"]
     autocomplete_fields = ["dialect"]
 
@@ -123,10 +134,17 @@ class MaterialPackAdmin(RegionalMaterialAdmin):
             kwargs["queryset"] = self.restrict_regions(
                 request, Dialect.objects.all(), "add", "pk"
             )
+        if db_field.name == "official_topic" and not request.user.is_superuser:
+            kwargs["queryset"] = public_topics(self.assigned_regions(request))
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     def get_readonly_fields(self, request, obj=None):
+        if obj and obj.kind != MaterialPack.Kind.KINSHIP:
+            return ["active_revision", "dialect", "kind", "official_topic"]
         return ["active_revision", "dialect", "kind"] if obj else ["active_revision"]
+
+    def has_change_permission(self, request, obj=None):
+        return self.allowed(request, "change", obj.dialect_id if obj else None)
 
     def has_delete_permission(self, request, obj=None):
         return False

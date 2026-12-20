@@ -8,7 +8,8 @@ import {
 import { stableScreenshot } from './helpers/stableScreenshot';
 
 const TARGET = '/pages/users/settings/information';
-const SETTINGS = ['用户名', '昵称', '邮箱', '手机', '生日', '发音默认地点'];
+const PREFERRED_ACCENT = '常用口音';
+const SETTINGS = ['用户名', '昵称', '邮箱', '手机', '生日', PREFERRED_ACCENT];
 const VIEWPORTS = [
   {
     name: 'portrait-light', width: 390, height: 844, theme: 'light',
@@ -124,8 +125,8 @@ test('profile setting cells preserve routes, pickers, and long values', async ({
   await expect(page.getByText('确定').first()).toBeVisible();
   await page.getByText('取消').last().click();
 
-  await cell(page, '发音默认地点').click();
-  await expect(page.getByRole('dialog', { name: '发音默认地点' })).toBeVisible();
+  await cell(page, PREFERRED_ACCENT).click();
+  await expect(page.getByRole('dialog', { name: PREFERRED_ACCENT })).toBeVisible();
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(2);
   expect(runtimeIssues, 'profile setting interactions browser console').toEqual([]);
 });

@@ -1,5 +1,8 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import pagesJson from '@/pages.json';
+import { registeredPagePaths } from '@/services/navigation';
 import {
   CORE_VISUAL_MATRIX,
   ROUTE_VISUAL_MATRIX,
@@ -9,10 +12,9 @@ import {
 describe('V2 visual review matrix', () => {
   it('maps every registered page exactly once', () => {
     expect(pagesJson.pages[0].path).toBe('pages/index');
-    const registered = pagesJson.pages.map((page) => `/${page.path}`).sort();
+    const registered = registeredPagePaths(pagesJson).sort();
     const mapped = ROUTE_VISUAL_MATRIX.map((entry) => entry.route).sort();
 
-    expect(registered).toHaveLength(42);
     expect(mapped).toEqual(registered);
     expect(new Set(ROUTE_VISUAL_MATRIX.map((entry) => entry.slug)).size)
       .toBe(ROUTE_VISUAL_MATRIX.length);
@@ -26,7 +28,10 @@ describe('V2 visual review matrix', () => {
       } else {
         expect(entry.target.startsWith(entry.route)).toBe(true);
       }
-      expect(entry.issues.length > 0 || entry.plan?.startsWith('docs/plans/')).toBe(true);
+      if (!entry.issues.length) {
+        expect(entry.plan).toMatch(/^docs\/platform\/[a-z-]+\.md$/);
+        expect(existsSync(resolve(process.cwd(), '..', entry.plan))).toBe(true);
+      }
       expect(entry.issues.every((issue) => Number.isInteger(issue) && issue > 0)).toBe(true);
       expect(['guest', 'member']).toContain(entry.persona);
     });

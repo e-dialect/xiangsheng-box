@@ -5,9 +5,10 @@
 ## 目录边界
 
 - `common/`：跨方言可复用的小工具，例如文本清洗、字段标准化、CSV/XLSX/JSON 辅助。
-- `puxian/`：莆仙话专属处理逻辑，例如莆仙话拼音、IPA、声母韵母声调拆分。
+- [莆仙资料](puxian/README.md)包含历史记录核对、拼音与 IPA 转写和推读规则入口。
+- [听音检索](hinghwa_asr/README.md)说明离线语音处理、模型导出和评测的衔接。
 - `puxian/legacy/`：旧莆仙词典 Excel/音频批处理脚本，只作为历史材料处理参考。
-- `dialect_seed/`：方言点（`Dialect`）种子数据与幂等导入脚本，见目录内 README。
+- [方言目录](dialect_seed/README.md)说明外部方言点的校验与幂等导入。
 - `tests/`：可稳定运行的纯函数测试。legacy 脚本没有 fixture 时不进入 CI。
 
 ## 运行测试
@@ -32,3 +33,30 @@ python -m unittest discover tools/materials/tests
 ```bash
 python -m pip install -r tools/materials/requirements.txt
 ```
+
+## 外部输入
+
+导出包提供处理程序。词目、分类词表、语音、权重、调查点、实测矩阵和转换规则均由操作者在本地另行提供。
+
+| 程序 | 输入 |
+| --- | --- |
+| `dialect_seed.seed_dialects` | 用 `--input` 指定 JSON 或 CSV。字段见同目录的说明。 |
+| `derive_hinghwa_phonology.py` | 传入矩阵 TSV 和 `--config FILE`。配置含 `source`（来源说明）、`samples`（各项含 `column,key,code,label`），可含 `examples`（双字键到两个字符串行号的映射）。 |
+| [莆仙拼音与 IPA](puxian/romanization.py) | 使用该模块内置的历史转写规则。适用范围和模糊候选见[模块说明](puxian/README.md)与[转换测试](tests/test_puxian_romanization.py)。 |
+| `scripts/build-wordcard-font.py` | scan、build、check 都需要 `--samples FILE`，每行一段有权使用的 UTF-8 测试文本。仍需原字体、许可和匹配的码点。 |
+| `scripts/hinghwa_semantics` | 编码器读取 `--model-dir/models.json`。每个模型的字段含 `files`（本地文件名到 SHA-256），子目录名对应模型键。目录中需提供 tokenizer 和 ONNX 文件。聚类及发布另需 `--taxonomy FILE`。每个根行使用 `@key title description`，子类行使用 `key title seed1 seed2 seed3 ...`。发布还需 `--families FILE`，其 `roots` 把历史栏目键映射到当前根类别，选填的 `reserved_topics` 按类别指定 `historical` 与 `parent`。 |
+| `scripts/hinghwa_snapshot.py` 和身份投影 | 显式设置 `HINGHWA_ARCHIVE_BOOK_SOURCE_ID`、`HINGHWA_ARCHIVE_ANONYMOUS_SOURCE_ID` 及获授权 HTTPS 媒体主机 `BOX_AUDIO_HOST`。快照另需与来源库匹配的 `BOX_SOURCE_INSTITUTION_NAME`。 |
+| `scripts/puxian_terrain.py` | 提供已获许可的 HGT 栅格目录和 `--bounds WEST SOUTH EAST NORTH`。 |
+| `scripts/check-dual-beta-ingress.py` | 提供受测的 `--box`、`--pxm` 地址和公开 `--dialect` 代码。 |
+| `scripts/scan-puxian-rare-han.py` | 提供对应外部版本的 `--edition`。 |
+| `prepare_hinghwa_legacy_audio.py` | 使用获授权目录和 `BOX_AUDIO_HOST`、正整数 `BOX_AUDIO_COUNT`、`BOX_AUDIO_EDITION`。可指定 `BOX_AUDIO_REFERER`。 |
+| `evaluate_hinghwa_phones.py` / `hinghwa_survey_segments.py` | 城区语音包需要 `BOX_PACK_SHA` 和 `BOX_AUDIO_SHA`。调查材料需要 `BOX_SURVEY_MANIFEST` 和 `BOX_SURVEY_MEMBERS`，均为授权输入的 SHA-256。目录内的默认索引是 `local_audio_manifest.json`，可用 `BOX_SURVEY_INDEX` 指定相对路径。切分脚本还需 `--survey-data`、`--model-dir`、`--posteriors`、`--decoder-module`（提供 read_audio 和 ZipaCPU）及输出目录。 |
+| ASR 测评和准备 | 方言点可用 `BOX_CITY`、`BOX_CHENGGUAN`、`BOX_YOUYANG` 配置。归属筛选使用 `BOX_SURVEY_POINT`；整词来源使用 `BOX_DISTRICT_SOURCE`。调查训练使用 `BOX_SURVEY_TRAIN_POINTS`（逗号分隔）和 `BOX_SURVEY_HOLDOUT`。 |
+
+原始音频、私密清单、校验值、规则、样本文本与重建产物应保存在各自授权的外部目录。构建字体和衍生模型时，应保留相应的原作者、来源与许可说明。
+
+## 地区规则与地图
+
+- 将 `BOX_PUBLIC_MATERIALS_DIR` 指向含 `reading-scheme.json` 的外部目录。运行 `python -m tools.materials.derive_puxian_rules MATRIX.tsv --config CONFIG.json`，标准输出的 JSON 可填入站点资料的 `puxianRules`。
+- 运行 `python -m tools.materials.dialect_seed.build_reading_zones --taxonomy TAXONOMY.json --seed PROFILES.json --output ZONES.json`，输出对象对应 `puxianZones`。两项都是可选的，详见[前端资料配置](../../frontend/profiles/README.md)。
+- 行政边界使用 `scripts/puxian_admin.py`。处理经许可的 PBF 文件时同时传入 `--pbf FILE --relations FILE --bounds WEST SOUTH EAST NORTH --size WIDTH HEIGHT --output DIR`。已有合规的边界 GeoJSON 时可用 `--geometry FILE --output DIR` 重新生成图层。

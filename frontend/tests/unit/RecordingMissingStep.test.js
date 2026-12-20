@@ -13,6 +13,7 @@ function pageContext(audio = {}, fields = {}) {
     ...RecordingCreate.methods,
     dialects: [{ id: 2 }],
     audio,
+    dialects: [{ id: 2 }],
     form: fields,
     fieldErrors: {},
     validationTarget: '',
@@ -37,6 +38,15 @@ describe('first missing recording step', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  it('preserves a draft from another catalogue and asks for a valid local choice before submission', async () => {
+    const fields = { usage_dialect_id: 9, original_gloss: '草稿里的意思', speaker_consent_source: 'self' };
+    const page = pageContext({ path: 'blob:audio' }, fields);
+    expect(await page.validateForm()).toBe(false);
+    expect(page.validationTarget).toBe('record-required-dialect');
+    expect(page.form.usage_dialect_id).toBe(9);
+    expect(RecordingCreate.computed.selectedDialectLabel.call(page)).toBe('原口音不可用');
+  });
+
   it('keeps a generic notice for an unexpected base-form validation failure', async () => {
     const page = pageContext({ path: 'blob:audio' }, { usage_dialect_id: 2, original_gloss: '大意', speaker_consent_source: 'self' });
     page.$refs.form.validate.mockResolvedValue(false);
@@ -56,7 +66,9 @@ describe('first missing recording step', () => {
   });
 
   it('does not redirect a complete form or change draft contents', async () => {
-    const form = { usage_dialect_id: 2, original_gloss: '大意', rights_statement: '原授权', speaker_consent_source: 'self' };
+    const form = {
+      usage_dialect_id: 2, original_gloss: '大意', rights_statement: '原授权', speaker_consent_source: 'self',
+    };
     const page = pageContext({ path: 'blob:audio' }, form);
     expect(await page.validateForm()).toBe(true);
     expect(page.validationTarget).toBe('');

@@ -1,0 +1,55 @@
+{% extends "admin/base_site.html" %}
+
+{% block content %}
+<main class="station-workbench">
+  <header class="station-workbench__intro">
+    <h1>整理工作台</h1>
+    <p>只显示你有权处理的待办。核对材料后填写理由，每次提交都会保留审核记录。</p>
+    <nav class="station-nav" aria-label="整理队列">
+      {% for key, label in kinds.items %}
+        <a href="?kind={{ key }}"{% if key == kind %} aria-current="page"{% endif %}>{{ label }}{% if key == kind %} · {{ page.paginator.count }}{% endif %}</a>
+      {% endfor %}
+    </nav>
+  </header>
+  <section class="station-workbench__section station-queue" aria-label="待办">
+    {% for row in rows %}
+      <article class="station-module">
+        <p class="station-workbench__eyebrow">#{{ row.id }} · {{ row.status }}{% if row.dialect %} · {{ row.dialect }}{% endif %}</p>
+        <h3>{{ row.title }}</h3>
+        {% if row.summary and row.summary != row.title %}<p>{{ row.summary }}</p>{% endif %}
+        {% if row.player %}<div>{{ row.player }}</div>{% endif %}
+        {% if row.detail %}
+          <a href="{{ row.detail }}">{% if kind == "pronunciation" %}校订本调{% else %}查看材料{% endif %} →</a>
+        {% endif %}
+        <details>
+          <summary>填写审核意见</summary>
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="target_id" value="{{ row.id }}">
+            <input type="hidden" name="revision" value="{{ row.revision }}">
+            <label>审核结果
+              <select name="status" required>
+                <option value="">请选择</option>
+                {% for value, text in row.choices.items %}<option value="{{ value }}">{{ text }}</option>{% endfor %}
+              </select>
+            </label>
+            <label>理由和依据
+              <textarea name="reason" rows="3" minlength="4" maxlength="2000" required placeholder="至少 4 个字"></textarea>
+            </label>
+            <button type="submit">提交审核结果</button>
+          </form>
+        </details>
+      </article>
+    {% empty %}
+      <p class="station-workbench__empty">当前授权范围内没有此类待办。</p>
+    {% endfor %}
+  </section>
+  {% if page.has_other_pages %}
+    <nav class="station-nav" aria-label="翻页">
+      {% if page.has_previous %}<a href="?kind={{ kind }}&amp;page={{ page.previous_page_number }}">上一页</a>{% endif %}
+      第 {{ page.number }} 页，共 {{ page.paginator.num_pages }} 页
+      {% if page.has_next %}<a href="?kind={{ kind }}&amp;page={{ page.next_page_number }}">下一页</a>{% endif %}
+    </nav>
+  {% endif %}
+</main>
+{% endblock %}

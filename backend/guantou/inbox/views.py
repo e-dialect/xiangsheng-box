@@ -3,7 +3,9 @@ from django.contrib.auth.models import User
 from django.core.paginator import Paginator
 from django.db.models import Q
 from django.http import JsonResponse
+from django.utils.decorators import method_decorator
 from django.views import View
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 
 from user.recipients import eligible_recipients
@@ -57,15 +59,17 @@ class Notifications(View):
         )
         return JsonResponse({"notifications": notifications}, status=200)
 
+    @method_decorator(never_cache)
     def get(self, request):
         user = get_request_user(request)
         if not user.id:
             raise UnauthorizedException()
-        notifications = Notification.objects.all()
-        if not user.is_staff:
-            notifications = notifications.filter(
-                Q(actor_id=user.id) | Q(recipient_id=user.id)
-            )
+        allowed = Q(actor_id=user.id) | Q(recipient_id=user.id)
+        if user.is_staff:
+            allowed |= Q(public=True)
+        notifications = Notification.objects.filter(allowed).select_related(
+            "actor__user_info", "recipient__user_info"
+        )
         if "from" in request.GET:
             notifications = notifications.filter(actor_id=request.GET["from"])
         elif "to" in request.GET:
@@ -106,18 +110,20 @@ class Notifications(View):
 
 
 @csrf_exempt
+@never_cache
 def manage_notification(request, id):
-    notification = Notification.objects.filter(id=id).first()
-    if not notification:
-        return JsonResponse({}, status=404)
     if request.method != "GET":
         return JsonResponse({}, status=405)
-    token = get_authorization_token(request)
-    user1 = token_check(token, notification.actor_id)
-    user2 = token_check(token, notification.recipient_id)
-    if not (user1 or user2):
+    user = get_request_user(request)
+    if not user.id:
         return JsonResponse({}, status=401)
-    if user2 and user2.id == notification.recipient_id:
+    allowed = Q(actor_id=user.id) | Q(recipient_id=user.id)
+    if user.is_superuser:
+        allowed |= Q(public=True)
+    notification = Notification.objects.filter(allowed, id=id).first()
+    if not notification:
+        return JsonResponse({}, status=404)
+    if user.id == notification.recipient_id:
         mark_notification_read(notification)
     return JsonResponse(notification_normal(notification), status=200)
 

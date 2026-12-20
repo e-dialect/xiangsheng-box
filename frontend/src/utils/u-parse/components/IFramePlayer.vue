@@ -46,6 +46,7 @@ export default {
       // #ifdef MP
       uni.setClipboardData({
         data: this.src,
+        showToast: false,
         success() {
           uni.showToast({
             title: '已复制视频链接',

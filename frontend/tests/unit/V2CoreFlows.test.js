@@ -51,7 +51,8 @@ vi.mock('@/services/guantou', () => ({
   listAllDialects: vi.fn(async () => []),
 }));
 
-vi.mock('@/services/navigation', () => ({
+vi.mock('@/services/navigation', async (importOriginal) => ({
+  ...await importOriginal(),
   goRecordingDetail: vi.fn(),
   goRecordingDrafts: vi.fn(),
   goEntryDetail: vi.fn(),
@@ -65,7 +66,7 @@ const entryRecording = await import('@/services/entryRecording');
 const { requireAuth } = await import('@/services/authGuard');
 const { uploadFile } = await import('@/services/file');
 const { notifySuccess } = await import('@/services/feedback');
-const { goRecordingDetail, goRecord } = await import('@/services/navigation');
+const { goRecordingDetail } = await import('@/services/navigation');
 const { trackProductEvent } = await import('@/services/productAnalytics');
 const RecordingFeed = (await import('@/components/home/RecordingFeed.vue')).default;
 const RecordingCreate = (await import('@/pages/recordings/create.vue')).default;
@@ -97,20 +98,27 @@ describe('V2 listening flow', () => {
 
     await feed.reload();
 
-    expect(entryRecording.listRecordings).toHaveBeenCalledWith({ page: 1, page_size: 12 });
+    expect(entryRecording.listRecordings).toHaveBeenCalledWith({
+      page: 1, page_size: 12, public: true,
+    });
     expect(feed.items[0].entry_links[0].entry.id).toBe(7);
   });
 
-  it('records an attestation and starts a regional comparison chain', async () => {
-    entryRecording.createUsageAttestation.mockResolvedValue({ id: 3 });
-    const feed = context(RecordingFeed, { tab: 'recommended' });
+  it('narrows the public listening feed only after an explicit scope selection', async () => {
+    const selected = { id: 11, name: '江口' };
+    const feed = context(RecordingFeed, { tab: 'phrase', listenScope: selected });
+    entryRecording.listRecordings.mockResolvedValue({ results: [], next: null });
 
-    await feed.attest({ entryId: 7, dialectId: 11 });
-    feed.continueChain(7);
+    await feed.reload();
 
-    expect(entryRecording.createUsageAttestation).toHaveBeenCalledWith(7, 11);
-    expect(feed.attestedEntries.has(7)).toBe(true);
-    expect(goRecord).toHaveBeenCalledWith({ entry_id: 7 });
+    expect(entryRecording.listRecordings).toHaveBeenCalledWith({
+      page: 1,
+      page_size: 12,
+      public: true,
+      recording_type: 'phrase',
+      dialect_id: selected.id,
+      dialect_scope: 'subtree',
+    });
   });
 });
 
@@ -221,7 +229,7 @@ describe('entry detail flow', () => {
 
     await page.load();
 
-    expect(entryRecording.getEntry).toHaveBeenCalledWith(7);
+    expect(entryRecording.getEntry).toHaveBeenCalledWith(7, { include_writing_index: 1 });
     expect(entryRecording.listRecordings).toHaveBeenCalledWith({
       entry_id: 7,
       page: 1,

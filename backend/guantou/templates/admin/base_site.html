@@ -1,0 +1,31 @@
+{% extends "admin/base.html" %}
+{% load static %}
+
+{% block title %}{{ title }} | {{ site_title|default:_('Django site admin') }}{% endblock %}
+
+{% block extrastyle %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'admin/hinghwa/admin.css' %}">
+{% endblock %}
+
+{% block branding %}
+  <h1 id="site-name"><a href="{% url 'admin:index' %}">{{ site_header|default:_('Administration') }}</a></h1>
+{% endblock %}
+
+{% block nav-global %}{% endblock %}
+
+{% block pretitle %}
+  {% load station_workflow %}
+  {% if has_permission and not is_popup %}
+    {% workflow_nav as workflow_links %}
+    <nav class="station-nav" aria-label="后台导航">
+      {% for link in workflow_links %}
+        <a href="{{ link.path }}"{% if request.path == link.path %} aria-current="page"{% endif %}>{{ link.label }}</a>
+      {% endfor %}
+      <form method="post" action="{% url 'admin:logout' %}">
+        {% csrf_token %}
+        <button type="submit">退出后台</button>
+      </form>
+    </nav>
+  {% endif %}
+{% endblock %}

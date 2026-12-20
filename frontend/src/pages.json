@@ -2,29 +2,14 @@
   "pages": [
     {
       "path": "pages/index",
-      "style": {
-        "backgroundColor": "#0a1410",
-        "backgroundColorDark": "#0a1410"
-      }
+      "style": {}
     },
     {
       "path": "pages/search",
       "style": {}
     },
     {
-      "path": "pages/recordings/create",
-      "style": {}
-    },
-    {
       "path": "pages/entries/details",
-      "style": {}
-    },
-    {
-      "path": "pages/recordings/details",
-      "style": {}
-    },
-    {
-      "path": "pages/recordings/drafts",
       "style": {}
     },
     {
@@ -33,14 +18,6 @@
     },
     {
       "path": "pages/collections/details",
-      "style": {}
-    },
-    {
-      "path": "pages/circles/index",
-      "style": {}
-    },
-    {
-      "path": "pages/circles/details",
       "style": {}
     },
     {
@@ -70,43 +47,7 @@
       "style": {}
     },
     {
-      "path": "pages/curation/index",
-      "style": {}
-    },
-    {
-      "path": "pages/curation/entry-review",
-      "style": {}
-    },
-    {
-      "path": "pages/curation/action-detail",
-      "style": {}
-    },
-    {
-      "path": "pages/curation/apply",
-      "style": {}
-    },
-    {
-      "path": "pages/users/settings/information",
-      "style": {}
-    },
-    {
-      "path": "pages/users/settings/username",
-      "style": {}
-    },
-    {
-      "path": "pages/users/settings/nickname",
-      "style": {}
-    },
-    {
-      "path": "pages/users/settings/email",
-      "style": {}
-    },
-    {
-      "path": "pages/users/settings/password",
-      "style": {}
-    },
-    {
-      "path": "pages/users/settings/telephone",
+      "path": "pages/error/not-found",
       "style": {}
     },
     {
@@ -128,50 +69,6 @@
     {
       "path": "pages/users/theme-event",
       "style": {}
-    },
-    {
-      "path": "pages/mails/index",
-      "style": {}
-    },
-    {
-      "path": "pages/mails/details",
-      "style": {}
-    },
-    {
-      "path": "pages/mails/send",
-      "style": {}
-    },
-    {
-      "path": "pages/login/login",
-      "style": {}
-    },
-    {
-      "path": "pages/login/wechat-confirm",
-      "style": {}
-    },
-    {
-      "path": "pages/login/register",
-      "style": {}
-    },
-    {
-      "path": "pages/login/register/wechat",
-      "style": {}
-    },
-    {
-      "path": "pages/login/forget",
-      "style": {}
-    },
-    {
-      "path": "pages/tools/character-readings",
-      "style": {}
-    },
-    {
-      "path": "pages/tools/local",
-      "style": {}
-    },
-    {
-      "path": "pages/error/not-found",
-      "style": {}
     }
   ],
   "sitemapLocation": "sitemap.json",
@@ -182,15 +79,15 @@
   "easycom": {
     "autoscan": true,
     "custom": {
-      "cu-custom": "@/colorui/components/cu-custom",
       "^uni-(.*)": "@dcloudio/uni-ui/lib/uni-$1/uni-$1.vue",
       "^t-(.*)": "@tdesign/uniapp/$1/$1.vue"
     }
   },
   "globalStyle": {
-    "backgroundColor": "#F6F6F6",
-    "backgroundTextStyle": "light",
-    "navigationBarBackgroundColor": "#F6F6F6",
+    "backgroundColor": "#f6f7f3",
+    "backgroundColorDark": "#121915",
+    "backgroundTextStyle": "dark",
+    "navigationBarBackgroundColor": "#f6f7f3",
     "navigationBarTextStyle": "black",
     "navigationStyle": "custom",
     "navigationBarTitleText": "乡声集盒"
@@ -205,5 +102,192 @@
       }
     ]
   },
-  "subPackages": []
+  "preloadRule": {
+    "pages/index": { "network": "wifi", "packages": ["pages/articles", "pages/recordings"] },
+    "pages/search": { "network": "wifi", "packages": ["pages/concepts", "pages/phonology"] },
+    "pages/users/me": { "network": "wifi", "packages": ["pages/login", "pages/incentives"] }
+  },
+  "subPackages": [
+    {
+      "root": "pages/media",
+      "pages": [
+        { "path": "index", "style": { "navigationBarTitleText": "我的文件" } }
+      ]
+    },
+    {
+      "root": "pages/circles",
+      "pages": [
+        { "path": "index", "style": {} },
+        { "path": "details", "style": {} }
+      ]
+    },
+    {
+      "root": "pages/users/settings",
+      "pages": [
+        { "path": "appearance", "style": {} },
+        { "path": "information", "style": {} },
+        { "path": "username", "style": {} },
+        { "path": "nickname", "style": {} },
+        { "path": "email", "style": {} },
+        { "path": "password", "style": {} },
+        { "path": "telephone", "style": {} }
+      ]
+    },
+    {
+      "root": "pages/articles",
+      "pages": [
+        { "path": "index", "style": { "navigationBarTitleText": "乡土专栏" } },
+        { "path": "details", "style": { "navigationBarTitleText": "读文章" } }
+      ]
+    },
+    {
+      "root": "pages/incentives",
+      "pages": [
+        { "path": "rewards", "style": { "navigationBarTitleText": "积分与兑换" } },
+        { "path": "records", "style": { "navigationBarTitleText": "我的记录" } }
+      ]
+    },
+    {
+      "root": "pages/login",
+      "pages": [
+        {
+          "path": "login",
+          "style": {}
+        },
+        {
+          "path": "wechat-confirm",
+          "style": {}
+        },
+        {
+          "path": "register",
+          "style": {}
+        },
+        {
+          "path": "register/wechat",
+          "style": {}
+        },
+        {
+          "path": "forget",
+          "style": {}
+        }
+      ]
+    },
+    {
+      "root": "pages/phonology",
+      "pages": [
+        { "path": "characters", "style": { "navigationBarTitleText": "逐字注音" } },
+        { "path": "filter", "style": { "navigationBarTitleText": "按音查字" } },
+        { "path": "voice-lookup", "style": { "navigationBarTitleText": "听音找字" } },
+        { "path": "accents", "style": { "navigationBarTitleText": "口音对比" } },
+        { "path": "synthesizer", "style": { "navigationBarTitleText": "合成试读" } }
+      ]
+    },
+    {
+      "root": "pages/exams",
+      "pages": [
+        {
+          "path": "index",
+          "style": {
+            "navigationBarTitleText": "方言水平自测"
+          }
+        },
+        {
+          "path": "report",
+          "style": {
+            "navigationBarTitleText": "水平报告"
+          }
+        },
+        {
+          "path": "certificate",
+          "style": {
+            "navigationBarTitleText": "PLPT 证书查验"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/concepts",
+      "pages": [
+        {
+          "path": "index",
+          "style": {
+            "navigationBarTitleText": "查各地说法"
+          }
+        },
+        {
+          "path": "details",
+          "style": {
+            "navigationBarTitleText": "各地说法"
+          }
+        },
+        {
+          "path": "word",
+          "style": {
+            "navigationBarTitleText": "词条"
+          }
+        },
+        {
+          "path": "atlas",
+          "style": {
+            "navigationBarTitleText": "地区总览"
+          }
+        }
+      ]
+    },
+    {
+      "root": "pages/recordings",
+      "pages": [
+        {
+          "path": "create",
+          "style": {}
+        },
+        {
+          "path": "details",
+          "style": {}
+        },
+        {
+          "path": "drafts",
+          "style": {}
+        }
+      ]
+    },
+    {
+      "root": "pages/mails",
+      "pages": [
+        {
+          "path": "index",
+          "style": {}
+        },
+        {
+          "path": "details",
+          "style": {}
+        },
+        {
+          "path": "send",
+          "style": {}
+        }
+      ]
+    },
+    {
+      "root": "pages/curation",
+      "pages": [
+        {
+          "path": "index",
+          "style": {}
+        },
+        {
+          "path": "entry-review",
+          "style": {}
+        },
+        {
+          "path": "action-detail",
+          "style": {}
+        },
+        {
+          "path": "apply",
+          "style": {}
+        }
+      ]
+    }
+  ]
 }

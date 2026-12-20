@@ -144,18 +144,20 @@ test('PageShell and AppShell mount the shared feedback host', async ({ page }) =
   await expect(page.locator('.feedback-host')).toHaveCount(1);
 });
 
-test('the not-found page explains the attempted path and offers one recovery route', async ({ page }) => {
+test('the not-found page explains the attempted path and offers search and home', async ({ page }) => {
   const attemptedPath = '/shared/dialect/entry/a-very-long-and-unavailable-route';
   await page.goto(`${attemptedPath}?token=private-value`);
 
   await expect(page).toHaveURL(/pages\/error\/not-found/);
-  await expect(page.getByText('这条路没有找到页面')).toHaveCount(1);
+  await expect(page.getByText('找不到这个页面')).toHaveCount(1);
   await expect(page.getByText(attemptedPath, { exact: true })).toBeVisible();
   await expect(page.getByText('private-value')).toHaveCount(0);
 
   const recoveryAction = page.locator('[aria-label="返回首页"]');
   await expect(recoveryAction).toBeVisible();
-  await expect(page.getByRole('button')).toHaveCount(1);
+  const lookup = page.getByRole('button', { name: '查找词条', exact: true });
+  await expect(lookup).toBeVisible();
+  await expect(recoveryAction).toHaveCount(1);
   await recoveryAction.click();
   await expect.poll(() => new URL(page.url()).pathname).toBe('/');
 });

@@ -5,7 +5,8 @@ from django.utils import timezone
 from django.utils.text import Truncator
 
 from config.product_origins import product_profile_origins
-from guantou.models import Collection, Dialect, Entry, Recording
+from guantou.dialect_codes import canonical_qualified_code
+from guantou.models import Collection, Entry, Recording
 from localtools.models import MaterialPack
 
 from .models import ProductProfile, ProductProfileRevision
@@ -85,18 +86,7 @@ def resolve_profile_request(request):
 
 
 def resolve_dialect_code(code):
-    if not code:
-        return ""
-    parent_id = None
-    for part in code.split("."):
-        parent_id = (
-            Dialect.objects.filter(parent_id=parent_id, code=part)
-            .values_list("pk", flat=True)
-            .first()
-        )
-        if parent_id is None:
-            return ""
-    return code
+    return canonical_qualified_code(code)
 
 
 def visible_features(features):

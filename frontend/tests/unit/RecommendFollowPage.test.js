@@ -12,11 +12,12 @@ vi.mock('@/services/following', () => ({
   unfollowDialect: vi.fn(),
 }));
 
-vi.mock('@/routers', () => ({
-  toIndexPage: vi.fn(),
+vi.mock('@/services/navigation', async (original) => ({
+  ...await original(),
+  goHome: vi.fn(),
 }));
 
-import { toIndexPage } from '@/routers';
+import { goHome } from '@/services/navigation';
 import {
   followDialect,
   followUser,
@@ -86,7 +87,7 @@ describe('follow recommendations page', () => {
 
     expect(followDialect).toHaveBeenCalledWith(4);
     expect(followUser).toHaveBeenCalledWith(12);
-    expect(toIndexPage).toHaveBeenCalledWith(true, { tab: 'today' });
+    expect(goHome).toHaveBeenCalledWith(true);
     expect(app.globalData.userInfo.followed_dialects.map((item) => item.id)).toEqual([3, 4]);
   });
 
@@ -97,7 +98,7 @@ describe('follow recommendations page', () => {
     expect(wrapper.vm.selectedDialectIds).toEqual([3]);
 
     wrapper.vm.skip();
-    expect(toIndexPage).toHaveBeenCalledWith(true, { tab: 'today' });
+    expect(goHome).toHaveBeenCalledWith(true);
   });
 
   it('renders the loading shell before the recommendations arrive', () => {
@@ -133,6 +134,6 @@ describe('follow recommendations page', () => {
     expect(wrapper.text()).not.toContain('真实作者');
 
     wrapper.vm.skip();
-    expect(toIndexPage).toHaveBeenCalledWith(true, { tab: 'today' });
+    expect(goHome).toHaveBeenCalledWith(true);
   });
 });

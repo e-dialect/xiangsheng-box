@@ -1,8 +1,21 @@
+from collections import defaultdict
+
+from django.db.models import F
+
 from guantou.legacy_import import SOURCE_SYSTEM
-from guantou.models import Entry, LegacyImportRecord
+from guantou.models import (
+    Entry,
+    EntrySenseConcept,
+    EntryWriting,
+    LegacyImportRecord,
+    PronunciationVariant,
+)
+from guantou.shared_serializers import DialectRefSerializer
 from guantou.v2_views import visible_entries_for_user, visible_recordings_for_user
+from lexicon.queries import public_concepts, public_entries, public_expression_links
 
 from .models import MaterialPack
+from .presentations import official_topic
 
 
 def fields(data, *names):
@@ -57,9 +70,29 @@ def project_content(kind, payload):
         "selfId": payload["selfId"],
         "nodes": [
             {
-                **fields(node, "id", "label", "sex", "kind", "relations"),
+                **fields(
+                    node,
+                    "id",
+                    "label",
+                    "sex",
+                    "kind",
+                    "relations",
+                    "concept_code",
+                    "note",
+                ),
                 "terms": [
-                    fields(term, "text", "usage", "entry_id", "recording_id")
+                    fields(
+                        term,
+                        "text",
+                        "usage",
+                        "status",
+                        "displayDefinition",
+                        "legacy_mapping_pending",
+                        "entry_id",
+                        "recording_id",
+                        "sense_id",
+                        "sense_entry_id",
+                    )
                     for term in node.get("terms", [])
                 ],
             }
@@ -68,7 +101,94 @@ def project_content(kind, payload):
     }
 
 
-def public_material(revision):
+def filter_kinship_concepts(nodes, scope):
+    proposed_codes = {
+        node["concept_code"] for node in nodes if node.get("concept_code")
+    }
+    codes = set(
+        public_concepts(scope)
+        .filter(code__in=proposed_codes)
+        .values_list("code", flat=True)
+    )
+    sense_ids = {
+        term["sense_id"]
+        for node in nodes
+        for term in node["terms"]
+        if term.get("sense_id")
+    }
+    allowed = set(
+        public_expression_links(scope)
+        .filter(
+            relation_type=EntrySenseConcept.RelationType.EXACT,
+            concept__code__in=codes,
+            sense_id__in=sense_ids,
+        )
+        .values_list("concept__code", "sense_id", "sense__entry_id")
+    )
+    for node in nodes:
+        code = node.get("concept_code")
+        if code not in codes:
+            node.pop("concept_code", None)
+        for term in node["terms"]:
+            if not term.get("sense_id"):
+                term.pop("sense_entry_id", None)
+                continue
+            if (code, term["sense_id"], term.get("sense_entry_id")) not in allowed:
+                term.pop("sense_id", None)
+                term.pop("sense_entry_id", None)
+                if not term.get("entry_id"):
+                    term["status"] = "missingWord"
+
+
+def attach_term_readings(terms, scope):
+    """Only project in-scope citations that still match the current headword."""
+    targets = defaultdict(list)
+    for term in terms:
+        entry_id = term.get("sense_entry_id") or term.get("entry_id")
+        if entry_id and term.get("status") == "bound" and term.get("text"):
+            targets[entry_id, term["text"]].append(term)
+    if not targets:
+        return
+    ids = {key[0] for key in targets}
+    readings = (
+        PronunciationVariant.objects.filter(
+            entry_id__in=public_entries(scope).filter(pk__in=ids),
+            entry__entry_writings__is_current=True,
+            entry__entry_writings__relation_type=EntryWriting.RelationType.PRIMARY,
+            entry__entry_writings__status__in=[
+                EntryWriting.Status.REVIEWED,
+                EntryWriting.Status.DRAFT,
+            ],
+            status__in=[
+                PronunciationVariant.Status.REVIEWED,
+                PronunciationVariant.Status.DRAFT,
+            ],
+        )
+        .exclude(plan_version="")
+        .exclude(plan_romanization="")
+    )
+    if scope is not None:
+        readings = readings.filter(dialect_id__in=scope)
+    regions = {}
+    for row in (
+        readings.select_related("dialect__parent__parent__parent")
+        .annotate(writing_text=F("entry__entry_writings__writing__text"))
+        .order_by("entry_id", "dialect_id", "id")
+    ):
+        if row.dialect_id not in regions:
+            regions[row.dialect_id] = DialectRefSerializer(row.dialect).data
+        for term in targets.get((row.entry_id, row.writing_text), ()):
+            term.setdefault("pronunciation_variants", []).append(
+                {
+                    "id": row.pk,
+                    "dialect": regions[row.dialect_id],
+                    "plan_romanization": row.plan_romanization,
+                    "status": row.status,
+                }
+            )
+
+
+def public_material(revision, scope=None):
     kind = revision.pack.kind
     payload = project_content(kind, revision.payload)
     references = []
@@ -104,12 +224,18 @@ def public_material(revision):
         ("recording_id", visible_recordings_for_user),
     ):
         requested = {item[key] for item in references if item.get(key)}
-        public_ids = set(
-            visible(None).filter(id__in=requested).values_list("pk", flat=True)
+        rows = (
+            public_entries(scope)
+            if kind == MaterialPack.Kind.KINSHIP and key == "entry_id"
+            else visible(None)
         )
+        public_ids = set(rows.filter(id__in=requested).values_list("pk", flat=True))
         for item in references:
             if item.get(key) not in public_ids:
                 item.pop(key, None)
+    if kind == MaterialPack.Kind.KINSHIP:
+        filter_kinship_concepts(payload["nodes"], scope)
+        attach_term_readings(references, scope)
 
     return {
         "version": revision.version,
@@ -118,4 +244,5 @@ def public_material(revision):
         "source": revision.source,
         "source_url": revision.source_url,
         "content": payload,
+        "official_topic": official_topic(revision, scope),
     }

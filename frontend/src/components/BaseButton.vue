@@ -9,7 +9,7 @@
     :variant="tdVariant"
     :size="size"
     :shape="resolvedShape"
-    :icon="icon"
+    :icon="voiceIcon ? undefined : icon"
     :block="block"
     :disabled="disabled"
     :loading="loading"
@@ -19,6 +19,11 @@
     @click="handleClick"
     @tap="handleClick"
   >
+    <VoiceIcon
+      v-if="voiceIcon"
+      :synthetic="icon === 'voice-synthetic'"
+      :class="{ 'base-button__voice--labelled': text }"
+    />
     <slot>{{ text }}</slot>
   </t-button>
 </template>
@@ -33,15 +38,16 @@ import {
   OUTLINE_PRIMARY_LOOKS,
   RECT_PRIMARY_LOOKS,
 } from '@/services/theme';
+import VoiceIcon from './VoiceIcon.vue';
 
 export default {
   name: 'BaseButton',
-  components: { TButton },
+  components: { TButton, VoiceIcon },
   props: {
     variant: {
       type: String,
       default: 'primary',
-      validator: (value) => ['primary', 'ghost', 'danger', 'danger-ghost', 'light'].includes(value),
+      validator: (value) => ['primary', 'ghost', 'text', 'danger', 'danger-ghost', 'light'].includes(value),
     },
     size: {
       type: String,
@@ -51,6 +57,7 @@ export default {
     text: { type: String, default: '' },
     icon: { type: [String, Object], default: '' },
     ariaLabel: { type: String, default: '' },
+    toolbar: Boolean,
     block: { type: Boolean, default: false },
     disabled: { type: Boolean, default: false },
     loading: { type: Boolean, default: false },
@@ -80,6 +87,7 @@ export default {
     };
   },
   computed: {
+    voiceIcon() { return this.icon === 'voice-synthetic' || this.icon === 'voice-human'; },
     isPrimary() {
       return this.variant === 'primary';
     },
@@ -87,6 +95,7 @@ export default {
       return this.variant === 'ghost';
     },
     activeLook() {
+      if (this.toolbar) return '';
       if (this.isPrimary) return this.primaryLook;
       if (this.isGhost) return this.ghostLook;
       return '';
@@ -96,12 +105,14 @@ export default {
       return this.variant.startsWith('danger') ? 'danger' : 'primary';
     },
     tdVariant() {
+      if (this.toolbar || this.variant === 'text') return 'text';
       if (this.variant === 'danger-ghost') return 'outline';
       if (this.isGhost) return FILL_GHOST_LOOKS.has(this.ghostLook) ? 'base' : 'outline';
       if (this.isPrimary && OUTLINE_PRIMARY_LOOKS.has(this.primaryLook)) return 'outline';
       return 'base';
     },
     resolvedShape() {
+      if (this.toolbar) return 'circle';
       if (this.isPrimary && RECT_PRIMARY_LOOKS.has(this.primaryLook)) return 'rectangle';
       if (this.isGhost && ['classic', 'seal', 'solemn'].includes(this.ghostLook)) return 'rectangle';
       return this.shape;
@@ -112,7 +123,7 @@ export default {
         `base-button--${this.size}`,
         this.activeLook ? `base-button--look-${this.activeLook}` : '',
         this.effectClass,
-        { 'base-button--block': this.block },
+        { 'base-button--block': this.block, 'base-button--toolbar': this.toolbar },
       ];
     },
     resolvedAriaLabel() {
@@ -153,11 +164,13 @@ export default {
       if (event.target !== event.currentTarget || event.currentTarget?.tagName !== 'UNI-BUTTON') return;
       if (event.key !== 'Enter' && event.key !== ' ') return;
       event.preventDefault();
+      event.stopPropagation();
       if (event.key === 'Enter' && !event.repeat && !this.disabled && !this.loading) event.currentTarget.click();
     },
     handleKeyUp(event) {
       if (this.$attrs.onKeydown || this.$attrs.onKeyup) return;
       if (event.target !== event.currentTarget || event.currentTarget?.tagName !== 'UNI-BUTTON') return;
+      if (event.key === ' ' || event.key === 'Enter') event.stopPropagation();
       if (event.key === ' ' && !this.disabled && !this.loading) {
         event.preventDefault();
         event.currentTarget.click();
@@ -169,6 +182,7 @@ export default {
       this.effect = theme?.effect || getEffectPreference();
     },
     handleClick(event) {
+      event?.stopPropagation?.();
       if (this.disabled || this.loading || this.emittingClick) return;
       this.emittingClick = true;
       this.$emit('click', event);
@@ -184,6 +198,19 @@ export default {
 .base-button {
   pointer-events: auto;
   --td-button-border-radius: var(--dress-button-border-radius, var(--radius-pill));
+}
+
+.base-button.base-button--text {
+  --td-button-primary-text-color: var(--accent-color);
+  --td-button-primary-text-active-bg-color: var(--accent-subtle-color);
+  --td-button-border-radius: var(--radius-sm);
+  min-height: var(--button-text-min-height);
+  height: auto;
+  max-width: 100%;
+  margin: 0;
+  padding: var(--space-1);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .base-button--ghost {
@@ -370,5 +397,49 @@ export default {
   .base-button--effect-press:active {
     transform: none;
   }
+}
+.base-button__voice--labelled { margin-right: 0.35em; }
+
+.base-button.base-button--toolbar {
+  --td-button-primary-text-color: var(--toolbar-ink, var(--text-color));
+  --td-button-primary-text-active-bg-color: var(--accent-subtle-color);
+  --td-button-border-width: 0px;
+  --td-button-border-radius: 50%;
+  --td-button-small-icon-size: 21px;
+  --td-button-extra-small-icon-size: 20px;
+  --td-button-medium-icon-size: 21px;
+  --td-button-small-height: 40px;
+  --td-button-extra-small-height: 38px;
+  --td-button-medium-height: 42px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  flex: none;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  letter-spacing: normal;
+  box-shadow: none;
+  cursor: pointer;
+}
+.base-button--text:focus-visible,
+.base-button--toolbar:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 1px;
+}
+@media (hover: hover) {
+  .base-button.base-button--text[aria-disabled="false"]:hover {
+    color: var(--text-color);
+    background: var(--accent-subtle-color);
+  }
+  .base-button.base-button--toolbar:hover {
+    color: var(--accent-color);
+    background: var(--accent-subtle-color);
+  }
+}
+.base-button.base-button--toolbar[aria-pressed="true"],
+.base-button.base-button--toolbar[aria-expanded="true"] {
+  background: var(--accent-subtle-color);
+  color: var(--accent-color);
 }
 </style>

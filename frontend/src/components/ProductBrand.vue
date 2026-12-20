@@ -8,7 +8,7 @@
         {{ profile.name }}
       </text>
       <text
-        v-if="profile.credit"
+        v-if="showCredit && profile.credit"
         class="product-brand__credit"
       >
         {{ profile.credit }}
@@ -39,6 +39,7 @@ export default {
   components: { BaseButton },
   props: {
     immersive: { type: Boolean, default: false },
+    showCredit: { type: Boolean, default: false },
     switchable: { type: Boolean, default: false },
   },
   data() {

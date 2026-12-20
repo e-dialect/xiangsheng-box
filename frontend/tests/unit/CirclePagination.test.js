@@ -61,9 +61,9 @@ describe('dialect circle pagination', () => {
     await wrapper.vm.loadRecordings(true);
 
     expect(listCircleRecordings.mock.calls).toEqual([
-      [4, { page: 1, page_size: 50 }],
-      [4, { page: 2, page_size: 50 }],
-      [4, { page: 2, page_size: 50 }],
+      [4, { page: 1, page_size: 12 }],
+      [4, { page: 2, page_size: 12 }],
+      [4, { page: 2, page_size: 12 }],
     ]);
     expect(wrapper.vm.recordings).toEqual([first, older]);
     expect(wrapper.vm.hasMoreRecordings).toBe(false);
@@ -118,5 +118,4 @@ describe('dialect circle pagination', () => {
     expect(wrapper.vm.recordings.map((item) => item.id)).toEqual([1, 2]);
     expect(wrapper.vm.hasMoreRecordings).toBe(false);
   });
-
 });

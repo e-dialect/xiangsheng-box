@@ -198,12 +198,13 @@ class ProductEventRetentionTests(TestCase):
 
 
 @override_settings(
+    BOX_STATION_ROOTS={"pxm": "闽.莆仙", "draft": "闽.莆仙.仙游"},
     BOX_PRODUCT_PROFILE_ORIGINS={
         "https://local.example.test": "pxm",
         "https://common.example.test": "box",
         "http://localhost": "box",
         "https://draft.example.test": "draft",
-    }
+    },
 )
 class ShareObservationTests(TestCase):
     def setUp(self):
