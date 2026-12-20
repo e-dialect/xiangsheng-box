@@ -6,7 +6,6 @@ import {
 } from '@/services/recordingSubmissionFeedback';
 
 afterEach(() => {
-  takeRecordingSubmission(null);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -18,10 +17,9 @@ it('marks only the matching recording in the same session and consumes it once',
   expect(takeRecordingSubmission('17')).toBe(true);
   expect(takeRecordingSubmission(17)).toBe(false);
   markRecordingSubmitted(17);
-  expect(takeRecordingSubmission(18)).toBe(false);
-  expect(takeRecordingSubmission(17)).toBe(false);
-  markRecordingSubmitted(17);
   token = 'owner-B';
+  expect(takeRecordingSubmission(18)).toBe(false);
+  token = 'owner-A';
   expect(takeRecordingSubmission(17)).toBe(false);
 });
 

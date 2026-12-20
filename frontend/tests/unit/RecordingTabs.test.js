@@ -7,6 +7,7 @@ import Details from '@/components/details/RecordingDetailBody.vue';
 import { listRecordings } from '@/services/entryRecording';
 import { canPlayRecording } from '@/services/playbackAvailability';
 import { goRecordingDetail } from '@/services/navigation';
+import { markRecordingSubmitted } from '@/services/recordingSubmissionFeedback';
 import { startRecordingTabs, takeRecordingTabs } from '@/services/recordingTabs';
 
 vi.mock('@/services/entryRecording', async (original) => ({
@@ -41,6 +42,18 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+});
+
+it('keeps the new receipt when the previous pane resumes before its replacement', () => {
+  const previous = { id: 18, load: vi.fn() };
+  const submitted = { id: '17', load: vi.fn() };
+  markRecordingSubmitted(17);
+  Details.methods.showDetail.call(previous);
+  expect(previous.justSubmitted).toBe(false);
+  Details.methods.showDetail.call(submitted);
+  expect(submitted.justSubmitted).toBe(true);
+  Details.methods.showDetail.call(submitted);
+  expect(submitted.justSubmitted).toBe(false);
 });
 
 it('shows only public playable clips attached to the same accepted word', async () => {

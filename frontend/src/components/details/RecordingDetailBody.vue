@@ -669,4 +669,6 @@ export default {
   }
 }
 </style>
-<style src="@/styles/collections.scss" lang="scss"></style>
+<style lang="scss">
+@use "@/styles/collections.scss";
+</style>

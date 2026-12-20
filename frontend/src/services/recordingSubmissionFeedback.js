@@ -13,9 +13,15 @@ export function markRecordingSubmitted(id) {
 
 export function takeRecordingSubmission(id) {
   const pending = pendingSubmission;
+  if (!pending) return false;
+  if (pending.expiresAt <= Date.now() || pending.session !== membershipSession()) {
+    pendingSubmission = null;
+    return false;
+  }
+  // A previous detail pane can become visible before the new one.
+  if (pending.id !== String(id)) return false;
   pendingSubmission = null;
-  return Boolean(pending && pending.id === String(id)
-    && pending.expiresAt >= Date.now() && pending.session === membershipSession());
+  return true;
 }
 
 export function recordingSubmissionStamp(recording, viewerId) {
