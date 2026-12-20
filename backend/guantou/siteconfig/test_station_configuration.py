@@ -40,6 +40,7 @@ class StationConfigurationTests(TestCase):
         self.api = "/site-settings/product-profile"
         self.values = {
             "base": "",
+            "base_version": "0",
             "name": "山间乡音",
             "credit": "山间编辑组",
             "default_dialect": "闽.莆仙.仙游",
@@ -54,6 +55,15 @@ class StationConfigurationTests(TestCase):
 
     def preview(self, revision):
         return reverse("admin:siteconfig_revision_preview", args=[revision.pk])
+
+    def edit(self, name):
+        page = self.client.get(self.url)
+        return dict(
+            self.values,
+            name=name,
+            base=page.context["base"],
+            base_version=page.context["base_version"],
+        )
 
     def confirm(self, revision, action="publish", *, preview=None):
         url = self.preview(revision)
@@ -86,7 +96,7 @@ class StationConfigurationTests(TestCase):
         self.assertEqual(payload["home_sections"], ["tools"])
         self.assertEqual(self.client.get(self.api + "/hill").json()["profile"], payload)
         self.assertContains(self.client.get(self.url), self.values["credit"])
-        self.client.post(self.url, {**self.values, "name": "新版", "base": first.pk})
+        self.client.post(self.url, self.edit("新版"))
         second = self.hill.revisions.latest("pk")
         self.assertNotEqual(first.pk, second.pk)
         self.confirm(second)
@@ -94,6 +104,41 @@ class StationConfigurationTests(TestCase):
         self.confirm(first, "restore")
         self.assertEqual(self.public(), payload)
         self.assertEqual(LogEntry.objects.filter(user=self.editor).count(), 5)
+
+    def test_open_form_needs_a_fresh_base_even_when_same_revision_is_restored(self):
+        original = self.hill.revisions.create(name="原版")
+        self.confirm(original)
+        old = self.edit("编辑中")
+        self.assertEqual(old["base_version"], "1")
+        other = self.hill.revisions.create(name="新版")
+        self.confirm(other)
+        self.confirm(original, "restore")
+        before = LogEntry.objects.count()
+        self.assertEqual(self.public()["version"], original.pk)
+        for values in (old, {k: v for k, v in old.items() if k != "base_version"}):
+            response = self.client.post(self.url, values)
+            self.assertContains(response, "线上版本已更改")
+            self.assertContains(response, 'value="编辑中"')
+            self.assertEqual(
+                response.context["base_version"], values.get("base_version", "")
+            )
+        self.assertEqual(self.hill.revisions.count(), 2)
+        self.assertEqual(LogEntry.objects.count(), before)
+        self.assertEqual(self.public()["name"], original.name)
+
+        fresh = self.edit("恢复后再编辑")
+        self.assertEqual(fresh["base"], old["base"])
+        self.assertEqual(fresh["base_version"], "3")
+        self.client.post(self.url, fresh)
+        draft = self.hill.revisions.get(name=fresh["name"])
+        self.assertEqual(draft.base_version, 3)
+        self.assertEqual(self.public()["version"], original.pk)
+        self.confirm(draft)
+        self.hill.refresh_from_db()
+        self.assertEqual(self.hill.publication_version, 4)
+        self.assertEqual(self.public()["version"], draft.pk)
+        self.assertEqual(self.public()["name"], fresh["name"])
+        self.assertEqual(LogEntry.objects.count(), before + 2)
 
     def test_two_editors_must_preview_the_same_content_they_publish(self):
         self.client.post(self.url, self.values)
@@ -107,6 +152,7 @@ class StationConfigurationTests(TestCase):
         second.force_login(colleague)
         edits = dict(self.values, name="另一位编辑的修改", _save="保存")
         edits.pop("base")
+        edits.pop("base_version")
         change = reverse(
             "admin:siteconfig_productprofilerevision_change", args=[draft.pk]
         )
@@ -128,7 +174,7 @@ class StationConfigurationTests(TestCase):
         original = self.hill.revisions.get()
         self.confirm(original)
         for name in ("较早草稿", "较晚草稿"):
-            self.client.post(self.url, dict(self.values, base=original.pk, name=name))
+            self.client.post(self.url, self.edit(name))
         earlier = self.hill.revisions.get(name="较早草稿")
         later = self.hill.revisions.get(name="较晚草稿")
         preview = self.client.get(self.preview(earlier))
@@ -244,7 +290,7 @@ class StationConfigurationTests(TestCase):
         active = ProductProfileRevision.objects.create(profile=self.hill, name="现行")
         publish_revision(active)
         self.assertContains(self.client.post(self.url, self.values), "线上版本已更改")
-        invalid = {**self.values, "base": active.pk, "default_dialect": "闽"}
+        invalid = {**self.edit("新版"), "default_dialect": "闽"}
         self.assertContains(
             self.client.post(self.url, invalid), "请选择本站范围内的方言"
         )

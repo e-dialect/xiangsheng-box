@@ -73,6 +73,7 @@ describe('compiled regional distributions', () => {
     vi.stubEnv('VITE_PRODUCT_DIALECT', '示例.地方话');
     const original = { key: 'sample-region', name: '山间乡音', version: 7 };
     const published = { ...original, name: '山间新声', version: 8 };
+    const edited = { ...original, name: '山间再会', version: 9 };
     let live = original;
     const request = vi.fn(async () => ({ statusCode: 200, data: { profile: live } }));
     vi.stubGlobal('uni', { request });
@@ -88,7 +89,12 @@ describe('compiled regional distributions', () => {
     vi.resetModules();
     const third = await import('@/services/productProfile');
     expect(await third.loadProductProfile()).toMatchObject(original);
-    expect(request).toHaveBeenCalledTimes(3);
+    live = edited;
+    expect(await third.loadProductProfile()).toMatchObject(original);
+    vi.resetModules();
+    const fourth = await import('@/services/productProfile');
+    expect(await fourth.loadProductProfile()).toMatchObject(edited);
+    expect(request).toHaveBeenCalledTimes(4);
   });
 
   it.each([null, { key: 'another', version: 21, name: '其他站' }])(

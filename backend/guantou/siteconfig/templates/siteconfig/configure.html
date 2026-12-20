@@ -15,6 +15,7 @@
   <h2>{{ title }}</h2>
   {% csrf_token %}
   <input type="hidden" name="base" value="{{ base }}">
+  <input type="hidden" name="base_version" value="{{ base_version }}">
   <p>这里填写的内容会对外公开，请勿填写密码或密钥。保存草稿后可以先预览，再发布。</p>
   {{ form.non_field_errors }}
   <fieldset class="module aligned">

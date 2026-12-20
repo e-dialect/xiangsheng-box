@@ -262,22 +262,36 @@ class ProductProfileRevisionAdmin(admin.ModelAdmin):
             return HttpResponseForbidden()
         fields = StationDraftForm.Meta.fields
         values = {k: getattr(current, k) for k in fields} if current else {}
-        draft = ProductProfileRevision(profile=station, **values)
+        draft = ProductProfileRevision(
+            profile=station, base_version=station.publication_version, **values
+        )
         submitted = request.method == "POST"
         base = str(station.active_revision_id or "")
+        base_version = str(station.publication_version)
         if submitted:
             base = request.POST.get("base")
+            # A restored revision has the same ID, but a new publication version.
+            # Preserve the submitted pair even when redisplaying a form with errors.
+            base_version = request.POST.get("base_version", "")
         if submitted and (
             base is None
             or (base and not (base.isascii() and base.isdigit()))
             or len(request.POST.getlist("base")) != 1
+            or (
+                base_version and not (base_version.isascii() and base_version.isdigit())
+            )
+            or len(request.POST.getlist("base_version")) > 1
             or request.FILES
-            or set(request.POST) - set(fields) - {"csrfmiddlewaretoken", "base"}
+            or set(request.POST)
+            - set(fields)
+            - {"csrfmiddlewaretoken", "base", "base_version"}
         ):
             return HttpResponseBadRequest("只接受本站公开展示设置。")
         form = StationDraftForm(request.POST if submitted else None, instance=draft)
         if submitted and form.is_valid():
-            if base != str(station.active_revision_id or ""):
+            if base != str(station.active_revision_id or "") or base_version != str(
+                station.publication_version
+            ):
                 form.add_error(None, "线上版本已更改，请重新打开本站配置后核对。")
             else:
                 form.save()
@@ -293,6 +307,7 @@ class ProductProfileRevisionAdmin(admin.ModelAdmin):
                 "station": station,
                 "form": form,
                 "base": base,
+                "base_version": base_version,
             },
         )
 
