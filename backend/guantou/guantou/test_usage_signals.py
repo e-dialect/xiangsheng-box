@@ -2,6 +2,7 @@ import re
 from datetime import timedelta
 from unittest.mock import patch
 
+from django.contrib.admin import ModelAdmin
 from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import User
 from django.contrib.messages import get_messages
@@ -474,9 +475,16 @@ class SignalTests(TestCase):
         )
         group.refresh_from_db()
         self.assertIsNone(group.reviewed_at)
+
+        def fail_after_audit(admin, request, obj, message):
+            ModelAdmin.log_change(admin, request, obj, message)
+            self.assertTrue(LogEntry.objects.filter(object_id=str(group.pk)).exists())
+            raise RuntimeError("synthetic failure after audit insert")
+
         with patch(
             "guantou.admin_usage_signals.SignalGroupAdmin.log_change",
-            side_effect=RuntimeError("audit unavailable"),
+            autospec=True,
+            side_effect=fail_after_audit,
         ) as audit:
             with self.assertLogs("log", level="ERROR"):
                 response = self.reviewer.post(self.queue, action)
@@ -487,6 +495,7 @@ class SignalTests(TestCase):
         self.assertIsNone(group.reviewed_by_id)
         self.assertIsNone(group.reviewed_at)
         self.assertEqual(group.revision, action["revision"])
+        self.assertFalse(LogEntry.objects.filter(object_id=str(group.pk)).exists())
 
     def test_only_the_responsible_region_sees_one_dispute_and_actions_are_audited(self):
         path = reverse("admin:guantou_usagesignalgroup_changelist")

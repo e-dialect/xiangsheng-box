@@ -1,6 +1,5 @@
 """Scoped, aggregate-only moderation for listening feedback."""
 
-import sqlite3
 from urllib.parse import urlencode
 
 from django.contrib import admin, messages
@@ -18,6 +17,7 @@ from django.utils.html import format_html_join
 
 from siteconfig.stations import role_ids
 from .models import Recording, UsageSignalGroup
+from .review_transactions import sqlite_write_conflict
 from .usage_signals import (
     Decision,
     Kind,
@@ -193,8 +193,7 @@ class SignalGroupAdmin(admin.ModelAdmin):
                 # SQLite has no row locks. A concurrent writer can invalidate
                 # the read snapshot as we try to write. The transaction (including
                 # the audit record) has rolled back. Never replay the decision.
-                code = getattr(exc.__cause__, "sqlite_errorcode", 0) or 0
-                if (code & 0xFF) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                if not sqlite_write_conflict(exc):
                     raise
                 feedback = ("反馈正被更新，请重新核对。", messages.WARNING)
             if feedback:
