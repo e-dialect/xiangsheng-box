@@ -8,7 +8,7 @@ function inlineParts(line) {
   const parts = [];
   let offset = 0;
   Array.from(line.matchAll(inline)).forEach((match) => {
-    if (match[1] === '对比' || !validEntryId(match[2])) return;
+    if (!validEntryId(match[2])) return;
     if (match.index > offset) parts.push({ text: line.slice(offset, match.index) });
     parts.push({ kind: 'entry', text: match[1], id: match[2] });
     offset = match.index + match[0].length;
