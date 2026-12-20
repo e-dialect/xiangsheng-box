@@ -256,15 +256,15 @@ def _review(actor, target_type, target_id, changes, reason):
         )
         grant = _require_regional(actor, obj.usage_dialect)
         _choice(status, Recording.Status.choices, "changes.status")
+        if obj.media_id and changes.get(
+            "revision"
+        ) != serializers.DateTimeField().to_representation(obj.updated_at):
+            _fail("录音已更新，请重新试听后处理", "changes.revision")
         if obj.status == Recording.Status.WITHDRAWN:
             _fail("已撤回或隔离的录音不能通过普通审核重新公开", "changes.status")
         if obj.media_id:
             if status == Recording.Status.PUBLISHED and obj.speaker_role == "unknown":
                 _fail("缺少发声人的同意来源，请退回投稿人补充", "changes.status")
-            if changes.get("revision") != serializers.DateTimeField().to_representation(
-                obj.updated_at
-            ):
-                _fail("录音已更新，请重新试听后处理", "changes.revision")
             allowed = {
                 Recording.Status.DRAFT: {
                     Recording.Status.PUBLISHED,

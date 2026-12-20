@@ -474,6 +474,47 @@ class PrivateSubmissionCurationTests(APITestCase):
         self.assertEqual(action.grant_id, self.regional_grant.pk)
         self.assertEqual(client.get(path, query).data["results"], [])
 
+    def assert_stale_review_rejected(self, first_status, second_status):
+        winner = self.client_for(self.regional)
+        other = self.client_for(self.staff)
+        queue = "/curation/tasks/"
+        query = {"kind": "recording"}
+        first = winner.get(queue, query).data["results"][0]
+        stale = other.get(queue, query).data["results"][0]
+        self.assertEqual(first["revision"], stale["revision"])
+
+        def submit(client, task, status):
+            return client.post(
+                "/curation/actions/",
+                {
+                    "action_type": "review",
+                    "target_type": "recording",
+                    "target_id": task["id"],
+                    "reason": "审核合成测试记录",
+                    "changes": {"status": status, "revision": task["revision"]},
+                },
+                format="json",
+            )
+
+        self.assertEqual(submit(winner, first, first_status).status_code, 201)
+        refused = submit(other, stale, second_status)
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn("changes.revision", refused.data["data"])
+        action = CurationAction.objects.get()
+        self.assertEqual(action.actor_id, self.regional.id)
+        self.private_recording.refresh_from_db()
+        self.assertEqual(self.private_recording.status, first_status)
+        self.assertEqual(self.private_recording.visibility, first_status == "published")
+        self.assertEqual(other.get(queue, query).data["results"], [])
+
+    def test_published_draft_cannot_be_rejected_using_a_prefetched_revision(self):
+        self.private_recording.speaker_consent_source = Recording.SpeakerConsent.SELF
+        self.private_recording.save(update_fields=["speaker_consent_source"])
+        self.assert_stale_review_rejected("published", "rejected")
+
+    def test_returned_draft_cannot_be_approved_using_a_prefetched_revision(self):
+        self.assert_stale_review_rejected("rejected", "published")
+
     def test_private_submission_cannot_be_reviewed_by_lexical_curator(self):
         entry = self.private_entry
         client = self.client_for(self.lexical)

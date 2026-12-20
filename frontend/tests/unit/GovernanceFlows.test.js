@@ -305,7 +305,7 @@ describe('curation queue', () => {
     expect(vm.error).toContain('范围已变化');
   });
 
-  it.each(['undo', 'hide', 'account'])('does not POST after %s', async (operation) => {
+  it.each(['undo', 'hide', 'background', 'account'])('does not POST after %s', async (operation) => {
     await vm.load();
     vi.useFakeTimers();
     vm.schedule(task, 'published', '同意公开', '通过并发布');
@@ -313,7 +313,15 @@ describe('curation queue', () => {
     expect(governance.createCurationAction).not.toHaveBeenCalled();
     if (operation === 'undo') vm.undo();
     if (operation === 'hide') WorkbenchPage.onHide.call(vm);
-    if (operation === 'account') account = 8;
+    if (operation === 'background') {
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      document.dispatchEvent(new Event('visibilitychange'));
+      hidden.mockRestore();
+    }
+    if (operation === 'account') {
+      account = 8;
+      window.dispatchEvent(new Event('storage'));
+    }
     await vi.advanceTimersByTimeAsync(4000);
     expect(governance.createCurationAction).not.toHaveBeenCalled();
     expect(vm.pendingDecision).toBeNull();
@@ -337,15 +345,45 @@ describe('curation queue', () => {
     expect(vm.tasks).toEqual([pendingRecording(2)]);
   });
 
-  it('preserves the failed decision for manual inspection instead of optimistic removal', async () => {
+  it('invalidates a stale recording and its prefetch before loading the current queue', async () => {
+    let finish;
+    governance.listCurationTasks.mockResolvedValueOnce(first)
+      .mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce({ results: [pendingRecording(3)] });
+    await vm.load();
+    await flushPromises();
+    vm.choose(task, 'rejected');
+    vm.reason = '录音不清晰';
+    governance.createCurationAction.mockRejectedValueOnce({
+      statusCode: 400, data: { 'changes.revision': { code: 'invalid', message: '录音已更新' } },
+    });
+    await vm.submit(task);
+    finish({ results: [task, pendingRecording(2)] });
+    await flushPromises();
+    expect(vm.tasks).toEqual([pendingRecording(3)]);
+    expect(vm.prefetchBuffer).toBeNull();
+    expect(vm.reason).toBe('');
+    expect(vm.busy).toBe(false);
+    await vm.submit(task);
+    expect(governance.createCurationAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a decision on network failure for an explicit retry', async () => {
     await vm.load();
     vi.useFakeTimers();
-    governance.createCurationAction.mockRejectedValueOnce({ statusCode: 400, message: '版本已变化' });
+    governance.createCurationAction.mockRejectedValueOnce({ statusCode: 0, message: '连接超时' });
     vm.schedule(task, 'rejected', '授权不明', '退回');
     await vi.advanceTimersByTimeAsync(3000);
     expect(vm.tasks).toEqual([task]);
     expect(vm.reason).toBe('授权不明');
     expect(vm.selectedAction).toBe('rejected');
     expect(vm.busy).toBe(false);
+    expect(governance.createCurationAction).toHaveBeenCalledTimes(1);
+    await vm.submit(task);
+    expect(governance.createCurationAction).toHaveBeenCalledTimes(2);
+    expect(governance.createCurationAction.mock.calls[1]).toEqual(
+      governance.createCurationAction.mock.calls[0],
+    );
+    expect(vm.tasks).toEqual([]);
   });
 });

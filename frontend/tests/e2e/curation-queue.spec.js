@@ -64,7 +64,7 @@ for (const theme of ['light', 'dark']) {
     await first.getByText('通过并发布').click();
     await expect(page.locator('.undo-bar')).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath(`queue-${theme}.png`) });
-    await page.locator('.undo-bar').getByText('撤销').click();
+    await page.locator('.undo-bar').getByRole('button', { name: '撤销', exact: true }).click();
     await expect(page.locator('.undo-bar')).toHaveCount(0);
     expect(posts).toHaveLength(0);
     await page.locator('.page-shell .shell-scroll').last().evaluate((el) => {
@@ -84,3 +84,45 @@ for (const theme of ['light', 'dark']) {
     expect(runtime.filter(({ type }) => type === 'pageerror')).toEqual([]);
   });
 }
+
+test('an outdated decision refreshes the queue and a temporary failure allows a manual retry', async ({ page }) => {
+  const posts = [];
+  let reads = 0;
+  await installVisualFixture(page, { persona: 'member' });
+  await page.route('http://localhost:8000/**', async (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === '/login') return route.fulfill({ json: { token: 'visual-review-token', id: '7' } });
+    if (pathname === '/curation/tasks/') {
+      reads += 1;
+      const ids = reads === 1 ? [1, 2, 3] : [2, 3];
+      return route.fulfill({ json: { count: ids.length, results: ids.map(recording), next_cursor: null } });
+    }
+    if (pathname === '/curation/actions/' && route.request().method() === 'POST') {
+      posts.push(route.request().postDataJSON());
+      if (posts.length === 1) return route.fulfill({ status: 400, json: {
+        code: 400, message: '请求参数校验失败',
+        data: { 'changes.revision': { code: 'invalid', message: '录音已更新，请重新试听后处理' } },
+      } });
+      if (posts.length === 2) return route.abort('connectionreset');
+      return route.fulfill({ status: 201, json: { id: 51 } });
+    }
+    return route.fallback();
+  });
+  await openVisualRoute(page, '/pages/curation/index', { persona: 'member' });
+  const cards = page.locator('.task-card');
+  await expect(cards).toHaveCount(3);
+  await cards.first().getByText('通过并发布').click();
+  await expect(page.locator('.undo-bar')).toContainText('3 秒内可取消，提交后不可撤销');
+  await expect(cards).toHaveCount(2, { timeout: 8000 });
+  await expect(cards.first()).toContainText('食早饭');
+  expect(posts[0].target_id).toBe(1);
+  await cards.first().getByText('退回 · 听不清').click();
+  const retry = cards.first().getByRole('button', { name: '确认退回', exact: true });
+  await expect(retry).toBeEnabled({ timeout: 8000 });
+  await expect.poll(() => posts.length).toBe(2);
+  await retry.click();
+  await expect(cards).toHaveCount(1);
+  expect(posts).toHaveLength(3);
+  expect(posts[2]).toEqual(posts[1]);
+  expect(reads).toBe(2);
+});

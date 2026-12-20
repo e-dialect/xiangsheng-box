@@ -15,7 +15,7 @@
           <view class="undo-title">
             {{ pendingDecision.title }}
           </view>
-          {{ pendingDecision.label }} · 3 秒后提交
+          {{ pendingDecision.label }} · 3 秒内可取消，提交后不可撤销
         </view>
         <BaseButton
           size="small"
@@ -609,15 +609,20 @@ export default {
         } else await this.load();
       } catch (error) {
         if (!valid()) return;
-        if ([401, 403].includes(error?.statusCode)) {
-          this.clearReview();
-          this.error = '整理权限已变化，请重新加载';
-        }
         trackProductEvent(PRODUCT_EVENTS.CURATION_TASK_COMPLETE, {
           surface: 'curation',
           result: 'error',
           metadata: { task_kind: task.kind },
         });
+        if ([401, 403].includes(error?.statusCode)) {
+          this.clearReview();
+          this.error = '整理权限已变化，请重新加载';
+        } else if (reviewableAudio(task) && error?.statusCode === 400
+          && error.data?.['changes.revision']) {
+          notify({ title: '录音已更新，正在刷新待办' });
+          await this.load();
+          return;
+        }
         notify({ title: error?.message || '判断保存失败' });
       } finally {
         if (valid()) this.submittingKey = '';
