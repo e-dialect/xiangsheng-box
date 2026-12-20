@@ -37,6 +37,15 @@ function dialectCode(value) {
   return typeof value === 'string' && value.trim() !== 'all' ? value.trim() : '';
 }
 
+// A published profile may narrow a compiled station's defaults, never its boundary.
+function stationDialect(value, fallback) {
+  const root = dialectCode(pinnedDialect);
+  const code = dialectCode(value);
+  if (!code) return fallback;
+  if (!root || code === root || code.startsWith(`${root}.`)) return code;
+  return fallback;
+}
+
 export function fallbackProductProfile(hostname = '', clientKey = '') {
   const key = compiledStation || (profileKey.test(clientKey) ? clientKey : '');
   const station = registeredStation(key, hostname);
@@ -128,16 +137,21 @@ export async function loadProductProfile() {
         && (!fixedStation || profile.key === compiledStation)) {
         const targets = response.data.switch_targets;
         const registration = registeredStation(profile.key);
-        const dialect = dialectCode(
-          pinnedDialect ?? profile.default_dialect ?? registration?.dialect,
-        );
+        const published = Number.isSafeInteger(profile.version) && profile.version > 0;
+        const preferBuild = fixedStation && !published;
+        const fallback = dialectCode(pinnedDialect ?? registration?.dialect);
+        const dialect = fixedStation
+          ? stationDialect(preferBuild ? null : profile.default_dialect, fallback)
+          : dialectCode(profile.default_dialect ?? registration?.dialect);
         Object.assign(productProfile, {
           key: profile.key,
-          name: stationTitle((fixedStation && compiledName) || profile.name, registration),
-          credit: (fixedStation ? compiledCredit : undefined) ?? profile.credit ?? '',
+          name: stationTitle((preferBuild && compiledName) || profile.name, registration),
+          credit: (preferBuild ? compiledCredit : undefined) ?? profile.credit
+            ?? (fixedStation ? compiledCredit : undefined) ?? '',
           default_dialect: dialect,
-          local_tools_dialect: (fixedStation && dialect)
-            || dialectCode(profile.local_tools_dialect ?? dialect),
+          local_tools_dialect: fixedStation
+            ? stationDialect(preferBuild ? null : profile.local_tools_dialect, dialect)
+            : dialectCode(profile.local_tools_dialect ?? dialect),
           home_sections: orderedKeys(profile.home_sections, defaultHomeSections, homeSectionKeys),
           enabled_tools: orderedKeys(profile.enabled_tools, toolIds, toolIds),
           featured: Array.isArray(profile.featured) ? profile.featured : [],

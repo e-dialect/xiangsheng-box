@@ -60,6 +60,11 @@ def registered_request_profile(request):
 
 def resolve_profile_request(request):
     profile, origins = registered_request_profile(request)
+    # A registered station can serve its own H5 directly without a second
+    # per-site origin mapping. Ignore client-supplied station hints here.
+    pinned = getattr(request, "pinned_station_key", None)
+    if pinned:
+        profile = active_profile(pinned)
     if not profile:
         return profile_payload(active_profile(GENERAL_KEY)), []
 
@@ -152,10 +157,19 @@ def validate_profile_revision(revision):
         errors["home_sections"] = "混合精选与按内容类别分列的精选只能选择一种。"
     if not valid_ordered_choices(revision.enabled_tools, MaterialPack.Kind.values):
         errors["enabled_tools"] = "请选择已登记的工具，每项工具只能出现一次。"
+    root_code = settings.BOX_STATION_ROOTS.get(revision.profile_id)
+    root = resolve_dialect_code(root_code) if root_code else ""
     for name in ("default_dialect", "local_tools_dialect"):
         code = getattr(revision, name)
-        if code and not resolve_dialect_code(code):
+        if not code:
+            continue
+        resolved = resolve_dialect_code(code)
+        if not resolved:
             errors[name] = "找不到该方言限定码。"
+        elif root_code and not (
+            root and (resolved == root or resolved.startswith(root + "."))
+        ):
+            errors[name] = "请选择本站范围内的方言。"
     features = revision.featured
     seen = set()
     if not isinstance(features, list) or len(features) > MAX_FEATURED:
