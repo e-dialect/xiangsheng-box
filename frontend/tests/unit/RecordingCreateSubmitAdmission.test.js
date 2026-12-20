@@ -61,6 +61,7 @@ function pageContext() {
     ...RecordingCreate.methods,
     ownerScope: 'user:1',
     draftReady: true,
+    dialects: [{ id: 1 }, { id: 2 }],
     audio: { path: 'blob:recording', durationMs: 1000 },
     form: { original_gloss: '家乡话', usage_dialect_id: 1, speaker_consent_source: 'self' },
     $refs: { form: { validate: vi.fn().mockResolvedValue(true) } },
@@ -77,6 +78,18 @@ beforeEach(() => {
 });
 
 describe('recording submit admission', () => {
+  it('preserves the draft and requires a known dialect before uploading', async () => {
+    const page = pageContext();
+    page.form.usage_dialect_id = 99;
+    await page.submit();
+    expect(page.validationTarget).toBe('record-required-dialect');
+    expect(uploadFile).not.toHaveBeenCalled();
+    expect(createRecording).not.toHaveBeenCalled();
+    expect(deleteRecordingDraft).not.toHaveBeenCalled();
+    expect(page.form.usage_dialect_id).toBe(99);
+    expect(page.audio.path).toBe('blob:recording');
+  });
+
   it('uploads and creates only once when tapped twice during validation', async () => {
     const validation = deferred();
     const page = pageContext();

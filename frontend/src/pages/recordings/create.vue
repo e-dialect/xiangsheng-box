@@ -209,6 +209,14 @@
               role="alert"
               @action="loadDialects"
             />
+            <BaseButton
+              v-else-if="suggestedDialect"
+              variant="ghost"
+              size="small"
+              :text="`使用我的口音 · ${suggestedDialect.name}`"
+              :disabled="isSubmissionLocked()"
+              @click="confirmPreferredDialect"
+            />
             <view
               v-if="fieldErrors.usage_dialect_id"
               class="field-error"
@@ -413,7 +421,8 @@
         v-model:visible="dialectPickerVisible"
         :value="form.usage_dialect_id"
         :dialects="dialects"
-        :default-dialect="primaryDialect"
+        :default-dialect="preferredDialect()"
+        :allow-profile-fallback="false"
         :owner-scope="dialectOwnerScope"
         title="选择使用地区"
         @change="onDialectChange"
@@ -536,7 +545,7 @@ export default {
           key: 'audio', number: 1, label: '录音', complete: Boolean(this.audio.path && !this.audio.invalid),
         },
         {
-          key: 'dialect', number: 2, label: '地区', complete: Boolean(this.form.usage_dialect_id),
+          key: 'dialect', number: 2, label: '地区', complete: this.dialectAvailable(),
         },
         {
           key: 'gloss', number: 3, label: '大意', complete: Boolean(String(this.form.original_gloss || '').trim()),
@@ -563,16 +572,25 @@ export default {
         ? '信息和授权已确认，可以提交审核' : '三项必要信息已齐，请确认发声人授权';
     },
     primaryDialect() {
-      return getApp()?.globalData?.userInfo?.primary_dialect || null;
+      const user = getApp()?.globalData?.userInfo;
+      if (this.ownerScope && this.ownerScope !== `user:${user?.id}`) return null;
+      return user?.primary_dialect || null;
     },
     dialectOwnerScope() {
       return getApp()?.globalData?.userInfo?.id || 'guest';
     },
     selectedDialectLabel() {
-      const dialect = this.dialects.find(
-        (item) => String(item.id) === String(this.form.usage_dialect_id),
-      );
-      return dialect ? dialectBreadcrumb(dialect, this.dialects) : '请选择已知范围';
+      const dialect = this.catalogDialect(this.form.usage_dialect_id);
+      if (dialect) return dialectBreadcrumb(dialect, this.dialects);
+      if (this.dialects.length && (this.form.usage_dialect_id || this.circleDialectId !== null)) {
+        return '原口音不可用';
+      }
+      return '请选择已知范围';
+    },
+    suggestedDialect() {
+      if (!this.draftReady || this.dialectsLoading || this.dialectsError
+        || this.dialectAvailable()) return null;
+      return this.preferredDialect();
     },
   },
   watch: {
@@ -599,11 +617,13 @@ export default {
     const entryId = resume?.entryId || options.entry_id;
     const dialectId = resume?.dialectId || options.dialect_id;
     this.circleId = resume?.circleId || options.circle_id || null;
-    if (!draftId && /^[1-9]\d*$/.test(dialectId || '')) {
+    if (!draftId && dialectId) {
+      // A broken regional link is still an explicit request. Only a new,
+      // unscoped recording may silently inherit the profile preference.
       const id = Number(dialectId);
-      if (Number.isSafeInteger(id)) this.circleDialectId = id;
+      this.circleDialectId = /^[1-9]\d*$/.test(dialectId) && Number.isSafeInteger(id) ? id : '';
     }
-    await this.loadDialects({ applyDefault: true });
+    await this.loadDialects({ applyDefault: !draftId });
     if (draftOwner() !== this.ownerScope) return;
     if (draftId) {
       await this.restoreDraft(draftId);
@@ -721,7 +741,9 @@ export default {
           return;
         }
         this.draftId = draft.id;
-        this.form = { ...this.form, ...draft.form };
+        // A previously saved recording may have no dialect yet. Do not carry
+        // the new form's automatic selection into another recording.
+        this.form = { ...this.form, usage_dialect_id: '', ...draft.form };
         this.audio = draft.audio || emptyAudio();
         if (!this.audio.path || draft.audioInvalid) {
           this.draftMessage = '文字已恢复，音频不可用，请重新选择或录制';
@@ -820,18 +842,44 @@ export default {
     },
     dialectLabel,
     entryTitle,
+    catalogDialect(id) {
+      if (!['number', 'string'].includes(typeof id) || !/^[1-9]\d*$/.test(id)) return null;
+      return this.dialects.find((row) => String(row.id) === String(id));
+    },
+    dialectAvailable() {
+      return !this.dialectsLoading && !this.dialectsError
+        && Boolean(this.catalogDialect(this.form.usage_dialect_id));
+    },
+    preferredDialect() {
+      const preferred = this.primaryDialect;
+      const match = this.catalogDialect(preferred?.id);
+      if (!match || (preferred.qualified_code && match.qualified_code
+          && preferred.qualified_code !== match.qualified_code)) return null;
+      return match;
+    },
+    confirmPreferredDialect() {
+      if (!this.suggestedDialect || this.ownerScope !== draftOwner()
+        || this.isSubmissionLocked()) return;
+      this.onDialectChange({ value: this.suggestedDialect.id });
+    },
     async loadDialects({ applyDefault = false } = {}) {
       if (this.dialectsLoading || this.isSubmissionLocked()) return;
+      const owner = this.ownerScope;
       this.dialectsLoading = true;
       try {
         const dialects = await listAllDialects();
+        if (owner !== this.ownerScope || (owner && owner !== draftOwner())) return;
         if (!dialects.length) throw new Error('地区列表为空');
         this.dialects = dialects;
         this.dialectsError = '';
-        if ((applyDefault || this.circleDialectId) && !this.form.usage_dialect_id) {
-          const target = dialects.find(({ id }) => Number(id) === this.circleDialectId);
-          this.form.usage_dialect_id = target?.id || this.primaryDialect?.id || '';
+        if (!this.form.usage_dialect_id && !this.isSubmissionLocked()) {
+          // A draft may have been autosaved while the requested region was offline.
+          const target = this.circleDialectId === null
+            ? applyDefault && !this.draftId && this.preferredDialect()
+            : this.catalogDialect(this.circleDialectId);
+          if (target) this.form.usage_dialect_id = target.id;
         }
+        if (this.catalogDialect(this.form.usage_dialect_id)) this.clearFieldError('usage_dialect_id');
       } catch (error) {
         this.dialectsError = '地区列表暂时无法读取，请重试。已填写的内容会保留。';
       } finally {
@@ -926,7 +974,9 @@ export default {
       if (!canPresent()) return false;
       const errors = {};
       if (!this.audio.path || this.audio.invalid) errors.audio_url = '请先录音或选择一段音频';
-      if (!this.form.usage_dialect_id) errors.usage_dialect_id = '请选择这段话的使用地区';
+      if (!this.dialectAvailable()) {
+        errors.usage_dialect_id = this.dialectsError ? '请重新加载地区列表' : '请选择这段话的使用地区';
+      }
       if (!String(this.form.original_gloss || '').trim()) {
         errors.original_gloss = '请用自己的话简单说明意思';
       }

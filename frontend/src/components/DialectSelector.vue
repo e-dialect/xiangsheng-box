@@ -219,6 +219,7 @@ export default {
     value: { type: [Number, String], default: '' },
     dialects: { type: Array, default: () => [] },
     defaultDialect: { type: Object, default: null },
+    allowProfileFallback: { type: Boolean, default: true },
     title: { type: String, default: '选择地区范围' },
     ownerScope: { type: [Number, String], default: 'guest' },
   },
@@ -275,6 +276,9 @@ export default {
     defaultDialect() {
       if (this.visible) this.refreshProfileDefault();
     },
+    allowProfileFallback() {
+      if (this.visible) this.refreshProfileDefault();
+    },
     ownerScope() {
       if (this.visible) this.refreshShortcuts();
     },
@@ -301,7 +305,7 @@ export default {
     },
     refreshProfileDefault() {
       // Global profile data is not reactive. Refresh when opening or changing identity.
-      this.profileDefaultDialect = typeof getApp === 'function'
+      this.profileDefaultDialect = this.allowProfileFallback && typeof getApp === 'function'
         ? getApp()?.globalData?.userInfo?.primary_dialect || null
         : null;
     },

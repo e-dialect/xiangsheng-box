@@ -109,7 +109,9 @@ V2 全站聚合验收由 [#346](https://github.com/e-dialect/xiangsheng-box/issu
 - 390×844 H5 截图：推荐关注[浅色](assets/ui-v2/issue-344/recommend-follow-after-light-390x844.png) / [暗色](assets/ui-v2/issue-344/recommend-follow-after-dark-390x844.png)，账户安全[浅色](assets/ui-v2/issue-344/account-settings-after-light-390x844.png) / [暗色](assets/ui-v2/issue-344/account-settings-after-dark-390x844.png)，[编辑资料](assets/ui-v2/issue-344/profile-settings-after-light-390x844.png)。
 - 自动化验证覆盖 lint、完整单元测试、H5/微信小程序构建，以及账户设置和方言引导 H5 E2E。运行期 H5 原生 API 噪声、SQLite 审计锁争用与构建弃用告警分别由 #350、#351、#352 跟踪；主题模块 chunk 告警沿用 #328。
 
-## 装罐页 #232 验收记录
+## 录音页 [#232](https://github.com/e-dialect/xiangsheng-box/issues/232) 验收记录
+
+[录音入口](../frontend/src/pages/recordings/create.vue)优先沿用草稿或补录链接指定的口音。原口音在目录中找不到时，保留录音和已填内容，可以直接确认自己的常用口音，也可以另选。关闭选择器不会改动草稿。目录不可用时先重试，选择有效口音并确认发声人授权后才能上传。
 
 - 基于 #216 已完成的方言级联与录音布局迁移，继续使用一次加载的方言树、默认/最近方言快捷入口及三个枚举 Picker，不增加惰性请求。
 - 普通话概念与方言点通过 BaseForm 校验；音频可用性仍由页面业务校验。家乡话写法、说明、读音、来源及备注继续选填，字段长度和提交 payload 保持原样。补录模式继续锁定义项并调用原有提交服务。
