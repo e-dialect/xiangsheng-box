@@ -15,10 +15,12 @@ from .models import (
     Collection,
     Recording,
     RecordingEntryLink,
+    RecordingLike,
     CollectionRecording,
     CollectionEntry,
     RecordingComment,
     DailyRecordingSelection,
+    UsageAttestation,
 )
 
 
@@ -34,7 +36,7 @@ class RestorationTests(TestCase):
             summary="月亮", created_by=self.other, visibility=True
         )
         self.recording = Recording.objects.create(
-            original_gloss="月娘",
+            original_gloss="示例甲",
             usage_dialect=self.dialect,
             recorder=self.other,
             audio_url="https://example.test/a.mp3",
@@ -103,6 +105,34 @@ class RestorationTests(TestCase):
             400,
         )
         self.assertEqual(RecordingEntryLink.objects.count(), 2)
+
+    def test_shared_pending_recording_tracks_visibility_without_losing_item(self):
+        self.link.delete()
+        added = self.client.post(
+            self.url + "recordings/", {"recording_id": self.recording.id}
+        )
+        self.assertEqual(added.status_code, 200, added.data)
+        self.client.patch(self.url, {"is_public": True}, format="json")
+        visitor = APIClient()
+        visitor.force_authenticate(User.objects.create_user("visitor"))
+        anonymous = APIClient()
+
+        for visible in (True, False, True):
+            self.recording.visibility = visible
+            self.recording.save(update_fields=["visibility"])
+            for viewer in (anonymous, visitor):
+                response = viewer.get(self.url)
+                self.assertEqual(response.status_code, 200)
+                data = response.data
+                self.assertEqual(data["recording_count"], int(visible))
+                self.assertEqual(
+                    [item["id"] for item in data["pending"]],
+                    [added.data["id"]] if visible else [],
+                )
+                if not visible:
+                    self.assertNotIn(
+                        self.recording.audio_url, response.content.decode()
+                    )
 
     def test_private_and_hidden_resources_are_not_leaked(self):
         self.client.post(
@@ -458,6 +488,46 @@ class RestorationTests(TestCase):
         )
         self.assertEqual(
             len(self.client.get("/entries/suggestions/", {"q": "月亮"}).data), 1
+        )
+
+    def test_popular_uses_public_station_evidence_then_newest_entries(self):
+        local = Dialect.objects.get(code="莆仙")
+        self.entry.usage_dialect = self.second.usage_dialect = local
+        self.entry.save(update_fields=["usage_dialect"])
+        self.second.save(update_fields=["usage_dialect"])
+        self.recording.usage_dialect = local
+        self.recording.save(update_fields=["usage_dialect"])
+        RecordingLike.objects.create(recording=self.recording, user=self.user)
+        RecordingEntryLink.objects.create(
+            recording=self.recording, entry=self.entry, role="mention"
+        )
+        UsageAttestation.objects.create(entry=self.second, dialect=local)
+        newest = Entry.objects.create(usage_dialect=local, visibility=True)
+        private = Entry.objects.create(usage_dialect=local, visibility=False)
+        UsageAttestation.objects.create(entry=private, dialect=local)
+        UsageAttestation.objects.create(entry=newest, dialect=self.dialect)
+        UsageAttestation.objects.create(entry=newest, dialect=local, active=False)
+        for dialect, public, link_status in [
+            (local, False, RecordingEntryLink.Status.ACCEPTED),
+            (self.dialect, True, RecordingEntryLink.Status.ACCEPTED),
+            (local, True, RecordingEntryLink.Status.REJECTED),
+        ]:
+            recording = Recording.objects.create(
+                usage_dialect=dialect, visibility=public, recorder=self.other
+            )
+            RecordingEntryLink.objects.create(
+                recording=recording, entry=newest, status=link_status
+            )
+            RecordingLike.objects.create(recording=recording, user=self.user)
+
+        response = self.client.get("/entries/popular/", HTTP_X_BOX_STATION="pxm")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [item["id"] for item in response.data],
+            [self.second.pk, self.entry.pk, newest.pk],
+        )
+        self.assertEqual(
+            [item["attestation_count"] for item in response.data], [1, 0, 0]
         )
 
     def test_hidden_sections_remain_archived_without_blocking_visible_order(self):

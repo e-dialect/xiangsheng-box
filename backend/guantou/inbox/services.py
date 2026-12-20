@@ -1,5 +1,6 @@
 from django.contrib.auth.models import User
 from django.db.models import Q
+from user.public_identity import public_name
 
 from .models import Notification
 
@@ -37,7 +38,7 @@ def send_notification(
     if sender is None:
         sender = User.objects.filter(is_superuser=True).order_by("id").first()
     if title is None:
-        title = f"【通知】{sender.username} 回复了你"
+        title = f"【通知】{public_name(sender)} 回复了你"
     try:
         len(recipients)
     except TypeError:

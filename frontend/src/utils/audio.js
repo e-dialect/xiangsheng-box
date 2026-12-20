@@ -2,6 +2,7 @@ import { markRaw, toRaw } from 'vue';
 
 let currentAudioContext = null;
 let managedHandle = null;
+let pendingPlayback = null;
 let preloadContext = null;
 
 const MANAGED_THROTTLE_MS = 200;
@@ -64,6 +65,9 @@ export function releasePreloadAudio() {
 }
 
 function stopCurrentAudio() {
+  const cancel = pendingPlayback;
+  pendingPlayback = null;
+  cancel?.();
   disposeManagedHandle();
   if (!currentAudioContext) return;
   const context = currentAudioContext;
@@ -73,6 +77,16 @@ function stopCurrentAudio() {
   if (typeof context.destroy === 'function') {
     context.destroy();
   }
+}
+
+// Downloading or generating a clip already claims the audio channel. Every
+// legacy play/stop path can revoke that claim before a context even exists.
+export function reservePlayback(cancel) {
+  stopCurrentAudio();
+  pendingPlayback = cancel;
+  return () => {
+    if (pendingPlayback === cancel) pendingPlayback = null;
+  };
 }
 
 export function playAudio(src, warn = true) {

@@ -220,14 +220,13 @@ export default {
 
 .platform-scroll--page-shell {
   position: relative;
-  z-index: 1;
-  height: calc(100vh - 104rpx - env(safe-area-inset-top));
-  min-height: calc(100vh - 104rpx - env(safe-area-inset-top));
+  height: calc(100vh - var(--app-header-height) - var(--axis-clearance, 0px));
+  min-height: calc(100vh - var(--app-header-height) - var(--axis-clearance, 0px));
   padding: 28rpx;
 }
 
 .platform-scroll--app-shell {
-  height: calc(100vh - 136rpx - env(safe-area-inset-top));
+  height: calc(100vh - var(--app-header-height));
   background: linear-gradient(
     180deg,
     var(--accent-subtle-color) 0%,
@@ -247,27 +246,23 @@ export default {
 }
 
 .platform-scroll--page-shell {
-  height: calc(100dvh - 104rpx - env(safe-area-inset-top));
-  min-height: calc(100dvh - 104rpx - env(safe-area-inset-top));
+  height: calc(100dvh - var(--app-header-height) - var(--axis-clearance, 0px));
+  min-height: calc(100dvh - var(--app-header-height) - var(--axis-clearance, 0px));
 }
 
 .platform-scroll--app-shell {
-  height: calc(100dvh - 136rpx - env(safe-area-inset-top));
+  height: calc(100dvh - var(--app-header-height));
 }
 
 @media screen and (min-width: 600px) and (max-height: 500px) and (orientation: landscape) {
   .platform-scroll--page-shell {
-    height: calc(100vh - 56px - env(safe-area-inset-top));
-    height: calc(100dvh - 56px - env(safe-area-inset-top));
-    min-height: calc(100vh - 56px - env(safe-area-inset-top));
-    min-height: calc(100dvh - 56px - env(safe-area-inset-top));
+    height: calc(100vh - 56px - env(safe-area-inset-top) - var(--axis-clearance, 0px));
+    height: calc(100dvh - 56px - env(safe-area-inset-top) - var(--axis-clearance, 0px));
+    min-height: calc(100vh - 56px - env(safe-area-inset-top) - var(--axis-clearance, 0px));
+    min-height: calc(100dvh - 56px - env(safe-area-inset-top) - var(--axis-clearance, 0px));
     padding: 16px 24px;
   }
 
-  .platform-scroll--app-shell {
-    height: calc(100vh - 64px - env(safe-area-inset-top));
-    height: calc(100dvh - 64px - env(safe-area-inset-top));
-  }
 }
 /* #endif */
 </style>

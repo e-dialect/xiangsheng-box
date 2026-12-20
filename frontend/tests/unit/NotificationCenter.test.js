@@ -1,14 +1,24 @@
-import { flushPromises, mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import {
+  afterEach, beforeEach, describe, expect, it, vi,
+} from 'vitest';
+import { hydrateAppSessionFromStorage } from '@/services/session';
+import { requireAuth } from '@/services/authGuard';
+import { syncContentShareMenu } from '@/services/contentShare';
+
+import NotificationCenter from '@/pages/mails/index.vue';
+import BaseButton from '@/components/BaseButton.vue';
+import { listNotifications, markNotificationsRead } from '@/services/mail';
+
+vi.mock('@/services/authGuard', () => ({ requireAuth: vi.fn() }));
+vi.mock('@/services/contentShare', () => ({ syncContentShareMenu: vi.fn() }));
+enableAutoUnmount(afterEach);
+let owner;
 
 vi.mock('@/services/mail', () => ({
   listNotifications: vi.fn(),
   markNotificationsRead: vi.fn(),
 }));
-
-import NotificationCenter from '@/pages/mails/index.vue';
-import BaseButton from '@/components/BaseButton.vue';
-import { listNotifications, markNotificationsRead } from '@/services/mail';
 
 const notification = {
   id: 12,
@@ -16,12 +26,13 @@ const notification = {
   content: '很有意思',
   unread: true,
   time: '2026-08-11 10:00:00',
-  from: { avatar: '/avatar.png', nickname: '乡音朋友' },
+  to: { id: 1, nickname: '收件者' },
+  from: { id: 2, avatar: '/avatar.png', nickname: '乡音朋友' },
   target: { type: 'entry', id: 9, url: '/pages/entries/details?id=9' },
 };
 
-function mountCenter() {
-  return mount(NotificationCenter, {
+async function mountCenter(options = {}) {
+  const wrapper = mount(NotificationCenter, {
     global: {
       stubs: {
         PageShell: { template: '<main><slot name="before" /><slot /></main>' },
@@ -29,6 +40,10 @@ function mountCenter() {
       },
     },
   });
+  NotificationCenter.onLoad.call(wrapper.vm, options);
+  NotificationCenter.onShow.call(wrapper.vm);
+  await flushPromises();
+  return wrapper;
 }
 
 describe('notification center', () => {
@@ -41,11 +56,17 @@ describe('notification center', () => {
       total: 1,
     });
     markNotificationsRead.mockResolvedValue({});
-    globalThis.uni = { navigateTo: vi.fn(), showToast: vi.fn() };
+    owner = '1';
+    globalThis.uni = {
+      navigateTo: vi.fn(),
+      showToast: vi.fn(),
+      getStorageSync: (key) => (key === 'id' ? owner : 'opaque-test-token'),
+    };
+    hydrateAppSessionFromStorage();
   });
 
   it('renders localized pagination states without an implicit component', async () => {
-    const wrapper = mountCenter();
+    const wrapper = await mountCenter();
     wrapper.vm.notifications = [notification];
     wrapper.vm.loadStatus = 'more';
     await wrapper.vm.$nextTick();
@@ -57,7 +78,7 @@ describe('notification center', () => {
   });
 
   it('loads notifications with the selected unread filter', async () => {
-    const wrapper = mountCenter();
+    const wrapper = await mountCenter();
     wrapper.vm.filter = 'unread';
     await wrapper.vm.refresh();
 
@@ -65,21 +86,21 @@ describe('notification center', () => {
       page: 1,
       pageSize: 20,
       unread: true,
-    });
+    }, expect.any(Object));
     expect(wrapper.text()).toContain('词条有新补证');
-    expect(wrapper.vm.introTitle).toBe('1 条未读消息');
+    expect(wrapper.get('[role="status"]').text()).toBe('已加载 1 条未读消息');
     expect(wrapper.vm.headerActionText).toBe('全部已读');
     expect(wrapper.vm.senderInitial(notification)).toBe('乡');
   });
 
   it('renders every filter through BaseButton and sends grouped verbs', async () => {
-    const wrapper = mountCenter();
-    const filters = wrapper.findAllComponents(BaseButton);
+    const wrapper = await mountCenter();
+    const filters = wrapper.get('.filters').findAllComponents(BaseButton);
 
     expect(filters).toHaveLength(5);
     expect(filters.map((filter) => filter.text())).toEqual([
       '全部',
-      '未读',
+      '未读 1',
       '回复',
       '点赞',
       '收藏',
@@ -92,16 +113,25 @@ describe('notification center', () => {
       page: 1,
       pageSize: 20,
       verb: 'entry.comment,entry.reply,recording.comment,recording.reply',
-    });
+    }, expect.any(Object));
+  });
+
+  it('leaves a detail letter unread until the recipient opens it', async () => {
+    const wrapper = await mountCenter();
+    const letter = { ...notification, target: null };
+    wrapper.vm.notifications = [letter];
+    await wrapper.vm.openNotification(letter);
+    expect(markNotificationsRead).not.toHaveBeenCalled();
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/mails/details?id=12' });
   });
 
   it('marks one notification read before opening its target', async () => {
-    const wrapper = mountCenter();
+    const wrapper = await mountCenter();
     wrapper.vm.notifications = [notification];
 
     await wrapper.vm.openNotification(notification);
 
-    expect(markNotificationsRead).toHaveBeenCalledWith([12]);
+    expect(markNotificationsRead).toHaveBeenCalledWith([12], expect.any(Object));
     expect(wrapper.vm.notifications[0].unread).toBe(false);
     expect(notification.unread).toBe(true);
     expect(uni.navigateTo).toHaveBeenCalledWith({
@@ -109,8 +139,20 @@ describe('notification center', () => {
     });
   });
 
+  it('can open a notification from a keyboard without a touch event', async () => {
+    const wrapper = await mountCenter();
+    wrapper.vm.notifications = [notification];
+    await wrapper.vm.$nextTick();
+    const item = wrapper.get('.notification-card');
+    expect(item.attributes('tabindex')).toBe('0');
+    await item.trigger('keydown', { key: 'Enter' });
+    expect(markNotificationsRead).toHaveBeenCalledWith([12], expect.any(Object));
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/entries/details?id=9' });
+    wrapper.unmount();
+  });
+
   it('opens comment notifications at the top-level or reply anchor', async () => {
-    const wrapper = mountCenter();
+    const wrapper = await mountCenter();
     const topLevel = {
       ...notification,
       id: 13,
@@ -134,6 +176,7 @@ describe('notification center', () => {
       },
     };
 
+    wrapper.vm.notifications = [topLevel, reply];
     await wrapper.vm.openNotification(topLevel);
     expect(uni.navigateTo).toHaveBeenLastCalledWith({
       url: '/pages/entries/details?id=9&comment=42&root=42',
@@ -146,25 +189,85 @@ describe('notification center', () => {
   });
 
   it('marks the loaded collection read in one request', async () => {
-    const wrapper = mountCenter();
+    const wrapper = await mountCenter();
     wrapper.vm.notifications = [notification];
 
     await wrapper.vm.markAllRead();
     await flushPromises();
 
-    expect(markNotificationsRead).toHaveBeenCalledWith();
+    expect(markNotificationsRead).toHaveBeenCalledWith(null, expect.any(Object));
     expect(wrapper.vm.notifications[0].unread).toBe(false);
     expect(wrapper.vm.headerActionText).toBe('');
   });
 
   it('keeps unread state when the mark-all request fails', async () => {
     markNotificationsRead.mockRejectedValueOnce(new Error('服务繁忙'));
-    const wrapper = mountCenter();
+    const wrapper = await mountCenter();
     wrapper.vm.notifications = [notification];
 
     await wrapper.vm.markAllRead();
 
     expect(wrapper.vm.notifications[0].unread).toBe(true);
     expect(wrapper.vm.markingAll).toBe(false);
+  });
+  it('shows only my sent messages, opens a detail and leaves the recipient’s read state alone', async () => {
+    listNotifications.mockResolvedValueOnce({
+      notifications: [
+        { ...notification, from: { id: 1 }, to: { id: 2, nickname: '同乡' } },
+        {
+          ...notification, id: 98, title: '不属于当前账号', from: { id: 3 },
+        },
+      ],
+      pages: 1,
+    });
+    const wrapper = await mountCenter({ box: 'sent', from: '3' });
+    expect(listNotifications).toHaveBeenCalledWith({
+      page: 1, pageSize: 20, from: '1', verb: 'system.message',
+    }, expect.any(Object));
+    expect(wrapper.text()).toContain('发给 同乡');
+    expect(wrapper.text()).not.toContain('不属于当前账号');
+    expect(wrapper.vm.headerActionText).toBe('');
+    await wrapper.vm.openNotification(wrapper.vm.notifications[0]);
+    expect(markNotificationsRead).not.toHaveBeenCalled();
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/mails/details?id=12' });
+  });
+
+  it('discards late pagination and read callbacks after a switch, hides old rows on leave', async () => {
+    listNotifications.mockResolvedValueOnce({ notifications: [notification], pages: 2 });
+    const wrapper = await mountCenter();
+    let finishPage;
+    let finishRead;
+    let finishAll;
+    listNotifications.mockReturnValueOnce(new Promise((done) => { finishPage = done; }));
+    markNotificationsRead.mockReturnValueOnce(new Promise((done) => { finishRead = done; }))
+      .mockReturnValueOnce(new Promise((done) => { finishAll = done; }));
+    wrapper.vm.loadMore();
+    wrapper.vm.openNotification(notification);
+    wrapper.vm.markAllRead();
+    owner = '3';
+    const current = { ...notification, title: '新账号的信', to: { id: 3 } };
+    listNotifications.mockResolvedValueOnce({ notifications: [current], pages: 1 });
+    hydrateAppSessionFromStorage();
+    expect(wrapper.vm.notifications).toEqual([]);
+    finishPage({ notifications: [notification], pages: 2 });
+    finishRead({});
+    finishAll({});
+    await flushPromises();
+    expect(wrapper.text()).toContain('新账号的信');
+    expect(wrapper.text()).not.toContain('词条有新补证');
+    expect(wrapper.vm.notifications[0].unread).toBe(true);
+    expect(uni.navigateTo).not.toHaveBeenCalled();
+    expect(uni.showToast).not.toHaveBeenCalled();
+    NotificationCenter.onHide.call(wrapper.vm);
+    expect(wrapper.vm.notifications).toEqual([]);
+  });
+
+  it('returns guests to the sent box through login without loading personal data', async () => {
+    owner = '';
+    const wrapper = await mountCenter({ box: 'sent' });
+    expect(listNotifications).not.toHaveBeenCalled();
+    wrapper.vm.signIn();
+    expect(requireAuth).toHaveBeenCalledWith('resume_page', { section: 'mails', box: 'sent' });
+    expect(syncContentShareMenu.mock.lastCall[1]).toBe(false);
   });
 });

@@ -28,6 +28,12 @@ const VIEWPORTS = [
 
 async function openMemberAccount(page, theme = 'light') {
   await installVisualFixture(page, { persona: 'member', theme });
+  await page.route('**/lexicon/capabilities/**', (route) => route.fulfill({
+    json: { hasHeritage: true, hasCorrections: true },
+  }));
+  await page.route('**/heritage/mine/**', (route) => route.fulfill({
+    json: { recordings: 12, words: 5 },
+  }));
   await openVisualRoute(page, TARGET, { persona: 'member' });
   await expect(page.getByText('视觉巡检员')).toBeVisible();
 }
@@ -38,8 +44,9 @@ VIEWPORTS.forEach((viewport) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await openMemberAccount(page, viewport.theme);
 
-    await expect(page.locator('.social-stat')).toHaveCount(3);
-    await expect(page.locator('.social-stat.pressable')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '我的录音，12 段', exact: true })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: '我的词条，5 条', exact: true })).toHaveCount(1);
+    await expect(page.getByText('7 关注 · 18 粉丝', { exact: true })).toBeVisible();
     await expect(page.locator('.tool-grid')).toHaveCount(0);
     await expect(page.getByText('既有录音', { exact: true })).toHaveCount(0);
     await expect(page.getByText('查看完整贡献履历', { exact: true })).toHaveCount(0);
@@ -77,7 +84,9 @@ test('account archive keeps keyboard tabs and both surviving destinations', asyn
   await openMemberAccount(page);
 
   await expect(page.getByRole('tablist', { name: '贡献类型' })).toHaveCount(0);
-  await expect(page.locator('.contribution-stat')).toHaveCount(3);
+  await expect(page.getByRole('button', { name: '我的录音，12 段', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '我的词条，5 条', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '补词与纠错，查看进度', exact: true })).toBeVisible();
 
   const bookmarks = page.getByRole('button', { name: '查看词条收藏' });
   await bookmarks.focus();
@@ -85,7 +94,7 @@ test('account archive keeps keyboard tabs and both surviving destinations', asyn
   await expect(page).toHaveURL(/\/pages\/users\/bookmarks$/);
 
   await page.goBack();
-  await expect(page.getByText('档案导航')).toBeVisible();
+  await expect(page.getByText('收藏与关注', { exact: true })).toBeVisible();
   const circles = page.getByRole('button', { name: '查看关注方言，当前 1 个' });
   await circles.focus();
   await page.keyboard.press('Space');
@@ -94,8 +103,20 @@ test('account archive keeps keyboard tabs and both surviving destinations', asyn
 });
 
 for (const destination of [
-  { label: '查看我的集盒', key: 'Enter', url: /\/pages\/collections\/index\?mine=true$/, heading: '把散落的乡音，收在一起' },
-  { label: '查看录音草稿', key: 'Space', url: /\/pages\/recordings\/drafts$/, heading: '留住未完成的乡音' },
+  {
+    label: '查看我的集盒',
+    key: 'Enter',
+    url: /\/pages\/collections\/index\?mine=true$/,
+    heading: '我的集盒',
+    action: '雨落故乡，公开',
+  },
+  {
+    label: '查看录音草稿',
+    key: 'Space',
+    url: /\/pages\/recordings\/drafts$/,
+    heading: '录音草稿',
+    action: '录一段乡音',
+  },
 ]) {
   test(`account archive keyboard opens ${destination.label}`, async ({ page }) => {
     const runtimeIssues = observeRuntime(page);
@@ -104,6 +125,7 @@ for (const destination of [
     await page.keyboard.press(destination.key);
     await expect(page).toHaveURL(destination.url);
     await expect(page.getByText(destination.heading, { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: destination.action, exact: true })).toBeVisible();
     expect(runtimeIssues).toEqual([]);
   });
 }

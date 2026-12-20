@@ -27,6 +27,7 @@ beforeEach(() => {
   })));
   vi.stubGlobal('uni', {
     getStorageSync: () => '',
+    showToast: vi.fn(),
     navigateTo: vi.fn(),
     createInnerAudioContext: () => {
       const callbacks = {};
@@ -63,11 +64,12 @@ async function open(withEntry = false) {
       stubs: {
         PageShell: { template: '<div><slot /></div>' },
         AvatarFrame: true,
-        BaseButton: { props: ['text'], template: '<button @click="$emit(\'click\')">{{ text }}<slot /></button>' },
+        BaseButton: { props: ['text'], emits: ['click'], template: '<button @click="$emit(\'click\')">{{ text }}<slot /></button>' },
         BaseLoading: true,
         EmptyState: true,
         CollectionPicker: true,
         DiscussionThread: true,
+        RecordingPrivateLocation: { template: '<view data-test="private-location" />' },
       },
     },
   });
@@ -85,7 +87,7 @@ it.each([
   const card = await open(withEntry);
   card.vm.toggleAudio();
   await flushPromises();
-  expect(card.text()).toContain('停止');
+  expect(card.get('.recording-card__actions button').attributes('aria-label')).toContain('停止真人录音');
   if (destination.startsWith('contributor')) {
     await wrapper.getComponent(RecordingContributorButton).get('button').trigger('click');
     expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/users/details?id=9' });
@@ -100,7 +102,7 @@ it.each([
   expect(wrapper.getComponent(EntryRecordingCard).vm).toBe(card.vm);
   expect(card.vm.playing).toBe(false);
   expect(card.vm.playbackHandle).toBeNull();
-  expect(card.text()).toContain('听录音');
+  expect(card.get('.recording-card__actions button').attributes('aria-label')).toContain('播放真人录音');
   card.vm.toggleAudio();
   await flushPromises();
   expect(contexts[1].play).toHaveBeenCalledTimes(1);
@@ -130,4 +132,42 @@ it('safely cleans up repeated hide and unload events', async () => {
   RecordingDetails.onUnload?.call(wrapper.vm);
   expect(contexts[0].destroy).toHaveBeenCalledTimes(1);
   expect(card.vm.playbackHandle).toBeNull();
+});
+
+it('keeps the player ahead of the private location panel and only renders the panel for the submitter', async () => {
+  const card = await open();
+  expect(wrapper.find('[data-test="private-location"]').exists()).toBe(false);
+  await wrapper.setData({ sessionUserId: '9', discussionActive: true });
+  const privatePanel = wrapper.get('[data-test="private-location"]');
+  expect(card.element.compareDocumentPosition(privatePanel.element))
+    .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  await wrapper.setData({ sessionUserId: '19' });
+  expect(wrapper.find('[data-test="private-location"]').exists()).toBe(false);
+});
+
+it('only reveals a public town by explicit request and never renders a finer level', async () => {
+  await open();
+  const recording = {
+    ...wrapper.vm.recording,
+    has_recorded_place: true,
+    recorded_place: { name: '旧地点' },
+  };
+  await wrapper.setData({ recording, discussionActive: true });
+  expect(wrapper.text()).not.toContain('旧地点');
+  getRecording.mockResolvedValueOnce({
+    id: 1, recorded_place: { level: 'town', name: '示例乡' },
+  });
+  const reveal = wrapper.findAll('button').find((item) => item.text() === '查看录音地点');
+  await reveal.trigger('click');
+  await flushPromises();
+  expect(getRecording).toHaveBeenLastCalledWith(1, { include_place: true });
+  expect(wrapper.text()).toContain('示例乡');
+  await reveal.trigger('click');
+  expect(wrapper.text()).not.toContain('示例乡');
+  getRecording.mockResolvedValueOnce({
+    id: 1, recorded_place: { level: 'village', name: '不可见村社' },
+  });
+  await reveal.trigger('click');
+  await flushPromises();
+  expect(wrapper.text()).not.toContain('不可见村社');
 });

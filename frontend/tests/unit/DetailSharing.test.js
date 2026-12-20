@@ -13,6 +13,14 @@ vi.mock('@/services/platform', async (importOriginal) => ({
   isQQMiniProgram: vi.fn(() => false),
 }));
 
+function detailMessage(page, state) {
+  if (page === EntryDetails) {
+    const selectedEntryShare = page.computed.selectedEntryShare.call(state);
+    return page.computed.shareMessage.call({ ...state, selectedEntryShare });
+  }
+  return page.computed.shareMessage.call(state);
+}
+
 const cases = [
   ['entry', EntryDetails, 'entry', ROUTES.entryDetail],
   ['recording', RecordingDetails, 'recording', ROUTES.recordingDetail],
@@ -33,7 +41,7 @@ describe.each(cases)('%s native sharing', (name, page, field, route) => {
   });
 
   it('returns the public detail destination from the native share callback', () => {
-    const shareMessage = page.computed.shareMessage.call({
+    const shareMessage = detailMessage(page, {
       [field]: {
         id: 42, visibility: true, is_public: true, summary: '走路', original_gloss: '走路',
       },
@@ -45,7 +53,7 @@ describe.each(cases)('%s native sharing', (name, page, field, route) => {
   });
 
   it('keeps private content out of native share payloads', () => {
-    const shareMessage = page.computed.shareMessage.call({
+    const shareMessage = detailMessage(page, {
       [field]: { id: 42, visibility: false, is_public: false },
       loading: false,
     });
@@ -55,7 +63,7 @@ describe.each(cases)('%s native sharing', (name, page, field, route) => {
 
   it('returns the QQ launch query for the public detail', () => {
     isQQMiniProgram.mockReturnValue(true);
-    const shareMessage = page.computed.shareMessage.call({
+    const shareMessage = detailMessage(page, {
       [field]: {
         id: 42, visibility: true, is_public: true, summary: '走路', original_gloss: '走路',
       },
@@ -66,4 +74,24 @@ describe.each(cases)('%s native sharing', (name, page, field, route) => {
     expect(payload).not.toHaveProperty('path');
     expect(page.onShareAppMessage.call({ shareMessage: null })).not.toHaveProperty('query');
   });
+});
+
+it('shares the selected reviewed reading and sense only after loading succeeds', () => {
+  isQQMiniProgram.mockReturnValue(false);
+  const state = {
+    entry: {
+      id: 42,
+      visibility: true,
+      pronunciation_variants: [{ id: 5, status: 'reviewed' }],
+      senses: [{ id: 6, status: 'reviewed', gloss: '示例义' }],
+    },
+    shareReadingId: 5,
+    selectedSense: { id: 6 },
+  };
+  const shareMessage = detailMessage(EntryDetails, state);
+  expect(EntryDetails.onShareAppMessage.call({ shareMessage })).toMatchObject({
+    path: `${ROUTES.entryDetail}?id=42&reading=5&sense=6`,
+  });
+  expect(detailMessage(EntryDetails, { ...state, loading: true })).toBeNull();
+  expect(detailMessage(EntryDetails, { ...state, errorMessage: '加载失败' })).toBeNull();
 });

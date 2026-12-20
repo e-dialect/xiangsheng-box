@@ -5,6 +5,7 @@ import {
   ROUTES,
 } from '@/services/navigation';
 import request from '@/utils/request';
+import { hydrateAppSessionFromStorage } from '@/services/session';
 
 export const ONBOARDING_REASONS = {
   MISSING_DIALECT: 'missing_dialect',
@@ -12,7 +13,7 @@ export const ONBOARDING_REASONS = {
 };
 
 export function needsDialectOnboarding(user) {
-  return Boolean(user && !user.primary_dialect);
+  return Boolean(user && user.original_account !== true && !user.primary_dialect);
 }
 
 export function normalizeOnboardingReason(reason) {
@@ -83,6 +84,7 @@ export async function saveDialectProfile(userId, { nickname, primaryDialectId })
   const app = getApp();
   app.globalData.userInfo = response.user;
   app.globalData.id = response.user.id;
+  hydrateAppSessionFromStorage(app.globalData);
   return response.user;
 }
 

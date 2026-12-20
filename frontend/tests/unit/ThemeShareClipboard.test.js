@@ -2,7 +2,8 @@ import { mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ThemeShareSheet from '@/components/ThemeShareSheet.vue';
 import { notifySuccess } from '@/services/feedback';
-import { copyThemeShareLink, themeShareUrl } from '@/utils/themeShare';
+import { productProfile } from '@/services/productProfile';
+import { copyThemeShareLink, themeSharePayload, themeShareUrl } from '@/utils/themeShare';
 
 vi.mock('@/services/feedback', () => ({ notify: vi.fn(), notifySuccess: vi.fn() }));
 vi.mock('@/services/themeAnalytics', () => ({ trackThemeShare: vi.fn() }));
@@ -15,6 +16,22 @@ describe('theme share clipboard integration', () => {
       getStorageSync: vi.fn(() => ''), showToast: vi.fn(), setClipboardData: vi.fn(),
     };
   });
+  it('keeps the poster and outgoing card on the active station brand', async () => {
+    const previous = productProfile.name;
+    const target = { kind: 'theme', item: { id: 'paper', name: '素白纸本' } };
+    const wrapper = mount(ThemeShareSheet, { props: { target } });
+    try {
+      await wrapper.setData({ posterOpen: true });
+      productProfile.name = '岭上乡音';
+      await wrapper.vm.$nextTick();
+      expect(wrapper.text()).toContain('岭上乡音');
+      expect(themeSharePayload(target.kind, target.item).title).toMatch(/ · 岭上乡音$/);
+    } finally {
+      productProfile.name = previous;
+      wrapper.unmount();
+    }
+  });
+
   describe.each(['theme', 'dress'])('%s target', (kind) => {
     const target = { kind, item: { id: 'paper', name: '素白纸本', group: 'avatar' } };
     it.each(['onCopy', 'onWechatH5'])('%s waits, fails without success and retries once', (method) => {

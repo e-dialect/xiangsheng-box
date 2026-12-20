@@ -24,7 +24,7 @@ class ComponentType(models.TextChoices):
     NAV_BAR = "nav_bar", "导航栏"
     TAB_BAR = "tab_bar", "底部Tab栏"
     BUTTON = "button", "交互按钮"
-    CARD = "card", "罐头卡片"
+    CARD = "card", "录音卡片"
     HOME_BG = "home_bg", "个人主页背景"
     AVATAR_FRAME = "avatar_frame", "头像框"
     COMMENT_BUBBLE = "comment_bubble", "评论气泡"

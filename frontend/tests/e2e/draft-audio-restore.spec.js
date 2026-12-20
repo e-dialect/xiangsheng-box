@@ -52,7 +52,7 @@ import { installVisualFixture, observeRuntime, openVisualRoute } from './helpers
     expect(JSON.parse(saved)[0].audio.mediaId).toBe('restore-test');
     await page.reload();
     await expect(page.locator('textarea:visible').first()).toHaveValue('音频暂时打不开时仍可以改文字');
-    await expect(page.getByText('播放录音', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '试听录音', exact: true })).toBeVisible();
     await expect(page.getByText('落大雨', { exact: true }).first()).toBeVisible();
     expect(await page.evaluate(() => uni.getStorageSync('recording_drafts:v2:user:7'))).toBe(saved);
     await page.screenshot({ path: testInfo.outputPath(`recovered-${theme}.png`), fullPage: true });

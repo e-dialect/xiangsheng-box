@@ -4,12 +4,16 @@ from django.contrib.auth.validators import UnicodeUsernameValidator
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.http import JsonResponse
+from django.utils.decorators import method_decorator
 from django.views import View
+from django.views.decorators.cache import never_cache
 
 from guantou.models import Entry, EntrySense, EvidenceRecord, Recording
+from guantou.v2_permissions import active_curator_grants
 from inbox.models import Notification
 from user.dto.user_all import user_all
 from user.forms import UserInfoForm
+from user.preview_login_index import reserved_login_name
 from user.utils import get_user_by_id
 from user.passwords import validate_password_policy
 from user.avatar import upload_avatar
@@ -17,7 +21,7 @@ from utils.exceptions.payload import api_error_payload, field_error, request_id
 from utils.exceptions.types.bad_request import BadRequestException
 from utils.exceptions.types.forbidden import ForbiddenException
 from utils.exceptions.types.unauthorized import WrongPassword
-from user.tokens import get_request_user, generate_token
+from user.tokens import get_authorization_token, get_request_user, generate_token
 from user.models import EmailVerification
 from user.verification import check_email_code, normalize_email
 from user.verification import is_valid_phone, normalize_phone
@@ -25,6 +29,17 @@ from user.models import UserFollow, UserInfo
 
 USERNAME_MAX_LENGTH = 20
 USERNAME_VALIDATOR = UnicodeUsernameValidator()
+
+
+def managed_identity(user):
+    from user.preview_staff import is_managed_staff
+
+    return is_managed_staff(user)
+
+
+def protect_identity(user):
+    if managed_identity(user):
+        raise ForbiddenException("请使用用户名和密码登录，不能在此修改登录信息")
 
 
 def username_error(request, message, status):
@@ -40,6 +55,11 @@ def username_error(request, message, status):
 
 
 def apply_username_change(request, user, username):
+    # Some clients echo the complete profile. An unchanged legacy handle
+    # must not block unrelated nickname or dialect edits.
+    if username == user.username:
+        return None
+    protect_identity(user)
     next_name = str(username or "").strip()
     if not next_name:
         return username_error(request, "请输入用户名", 400)
@@ -49,9 +69,9 @@ def apply_username_change(request, user, username):
         USERNAME_VALIDATOR(next_name)
     except ValidationError:
         return username_error(request, "用户名只能包含字母、数字和 @/./+/-/_", 400)
-    if (
-        next_name != user.username
-        and User.objects.exclude(pk=user.pk).filter(username__iexact=next_name).exists()
+    if next_name != user.username and (
+        reserved_login_name(next_name)
+        or User.objects.exclude(pk=user.pk).filter(username__iexact=next_name).exists()
     ):
         return username_error(request, "用户名已被占用", 409)
     user.username = next_name
@@ -82,6 +102,7 @@ def contribution_payload(user, is_owner):
 
 class Manage(View):
     # US0201 获取用户信息
+    @method_decorator(never_cache)
     def get(self, request, id):
         user = get_user_by_id(id)
 
@@ -113,6 +134,13 @@ class Manage(View):
 
         # 如果是本人额外返回邮件
         if is_owner:
+            if request_user.is_staff and request_user.is_active:
+                from guantou.admin_workbench import admin_links
+
+                profile["admin_links"] = admin_links(request)
+            profile["can_curate"] = (
+                user.is_superuser or active_curator_grants(user).exists()
+            )
             sent = Notification.objects.filter(actor_id=id)
             received = Notification.objects.filter(recipient_id=id)
             unread = received.filter(unread=True)
@@ -136,18 +164,33 @@ class Manage(View):
         request_user = get_request_user(request)
         if request_user.id != id:
             raise ForbiddenException
-        user = get_user_by_id(id)
+        user = request_user
+        managed = managed_identity(user)
         body = demjson3.decode(request.body)
         info = body["user"]
         mutable_info = dict(info)
         next_username = (
             mutable_info.pop("username") if "username" in mutable_info else None
         )
+        if managed:
+            # Some clients echo their whole profile. Never rewrite the phone
+            # binding while saving a nickname, dialect or avatar.
+            current = user.user_info
+            if (
+                mutable_info.get("telephone", current.telephone) != current.telephone
+                or mutable_info.get("email", user.email) != user.email
+                or (
+                    "wechat" in mutable_info
+                    and not isinstance(mutable_info["wechat"], bool)
+                )
+                or any(key in mutable_info for key in ("password", "newpassword", "qq"))
+            ):
+                raise ForbiddenException("请使用用户名和密码登录，不能在此修改登录信息")
         if "primary_dialect_id" in mutable_info:
             mutable_info["primary_dialect"] = mutable_info.pop("primary_dialect_id")
         elif isinstance(mutable_info.get("primary_dialect"), dict):
             mutable_info["primary_dialect"] = mutable_info["primary_dialect"].get("id")
-        if "telephone" in mutable_info:
+        if not managed and "telephone" in mutable_info:
             telephone = normalize_phone(mutable_info["telephone"])
             if telephone and not is_valid_phone(telephone):
                 return JsonResponse({"message": "请输入有效的 11 位手机号"}, status=400)
@@ -171,19 +214,37 @@ class Manage(View):
             )
             for field in UserInfoForm.Meta.fields
         }
+        previous_avatar = form_data["avatar"]
         form_data.update(mutable_info)
         user_info_form = UserInfoForm(form_data, instance=user.user_info)
         if not user_info_form.is_valid():
             raise ValueError(user_info_form.errors)
-        user_info_form.save()
+        if (
+            "avatar" in info
+            and user_info_form.cleaned_data["avatar"] != previous_avatar
+        ):
+            user_info_form.instance.avatar = upload_avatar(
+                user.id, user_info_form.cleaned_data["avatar"]
+            )
+        if managed:
+            profile = user_info_form.save(commit=False)
+            profile.telephone = form_data["telephone"]
+            profile.save(
+                update_fields=[
+                    "nickname",
+                    "avatar",
+                    "birthday",
+                    "primary_dialect",
+                    "updated_at",
+                ]
+            )
+        else:
+            user_info_form.save()
         if user.user_info.primary_dialect_id:
             user.user_info.followed_dialects.add(user.user_info.primary_dialect_id)
-        # special fields
-        if "avatar" in info:
-            user.user_info.avatar = upload_avatar(user.id, info["avatar"])
-        user.user_info.save()
         try:
-            user.save()
+            if not managed:
+                user.save()
         except IntegrityError:
             if next_username is None:
                 raise
@@ -193,7 +254,11 @@ class Manage(View):
         return JsonResponse(
             {
                 "user": user_all(user, private=True),
-                "token": generate_token(user),
+                "token": (
+                    get_authorization_token(request)
+                    if managed
+                    else generate_token(user)
+                ),
             },
             status=200,
         )
@@ -205,6 +270,7 @@ class ManagePassword(View):
         user = get_request_user(request)
         if user.id != id:
             raise ForbiddenException
+        protect_identity(user)
         body = demjson3.decode(request.body)
         validate_password_policy(body["newpassword"])
         if user.has_usable_password():
@@ -227,6 +293,7 @@ class ManageEmail(View):
         user = get_request_user(request)
         if user.id != id:
             raise ForbiddenException
+        protect_identity(user)
         body = demjson3.decode(request.body)
         email = normalize_email(body["email"])
         if User.objects.exclude(pk=user.pk).filter(email__iexact=email).exists():
@@ -250,6 +317,7 @@ class ManageEmail(View):
         user = get_request_user(request)
         if user.id != id:
             raise ForbiddenException
+        protect_identity(user)
         # 确保至少绑定了微信
         if not user.user_info.wechat:
             return JsonResponse({"msg": "未绑定微信，无法解绑邮箱"}, status=403)

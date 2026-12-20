@@ -1,0 +1,247 @@
+import {
+  CITY_DIALECT, CITY_SPEECH_LIMIT, synthesizeAccentSpeech, synthesizeCitySpeech,
+} from '@/services/citySpeech';
+import { getRecording } from '@/services/entryRecording';
+import recordingAudio from '@/services/recordingMedia';
+import { cityPlanIpa } from '@/utils/cityReading';
+import { legacyIpaKey } from '@/utils/pronunciationAlignment';
+import {
+  onExternalStop, playManaged, reservePlayback, stopManagedAudio,
+} from '@/utils/audio';
+
+const listeners = new Set();
+let current = null;
+
+function clean(value) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function url(value) {
+  const source = clean(value);
+  return /^(?:https?:\/\/|blob:|wxfile:\/\/|file:\/\/|\/(?!\/))\S+$/iu.test(source) ? source : '';
+}
+
+function humanSource({ recordingId, audioUrl }) {
+  if (recordingId) return /^[1-9]\d*$/u.test(recordingId) ? { recordingId } : null;
+  return url(audioUrl) || null;
+}
+
+// A dialect label alone cannot select an arbitrary regional model. Only the
+// dedicated city endpoint or an exact voice from the public catalog can play.
+export function speechSource(payload) {
+  if (!payload || payload.enabled === false) return null;
+  const {
+    site, dialect = site?.dialect_code, notation = 'text', style = 'citation',
+  } = payload;
+  const text = clean(payload.text);
+  const expectedIpa = clean(payload.expectedIpa || payload.ipa);
+  if (!text || Array.from(text).length > CITY_SPEECH_LIMIT
+    || !['text', 'pinyin', 'ipa'].includes(notation)
+    || !['citation', 'connected'].includes(style)) return null;
+  const city = dialect === CITY_DIALECT;
+  if (!city && (!dialect || !site?.id || site.dialect_code !== dialect
+    || !site.styles?.includes(style) || !site.notations?.includes(notation)
+    || (notation !== 'text' && style !== 'citation'))) return null;
+  const args = {
+    text, notation, style, expectedIpa,
+  };
+  if (city && payload.reference) args.reference = payload.reference;
+  if (city && notation === 'text' && expectedIpa) {
+    Object.assign(args, { text: expectedIpa, notation: 'ipa', style: 'citation' });
+  }
+  if (city && args.notation === 'ipa' && args.style === 'citation') args.exactIpa = true;
+  if (city && args.notation === 'pinyin' && args.style === 'citation') args.exactCitation = true;
+  return {
+    args,
+    site: city ? null : site,
+    normalizeLegacyIpa: payload.normalizeLegacyIpa === true,
+    checkedIpa: payload.checkedIpa,
+    checkedCityIpa: payload.checkedCityIpa,
+  };
+}
+
+export function phoneticSource(props) {
+  if (props.sourceType === 'muted') return null;
+  const human = humanSource(props);
+  if (human && props.sourceType !== 'synthetic') return human;
+  if (props.sourceType === 'synthetic' && props.preparedSpeech?.expiresAt) {
+    return url(props.preparedSpeech.url);
+  }
+  if (props.sourceType === 'human' || !speechSource(props.ttsPayload)) return null;
+  return props.ttsPayload;
+}
+
+function ipaKey(value, normalizeLegacyIpa) {
+  const ipa = clean(value).normalize('NFC').replace(/\s+/gu, ' ');
+  return normalizeLegacyIpa ? legacyIpaKey(ipa) : ipa;
+}
+
+export function matchesSpeechPlan(result, {
+  args, site, normalizeLegacyIpa, checkedIpa, checkedCityIpa,
+}) {
+  if (site && ((result?.site && result.site !== site.id)
+    || (result?.dialect_code && result.dialect_code !== site.dialect_code)
+    || (result?.style && result.style !== args.style))) return false;
+  const mapped = site ? '' : cityPlanIpa(result, args);
+  if (mapped === null || (checkedCityIpa !== undefined && mapped !== checkedCityIpa)) return false;
+  const expected = mapped || args.expectedIpa;
+  const ipa = ipaKey(result?.ipa, normalizeLegacyIpa);
+  return Boolean(ipa && Number.isInteger(result.count) && result.count > 0
+    && (!expected || ipa === ipaKey(expected, normalizeLegacyIpa))
+    && (!checkedIpa || ipa === ipaKey(checkedIpa, normalizeLegacyIpa))
+    && (args.notation === 'text' || result.count === args.text.split(/\s+/u).length));
+}
+
+export function publicRecordingAvailable(row, id) {
+  return String(row?.id) === String(id) && row.visibility === true
+    && row.status === 'published' && Boolean(row.media_id || url(row.audio_url));
+}
+
+async function preview(plan) {
+  const { site, args } = plan;
+  const result = site
+    ? await synthesizeAccentSpeech(site, args) : await synthesizeCitySpeech(args);
+  if (!matchesSpeechPlan(result, plan)
+    || !(result.expires_in > 0) || !/^https?:\/\/\S+$/iu.test(url(result.url))
+    || (site && (result.site !== site.id || result.dialect_code !== site.dialect_code
+      || result.audio_type !== 'parametric_approximation'
+      || (result.style && result.style !== args.style)))) throw new Error('合成音与所选读音不符');
+  return { source: result.url };
+}
+
+async function recording(id, session) {
+  const row = await getRecording(id);
+  if (session !== current) return null;
+  if (!publicRecordingAvailable(row, id)) {
+    throw new Error('录音暂未公开');
+  }
+  if (row.media_id) return recordingAudio(row.media_id, { requireLogin: false });
+  return { source: url(row.audio_url) };
+}
+
+function snapshot() {
+  return {
+    uid: current?.uid || '',
+    phase: current?.phase || 'idle',
+    queue: !!current?.queue,
+    index: current?.index ?? -1,
+  };
+}
+
+function publish() {
+  const state = snapshot();
+  listeners.forEach((callback) => {
+    try { callback(state); } catch { /* Keep playback independent of individual views. */ }
+  });
+}
+
+function subscribe(callback) {
+  listeners.add(callback);
+  callback(snapshot());
+  return () => listeners.delete(callback);
+}
+
+function hide() {
+  if (current) current.cancel();
+}
+
+function visibilityChanged() {
+  if (document.hidden) hide();
+}
+
+function stop(uid) {
+  if (!current || (uid !== undefined && uid !== current.uid)) return;
+  const previous = current;
+  current = null;
+  previous.unreserve?.();
+  previous.unsubscribe?.();
+  if (previous.handle) stopManagedAudio(previous.handle);
+  previous.media?.release?.();
+  // #ifdef H5
+  window.removeEventListener('pagehide', hide);
+  document.removeEventListener('visibilitychange', visibilityChanged);
+  // #endif
+  publish();
+}
+
+async function start(item, options) {
+  stop();
+  const session = {
+    ...options, uid: item.uid, phase: 'loading',
+  };
+  current = session;
+  session.cancel = () => {
+    if (session === current) stop();
+  };
+  const finish = (error) => {
+    if (current !== session) return;
+    stop();
+    if (error) options.onError?.(error, item.uid);
+    const index = options.index + 1;
+    if (!current && options.queue?.[index]) start(options.queue[index], { ...options, index });
+  };
+  // #ifdef H5
+  window.addEventListener('pagehide', hide);
+  document.addEventListener('visibilitychange', visibilityChanged);
+  // #endif
+  try {
+    if (typeof item.source !== 'string') session.unreserve = reservePlayback(session.cancel);
+    publish();
+    if (current !== session) return;
+    const { source } = item;
+    let media;
+    if (typeof source === 'string') media = { source };
+    else if (source.recordingId) media = await recording(source.recordingId, session);
+    else media = await preview(speechSource(source));
+    if (current !== session) {
+      media?.release?.();
+      return;
+    }
+    session.media = media;
+    if (!media?.source || media.source === 'null') throw new Error('录音暂不可用');
+    session.unreserve?.();
+    session.unsubscribe = onExternalStop((handle) => {
+      if (handle && session.handle === handle) session.cancel();
+    });
+    const handle = playManaged(media.source, { onEnded: () => finish(), onError: finish });
+    if (session !== current) {
+      if (handle) stopManagedAudio(handle);
+      return;
+    }
+    if (!handle) throw new Error('播放失败');
+    session.handle = handle;
+    session.phase = 'playing';
+    publish();
+  } catch (error) {
+    finish(error);
+  }
+}
+
+function togglePlay(uid, input, onError) {
+  if (!uid) return null;
+  if (current?.uid === uid) {
+    stop();
+    return null;
+  }
+  const source = typeof input === 'string' ? url(input) : humanSource(input || {})
+    || (speechSource(input) && input);
+  if (!source) return null;
+  start({ uid, source }, { onError });
+  return current?.uid === uid ? current.cancel : null;
+}
+
+// Queue entries are public human clips only. A user action or an external
+// stop cancels the whole tour. Only natural end or failure advances it.
+function playQueue(items, onError) {
+  const queue = items.map((item) => ({
+    uid: item.uid, source: humanSource(item),
+  })).filter((item) => item.uid && item.source);
+  if (queue.length) start(queue[0], { queue, index: 0, onError });
+  return () => {
+    if (current?.queue === queue) stop();
+  };
+}
+
+export default {
+  togglePlay, playQueue, stop, subscribe,
+};

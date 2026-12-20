@@ -7,16 +7,20 @@ import ProductBrand from '@/components/ProductBrand.vue';
 import { fallbackProductProfile, productProfile } from '@/services/productProfile';
 
 describe('AppShell brand copy', () => {
-  it('renders the shared brand and includes a credit only on the local site', async () => {
+  it('uses page titles in the header and reserves product branding for dedicated views', async () => {
     const source = readFileSync(resolve(process.cwd(), 'src/components/AppShell.vue'), 'utf8');
-    expect(source).toMatch(/<ProductBrand\s+class="app-shell__brand"/);
+    expect(source).not.toContain('<ProductBrand');
+    expect(source).toContain('class="app-shell__title"');
     const wrapper = mount(ProductBrand, { global: { stubs: { BaseButton: true } } });
     try {
       expect(wrapper.text()).toBe('乡声集盒');
-      Object.assign(productProfile, fallbackProductProfile('pxm.test.edialect.top'));
+      Object.assign(productProfile, fallbackProductProfile('pxm.test.example.invalid'));
       await wrapper.vm.$nextTick();
-      expect(wrapper.get('.product-brand__name').text()).toBe('兴化语记 2.0 内测版');
-      expect(wrapper.get('.product-brand__credit').text()).toBe('powered by 乡声集盒');
+      expect(wrapper.get('.product-brand__name').text()).toBe('兴化语记');
+      expect(wrapper.find('.product-brand__credit').exists()).toBe(false);
+      expect(productProfile.credit).toBe('由乡声集盒提供技术支持');
+      await wrapper.setProps({ showCredit: true });
+      expect(wrapper.get('.product-brand__credit').text()).toBe(productProfile.credit);
     } finally {
       Object.assign(productProfile, fallbackProductProfile());
       wrapper.unmount();

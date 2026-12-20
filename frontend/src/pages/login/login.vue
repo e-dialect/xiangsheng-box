@@ -25,9 +25,8 @@
     </AuthJourney>
     <AuthJourney
       v-else
-      eyebrow="乡声通行证"
-      title="回来听一听乡音"
-      lead="使用用户名和密码登录。注册或找回密码时，验证码会发到绑定的邮箱。"
+      :title="bindingWechat ? '验证已有账号' : '选择登录方式'"
+      :lead="loginLead"
     >
       <template
         v-if="intentText"
@@ -76,7 +75,7 @@
       <!-- #endif -->
 
       <t-tabs
-        v-if="phoneCodeLoginEnabled && !bindingWechat"
+        v-if="canUsePhoneLogin"
         :value="loginMode"
         class="login-tabs"
         :class="{ 'login-alternative--hidden': !showLoginAlternatives }"
@@ -93,7 +92,7 @@
       </t-tabs>
 
       <view
-        v-if="phoneCodeLoginEnabled && !bindingWechat && loginMode === 'phone'"
+        v-if="canUsePhoneLogin && loginMode === 'phone'"
         class="login-form phone-form"
         :class="{ 'login-alternative--hidden': !showLoginAlternatives }"
       >
@@ -210,8 +209,8 @@
               role="button"
               tabindex="0"
               aria-label="忘记密码"
-              @click="toForgetPage()"
-              @keydown.enter.space.prevent="toForgetPage()"
+              @click="forgotPassword"
+              @keydown.enter.space.prevent="forgotPassword"
             >
               忘记密码
             </t-button>
@@ -224,8 +223,8 @@
               role="button"
               tabindex="0"
               :aria-label="registrationLabel"
-              @click="toRegisterPage()"
-              @keydown.enter.space.prevent="toRegisterPage()"
+              @click="goLoginRegister()"
+              @keydown.enter.space.prevent="goLoginRegister()"
             >
               {{ registrationLabel }}
             </t-button>
@@ -239,8 +238,8 @@
               role="button"
               tabindex="0"
               aria-label="微信注册"
-              @click="toWechatRegisterPage()"
-              @keydown.enter.space.prevent="toWechatRegisterPage()"
+              @click="goLoginWechatRegister()"
+              @keydown.enter.space.prevent="goLoginWechatRegister()"
             >
               微信注册
             </t-button>
@@ -256,7 +255,7 @@
 import TTabPanel from '@tdesign/uniapp/tab-panel/tab-panel.vue';
 import TTabs from '@tdesign/uniapp/tabs/tabs.vue';
 import TButton from '@tdesign/uniapp/button/button.vue';
-import AuthJourney from '@/pages/login/components/AuthJourney.vue';
+import AuthJourney from '@/components/login/AuthJourney.vue';
 // #ifdef H5 || APP-PLUS
 import WechatBridgeLogin from '@/pages/login/components/WechatBridgeLogin.vue';
 // #endif
@@ -269,13 +268,15 @@ import {
 import { cancelLogin, canReturnToGuestPage, guestReturnDestination } from '@/services/authJourney';
 import { CAPABILITIES, isCapabilityEnabled } from '@/services/capabilities';
 import {
-  mpLogin, normalLogin, pendingLoginProfileKey, retryLoginProfile,
+  mpLogin, normalLogin,
+  pendingLoginProfileKey, retryLoginProfile,
 } from '@/services/login';
-import { toForgetPage, toRegisterPage, toWechatRegisterPage } from '@/routers/login';
+import {
+  goLoginForget, goLoginRegister, goLoginWechatRegister, ROUTES,
+} from '@/services/navigation';
 import { applyFieldErrors, readableErrorMessage } from '@/utils/apiError';
 import { loginWithPhone, requestPhoneCode } from '@/services/phoneAuth';
-import { ROUTES } from '@/services/navigation';
-import { prepareGuestBack, takeRecoveredUsername } from './formNavigation';
+import { prepareGuestBack, takeRecoveredUsername } from '@/services/login/formNavigation';
 import profileRecovery from './mixin/profileRecovery';
 
 const PHONE_CODE_LOGIN_ENABLED = import.meta.env.VITE_PHONE_CODE_LOGIN_ENABLED === 'true';
@@ -299,9 +300,8 @@ export default {
     return {
       wechatLoginAvailable: isCapabilityEnabled(CAPABILITIES.WECHAT_AUTH),
       accountLoginSelected: false,
-      toForgetPage,
-      toRegisterPage,
-      toWechatRegisterPage,
+      goLoginRegister,
+      goLoginWechatRegister,
       phoneCodeLoginEnabled: PHONE_CODE_LOGIN_ENABLED,
       intent: null,
       loginMode: PHONE_CODE_LOGIN_ENABLED ? 'phone' : 'password',
@@ -326,6 +326,14 @@ export default {
     };
   },
   computed: {
+    loginLead() {
+      if (this.bindingWechat) return '验证后再确认绑定。';
+      return this.wechatLoginAvailable && !this.accountLoginSelected
+        ? '用微信登录，或选择账号密码。' : '使用用户名和密码登录，注册时用邮箱验证。';
+    },
+    canUsePhoneLogin() {
+      return this.phoneCodeLoginEnabled && !this.bindingWechat;
+    },
     bindingWechat() {
       return this.intent?.action === 'wechat_bind';
     },
@@ -394,6 +402,9 @@ export default {
     }
   },
   methods: {
+    forgotPassword() {
+      goLoginForget();
+    },
     async retryProfile() {
       if (this.submitting) return;
       if (!this.profileKey || this.profileKey !== pendingLoginProfileKey()) {
@@ -484,7 +495,7 @@ export default {
       }, 1000);
     },
     async sendPhoneCode() {
-      if (!this.phoneCodeLoginEnabled || this.bindingWechat) return;
+      if (!this.canUsePhoneLogin) return;
       if (this.countdown > 0 || this.sendingCode) return;
       const phone = String(this.phone || '').trim();
       this.errors.phone = phone ? '' : '请输入手机号';
@@ -502,7 +513,7 @@ export default {
       }
     },
     async phoneLogin() {
-      if (!this.phoneCodeLoginEnabled || this.bindingWechat) return;
+      if (!this.canUsePhoneLogin) return;
       const phone = String(this.phone || '').trim();
       const code = String(this.code || '').trim();
       this.errors.phone = phone ? '' : '请输入手机号';

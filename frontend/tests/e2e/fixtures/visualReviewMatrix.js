@@ -1,10 +1,68 @@
+// Search terms and source labels in this fixture are invented.
 export const ROUTE_VISUAL_MATRIX = Object.freeze([
-  { route: '/pages/curation/entry-review', target: '/pages/curation/entry-review?entry_id=21', slug: 'entry-review', issues: [], plan: 'docs/plans/2026-10-17-stage-2-ui.md', persona: 'member' },
-  { route: '/pages/curation/action-detail', target: '/pages/curation/action-detail?id=91', slug: 'curation-action-detail', issues: [], plan: 'docs/plans/2026-10-17-stage-2-ui.md', persona: 'member' },
-  { route: '/pages/recordings/details', target: '/pages/recordings/details?id=41', slug: 'recording-detail', issues: [], plan: 'docs/plans/2026-09-06-v2-restoration.md', persona: 'guest' },
-  { route: '/pages/recordings/drafts', target: '/pages/recordings/drafts', slug: 'recording-drafts', issues: [], plan: 'docs/plans/2026-09-06-v2-restoration.md', persona: 'member' },
-  { route: '/pages/collections/index', target: '/pages/collections/index', slug: 'collections', issues: [], plan: 'docs/plans/2026-09-06-v2-restoration.md', persona: 'guest' },
-  { route: '/pages/collections/details', target: '/pages/collections/details?id=1', slug: 'collection-detail', issues: [], plan: 'docs/plans/2026-09-06-v2-restoration.md', persona: 'guest' },
+  {
+    route: '/pages/concepts/index', target: '/pages/concepts/index?q=样本乙', slug: 'concepts-index', issues: [], plan: 'docs/platform/reading.md', persona: 'guest',
+  },
+  {
+    route: '/pages/concepts/details', target: '/pages/concepts/details?id=1', slug: 'concepts-details', issues: [], plan: 'docs/platform/reading.md', persona: 'guest',
+  },
+  {
+    route: '/pages/concepts/word', target: '/pages/concepts/word?writing=词甲', slug: 'concepts-word', issues: [], plan: 'docs/platform/reading.md', persona: 'guest',
+  },
+  {
+    route: '/pages/concepts/atlas', target: '/pages/concepts/atlas', slug: 'concepts-atlas', issues: [], plan: 'docs/platform/dialects.md', persona: 'guest',
+  },
+  {
+    route: '/pages/exams/index', target: '/pages/exams/index', slug: 'exams-index', issues: [], plan: 'docs/platform/exams.md', persona: 'guest',
+  },
+  {
+    route: '/pages/exams/certificate', target: '/pages/exams/certificate', slug: 'exams-certificate', issues: [], plan: 'docs/platform/exams.md', persona: 'guest',
+  },
+  {
+    route: '/pages/exams/report', target: '/pages/exams/report?id=example-example-example-example', slug: 'exams-report', issues: [], plan: 'docs/platform/exams.md', persona: 'guest',
+  },
+  {
+    route: '/pages/phonology/voice-lookup', target: '/pages/phonology/voice-lookup', slug: 'tools-translate', issues: [], plan: 'docs/platform/local-tools.md', persona: 'guest',
+  },
+  {
+    route: '/pages/phonology/synthesizer', target: '/pages/phonology/synthesizer', slug: 'tools-speech', issues: [], plan: 'docs/platform/local-tools.md', persona: 'guest',
+  },
+  {
+    route: '/pages/phonology/accents', target: '/pages/phonology/accents', slug: 'tools-accents', issues: [], plan: 'docs/platform/local-tools.md', persona: 'guest',
+  },
+  {
+    route: '/pages/media/index', target: '/pages/media/index', slug: 'media-index', issues: [], plan: 'docs/platform/product.md', persona: 'member',
+  },
+  {
+    route: '/pages/articles/index', target: '/pages/articles/index', slug: 'articles-index', issues: [], plan: 'docs/platform/product.md', persona: 'guest',
+  },
+  {
+    route: '/pages/articles/details', target: '/pages/articles/details?id=1', slug: 'heritage-article', issues: [], plan: 'docs/platform/product.md', persona: 'guest',
+  },
+  {
+    route: '/pages/incentives/rewards', target: '/pages/incentives/rewards', slug: 'heritage-rewards', issues: [], plan: 'docs/platform/product.md', persona: 'member',
+  },
+  {
+    route: '/pages/incentives/records', target: '/pages/incentives/records?tab=liked', slug: 'heritage-mine', issues: [], plan: 'docs/platform/product.md', persona: 'member',
+  },
+  {
+    route: '/pages/curation/entry-review', target: '/pages/curation/entry-review?entry_id=21', slug: 'entry-review', issues: [], plan: 'docs/platform/curation.md', persona: 'member',
+  },
+  {
+    route: '/pages/curation/action-detail', target: '/pages/curation/action-detail?id=91', slug: 'curation-action-detail', issues: [], plan: 'docs/platform/curation.md', persona: 'member',
+  },
+  {
+    route: '/pages/recordings/details', target: '/pages/recordings/details?id=11', slug: 'recording-detail', issues: [], plan: 'docs/platform/product.md', persona: 'guest',
+  },
+  {
+    route: '/pages/recordings/drafts', target: '/pages/recordings/drafts', slug: 'recording-drafts', issues: [], plan: 'docs/platform/product.md', persona: 'member',
+  },
+  {
+    route: '/pages/collections/index', target: '/pages/collections/index', slug: 'collections', issues: [], plan: 'docs/platform/product.md', persona: 'guest',
+  },
+  {
+    route: '/pages/collections/details', target: '/pages/collections/details?id=1', slug: 'collection-detail', issues: [], plan: 'docs/platform/product.md', persona: 'guest',
+  },
   {
     route: '/pages/index', target: '/', expectedPath: '/', slug: 'listen', issues: [341], persona: 'guest',
   },
@@ -18,7 +76,7 @@ export const ROUTE_VISUAL_MATRIX = Object.freeze([
     route: '/pages/entries/details', target: '/pages/entries/details?id=21', slug: 'entry-detail', issues: [342], persona: 'guest',
   },
   {
-    route: '/pages/circles/index', target: '/pages/circles/index', slug: 'circle-index', issues: [355], persona: 'guest',
+    route: '/pages/circles/index', target: '/pages/circles/index?view=all', slug: 'circle-index', issues: [355], persona: 'guest',
   },
   {
     route: '/pages/circles/details', target: '/pages/circles/details?id=3', slug: 'circle-detail', issues: [355], persona: 'guest',
@@ -46,6 +104,9 @@ export const ROUTE_VISUAL_MATRIX = Object.freeze([
   },
   {
     route: '/pages/curation/apply', target: '/pages/curation/apply', slug: 'curation-apply', issues: [360], persona: 'member',
+  },
+  {
+    route: '/pages/users/settings/appearance', target: '/pages/users/settings/appearance', slug: 'settings-appearance', issues: [344], persona: 'member',
   },
   {
     route: '/pages/users/settings/information', target: '/pages/users/settings/information', slug: 'settings-information', issues: [344], persona: 'member',
@@ -105,10 +166,10 @@ export const ROUTE_VISUAL_MATRIX = Object.freeze([
     route: '/pages/login/forget', target: '/pages/login/forget', slug: 'forget-password', issues: [344], persona: 'guest',
   },
   {
-    route: '/pages/tools/character-readings', target: '/pages/tools/character-readings', slug: 'character-readings', issues: [673], persona: 'guest',
+    route: '/pages/phonology/characters', target: '/pages/phonology/characters', slug: 'character-readings', issues: [673], persona: 'guest',
   },
   {
-    route: '/pages/tools/local', target: '/pages/tools/local?dialect=%E9%97%BD.%E8%8E%86%E4%BB%99', slug: 'local-tools', issues: [675, 700, 701], persona: 'guest',
+    route: '/pages/phonology/filter', target: '/pages/phonology/filter?dialect=%E9%97%BD.%E8%8E%86%E4%BB%99', slug: 'local-tools', issues: [675, 700, 701], persona: 'guest',
   },
   {
     route: '/pages/error/not-found', target: '/pages/error/not-found', slug: 'not-found', issues: [362], persona: 'guest',

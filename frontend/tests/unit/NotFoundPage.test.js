@@ -1,4 +1,4 @@
-import { flushPromises, mount } from '@vue/test-utils';
+import { mount } from '@vue/test-utils';
 import {
   beforeEach,
   describe,
@@ -7,16 +7,8 @@ import {
   vi,
 } from 'vitest';
 
-vi.mock('@/routers', () => ({ toIndexPage: vi.fn() }));
-
-vi.mock('@/services/productProfile', async (importOriginal) => ({
-  ...await importOriginal(),
-  currentProductName: () => '兴化语记',
-  loadProductProfile: vi.fn(),
-}));
-
-const { loadProductProfile } = await import('@/services/productProfile');
-const { toIndexPage } = await import('@/routers');
+vi.mock('@/services/navigation', async (original) => ({ ...await original(), goHome: vi.fn(), goSearch: vi.fn() }));
+const { goHome, goSearch } = await import('@/services/navigation');
 const { default: NotFoundPage } = await import('@/pages/error/not-found.vue');
 
 function mountPage() {
@@ -37,6 +29,7 @@ function mountPage() {
 describe('not-found recovery page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
     window.history.replaceState(null, '', '/pages/error/not-found');
   });
 
@@ -51,31 +44,23 @@ describe('not-found recovery page', () => {
 
     expect(wrapper.text()).toContain(attemptedPath);
     expect(wrapper.text()).not.toContain('private-value');
-    expect(wrapper.text()).toContain('这条路没有找到页面');
+    expect(wrapper.text()).toContain('找不到这个页面');
   });
 
-  it.each([
-    ['/articles/175', {}, '暂未接入旧版文章'],
-    ['/pages/articles/details', {}, '暂未接入旧版文章'],
-    ['/music', {}, '暂未接入旧版音乐'],
-    ['/search', { legacySearchNeedsInput: '1' }, '关键词需要重新选择'],
-  ])('offers a search or home action for the legacy PXM path %s', async (path, query, message) => {
-    loadProductProfile.mockResolvedValue({ key: 'pxm' });
-    const wrapper = mountPage();
-    wrapper.vm.$options.onLoad.call(wrapper.vm, { path, ...query });
-    await flushPromises();
-    expect(wrapper.text()).toContain(message);
-    expect(wrapper.findAll('button').map((button) => button.text())).toEqual(['查找词条', '回到首页']);
-  });
-
-  it('keeps the general site recovery page for the same historical path', async () => {
-    loadProductProfile.mockResolvedValue({ key: 'box' });
-    const wrapper = mountPage();
-    wrapper.vm.$options.onLoad.call(wrapper.vm, { path: '/articles/175' });
-    await flushPromises();
-    expect(wrapper.text()).toContain('这条路没有找到页面');
-    expect(wrapper.findAll('button')).toHaveLength(1);
-  });
+  it.each(['/articles', '/search', '/pages/words/details', '/tools/characters', '/Quiz', '/PuxianExam'])(
+    'shows the same 404 without restoring old or private parameters for %s',
+    async (path) => {
+      const wrapper = mountPage();
+      wrapper.vm.$options.onLoad.call(wrapper.vm, { path, token: 'private', id: '34' });
+      await wrapper.vm.$nextTick();
+      expect(wrapper.text()).toContain('404');
+      expect(wrapper.text()).toContain(path);
+      expect(wrapper.text()).not.toContain('private');
+      expect(goSearch).not.toHaveBeenCalled();
+      await wrapper.find('button').trigger('click');
+      expect(goSearch).toHaveBeenCalledWith();
+    },
+  );
 
   it('uses only an unreplaced H5 history path as the attempted route', () => {
     const wrapper = mountPage();
@@ -93,14 +78,14 @@ describe('not-found recovery page', () => {
     expect(wrapper.vm.resolveRequestedPath()).toBe('');
   });
 
-  it('keeps one accessible recovery action that returns home', async () => {
+  it('offers an accessible home button after the search action', async () => {
     const wrapper = mountPage();
 
     const actions = wrapper.findAll('button');
-    expect(actions).toHaveLength(1);
-    expect(actions[0].attributes('aria-label')).toBe('返回首页');
+    expect(actions).toHaveLength(2);
+    expect(actions[1].attributes('aria-label')).toBe('返回首页');
 
-    await actions[0].trigger('click');
-    expect(toIndexPage).toHaveBeenCalledOnce();
+    await actions[1].trigger('click');
+    expect(goHome).toHaveBeenCalledOnce();
   });
 });

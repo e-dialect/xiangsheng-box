@@ -26,7 +26,7 @@ const viewports = [
 ];
 
 viewports.forEach((viewport) => {
-  test(`PageShell ${viewport.name} keeps one centered round back action`, async ({ page }) => {
+  test(`PageShell ${viewport.name} keeps one round back action and aligns its heading`, async ({ page }) => {
     const runtimeIssues = observeRuntime(page);
     await page.setViewportSize(viewport);
     await installVisualFixture(page, { persona: 'member', theme: viewport.theme });
@@ -42,6 +42,8 @@ viewports.forEach((viewport) => {
       const titleRect = topbar.querySelector('.shell-title').getBoundingClientRect();
       const backRect = topbar.querySelector('.shell-back').getBoundingClientRect();
       return {
+        titleStart: titleRect.left - topbar.querySelector('.shell-heading').getBoundingClientRect().left,
+        titleGap: titleRect.left - backRect.right,
         backWidth: backRect.width,
         backHeight: backRect.height,
         titleOffset: (titleRect.left + titleRect.width / 2)
@@ -51,7 +53,10 @@ viewports.forEach((viewport) => {
 
     expect(Math.abs(geometry.backWidth - geometry.backHeight)).toBeLessThanOrEqual(1);
     expect(geometry.backWidth).toBeGreaterThanOrEqual(32);
-    expect(Math.abs(geometry.titleOffset)).toBeLessThanOrEqual(1);
+    expect(geometry.titleGap).toBeGreaterThanOrEqual(0);
+    // 宽屏页眉的标题与内容区左对齐，窄屏保持居中。
+    const offset = viewport.width >= 768 ? geometry.titleStart : geometry.titleOffset;
+    expect(Math.abs(offset)).toBeLessThanOrEqual(1);
     await expect(horizontalOverflow(page)).resolves.toBeLessThanOrEqual(2);
 
     await stableScreenshot(page, {

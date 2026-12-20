@@ -7,25 +7,14 @@
       class="recording-feed__opening"
       :class="{ 'recording-feed__opening--expanded': featured || discoveryMessage }"
     >
-      <view class="recording-feed__intro">
-        <view class="recording-feed__intro-meta">
-          <text class="recording-feed__kicker">
-            听见真实使用
-          </text>
-          <text class="recording-feed__scope">
-            {{ scopeText }}
-          </text>
-        </view>
-        <text class="recording-feed__title">
-          先听这一句
-        </text>
-      </view>
-
       <view
-        v-if="tab === 'today' || tab === 'recommended'"
+        v-if="tab === 'recommended'"
         class="recording-feed__intro recording-feed__discovery"
       >
-        <view class="box-actions">
+        <view class="discovery-actions">
+          <text class="recording-feed__list-title">
+            真人录音
+          </text>
           <BaseButton
             size="small"
             variant="light"
@@ -36,7 +25,9 @@
           <BaseButton
             size="small"
             variant="light"
-            text="换一段"
+            icon="refresh"
+            aria-label="换一段"
+            title="换一段"
             :disabled="discovering"
             @click="discover('random')"
           />
@@ -50,9 +41,14 @@
         <EntryRecordingCard
           v-if="featured"
           :recording="featured"
+          concise-context
+          listen-feed
+          :community="canAttest(featured)"
+          :attested="attested.has(attestKey(featured))"
           @attest="attest"
-          @open-entry="goEntryDetail"
           @continue="continueChain"
+          @open-entry="goEntryDetail"
+          @open-details="rememberList"
         />
       </view>
     </view>
@@ -145,23 +141,37 @@
       class="recording-feed__list"
       data-feed-state="normal"
     >
-      <view class="recording-feed__list-heading">
+      <view
+        v-if="tab !== 'recommended'"
+        class="recording-feed__list-heading"
+      >
         <text class="recording-feed__list-title">
-          正在听
-        </text>
-        <text class="recording-feed__list-count">
-          已载入 {{ items.length }} 段
+          关注动态
         </text>
       </view>
-      <EntryRecordingCard
-        v-for="recording in items"
+      <view
+        v-for="(recording, index) in visibleItems"
         :key="recording.id"
-        :recording="recording"
-        :attested="attestedEntries.has(primaryEntryId(recording))"
-        @open-entry="goEntryDetail"
-        @attest="attest"
-        @continue="continueChain"
-      />
+        class="recording-feed__item"
+      >
+        <EntryRecordingCard
+          :recording="recording"
+          concise-context
+          listen-feed
+          :community="canAttest(recording)"
+          :attested="attested.has(attestKey(recording))"
+          @attest="attest"
+          @continue="continueChain"
+          @open-entry="goEntryDetail"
+          @open-details="rememberList"
+        />
+        <ArticleStream
+          v-if="showArticle && index === Math.min(visibleItems.length, 3) - 1"
+          :limit="1"
+          @open="goArticleDetail"
+        />
+      </view>
+      <ProductHighlights v-if="tab === 'recommended'" />
       <BaseLoading
         v-if="loadingMore"
         text="继续加载…"
@@ -170,7 +180,7 @@
         v-else-if="!next && items.length"
         class="recording-feed__end"
       >
-        已经听到这一页的末尾
+        已到底
       </view>
     </view>
   </PlatformScroll>
@@ -183,29 +193,36 @@ import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
 import PlatformScroll from '@/components/PlatformScroll.vue';
 import { isLoggedIn, requireAuth } from '@/services/authGuard';
 import {
-  createUsageAttestation,
-  listRecordings,
-  pageResults,
-  primaryEntryLink,
+  createUsageAttestation, listRecordings, pageResults, primaryEntryLink,
 } from '@/services/entryRecording';
 import { discoverRecording } from '@/services/recordingSocial';
-import { notifySuccess } from '@/services/feedback';
+import { notify } from '@/services/feedback';
+import { membershipSession } from '@/services/circleMembership';
+import { CAPABILITIES, ensureCapability, isCapabilityEnabled } from '@/services/capabilities';
+import { startRecordingTabs } from '@/services/recordingTabs';
+import { listenDialectParams } from '@/services/listenFeed';
 import {
-  goEntryDetail, goLogin, goRecord, goUserInformation,
+  goArticleDetail, goEntryDetail, goLogin, goRecord,
 } from '@/services/navigation';
+import ArticleStream from './ArticleStream.vue';
+import ProductHighlights from './ProductHighlights.vue';
 
 export default {
   name: 'RecordingFeed',
   components: {
-    BaseButton, BaseLoading, EntryRecordingCard, PlatformScroll,
+    BaseButton, BaseLoading, EntryRecordingCard, PlatformScroll, ArticleStream, ProductHighlights,
   },
   props: {
     tab: { type: String, default: 'recommended' },
+    listenScope: { type: Object, default: null },
+    showArticle: Boolean,
   },
-  emits: ['listen-all'],
+  emits: ['listen-all', 'reset-scope'],
   data() {
     return {
       items: [],
+      attested: new Set(),
+      attesting: new Set(),
       featured: null,
       discovering: false,
       discoveryMessage: '',
@@ -214,17 +231,16 @@ export default {
       loading: false,
       loadingMore: false,
       errorMessage: '',
-      attestedEntries: new Set(),
     };
   },
   computed: {
+    visibleItems() {
+      if (!this.featured?.id) return this.items;
+      return this.items.filter((row) => String(row.id) !== String(this.featured.id));
+    },
     scopeAccess() {
-      if (this.tab !== 'dialect' && this.tab !== 'following') return null;
-      if (!isLoggedIn()) {
-        return { title: this.tab === 'dialect' ? '登录后设置主方言，收听本地乡音' : '登录后查看关注的声音', action: '去登录' };
-      }
-      if (this.tab === 'dialect' && !this.query().dialect_id) {
-        return { title: '设置主方言后，即可收听本地乡音', action: '设置主方言' };
+      if (this.tab === 'following' && !isLoggedIn()) {
+        return { title: '登录后查看关注的声音', action: '去登录' };
       }
       return null;
     },
@@ -235,43 +251,75 @@ export default {
       }
       return null;
     },
-    scopeText() {
-      const labels = {
-        today: '新近一段',
-        following: '关注的声音',
-        dialect: this.scopeAccess ? '本地乡音' : '我的本地',
-        phrase: '短语片段',
-        recommended: '全部乡音',
-      };
-      return labels[this.tab] || labels.recommended;
-    },
   },
   created() {
     this.reload();
   },
+  beforeUnmount() { this.disposed = true; },
   methods: {
-    async discover(kind) {
-      this.discovering = true; this.discoveryMessage = '';
-      try { this.featured = await discoverRecording(kind); if (!this.featured) this.discoveryMessage = '还没有可听的公开录音'; } catch (error) { this.discoveryMessage = '暂时无法寻找乡音，请重试'; } finally { this.discovering = false; }
+    goArticleDetail,
+    rememberList(id) {
+      startRecordingTabs(id, [this.featured, ...this.visibleItems]);
     },
-    primaryEntryId(recording) {
-      return primaryEntryLink(recording)?.entry?.id || null;
+    canAttest(recording) {
+      const link = primaryEntryLink(recording);
+      return Boolean(link?.entry?.id && link.status === 'accepted' && recording.usage_dialect?.id
+        && isCapabilityEnabled(CAPABILITIES.USAGE_ATTESTATION));
+    },
+    attestKey(recording) {
+      return `${primaryEntryLink(recording)?.entry?.id}:${recording.usage_dialect?.id}`;
+    },
+    async attest({ entryId, dialectId }) {
+      if (!entryId || !dialectId || !requireAuth('attest_usage', {
+        page: 'listen', entryId, dialectId,
+      }) || !ensureCapability(CAPABILITIES.USAGE_ATTESTATION, 'listen')) return;
+      const key = `${entryId}:${dialectId}`;
+      if (this.attested.has(key) || this.attesting.has(key)) return;
+      const account = membershipSession();
+      const current = () => !this.disposed && account === membershipSession();
+      this.attesting.add(key);
+      try {
+        await createUsageAttestation(entryId, dialectId);
+        if (current()) {
+          this.attested.add(key);
+          notify({ title: '已确认本地使用' });
+        }
+      } catch (error) {
+        if (current()) notify({ title: error?.message || '确认失败，请稍后再试' });
+      } finally {
+        if (current()) this.attesting.delete(key);
+      }
+    },
+    continueChain(entryId) {
+      if (requireAuth('record_recording', { page: 'listen', entryId })) {
+        goRecord({ entry_id: entryId });
+      }
+    },
+    async discover(kind) {
+      if (this.discovering) return;
+      this.discovering = true;
+      this.discoveryMessage = '';
+      try {
+        const result = await discoverRecording(kind, listenDialectParams(this.listenScope));
+        if (this.disposed) return;
+        this.featured = result?.id ? result : null;
+        if (!this.featured) this.discoveryMessage = '还没有可听的公开录音';
+      } catch {
+        this.discoveryMessage = '暂时无法寻找乡音，请重试';
+      } finally {
+        this.discovering = false;
+      }
     },
     query(page = 1) {
-      const params = { page, page_size: 12 };
-      const app = typeof getApp === 'function' ? getApp() : null;
-      const primaryDialect = app?.globalData?.userInfo?.primary_dialect;
+      const params = {
+        page, page_size: 12, public: true, ...listenDialectParams(this.listenScope),
+      };
       if (this.tab === 'following') params.following = true;
       if (this.tab === 'phrase') params.recording_type = 'phrase';
-      if (this.tab === 'dialect' && primaryDialect?.id) {
-        params.dialect_id = primaryDialect.id;
-        params.dialect_scope = 'subtree';
-      }
       return params;
     },
     openScopeSettings() {
-      if (isLoggedIn()) goUserInformation();
-      else goLogin();
+      goLogin();
     },
     async reload() {
       if (this.scopeAccess) return;
@@ -298,7 +346,7 @@ export default {
         this.next = response?.next || null;
         this.page = page;
       } catch (error) {
-        uni.showToast({ title: '暂时无法继续加载', icon: 'none' });
+        notify({ title: '暂时无法继续加载' });
       } finally {
         this.loadingMore = false;
       }
@@ -307,21 +355,6 @@ export default {
     openRecorder() {
       if (!requireAuth('record_recording', { page: 'listen' })) return;
       goRecord();
-    },
-    continueChain(entryId) {
-      if (!requireAuth('record_recording', { page: 'listen', entryId })) return;
-      goRecord({ entry_id: entryId });
-    },
-    async attest({ entryId, dialectId }) {
-      if (!entryId || !dialectId) return;
-      if (!requireAuth('attest_usage', { page: 'listen', entryId })) return;
-      try {
-        await createUsageAttestation(entryId, dialectId);
-        this.attestedEntries = new Set([...this.attestedEntries, entryId]);
-        notifySuccess({ title: '已记下你这里也这么说' });
-      } catch (error) {
-        uni.showToast({ title: error.message || '确认失败，请稍后再试', icon: 'none' });
-      }
     },
   },
 };
@@ -397,7 +430,7 @@ export default {
 }
 
 .recording-feed__state-title {
-  font-family: STSong, SimSun, serif;
+  font-family: 'Box Rare Han', STSong, SimSun, serif;
   font-size: 34rpx;
   font-weight: 900;
   line-height: 1.35;
@@ -465,10 +498,12 @@ export default {
   animation-delay: 0.2s;
 }
 
+.recording-feed__item { display: grid; min-width: 0; gap: var(--space-3); }
 .recording-feed__list {
   display: grid;
-  gap: 22rpx;
-  padding: 0 24rpx 180rpx;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 0 var(--space-3) 18px;
 }
 
 .recording-feed__list-heading {
@@ -477,13 +512,8 @@ export default {
 
 .recording-feed__list-title {
   color: var(--on-immersive-color);
-  font-size: 24rpx;
+  font-size: 15px;
   font-weight: 800;
-}
-
-.recording-feed__list-count {
-  color: var(--on-immersive-faint-color);
-  font-size: 20rpx;
 }
 
 .recording-feed__opening :deep(.recording-card),
@@ -504,23 +534,28 @@ export default {
 .recording-feed__opening :deep(.recording-card__meta),
 .recording-feed__list :deep(.recording-card__meta) {
   justify-content: flex-start;
-  margin-top: 18rpx;
+  margin: 0;
 }
 
 .recording-feed__opening :deep(.recording-card__dialect),
 .recording-feed__list :deep(.recording-card__dialect) {
-  padding: 6rpx 14rpx;
-  border-radius: var(--radius-pill);
-  background: var(--immersive-surface-strong-color);
+  padding: 0;
+  background: transparent;
   color: var(--immersive-accent-color);
-  font-weight: 800;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
 }
 
 .recording-feed__opening :deep(.recording-card__type),
-.recording-feed__list :deep(.recording-card__type),
+.recording-feed__list :deep(.recording-card__type) {
+  color: var(--on-immersive-muted-color);
+}
+
 .recording-feed__opening :deep(.recording-card__gloss),
 .recording-feed__list :deep(.recording-card__gloss) {
-  color: var(--on-immersive-muted-color);
+  color: var(--on-immersive-color);
+  font-size: var(--font-size-base);
+  font-weight: 400;
 }
 
 .recording-feed__opening :deep(.recording-card__pronunciation),
@@ -682,13 +717,39 @@ export default {
   }
 }
 /* #endif */
-.box-actions {
+.discovery-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  align-items: center;
+  gap: 2px 14px;
+}
+.discovery-actions .recording-feed__list-title {
+  flex: 1;
+  color: var(--on-immersive-muted-color);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+}
+.discovery-actions :deep(.base-button) {
+  margin: 0;
+  padding: 0;
+  min-height: 38px;
+  font-size: var(--font-size-sm);
+  background: transparent;
+  border-color: transparent;
+  color: var(--on-immersive-color);
+}
+.discovery-actions :deep(.base-button::after) { border: 0; }
+.discovery-actions :deep(.base-button:focus-visible) {
+  outline: 2px solid var(--immersive-accent-color);
 }
 .recording-feed__discovery {
   padding-top: 0;
+  padding-bottom: 6px;
+  gap: 0;
+}
+.recording-feed__discovery :deep(.recording-card--playing),
+.recording-feed__list :deep(.recording-card--listen.recording-card--playing) {
+  border-color: var(--immersive-accent-color);
 }
 .recording-feed__discovery :deep(.recording-card) {
   width: 100%;

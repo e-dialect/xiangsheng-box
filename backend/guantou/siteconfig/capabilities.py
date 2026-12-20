@@ -7,6 +7,10 @@ CAPABILITY_KEYS = (
     "usage_attestation",
     "curation_workbench",
     "wechat_auth",
+    "article_read",
+    "article_write",
+    "comment_read",
+    "comment_write",
 )
 
 

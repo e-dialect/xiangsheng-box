@@ -1,5 +1,6 @@
 from rest_framework import serializers
 
+from .catalog_labels import catalog_text
 from .models import (
     DecorationItem,
     ThemeItem,
@@ -54,7 +55,23 @@ DECORATION_LIST_FIELDS = (
 )
 
 
-class ThemeItemListSerializer(serializers.ModelSerializer):
+class CatalogSerializer(serializers.ModelSerializer):
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        for key in ("name", "desc"):
+            data[key] = catalog_text(data[key])
+        tags = data["style_tags"]
+        data["style_tags"] = (
+            list(
+                dict.fromkeys(catalog_text(tag) for tag in tags if isinstance(tag, str))
+            )
+            if isinstance(tags, list)
+            else []
+        )
+        return data
+
+
+class ThemeItemListSerializer(CatalogSerializer):
     class Meta:
         model = ThemeItem
         fields = THEME_LIST_FIELDS
@@ -66,7 +83,7 @@ class ThemeItemSerializer(ThemeItemListSerializer):
         fields = THEME_LIST_FIELDS + ("style_json",)
 
 
-class DecorationItemListSerializer(serializers.ModelSerializer):
+class DecorationItemListSerializer(CatalogSerializer):
     class Meta:
         model = DecorationItem
         fields = DECORATION_LIST_FIELDS

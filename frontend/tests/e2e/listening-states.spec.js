@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { installVisualFixture } from './helpers/visualReviewFixture';
 
 const enabledCapabilities = {
   listen_feed: true,
@@ -14,11 +15,15 @@ const recording = {
   audio_url: 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=',
   original_gloss: '表示安逸、舒服，也可以形容日子过得称心',
   recording_type: 'word',
+  status: 'published',
+  visibility: true,
+  rights_statement: '公开引用需另外征得同意',
   usage_dialect: { id: 3, name: '四川话' },
   entry_links: [{
     id: 61,
     role: 'primary',
     status: 'accepted',
+    is_current: true,
     entry: {
       id: 21,
       display_writing: '巴适',
@@ -28,6 +33,7 @@ const recording = {
 };
 
 async function routeCapabilities(page, overrides = {}) {
+  await installVisualFixture(page);
   await page.route('**/site-settings/capabilities', async (route) => {
     await route.fulfill({
       json: {
@@ -42,11 +48,15 @@ async function routeCapabilities(page, overrides = {}) {
 
 async function routeRecordings(page, response) {
   await page.route('**/recordings/**', async (route) => {
+    if (new URL(route.request().url()).pathname === '/recordings/playable/') {
+      await route.fulfill({ json: { ids: [recording.id] } });
+      return;
+    }
     await route.fulfill(response);
   });
 }
 
-test('normal listening view presents region, entry, original gloss, context, then actions', async ({ page }) => {
+test('normal listening view shows the headword and play action before region, gloss and rights', async ({ page }) => {
   await routeCapabilities(page);
   await routeRecordings(page, {
     json: {
@@ -60,15 +70,17 @@ test('normal listening view presents region, entry, original gloss, context, the
   await page.goto('/');
   const normalState = page.locator('[data-feed-state="normal"]');
   await expect(normalState).toBeVisible();
-  await expect(normalState.getByText('正在听', { exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: '推荐乡音', selected: true })).toBeVisible();
   await expect(normalState.getByText('巴适', { exact: true })).toBeVisible();
   await expect(normalState.getByText('四川话', { exact: true })).toBeVisible();
-  await expect(normalState.getByRole('button', { name: '听录音' })).toBeVisible();
+  await expect(normalState.locator('.recording-context')).toContainText('公开引用需另外征得同意');
+  await expect(normalState.getByRole('button', { name: '播放真人录音 巴适 · 四川话', exact: true })).toBeVisible();
+  await expect(normalState.getByRole('button', { name: /查看录音详情$/ })).toBeVisible();
 
   const positions = await normalState.evaluate((root) => {
     const top = (selector) => root.querySelector(selector).getBoundingClientRect().top;
     return {
-      current: top('.recording-feed__list-heading'),
+      headline: top('.recording-card__headline'),
       entry: top('.recording-card__title'),
       region: top('.recording-card__meta'),
       gloss: top('.recording-card__gloss'),
@@ -76,9 +88,9 @@ test('normal listening view presents region, entry, original gloss, context, the
       actions: top('.recording-card__actions'),
     };
   });
-  expect(positions.current).toBeLessThan(positions.region);
-  expect(positions.region).toBeLessThan(positions.entry);
-  expect(positions.entry).toBeLessThan(positions.gloss);
+  expect(positions.headline).toBeLessThanOrEqual(positions.entry);
+  expect(positions.entry).toBeLessThan(positions.region);
+  expect(positions.region).toBeLessThan(positions.gloss);
   expect(positions.gloss).toBeLessThan(positions.context);
   expect(positions.context).toBeLessThan(positions.actions);
 });

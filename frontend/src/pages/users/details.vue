@@ -38,10 +38,13 @@
               乡友档案
             </view>
             <view class="name">
-              {{ userInfo.user.nickname || userInfo.user.username }}
+              {{ publicName || '未命名乡友' }}
             </view>
-            <view class="handle">
-              乡声号 {{ userInfo.user.username || '未设置' }}
+            <view
+              v-if="publicUsername || !userInfo.user.username"
+              class="handle"
+            >
+              乡声号 {{ publicUsername || '未设置' }}
             </view>
             <view class="bio">
               {{ bioText }}
@@ -169,7 +172,7 @@
             tabindex="0"
             :aria-selected="worksTab === 'recordings' ? 'true' : 'false'"
             @tap="selectWorksTab('recordings')"
-            @keydown.enter="selectWorksTab('recordings')"
+            @keydown.enter.space.stop.prevent="selectWorksTab('recordings')"
           >
             录音 {{ displayRecordingsCount }}
           </view>
@@ -180,7 +183,7 @@
             tabindex="0"
             :aria-selected="worksTab === 'entries' ? 'true' : 'false'"
             @tap="selectWorksTab('entries')"
-            @keydown.enter="selectWorksTab('entries')"
+            @keydown.enter.space.stop.prevent="selectWorksTab('entries')"
           >
             词条 {{ isSelf ? displayEntriesCount : '' }}
           </view>
@@ -191,7 +194,7 @@
             tabindex="0"
             :aria-selected="worksTab === 'senses' ? 'true' : 'false'"
             @tap="selectWorksTab('senses')"
-            @keydown.enter="selectWorksTab('senses')"
+            @keydown.enter.space.stop.prevent="selectWorksTab('senses')"
           >
             义项 {{ displaySensesCount }}
           </view>
@@ -294,6 +297,7 @@
             v-for="entry in publicEntries"
             :key="entry.id"
             class="profile-entry"
+            @click.self="goEntryDetail(entry.id)"
           >
             <BaseButton
               variant="ghost"
@@ -301,12 +305,16 @@
               :aria-label="`查看词条：${entryTitle(entry)}`"
               @click="goEntryDetail(entry.id)"
             />
-            <text v-if="entry.summary && entry.summary !== entryTitle(entry)">
+            <text
+              v-if="entry.summary && entry.summary !== entryTitle(entry)"
+              @click="goEntryDetail(entry.id)"
+            >
               {{ entry.summary }}
             </text>
             <text
               v-if="entry.usage_dialect"
               class="profile-entry__dialect"
+              @click="goEntryDetail(entry.id)"
             >
               {{ dialectCardLabel(entry.usage_dialect) }}
             </text>
@@ -336,7 +344,6 @@ import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
 import PageShell from '@/components/PageShell.vue';
-import { currentProductName } from '@/services/productProfile';
 import { returnFromUnavailable } from '@/services/authJourney';
 import { requireAuth } from '@/services/authGuard';
 import {
@@ -353,10 +360,10 @@ import {
   goUserInformation,
   ROUTES,
 } from '@/services/navigation';
-import { defaultMessage } from '@/services/shareMessages';
 import { getUserInfo } from '@/services/user';
 import { dialectCardLabel } from '@/utils/dialectTree';
 import { stopAudio } from '@/utils/audio';
+import visibleProfileName from '@/services/users/profileIdentity';
 
 export default {
   components: {
@@ -401,13 +408,17 @@ export default {
     };
   },
   computed: {
+    publicUsername() {
+      return visibleProfileName(this.userInfo.user.username);
+    },
+    publicName() {
+      return visibleProfileName(this.userInfo.user.nickname) || this.publicUsername;
+    },
     locationText() {
       return dialectCardLabel(this.userInfo.user.primary_dialect);
     },
     pageTitle() {
-      return this.userInfo.user.nickname
-        || this.userInfo.user.username
-        || '用户档案';
+      return this.publicName || '用户档案';
     },
     bioText() {
       if (!this.userInfo.user.primary_dialect) return '在这里记录自己的乡音';
@@ -415,9 +426,7 @@ export default {
       return `在「${dialect}」记录乡音`;
     },
     profileInitial() {
-      return String(this.userInfo.user.nickname || this.userInfo.user.username || '')
-        .trim()
-        .slice(0, 1) || '乡';
+      return this.publicName.slice(0, 1) || '乡';
     },
     isSelf() {
       const mine = Number(this.profileViewerId);
@@ -475,7 +484,8 @@ export default {
     },
   },
   async onLoad(options) {
-    this.id = options.id;
+    const id = String(options?.id || '');
+    this.id = /^[1-9][0-9]*$/.test(id) && Number.isSafeInteger(Number(id)) ? id : '';
     await this.getInfo();
   },
   async onShow() {
@@ -488,13 +498,6 @@ export default {
   },
   onUnload() {
     stopAudio();
-  },
-  onShareAppMessage() {
-    return {
-      title: `${this.pageTitle} · ${currentProductName()}`,
-      path: `${ROUTES.userDetail}?id=${this.id}`,
-      ...defaultMessage(),
-    };
   },
   methods: {
     goUserInformation,
@@ -632,6 +635,7 @@ export default {
 }
 
 .profile-entry {
+  cursor: pointer;
   display: grid;
   justify-items: start;
   gap: var(--space-2);

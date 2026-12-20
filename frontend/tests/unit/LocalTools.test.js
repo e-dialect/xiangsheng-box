@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import LocalQuiz from '@/components/localtools/LocalQuiz.vue';
 import SoundLookup from '@/components/localtools/SoundLookup.vue';
+import LocalToolsPage from '@/pages/phonology/filter.vue';
 import { quizShareMessage, resolveLocalDialect } from '@/services/localTools';
 import { createKinshipEngine } from '@/utils/localtools/kinshipEngine.mjs';
 import quiz from '../../../backend/guantou/localtools/examples/quiz.json';
@@ -9,6 +10,27 @@ import kinship from '../../../backend/guantou/localtools/examples/kinship.json';
 import pinyin from '../../../backend/guantou/localtools/examples/pinyin.json';
 
 describe('local materials', () => {
+  it.each([
+    ['pinyin', '地方拼音'],
+    ['sounds', '声韵调查字'],
+    ['quiz', '听辨练习'],
+    ['kinship', '亲属称谓'],
+  ])('shows the selected %s tool as the page focus', (id, label) => {
+    const page = { tool: id, tools: [{ id, label }] };
+    expect(LocalToolsPage.computed.pageTitle.call(page)).toBe(label);
+  });
+
+  it.each(['pinyin', 'sounds'])('shares the stable %s tool and selected dialect only', (tool) => {
+    const shareMessage = LocalToolsPage.computed.shareMessage.call({
+      tool,
+      currentDialect: { qualified_code: '闽.莆仙.莆田.城里' },
+      routeDialect: '',
+    });
+    expect(shareMessage.path).toContain(`tool=${tool}`);
+    expect(shareMessage.path).toContain('dialect=');
+    expect(shareMessage.path).not.toMatch(/text|writing|answers|token|relation/iu);
+  });
+
   it('uses an explicit selection, then the shared dialect or profile', () => {
     const values = { chosen: 'other', shared: 'share', profile: 'profile', route: 'route' };
     expect(resolveLocalDialect(values)).toBe('other');

@@ -1,0 +1,70 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+{% block content %}
+<p><a href="{% url 'admin:lexicon_registersuggestion_changelist' %}?status__exact=pending">审核文白建议</a></p>
+<div id="content-main">
+  <p>记录同时受本站地区和个人地区授权限制。原 IPA、原拼音、变调拼音只读；只校订方案本调。</p>
+  <form method="get" class="module">
+    <label for="id_writing">词形</label>
+    <input id="id_writing" name="writing" value="{{ writing }}" maxlength="120">
+    <label for="id_romanization">拼音（含方案本调）</label>
+    <input id="id_romanization" name="romanization" value="{{ romanization }}" maxlength="160">
+    <label for="id_tone_status">记录类型</label>
+    <select id="id_tone_status" name="tone_status">
+      {% for value, label in status_choices %}
+        <option value="{{ value }}"{% if tone_status == value %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    {% if show_all %}<input type="hidden" name="all" value="1">{% endif %}
+    <button type="submit" class="button">筛选</button>
+    {% if not show_all %}<a class="button" href="?all=1{% if writing %}&amp;writing={{ writing|urlencode }}{% endif %}{% if romanization %}&amp;romanization={{ romanization|urlencode }}{% endif %}{% if tone_status %}&amp;tone_status={{ tone_status|urlencode }}{% endif %}">显示全部（含人工已订）</a>{% endif %}
+  </form>
+  <p class="help">共 {{ page_obj.paginator.count }} 条；每页 {{ page_obj.paginator.per_page }} 条。缺失或部分本调会标为待核。</p>
+  {% if rows %}
+  <div class="results">
+    <table id="result_list">
+      <thead><tr><th>词形 / 词条</th><th>方言点</th><th>原 IPA</th><th>原拼音</th><th>本调方案</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <td>
+            {% for relation in row.entry.entry_writings.all %}{% if relation.is_current %}{{ relation.writing.text }}{% if not forloop.last %}、{% endif %}{% endif %}{% empty %}词条 #{{ row.entry_id }}{% endfor %}
+            <br><small>{{ row.entry.summary|default:"无释义"|truncatechars:100 }}</small>
+          </td>
+          <td>{{ row.dialect.qualified_code }} · {{ row.dialect.name }}</td>
+          <td>{{ row.ipa|default:"—" }}</td>
+          <td>本调：{{ row.base_romanization|default:"—" }}<br>变调：{{ row.surface_romanization|default:"—" }}</td>
+          <td>{{ row.plan_romanization|default:"待补" }}<br><small>{{ row.plan_note }}</small></td>
+          <td>
+            {% if row.plan_version == "manual-v1" %}人工已订{% elif "跨书异注" in row.plan_note %}跨书异注{% elif not row.plan_romanization or "□" in row.plan_romanization or "待核" in row.plan_note %}本调缺失 / 部分待核{% else %}{{ row.plan_version|default:"待核" }}{% endif %}
+          </td>
+          <td>
+            <a class="button" href="{% url edit_url_name row.pk %}">校订</a>
+            <a href="{% url 'admin:guantou_pronunciationvariant_register_edit' row.pk %}">逐字文白</a>
+            {% if request.user.is_superuser and row.entry.visibility %}
+              {% for relation in row.entry.entry_writings.all %}
+                {% if relation.is_current and relation.relation_type == "primary" and relation.status == "reviewed" and relation.writing.text|length == 1 %}
+                  <a href="{% url 'admin:guantou_pronunciationvariant_correspondence' row.pk %}">音韵对应</a>
+                {% endif %}
+              {% endfor %}
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page_obj.paginator.num_pages > 1 %}
+    <div class="paginator">
+      {% if page_obj.has_previous %}
+        <a href="?{% if pagination_query %}{{ pagination_query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">上一页</a>
+      {% endif %}
+      <span>第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 页</span>
+      {% if page_obj.has_next %}
+        <a href="?{% if pagination_query %}{{ pagination_query }}&amp;{% endif %}page={{ page_obj.next_page_number }}">下一页</a>
+      {% endif %}
+    </div>
+  {% endif %}
+  {% else %}<p class="empty">没有符合条件的读音记录。</p>{% endif %}
+</div>
+{% endblock %}

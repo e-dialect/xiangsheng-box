@@ -3,6 +3,9 @@ import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import CollectionDetails from '@/pages/collections/details.vue';
+import CollectionRecordingCard from '@/components/collections/CollectionRecordingCard.vue';
+import CollectionBoxCard from '@/components/collections/CollectionBoxCard.vue';
+import { publicationLabel } from '@/components/collections/publication';
 import { getCollection } from '@/services/collections';
 
 vi.mock('@/services/collections', async (importOriginal) => ({
@@ -19,15 +22,16 @@ const section = (id, word, recordings = []) => ({
   recording_count: recordings.length,
 });
 const box = (sections) => ({
-  title: '菜单', is_public: true, sections, pending: [], entry_count: sections.length,
+  id: 9, title: '菜单', is_public: true, sections, pending: [], entry_count: sections.length,
 });
 
 function mountPage(sections) {
   return mount(CollectionDetails, {
-    data: () => ({ box: box(sections), loading: false }),
+    data: () => ({ box: box(sections), loading: false, id: 9 }),
     global: {
       stubs: {
         PageShell: { template: '<main><slot /></main>' },
+        BaseField: true,
         BaseButton: { props: ['text'], emits: ['click'], template: '<button @click="$emit(\'click\')">{{ text }}</button>' },
         EntryRecordingCard: {
           props: ['recording'],
@@ -44,6 +48,29 @@ const button = (page, label) => page.findAll('button').find((el) => el.text() ==
 describe('逐词阅读', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
+  it('opens the selected word on its own reading route', async () => {
+    globalThis.uni = { navigateTo: vi.fn() };
+    const page = mountPage([section(7, '面线'), section(5, '红团')]);
+    await button(page, '红团').trigger('click');
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/collections/details?id=9&section=5' });
+    expect(page.vm.readingSection).toBeUndefined();
+    expect(uni.navigateTo).toHaveBeenCalledTimes(1);
+    await page.findAll('.box-section-panel')[1].get('.box-note').trigger('click');
+    expect(uni.navigateTo).toHaveBeenCalledTimes(2);
+    page.unmount();
+  });
+
+  it('switches directly to another word without returning to the directory', async () => {
+    globalThis.uni = { navigateTo: vi.fn() };
+    const page = mountPage([section(7, '面线'), section(3, '春卷'), section(5, '红团')]);
+    await page.vm.readSection(7);
+    await button(page, '红团').trigger('click');
+    expect(page.vm.readingSection.id).toBe(5);
+    expect(button(page, '红团').attributes('aria-pressed')).toBe('true');
+    expect(uni.navigateTo).not.toHaveBeenCalled();
+    page.unmount();
+  });
+
   it('reads in directory order, stops playback and keeps unconfirmed audio out of the word', async () => {
     const page = mountPage([
       section(7, '面线', [
@@ -53,7 +80,7 @@ describe('逐词阅读', () => {
       ]),
       section(5, '红团'),
     ]);
-    await button(page, '逐词阅读').trigger('click');
+    await page.vm.readSection(7);
     expect(page.text()).toContain('第 1 / 2 个词');
     const recordings = page.findAll('.box-directory');
     expect(recordings).toHaveLength(2);
@@ -69,15 +96,37 @@ describe('逐词阅读', () => {
     expect(page.text()).toContain('暂未收录');
     await button(page, '下一个词').trigger('click');
     expect(page.text()).toContain('第 1 / 2 个词');
-    await button(page, '返回目录').trigger('click');
-    expect(button(page, '逐词阅读')).toBeDefined();
+    await page.get('[aria-label="返回目录"]').trigger('click');
+    expect(button(page, '面线')).toBeDefined();
+  });
+
+  it('uses only confirmed recordings from this section and preserves the real reading target', async () => {
+    globalThis.uni = { navigateTo: vi.fn() };
+    const dialect = { id: 51, name: '城里' };
+    const row = section(7, '行', [
+      { id: 1, recording: { id: 31, pronunciation_id: 21, usage_dialect: dialect } },
+      {
+        id: 2,
+        needs_review: true,
+        recording: { id: 32, pronunciation_id: 21, usage_dialect: dialect },
+      },
+    ]);
+    row.entry.pronunciation_variants = [{ id: 21, romanization: 'gia2', dialect }];
+    row.entry.public_recordings = [{ id: 33, pronunciation_id: 21, usage_dialect: dialect }];
+    const page = mountPage([row]);
+    await page.vm.readSection(7);
+    const card = page.findComponent({ name: 'CompactReadings' });
+    expect(card.vm.groups[0].lead.matchedRecordings.map((voice) => voice.id)).toEqual([31]);
+    await button(page, '打开词条').trigger('click');
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/entries/details?id=17&reading=21' });
+    page.unmount();
   });
 
   it('follows the same visible section on returning from details and releases a removed section', async () => {
     const one = section(17, '面线');
     const two = section(23, '红团');
     const page = mountPage([one, two]);
-    await button(page, '逐词阅读').trigger('click');
+    await page.vm.readSection(17);
     await button(page, '下一个词').trigger('click');
     getCollection.mockResolvedValueOnce(box([two, one]));
     await page.vm.load();
@@ -85,13 +134,210 @@ describe('逐词阅读', () => {
     expect(page.text()).toContain('红团');
     getCollection.mockResolvedValueOnce(box([one]));
     await page.vm.load();
-    expect(button(page, '逐词阅读')).toBeDefined();
+    expect(button(page, '面线')).toBeDefined();
     expect(page.text()).not.toContain('红团');
-    await button(page, '逐词阅读').trigger('click');
+    await page.vm.readSection(17);
     expect(button(page, '下一个词')).toBeUndefined();
     expect(page.text()).toContain('第 1 / 1 个词');
     getCollection.mockResolvedValueOnce(box([]));
     await page.vm.load();
-    expect(button(page, '逐词阅读')).toBeUndefined();
+    expect(button(page, '面线')).toBeUndefined();
+  });
+});
+
+describe('集盒内资料的发布状态', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it.each([
+    ['private', '私有'], ['pending', '待审'], ['rejected', '已退回'], ['withdrawn', '已撤回'],
+  ])('shows %s once and keeps restricted clips out of URL playback', (state, label) => {
+    const recording = {
+      id: 1, media_id: 2, status: 'draft', publication_state: state, visibility: true,
+      audio_url: 'https://example.test/ignored', entry_links: [],
+    };
+    const card = mount(CollectionRecordingCard, {
+      props: { item: { recording } }, global: { stubs: { BaseButton: true, AvatarFrame: true } },
+    });
+    expect(card.get('.box-publication').text()).toBe(label);
+    expect(card.text().match(/私有|待审|已退回|已撤回|已公开|未公开/gu)).toEqual([label]);
+    expect(card.vm.recording).toMatchObject({ media_id: 2, visibility: false, audio_url: '' });
+    expect(recording.visibility).toBe(true);
+    card.unmount();
+  });
+
+  it('does not offer an unauthenticated fallback for private recordings without managed audio', () => {
+    const item = { id: 1, publication_state: 'private', audio_url: 'https://example.test/ignored' };
+    const card = mount(CollectionRecordingCard, {
+      props: { item }, global: { stubs: { BaseButton: true, AvatarFrame: true } },
+    });
+    expect(card.text()).toContain('暂无可播放的录音');
+    expect(card.vm.recording.audio_url).toBe('');
+    card.unmount();
+  });
+
+  it('uses legacy status only when the server omits publication state', () => {
+    const draft = { visibility: false, status: 'draft' };
+    expect(publicationLabel({ recording: { ...draft, media_id: 2 } })).toBe('待审');
+    expect(publicationLabel({ entry: draft })).toBe('私有');
+    expect(publicationLabel({ ...draft, status: 'withdrawn' })).toBe('已撤回');
+    expect(publicationLabel({ ...draft, status: 'rejected' })).toBe('已退回');
+    expect(publicationLabel({ ...draft, publication_state: 'public' })).toBe('');
+  });
+
+  it('marks each private item once for a read-only viewer and shares only the public box', async () => {
+    const voice = { id: 21, publication_state: 'private', visibility: true, original_gloss: '受限音频' };
+    const row = section(7, '受限词', [
+      { id: 10, recording: voice },
+      { id: 11, recording: { id: 22, publication_state: 'public', visibility: true, original_gloss: '普通音频' } },
+    ]);
+    row.entry.publication_state = 'private';
+    const page = mountPage([row, section(8, '普通词')]);
+    expect(page.findAll('.box-publication')).toHaveLength(1);
+    expect(button(page, '受限词').attributes('aria-label')).toContain('私有');
+    expect(button(page, '整理目录')).toBeUndefined();
+    expect(button(page, '编辑盒签')).toBeUndefined();
+    await page.vm.readSection(7);
+    expect(page.get('.box-reader').findAll('.box-publication')).toHaveLength(1);
+    const cards = page.findAll('.collection-recording');
+    expect(cards[0].text()).toContain('私有');
+    expect(cards[1].text()).not.toContain('私有');
+    expect(page.vm.readingEntry.public_recordings.map((clip) => clip.id)).toEqual([22]);
+    expect(voice.visibility).toBe(true);
+    expect(page.vm.shareMessage).toMatchObject({
+      path: '/pages/collections/details?id=9', query: 'id=9',
+    });
+    const appMessage = CollectionDetails.onShareAppMessage.call(page.vm);
+    const timeline = CollectionDetails.onShareTimeline.call(page.vm);
+    expect(JSON.stringify([appMessage, timeline])).not.toMatch(/受限|section=|recording=/u);
+    await page.vm.readSection(8);
+    expect(page.get('.box-reader').find('.box-publication').exists()).toBe(false);
+    await page.setData({ box: { ...page.vm.box, is_public: false } });
+    expect(page.vm.shareMessage).toBeNull();
+    expect(CollectionDetails.onShareAppMessage.call(page.vm).path).toBe('/pages/index');
+    page.unmount();
+  });
+
+  it('keeps the owner controls, marks original private records, candidates and pending clips', async () => {
+    const row = section(7, '待归类词', [
+      { id: 8, recording: { id: 24, visibility: false, original_gloss: '原录音' } },
+    ]);
+    row.entry.visibility = false;
+    const pending = [{
+      id: 9,
+      recording: {
+        id: 26, publication_state: 'withdrawn', original_gloss: '待归类录音',
+        entry_links: [{ id: 1, publication_state: 'private', entry: { id: 3, display_writing: '目标词' } }],
+      },
+    }];
+    const page = mountPage([row]);
+    await page.setData({
+      box: { ...box([row]), editable: true, pending },
+      organizing: true,
+      expanded: { 7: true },
+      pendingOpen: true,
+      pickingSection: row,
+      candidates: [{ id: 4, publication_state: 'pending', display_writing: '候选词' }],
+      recordings: [{ id: 25, visibility: false, publication_state: 'rejected', original_gloss: '候选录音' }],
+    });
+    expect(button(page, '移出词条')).toBeDefined();
+    expect(button(page, '移出录音')).toBeDefined();
+    expect(button(page, '待归类词').attributes('aria-label')).toContain('私有');
+    const cards = page.findAll('.collection-recording');
+    expect(cards).toHaveLength(3);
+    expect(cards.map((card) => card.get('.box-publication').text())).toEqual(['私有', '已退回', '已撤回']);
+    expect(button(page, '归入：目标词，私有')).toBeDefined();
+    expect(page.text()).toContain('待审');
+    await page.setData({ pendingRoute: true, organizing: false });
+    expect(page.findAll('.box-publication')).toHaveLength(1);
+    expect(page.text()).toContain('待归类录音');
+    expect(page.text()).not.toContain('候选录音');
+    await page.setData({
+      box: {
+        ...page.vm.box, is_public: false, pending: [{ id: 10, recording: { id: 27, visibility: true } }],
+      },
+    });
+    expect(page.get('.box-publication').text()).toBe('私有');
+    page.unmount();
+  });
+
+  it('restores the picker after editing but requests fresh authorized results', async () => {
+    const row = section(7, '可见词');
+    const page = mountPage([row]);
+    await page.setData({
+      box: { ...box([row]), editable: true },
+      organizing: true,
+      pickingSection: row,
+      entrySearched: true,
+      keyword: '可见',
+      candidates: [{ id: 5, summary: '旧词' }],
+      recordings: [{ id: 8, original_gloss: '旧录音' }],
+    });
+    const find = vi.spyOn(page.vm, 'findEntries').mockResolvedValue();
+    const pick = vi.spyOn(page.vm, 'chooseRecordings').mockResolvedValue();
+    getCollection.mockResolvedValueOnce({ ...box([row]), editable: true });
+    await page.vm.mutate(vi.fn());
+    expect(page.vm.keyword).toBe('可见');
+    expect(page.vm.candidates).toEqual([]);
+    expect(page.vm.recordings).toEqual([]);
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(pick).toHaveBeenCalledWith(row);
+    getCollection.mockResolvedValueOnce(box([row]));
+    await page.vm.load();
+    expect(page.vm.keyword).toBe('');
+    expect(page.vm.pickingSection).toBeNull();
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(pick).toHaveBeenCalledTimes(1);
+    page.unmount();
+  });
+
+  it('does not restore privileged rows from an earlier request after the viewer changes', async () => {
+    const page = mountPage([]);
+    let finish;
+    getCollection.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    getCollection.mockResolvedValueOnce(box([section(8, '普通词')]));
+    const old = page.vm.load();
+    await page.vm.load();
+    finish({ ...box([{ ...section(7, '受限词'), publication_state: 'private' }]), editable: true });
+    await old;
+    expect(page.text()).toContain('普通词');
+    expect(page.text()).not.toContain('受限词');
+    expect(page.text()).not.toContain('私有');
+    expect(button(page, '整理目录')).toBeUndefined();
+    page.unmount();
+  });
+
+  it('clears the previous recording, form and private picks even if the refresh fails', async () => {
+    const clip = { id: 99, original_gloss: '受限音频', visibility: true };
+    const row = section(7, '受限词', [{ id: 3, publication_state: 'private', recording: clip }]);
+    const page = mountPage([row]);
+    await page.setData({
+      readingSectionId: 7, form: { title: '上个用户的标题' }, candidates: [row.entry],
+      recordings: [clip], pickingSection: row,
+    });
+    const player = page.getComponent(CollectionRecordingCard);
+    expect(player.vm.recording.visibility).toBe(false);
+    expect(clip.visibility).toBe(true);
+    getCollection.mockRejectedValueOnce(new Error('denied'));
+    await page.vm.load();
+    expect(stopPlayback).toHaveBeenCalled();
+    expect(page.vm.box).toBeNull();
+    expect(page.vm.shareMessage).toBeNull();
+    expect(page.vm.form).toEqual({});
+    expect(page.vm.pickingSection).toBeNull();
+    expect(page.vm.candidates).toEqual([]);
+    expect(page.vm.recordings).toEqual([]);
+    expect(page.text()).not.toContain('受限');
+    page.unmount();
+  });
+
+  it('only marks a box itself when it is explicitly private', async () => {
+    const card = mount(CollectionBoxCard, { props: { box: { title: '示例集盒' } } });
+    expect(card.text()).not.toContain('私有');
+    await card.setProps({ box: { title: '示例集盒', is_public: false } });
+    expect(card.text()).toContain('私有');
+    expect(card.attributes('aria-label')).toContain('私有');
+    await card.setProps({ box: { title: '示例集盒', is_public: true } });
+    expect(card.text()).not.toContain('私有');
+    card.unmount();
   });
 });

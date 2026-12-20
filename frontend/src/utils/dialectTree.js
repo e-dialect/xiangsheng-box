@@ -1,13 +1,40 @@
+import materials from 'station-materials.json';
+import { productProfile } from '@/services/productProfile';
+import { browsingCode } from '@/services/browsingContext';
+import {
+  isZone, registerPuxianDirectory, taxonomyFor, zonePath,
+} from './puxianTaxonomy';
+
 function sortDialects(items) {
   return items.sort((left, right) => (
     (left.sort_order || 0) - (right.sort_order || 0) || left.id - right.id
   ));
 }
 
+const hinghwaDisplayNames = new Map(Object.entries({
+  莆仙: '莆仙话',
+  莆仙方言: '莆仙话',
+  莆仙片: '莆仙话',
+  '莆仙片（兴化方言）': '莆仙话',
+  ...materials.displayNames,
+}));
+const hinghwaAccentNotes = new Map(Object.entries(materials.accentNotes || {}));
+const localPrefix = '闽.莆仙.';
+const hinghwaCodeAliases = new Map();
+Object.entries(materials.codeAliases || {}).forEach(([oldPath, newPath]) => {
+  if (!oldPath || !newPath || typeof newPath !== 'string') return;
+  hinghwaCodeAliases.set(oldPath, newPath);
+  if (!oldPath.startsWith(localPrefix) && !newPath.startsWith(localPrefix)) {
+    hinghwaCodeAliases.set(localPrefix + oldPath, localPrefix + newPath);
+  }
+});
+const sliceNames = new Set(materials.sliceNames || []);
+
 let dialectCatalog = [];
 
 export function registerDialectCatalog(dialects = []) {
   dialectCatalog = Array.isArray(dialects) ? [...dialects] : [];
+  registerPuxianDirectory(dialectCatalog);
   return dialectCatalog;
 }
 
@@ -30,6 +57,33 @@ export function buildDialectTree(dialects = []) {
   return sortDialects(roots);
 }
 
+export function canonicalDialectCode(code = '') {
+  if (typeof code !== 'string') return '';
+  const oldPath = [...hinghwaCodeAliases.keys()].find((path) => (
+    code === path || code.startsWith(`${path}.`)
+  ));
+  return oldPath ? `${hinghwaCodeAliases.get(oldPath)}${code.slice(oldPath.length)}` : code;
+}
+
+export function findDialectByCode(dialects, code) {
+  if (!code) return undefined;
+  const exact = dialects.find((item) => item.qualified_code === code);
+  if (exact) return exact;
+  const declared = dialects.filter((item) => item.aliases?.includes(code));
+  if (declared.length) return declared.length === 1 ? declared[0] : undefined;
+  const currentPath = canonicalDialectCode(code);
+  return dialects.find((item) => item.qualified_code === currentPath);
+}
+
+export function isHinghwaDialect(dialect) {
+  const code = typeof dialect === 'string' ? dialect : dialect?.qualified_code;
+  return code === '闽.莆仙' || Boolean(code?.startsWith('闽.莆仙.'));
+}
+
+export function dialectAccentNote(dialect) {
+  return hinghwaAccentNotes.get(dialect?.qualified_code) || '';
+}
+
 export function findDialectPath(nodes, dialectId, path = []) {
   let matchedPath = [];
   nodes.some((node) => {
@@ -49,7 +103,10 @@ export function findDialectPath(nodes, dialectId, path = []) {
 export function naturalDialectName(name = '') {
   const value = String(name || '').trim();
   if (!value) return '';
-  if (value === '莆仙片（兴化方言）') return '莆仙方言';
+  if (hinghwaDisplayNames.has(value)) {
+    return hinghwaDisplayNames.get(value);
+  }
+  if (sliceNames.has(value) || /(?:大|小|微)片$/u.test(value)) return value;
   if (value.endsWith('片')) return `${value.slice(0, -1)}方言`;
   return value;
 }
@@ -73,18 +130,20 @@ function pathFromCatalog(dialect = {}, dialects = dialectCatalog) {
 }
 
 function pathFromQualifiedCode(dialect = {}) {
-  const segments = String(dialect.qualified_code || '').split('.').filter(Boolean);
+  const segments = canonicalDialectCode(dialect.qualified_code).split('.').filter(Boolean);
   if (!segments.length) return [];
   return segments.map((segment, index) => {
     if (index === segments.length - 1 && dialect.name) return naturalDialectName(dialect.name);
     if (index === 0 && segment === '闽') return '闽语';
-    if (segment === '莆仙') return '莆仙方言';
+    if (segment === '莆仙') return naturalDialectName('莆仙方言');
     return naturalDialectName(segment);
   });
 }
 
 export function dialectPathNames(dialect = {}, dialects = dialectCatalog) {
   if (!dialect) return [];
+  const code = dialect.qualified_code;
+  if (code && canonicalDialectCode(code) !== code) return pathFromQualifiedCode(dialect);
   const namedPath = pathFromNames(dialect);
   if (namedPath.length) return namedPath;
   const catalogPath = pathFromCatalog(dialect, dialects);
@@ -94,14 +153,67 @@ export function dialectPathNames(dialect = {}, dialects = dialectCatalog) {
   return [naturalDialectName(dialect.name)].filter(Boolean);
 }
 
+function accentPath(dialect, dialects) {
+  const code = canonicalDialectCode(dialect?.qualified_code);
+  const point = code === dialect?.qualified_code ? dialect : code;
+  const names = zonePath(point);
+  if (!names.length) return dialectPathNames(dialect, dialects);
+  // A point's name can itself end in 片. Do not rename it as a dialect.
+  if (!isZone(point)) names.push(code.split('.').pop());
+  return ['莆仙话', ...names];
+}
+
 export function dialectBreadcrumb(dialect = {}, dialects = dialectCatalog) {
-  const path = dialectPathNames(dialect, dialects);
+  const path = accentPath(dialect, dialects);
   return path.length ? path.join(' › ') : '地区待补充';
 }
 
 export function dialectCardLabel(dialect = {}, dialects = dialectCatalog) {
-  const path = dialectPathNames(dialect, dialects);
+  const path = accentPath(dialect, dialects);
   if (!path.length) return '地区待补充';
   // Any ancestor can identify the language or distinguish a locality.
   return path.join(' · ');
+}
+
+// Accent labels are not recording addresses. A branch without a town does not
+// inherit its representative map point. Some older cards only supply a name.
+export function readingLocation(dialect, options = {}) {
+  if (!dialect) return '';
+  const row = typeof dialect === 'string' ? { name: dialect } : dialect;
+  const code = canonicalDialectCode(row.qualified_code);
+  const point = code === row.qualified_code ? row : code;
+  const zone = taxonomyFor(point);
+  if (zone) {
+    const proper = isZone(point) ? '' : code.split('.').pop();
+    const names = [zone.macro_2char, zone.sub_2char, zone.micro_2char, proper].filter(Boolean);
+    const scope = options.scope || browsingCode.value;
+    const branch = isZone(scope) ? taxonomyFor(scope) : null;
+    const relative = branch && (zone.qualified_code === scope
+      || zone.qualified_code.startsWith(`${scope}.`));
+    const skip = relative ? zonePath(scope).length : 0;
+    const details = options === true || options.detailed;
+    if (details && zone.micro_code) {
+      const micro = `${zone.micro_2char}微片`;
+      return proper && proper !== zone.micro_2char ? [micro, proper].join(' · ') : micro;
+    }
+    const visible = names.slice(skip, skip + 2);
+    if (visible.length > 1) return [...new Set(visible)].join(' · ');
+    if (proper && skip >= 2) return proper;
+    return zonePath(point).slice(-1)[0];
+  }
+  const localCode = isHinghwaDialect(code);
+  const path = localCode ? [] : dialectPathNames(row);
+  const root = path.findIndex((name) => ['莆仙话', '莆仙方言', '莆仙'].includes(name));
+  if (!localCode && root < 0
+    && (!isHinghwaDialect(productProfile.default_dialect) || code || path.length > 1)) {
+    return path.filter((part) => part && part !== '未分类').join(' · ');
+  }
+  let branch = localCode ? code.split('.').slice(2) : path.slice(root + 1);
+  if (branch.length === 1 && !code) {
+    // Only use unambiguous legacy aliases inside the Puxian station.
+    const parent = materials.placeParents?.[branch[0]];
+    if (parent) branch = [parent, branch[0]];
+  }
+  if (!branch.length && !localCode && root < 0) return '';
+  return branch.filter((part) => part && part !== '未分类').join(' · ') || '莆仙话';
 }

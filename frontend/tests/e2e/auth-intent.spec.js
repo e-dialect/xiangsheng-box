@@ -2,6 +2,9 @@ import { expect, test } from '@playwright/test';
 import { stableScreenshot } from './helpers/stableScreenshot';
 import { installVisualFixture, observeRuntime, openVisualRoute } from './helpers/visualReviewFixture';
 
+// Entry details may request the writing index. Keep bookmark requests on their own route.
+const isEntryDetail = (url) => url.pathname === '/entries/21/';
+
 test('cancelling direct login returns to its public collection without submitting', async ({ page }) => {
   await installVisualFixture(page);
   await page.route('**/collections/1/', (route) => route.fulfill({
@@ -98,7 +101,7 @@ test('cancelling a guest bookmark returns to the same entry without bookmarking'
   await installVisualFixture(page);
   const entryUrl = '/pages/entries/details?id=21';
   await openVisualRoute(page, entryUrl);
-  const bookmark = page.getByRole('button', { name: /^(已收藏|收藏词条)$/ });
+  const bookmark = page.getByRole('button', { name: /^(取消收藏|收藏词条)$/ });
   await bookmark.click();
   await expect(page).toHaveURL(/\/pages\/login\/login$/);
   await expect(page.getByText('登录后将这个词条加入收藏。')).toBeVisible();
@@ -118,8 +121,12 @@ for (const control of ['toolbar', 'browser', 'browser after reload']) {
   test(`onboarding cancellation returns a guest to the bookmarked entry using ${control}`, async ({ page }) => {
     await installVisualFixture(page, { preserveStorage: true });
     const writes = [];
-    await page.route('**/entries/21/', (route) => route.fulfill({ json: {
-      id: 21, display_writing: '落大雨', is_bookmarked: false, writings: [], senses: [],
+    await page.route(isEntryDetail, (route) => route.fulfill({ json: {
+      id: 21,
+      display_writing: '落大雨',
+      is_bookmarked: false,
+      writings: [],
+      senses: [],
     } }));
     await page.route('**/entries/21/bookmark/', (route) => {
       writes.push(route.request().method());
@@ -194,7 +201,7 @@ test.describe('WeChat sign-in cold return', () => {
       const entryUrl = '/pages/entries/details?id=21';
       await openVisualRoute(page, entryUrl);
       const entry = new URL(page.url());
-      await page.getByRole('button', { name: /^(已收藏|收藏词条)$/ }).click();
+      await page.getByRole('button', { name: /^(取消收藏|收藏词条)$/ }).click();
       await page.getByRole('button', { name: '微信登录', exact: true }).click();
       await expect(page.getByText('核对编号 432100')).toBeVisible();
       await page.reload();
@@ -223,7 +230,9 @@ test.describe('WeChat sign-in cold return', () => {
 
 test('a guest registers, selects a dialect, bookmarks once and returns to the filtered search', async ({ page }) => {
   await installVisualFixture(page, { preserveStorage: true });
-  const dialect = { id: 3, name: '莆田话', qualified_code: '闽.莆仙.莆田', parent_id: null };
+  const dialect = {
+    id: 3, name: '示例口音', qualified_code: '示例', parent_id: null,
+  };
   const user = { id: 7, username: 'collector', nickname: '采集者', has_password: true, primary_dialect: null };
   let registered = false;
   let bookmarked = false;
@@ -239,12 +248,19 @@ test('a guest registers, selects a dialect, bookmarks once and returns to the fi
     await route.fulfill({ json: { id: 7, token: 'fixture-token' } });
   });
   await page.route('**/users/7', async (route) => {
-    if (route.request().method() === 'PUT') user.primary_dialect = dialect;
+    if (route.request().method() === 'PUT') {
+      expect(route.request().postDataJSON().user.primary_dialect_id).toBe(dialect.id);
+      user.primary_dialect = dialect;
+    }
     await route.fulfill({ json: { user, contribution: {} } });
   });
   await page.route('**/dialects/?*', (route) => route.fulfill({ json: { count: 1, next: null, results: [dialect] } }));
-  await page.route('**/entries/21/', (route) => route.fulfill({ json: {
-    id: 21, display_writing: '落大雨', writings: [], senses: [], is_bookmarked: bookmarked,
+  await page.route(isEntryDetail, (route) => route.fulfill({ json: {
+    id: 21,
+    display_writing: '落大雨',
+    writings: [],
+    senses: [],
+    is_bookmarked: bookmarked,
   } }));
   await page.route('**/entries/21/bookmark/', async (route) => {
     expect(user.primary_dialect?.id).toBe(3);
@@ -260,7 +276,7 @@ test('a guest registers, selects a dialect, bookmarks once and returns to the fi
   });
   const filters = encodeURIComponent(JSON.stringify({ status: 'reviewed' }));
   await page.goto('/pages/search?key=落大雨&filters=' + filters);
-  const result = page.getByRole('button', { name: '查看词条：落大雨' });
+  const result = page.getByRole('link', { name: '查看词条：落大雨', exact: true });
   const scroll = page.locator('.app-shell__scroll:visible');
   await result.scrollIntoViewIfNeeded();
   const scrollTop = await scroll.evaluate((el) => el.scrollTop);
@@ -284,11 +300,11 @@ test('a guest registers, selects a dialect, bookmarks once and returns to the fi
   await page.locator('.nickname-input input').fill('采集者');
   await page.getByText('继续选择主方言', { exact: true }).click();
   await page.getByText('逐级选择主方言', { exact: true }).click();
-  await page.locator('.dialect-selector__node').filter({ hasText: '莆田话' }).click();
+  await page.locator('.dialect-selector__node').filter({ hasText: dialect.name }).click();
   await page.getByRole('button', { name: '保存并收藏词条', exact: true }).click();
-  await expect(page.getByRole('button', { name: '已收藏', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '取消收藏', exact: true, pressed: true })).toBeVisible();
   expect(writes).toBe(1);
-  await page.getByRole('button', { name: '已收藏', exact: true }).click();
+  await page.getByRole('button', { name: '取消收藏', exact: true, pressed: true }).click();
   await expect(page.getByRole('button', { name: '收藏词条', exact: true })).toBeVisible();
   expect(writes).toBe(2);
   await page.getByRole('button', { name: '返回', exact: true }).click();
@@ -303,7 +319,7 @@ for (const result of ['temporarily unavailable', 'removed']) {
     await installVisualFixture(page, { preserveStorage: true });
     let signedIn = false;
     let writes = 0;
-    await page.route('**/entries/21/', (route) => {
+    await page.route(isEntryDetail, (route) => {
       if (signedIn && result === 'removed') return route.fulfill({ status: 404, json: {} });
       return route.fulfill({ json: {
         id: 21, display_writing: '落大雨', writings: [], senses: [], is_bookmarked: false,
@@ -320,7 +336,7 @@ for (const result of ['temporarily unavailable', 'removed']) {
       return route.fulfill({ json: { token: 'fixture-token', id: 7 } });
     });
     await page.goto('/pages/search?key=落大雨');
-    await page.getByRole('button', { name: '查看词条：落大雨' }).click();
+    await page.getByRole('link', { name: '查看词条：落大雨', exact: true }).click();
     await page.getByRole('button', { name: '收藏词条', exact: true }).click();
     const fields = page.locator('.password-form input');
     await fields.first().fill('collector');
@@ -331,7 +347,7 @@ for (const result of ['temporarily unavailable', 'removed']) {
       expect(writes).toBe(0);
     } else {
       await page.getByRole('button', { name: '重试收藏', exact: true }).click();
-      await expect(page.getByRole('button', { name: '已收藏', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: '取消收藏', exact: true, pressed: true })).toBeVisible();
       expect(writes).toBe(2);
     }
   });

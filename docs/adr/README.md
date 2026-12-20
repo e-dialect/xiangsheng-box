@@ -1,13 +1,14 @@
-# Architecture Decision Records
+# 架构决策
 
-本目录记录会长期影响数据模型、API 或迁移方式的架构决策。
+这里记录架构选择、历史背景和替代关系。查线上行为与权限时，先看[平台架构](../platform/architecture.md)、[路由](../platform/routes.md)和[接口契约](../api/README.md)。
 
-- [0001：方言层级与读音模型](0001-dialect-pronunciation-model.md)
-- [0002：铭牌作为可查询的资料主张](0002-nameplate-as-attestation.md)
-- [0003：采用受约束的 PocketBase 风格接口边界](0003-api-response-conventions.md)
-- [0004：账号删除后保留并匿名化核心内容](0004-core-content-retention.md)
-- [0005：采用 TDesign 作为通用界面控件基础设施](0005-tdesign-ui-foundation.md)
-- [0006：词条、分义、概念、录音与证据模型](0006-entry-sense-recording-domain.md)
-- [0007：退役 Can / Nameplate 旧运行时](0007-retire-legacy-can-nameplate-runtime.md)
+## 当前实现
 
-ADR 只记录决策及其原因。字段级接口契约仍以 [`../api/v1/openapi.yaml`](../api/v1/openapi.yaml) 为准。
+- [0006 词条、分义、概念、录音与证据](0006-entry-sense-recording-domain.md)说明为何数据库记录独立于录音。发布约束以文首的录音审核修订为准。
+- [0007 退役旧领域运行时](0007-retire-legacy-can-nameplate-runtime.md)明确旧接口、只读归档和新功能之间的边界。
+- [0003 响应结构](0003-api-response-conventions.md)记录统一错误、分页与展开的设计。
+- [0005 通用界面组件](0005-tdesign-ui-foundation.md)说明 TDesign 与业务组件的分工。
+
+## 历史决定
+
+[0001 方言层级与读音](0001-dialect-pronunciation-model.md)和[0002 铭牌与资料主张](0002-nameplate-as-attestation.md)的对象设计由 0006、0007 取代。[0004 账号删除与匿名化](0004-core-content-retention.md)保留了旧模型的决策背景，涉及当前数据时应核对相应模型、权限和撤回流程。

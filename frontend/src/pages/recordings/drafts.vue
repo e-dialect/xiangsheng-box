@@ -6,6 +6,9 @@
     @refresh="refresh"
   >
     <view class="box-stack">
+      <text class="draft-storage-note">
+        草稿仅保存在当前设备，退出账号后仍会保留。
+      </text>
       <view
         v-if="legacyWarnings.length"
         class="draft-notice draft-notice--legacy"
@@ -14,7 +17,7 @@
           发现旧版草稿
         </text>
         <text>
-          有 {{ legacyWarnings.length }} 条旧版装罐草稿无法确认能否映射到录音字段，未自动导入；清理前不会删除当前 V2 草稿。
+          有 {{ legacyWarnings.length }} 条旧版录音草稿格式不同，暂未导入。清理旧版草稿不会影响当前的录音草稿。
         </text>
         <BaseButton
           variant="ghost"
@@ -38,13 +41,6 @@
           @click="clearInvalidAudio"
         />
       </view>
-      <view class="box-cover">
-        <text class="box-kicker">
-          留住未完成的乡音
-        </text><text class="box-title">
-          草稿箱
-        </text><text>仅保存在当前设备，退出账号后仍会保留。</text>
-      </view>
       <BaseLoading
         v-if="loading"
         text="正在检查草稿音频…"
@@ -52,8 +48,9 @@
       <EmptyState
         v-else-if="loadFailed"
         title="暂时读不到草稿"
-        description="下拉刷新即可重新读取，或使用右上角刷新。"
+        action-text="重新读取草稿"
         role="alert"
+        @action="refresh"
       />
       <EmptyState
         v-else-if="!items.length"
@@ -64,15 +61,21 @@
       <view
         v-for="item in items"
         :key="item.id"
-        class="box-panel"
+        class="box-panel draft-card"
+        @click="goRecord({ draft_id: item.id })"
       >
         <text class="box-heading">
           {{ item.form.original_gloss || '未命名乡音' }}
         </text>
         <text>{{ item.audio?.available ? '已保存音频' : '音频不可用，文字仍保留，可继续补录' }}</text>
-        <view class="box-actions">
+        <view
+          class="box-actions"
+          @click.stop
+          @keydown.stop
+        >
           <BaseButton
             text="继续录制"
+            icon="microphone"
             @click="goRecord({ draft_id: item.id })"
           /><BaseButton
             variant="danger-ghost"
@@ -171,7 +174,7 @@ export default {
       if (this.cleaningLegacy) return;
       if (!(await confirm({
         title: '清理旧版草稿',
-        content: '无法确认字段对应关系的旧版草稿将被删除，当前录音草稿不会受影响。',
+        content: '将删除这些未导入的旧版录音草稿。当前的录音草稿会保留。',
         danger: true,
       }))) return;
       this.cleaningLegacy = true;
@@ -205,6 +208,11 @@ export default {
 </script>
 <style src="@/styles/collections.scss" lang="scss"></style>
 <style scoped>
+.draft-card { cursor: pointer; }
+.draft-storage-note {
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-sm);
+}
 .draft-notice {
   display: grid;
   gap: 14rpx;

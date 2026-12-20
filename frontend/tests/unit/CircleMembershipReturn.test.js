@@ -43,7 +43,7 @@ it('updates retained directory after join and leave without resetting search or 
   expect(directory.vm.page).toBe(3);
   expect(directory.vm.next).toBe(true);
   leaveCircle.mockResolvedValue({ is_member: false, member_count: 3 });
-  await directory.vm.toggleMembership(directory.vm.circles[0]);
+  await detail.vm.toggleMembership();
   expect(leaveCircle).toHaveBeenCalledWith(1);
   expect(directory.vm.circles[0].is_member).toBe(false);
   directory.unmount();
@@ -98,22 +98,51 @@ it('rejects a previous session result even after returning to the same account',
   expect(publishMembership(oldSession, 1, { is_member: false, member_count: 3 })).toBe(false);
 });
 
-it('publishes a successful mutation after detail unload and blocks a competing retained button', async () => {
+it('publishes a successful mutation after detail unload and blocks a competing membership view', async () => {
   const directory = shallowMount(Directory);
   const detail = shallowMount(Details);
+  const alternative = shallowMount(Details);
   await directory.setData({ circles: [circle] });
   await detail.setData({ circle });
+  await alternative.setData({ circle, membershipView: true });
   let resolve;
   joinCircle.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
   const pending = detail.vm.toggleMembership();
   detail.unmount();
-  await directory.vm.toggleMembership(circle);
+  await alternative.vm.toggleMembership();
   expect(joinCircle).toHaveBeenCalledTimes(1);
   resolve({ is_member: true, member_count: 4 });
   await pending;
   expect(directory.vm.circles[0]).toMatchObject({ is_member: true, member_count: 4 });
   expect(detail.vm.circle).toEqual(circle);
+  alternative.unmount();
   directory.unmount();
+});
+
+it('updates a retained detail when the separate membership page finishes after back', async () => {
+  const detail = shallowMount(Details);
+  const editor = shallowMount(Details);
+  const account = membershipSession();
+  await detail.setData({ circle, circleId: 1, membershipAccount: account });
+  await editor.setData({ circle, membershipView: true, membershipAccount: account });
+  let finish;
+  joinCircle.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  const pending = editor.vm.toggleMembership();
+  editor.unmount();
+  Details.onShow.call(detail.vm);
+  finish({ is_member: true, member_count: 4 });
+  await pending;
+  expect(detail.vm.circle).toEqual({ ...circle, is_member: true, member_count: 4 });
+  expect(getCircle).not.toHaveBeenCalled();
+
+  publishMembership(account, 2, { is_member: false, member_count: 3 });
+  expect(detail.vm.circle.is_member).toBe(true);
+  publishMembership(account, 1, { is_member: false, member_count: 3 });
+  expect(detail.vm.circle).toEqual(circle);
+  uni.getStorageSync.mockReturnValue('another account');
+  publishMembership(membershipSession(), 1, { is_member: true, member_count: 4 });
+  expect(detail.vm.circle).toEqual(circle);
+  detail.unmount();
 });
 
 it('reloads a retained detail for a new account before enabling its membership button', async () => {

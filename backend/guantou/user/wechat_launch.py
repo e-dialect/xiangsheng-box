@@ -78,7 +78,7 @@ def launch_url(request_id, expires_at):
             {
                 "path": CONFIRM_PAGE,
                 "query": f"request_id={request_id}",
-                "env_version": "release",
+                "env_version": settings.WECHAT_BRIDGE_MINI_VERSION,
                 "is_expire": True,
                 "expire_type": 0,
                 "expire_time": int(expires_at.timestamp()),
@@ -107,8 +107,8 @@ def mini_program_code(request_id):
             "page": CONFIRM_PAGE,
             "scene": request_id,
             "width": 360,
-            "check_path": True,
-            "env_version": "release",
+            "check_path": settings.WECHAT_BRIDGE_MINI_VERSION == "release",
+            "env_version": settings.WECHAT_BRIDGE_MINI_VERSION,
         },
     )
     image = response.content

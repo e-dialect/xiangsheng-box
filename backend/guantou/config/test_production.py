@@ -3,12 +3,36 @@ import os
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 from django.conf import settings
 from django.test import SimpleTestCase
 
 
 class ProductionBoundaryTests(SimpleTestCase):
+
+    def test_managed_cos_does_not_need_legacy_write_credentials(self):
+        private = dict(
+            HINGHWA_MANAGED_MEDIA_ENABLED="true",
+            HINGHWA_MEDIA_COS_BUCKET="isolated",
+            HINGHWA_MEDIA_COS_REGION="ap-test",
+            HINGHWA_MEDIA_COS_SECRET_ID="test-id",
+            HINGHWA_MEDIA_COS_SECRET_KEY="test-key",
+            COS_SECRET_ID="",
+            COS_SECRET_KEY="",
+            COS_BUCKET="",
+            COS_REGION="",
+        )
+        result = self._load(private)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for override in (
+            {"HINGHWA_MEDIA_COS_SECRET_ID": ""},
+            {"COS_BUCKET": "isolated"},
+            {"HINGHWA_MEDIA_PRIVATE_ROOT": "/tmp/unsafe"},
+        ):
+            with self.subTest(override=override):
+                self.assertNotEqual(self._load({**private, **override}).returncode, 0)
+
     def _load(self, overrides=None, *, paths_only=False, file_overrides=None):
         with tempfile.TemporaryDirectory() as directory:
             envfile = os.path.join(directory, "empty.env")
@@ -16,7 +40,12 @@ class ProductionBoundaryTests(SimpleTestCase):
                 for key, value in (file_overrides or {}).items():
                     stream.write(f"{key}={json.dumps(value)}\n")
             environment = {
-                "PATH": os.environ.get("PATH", ""),
+                **{
+                    key: os.environ[key]
+                    for key in ("PATH", "SystemRoot", "WINDIR", "TEMP", "TMP")
+                    if key in os.environ
+                },
+                "PYTHONUTF8": "1",
                 "ENV_FILE": envfile,
                 "ENVIRONMENT": "production",
                 "SECRET_KEY": "synthetic-django-key-" + "x" * 64,
@@ -53,6 +82,8 @@ from django.core.exceptions import DisallowedHost
 from django.test import RequestFactory
 middleware = s.ValidateHostMiddleware(lambda request: 'accepted')
 assert middleware(RequestFactory().get('/site-settings/capabilities', HTTP_HOST='box.example.invalid')) == 'accepted'
+for host in [*s.BOX_STATION_HOSTS, *s.BOX_MINI_API_HOSTS, *s.BOX_SHARED_HOSTS]:
+    assert middleware(RequestFactory().get('/', HTTP_HOST=host)) == 'accepted'
 try:
     middleware(RequestFactory().get('/site-settings/capabilities', HTTP_HOST='untrusted.example.invalid'))
 except DisallowedHost:
@@ -61,6 +92,8 @@ else:
     raise AssertionError('Health path accepted an untrusted host')
 print(json.dumps({
     'hosts': s.ALLOWED_HOSTS,
+    'stations': s.BOX_STATION_HOSTS,
+    'mini': s.BOX_MINI_API_HOSTS,
     'corsAll': s.CORS_ALLOW_ALL_ORIGINS,
     'cors': s.CORS_ALLOWED_ORIGINS,
     'csrf': s.CSRF_TRUSTED_ORIGINS,
@@ -99,14 +132,14 @@ print(json.dumps({
 
     def test_dual_beta_origins_extend_explicit_production_hosts(self):
         sites = {
-            "https://box.test.edialect.top": "box",
-            "https://pxm.test.edialect.top": "pxm",
+            "https://box.test.example.invalid": "box",
+            "https://pxm.test.example.invalid": "pxm",
         }
         result = self._load({"BOX_PRODUCT_PROFILE_ORIGINS": json.dumps(sites)})
         self.assertEqual(result.returncode, 0, result.stderr)
         payload = json.loads(result.stdout)
-        self.assertIn("box.test.edialect.top", payload["hosts"])
-        self.assertIn("pxm.test.edialect.top", payload["hosts"])
+        self.assertIn("box.test.example.invalid", payload["hosts"])
+        self.assertIn("pxm.test.example.invalid", payload["hosts"])
         self.assertEqual(payload["cors"], ["https://box.example.invalid", *sites])
         self.assertEqual(payload["csrf"], ["https://box.example.invalid"])
         invalid = self._load(
@@ -114,6 +147,48 @@ print(json.dumps({
         )
         self.assertNotEqual(invalid.returncode, 0)
         self.assertIn("Invalid site origin mapping", invalid.stderr)
+
+    def test_public_station_catalog_admits_only_registered_hosts(self):
+        registry = Path(settings.PROJECT_ROOT, "frontend/profiles/stations.json")
+        sites = {"https://pxm.example.invalid": "pxm"}
+        result = self._load(
+            {
+                "BOX_STATION_REGISTRY": str(registry),
+                "BOX_PRODUCT_PROFILE_ORIGINS": json.dumps(sites),
+            }
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = json.loads(result.stdout)
+        self.assertEqual(config["stations"]["api.pxm.example.invalid"], "pxm")
+        self.assertEqual(config["mini"]["mp-api.pxm.example.invalid"], "pxm")
+        self.assertIn("api.example.invalid", config["hosts"])
+        self.assertNotIn("api.pxm.test.example.invalid", config["hosts"])
+        self.assertNotIn("mp-api.pxm.test.example.invalid", config["hosts"])
+        self.assertEqual(config["cors"], ["https://box.example.invalid", *sites])
+        self.assertEqual(config["csrf"], ["https://box.example.invalid"])
+        without_registry = self._load()
+        self.assertEqual(without_registry.returncode, 0, without_registry.stderr)
+        self.assertNotIn(
+            "api.pxm.example.invalid", json.loads(without_registry.stdout)["hosts"]
+        )
+
+    def test_manual_hosts_must_be_exact_and_have_one_platform(self):
+        mapping = json.dumps({"regional.example.invalid": "sample"})
+        result = self._load({"BOX_STATION_HOSTS": mapping})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("regional.example.invalid", json.loads(result.stdout)["hosts"])
+        for invalid in (
+            {"BOX_STATION_HOSTS": mapping, "BOX_MINI_API_HOSTS": mapping},
+            {"BOX_STATION_HOSTS": json.dumps({"*": "sample"})},
+            {"BOX_MINI_API_HOSTS": json.dumps({".example.invalid": "sample"})},
+            {
+                "BOX_PRODUCT_PROFILE_ORIGINS": json.dumps(
+                    {"https://.example.invalid": "sample"}
+                )
+            },
+        ):
+            with self.subTest(invalid=invalid):
+                self.assertNotEqual(self._load(invalid).returncode, 0)
 
     def test_production_defaults_are_writable_before_base_settings_import(self):
         for environment in ("production", " Production ", "PRODUCTION"):
@@ -123,10 +198,10 @@ print(json.dumps({
                 self.assertEqual(
                     json.loads(result.stdout),
                     {
-                        "database": "/data/db.sqlite3",
-                        "media": "/data/media",
-                        "logs": "/data/logs",
-                        "mkdir": ["/data/logs"],
+                        "database": os.path.join("/data", "db.sqlite3"),
+                        "media": os.path.join("/data", "media"),
+                        "logs": os.path.join("/data", "logs"),
+                        "mkdir": [os.path.join("/data", "logs")],
                     },
                 )
 

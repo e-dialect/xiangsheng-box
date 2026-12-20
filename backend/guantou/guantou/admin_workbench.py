@@ -1,0 +1,254 @@
+"""Django session entry points into the existing audited curation workflow."""
+
+from urllib.parse import urlencode
+
+from django.conf import settings
+from django.contrib import admin, messages
+from django.core.exceptions import PermissionDenied
+from django.core.paginator import Paginator
+from django.db import transaction
+from django.db.models import OuterRef, Subquery
+from django.shortcuts import redirect
+from django.template.response import TemplateResponse
+from django.urls import reverse
+from django.views.decorators.http import require_http_methods
+from rest_framework import serializers
+
+from config.product_origins import product_profile_origins
+from siteconfig.capabilities import resolved_remote_capabilities
+from siteconfig.models import SiteSettings
+from .models import (
+    EntryWriting,
+    PronunciationVariant,
+    Recording,
+)
+from .v2_governance import perform_curation_action
+from .v2_serializers import CurationActionRequestSerializer
+
+QUEUE = "admin:guantou_curation_workbench"
+TONE = "admin:guantou_pronunciationvariant_tone_plan"
+
+
+def queue_access(request):
+    if not admin.site.has_permission(request):
+        return {}, set()
+    capabilities = (
+        SiteSettings.objects.filter(pk=1)
+        .values_list("remote_capabilities", flat=True)
+        .first()
+    )
+    if not resolved_remote_capabilities(capabilities)["curation_workbench"]:
+        return {}, set()
+
+    from .v2_views import curation_scope
+
+    lexical, regions = curation_scope(request)
+    kinds = {}
+    if regions is None or regions:
+        kinds.update(
+            recording="录音", pronunciation="地区读音", recording_link="录音与词条"
+        )
+    if lexical:
+        kinds.update(entry="词条", sense="义项", legacy_candidate="旧库候选")
+    return kinds, regions
+
+
+def admin_links(request, available_apps=None):
+    """Relative links only, for the current signed-in user, never a public profile."""
+    if not admin.site.has_permission(request):
+        return []
+    kinds, _ = queue_access(request)
+    if not kinds:
+        if available_apps is None:
+            available_apps = admin.site.get_app_list(request)
+        if not available_apps:
+            return []
+    links = [{"label": "管理首页", "path": reverse("admin:index")}]
+    if kinds:
+        links.append({"label": "后台整理工作台", "path": reverse(QUEUE)})
+    if admin.site.get_model_admin(PronunciationVariant).has_view_permission(request):
+        links.append({"label": "本调校订", "path": reverse(TONE)})
+    return links
+
+
+def frontend_workbench(request):
+    # An unconfigured host must never send an administrator to a different site.
+    origins = product_profile_origins(settings.BOX_PRODUCT_PROFILE_ORIGINS or {})
+    for origin, key in origins.items():
+        if key == getattr(request, "station_key", None):
+            return origin + "/pages/curation/index"
+    return ""
+
+
+def _tasks(request, kind, kinds, regions):
+    from .v2_views import pending_curation_queues
+
+    rows = pending_curation_queues(request, "entry" in kinds, regions)[kind]
+    if kind in {"recording", "legacy_candidate"}:
+        return rows
+    primary = (
+        EntryWriting.objects.filter(
+            entry_id=OuterRef("pk" if kind == "entry" else "entry_id"),
+            relation_type=EntryWriting.RelationType.PRIMARY,
+            is_current=True,
+        )
+        .exclude(status=EntryWriting.Status.REJECTED)
+        .order_by("pk")
+        .values("writing__text")[:1]
+    )
+    return rows.annotate(headword=Subquery(primary))
+
+
+def _choices(kind, obj):
+    if kind == "legacy_candidate":
+        return {"accepted": "采纳", "rejected": "不采纳"}
+    if kind == "recording":
+        options = {"published": "发布", "rejected": "退回"}
+        if not obj.media_id:
+            options["disputed"] = "标为争议"
+        return options
+    if kind == "recording_link":
+        return {"accepted": "确认关联", "disputed": "标为争议", "rejected": "拒绝关联"}
+    options = {"reviewed": "通过", "disputed": "标为争议"}
+    if kind == "pronunciation":
+        options["rejected"] = "退回"
+    return options
+
+
+def _revision(obj):
+    if hasattr(obj, "updated_at"):
+        return serializers.DateTimeField().to_representation(obj.updated_at)
+    return obj.status
+
+
+def _row(kind, obj, models):
+    row = {
+        "id": obj.pk,
+        "status": obj.get_status_display(),
+        "revision": _revision(obj),
+        "choices": _choices(kind, obj),
+    }
+    if kind == "legacy_candidate":
+        row.update(title=obj.get_candidate_type_display(), summary=obj.candidate_key)
+    elif kind == "recording":
+        row.update(
+            title=obj.original_gloss or f"录音 {obj.pk}",
+            dialect=obj.usage_dialect,
+            summary=obj.get_speaker_consent_source_display() or "同意来源未记录",
+        )
+        if obj.recording_type == Recording.RecordingType.WORD:
+            row["summary"] += " · " + obj.reading_type_label
+    else:
+        entry = obj if kind == "entry" else obj.entry
+        row.update(title=obj.headword or entry.summary or f"词条 {entry.pk}")
+        if kind == "pronunciation":
+            row.update(
+                dialect=obj.dialect,
+                summary=" · ".join(
+                    filter(
+                        None,
+                        [
+                            obj.ipa,
+                            obj.base_romanization,
+                            obj.surface_romanization,
+                            obj.get_reading_type_display(),
+                        ],
+                    )
+                ),
+                detail=reverse(TONE + "_edit", args=[obj.pk]),
+            )
+        elif kind == "recording_link":
+            row.update(
+                dialect=obj.recording.usage_dialect,
+                summary=f"录音 {obj.recording_id} · {obj.recording.original_gloss} · {obj.get_role_display()}",
+            )
+        else:
+            row.update(
+                dialect=entry.usage_dialect,
+                summary=(
+                    entry.summary
+                    if kind == "entry"
+                    else f"义项 {obj.sense_number} · {obj.gloss}"
+                ),
+            )
+    if kind in ("recording", "recording_link"):
+        audio = obj if kind == "recording" else obj.recording
+        row["player"] = admin.site.get_model_admin(Recording).player(audio)
+    if "detail" not in row and obj._meta.model_name in models:
+        row["detail"] = reverse(
+            f"admin:guantou_{obj._meta.model_name}_change", args=[obj.pk]
+        )
+    return row
+
+
+@transaction.atomic
+def _review(request, kind, tasks):
+    try:
+        pk = serializers.IntegerField(
+            min_value=1, max_value=2**63 - 1
+        ).run_validation(request.POST.get("target_id"))
+    except serializers.ValidationError:
+        raise PermissionDenied
+    obj = tasks.select_related(None).select_for_update().filter(pk=pk).first()
+    if obj is None:
+        raise PermissionDenied
+    status = request.POST.get("status")
+    if status not in _choices(kind, obj) or request.POST.get("revision") != _revision(
+        obj
+    ):
+        raise serializers.ValidationError("请刷新后重试")
+    changes = {"status": status}
+    if kind == "recording" and obj.media_id:
+        changes["revision"] = request.POST["revision"]
+    decision = CurationActionRequestSerializer(
+        data={
+            "action_type": "resolve_legacy" if kind == "legacy_candidate" else "review",
+            "target_type": kind,
+            "target_id": pk,
+            "changes": changes,
+            "reason": request.POST.get("reason"),
+        }
+    )
+    decision.is_valid(raise_exception=True)
+    perform_curation_action(request.user, decision.validated_data)
+
+
+@require_http_methods(["GET", "POST"])
+def workbench(request):
+    kinds, regions = queue_access(request)
+    kind = request.GET.get("kind", next(iter(kinds), None))
+    if kind not in kinds:
+        raise PermissionDenied
+    tasks = _tasks(request, kind, kinds, regions).order_by("pk")
+    if request.method == "POST":
+        try:
+            _review(request, kind, tasks)
+        except serializers.ValidationError:
+            messages.error(
+                request, "未保存，请核对当前状态、授权与审核理由后重新处理。"
+            )
+        else:
+            messages.success(request, "审核完成，已写入整理操作记录。")
+        return redirect(
+            reverse(QUEUE)
+            + "?"
+            + urlencode({"kind": kind, "page": request.GET.get("page", 1)})
+        )
+
+    page = Paginator(tasks, 20).get_page(request.GET.get("page"))
+    context = admin.site.each_context(request)
+    models = {
+        model["object_name"].lower()
+        for app in context["available_apps"]
+        if app["app_label"] == "guantou"
+        for model in app["models"]
+        if model.get("admin_url")
+    }
+    context.update(
+        title="整理工作台",
+        kinds=kinds,
+        kind=kind,
+        page=page,
+        rows=[_row(kind, obj, models) for obj in page],
+    )
+    return TemplateResponse(request, "admin/guantou/workbench.html", context)

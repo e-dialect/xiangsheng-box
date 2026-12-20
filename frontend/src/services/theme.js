@@ -1,6 +1,10 @@
+import { DEFAULT_THEME_ID, THEME_PACK_STORAGE_KEY } from '@/services/theme/contracts';
 import { isH5Runtime } from '@/services/platform';
 
 export const THEME_STORAGE_KEY = 'ui_theme';
+export const FONT_SIZE_STORAGE_KEY = 'ui_font_size';
+const QUICK_ACCENT_KEY = 'ui_quick_accent';
+const CUSTOM_COLOR_KEY = 'ui_custom_color';
 export const ACCENT_STORAGE_KEY = 'ui_accent';
 export const BUTTON_STYLE_STORAGE_KEY = 'ui_button_style';
 export const GHOST_LOOK_STORAGE_KEY = 'ui_button_ghost';
@@ -8,8 +12,14 @@ export const EFFECT_STORAGE_KEY = 'ui_button_effect';
 
 export const THEME_OPTIONS = [
   { value: 'system', label: '跟随系统' },
-  { value: 'light', label: '浅色' },
-  { value: 'dark', label: '深色' },
+  { value: 'light', label: '白天' },
+  { value: 'dark', label: '黑夜' },
+];
+
+export const FONT_SIZE_OPTIONS = [
+  { value: 'standard', label: '标准' },
+  { value: 'large', label: '大字' },
+  { value: 'xlarge', label: '特大' },
 ];
 
 export const ACCENT_OPTIONS = [
@@ -165,6 +175,7 @@ export const STYLE_PACKS = [
 export const BUTTON_STYLE_OPTIONS = PRIMARY_LOOKS;
 
 const THEME_VALUES = new Set(THEME_OPTIONS.map((option) => option.value));
+const FONT_SIZES = new Set(FONT_SIZE_OPTIONS.map((option) => option.value));
 const ACCENT_VALUES = new Set(ACCENT_OPTIONS.map((option) => option.value));
 const PRIMARY_LOOK_VALUES = new Set(PRIMARY_LOOKS.map((option) => option.value));
 const GHOST_LOOK_VALUES = new Set(GHOST_LOOKS.map((option) => option.value));
@@ -191,9 +202,105 @@ export function getThemePreference() {
   return THEME_VALUES.has(saved) ? saved : 'system';
 }
 
+export function getFontSizePreference() {
+  const saved = readStorage(FONT_SIZE_STORAGE_KEY);
+  return FONT_SIZES.has(saved) ? saved : 'standard';
+}
+
+export function normalizeColor(input) {
+  const match = typeof input === 'string' && /^#?([0-9a-f]{6})$/iu.exec(input.trim());
+  return match ? `#${match[1].toLowerCase()}` : '';
+}
+
+export function customColor() {
+  return normalizeColor(readStorage(CUSTOM_COLOR_KEY));
+}
+
+function validAccent(value) {
+  return ACCENT_VALUES.has(value) || (value === 'custom' && customColor());
+}
+
+function rgb(hex) {
+  return hex.slice(1).match(/../gu).map((value) => Number.parseInt(value, 16));
+}
+
+function mix(color, neutral, weight) {
+  return `#${color.map((value) => Math.round(value * weight + neutral * (1 - weight))
+    .toString(16).padStart(2, '0')).join('')}`;
+}
+
+function luminance(hex) {
+  return rgb(hex).reduce((sum, byte, index) => {
+    const c = byte / 255;
+    return sum + [0.2126, 0.7152, 0.0722][index]
+      * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  }, 0);
+}
+
+// Preserve the hue, darkening or lightening it until text is readable.
+function tone(color, bg, dark) {
+  const base = luminance(bg) + 0.05;
+  for (let i = 20; i >= 0; i -= 1) {
+    const ink = mix(color, dark ? 255 : 0, i / 20);
+    const light = luminance(ink) + 0.05;
+    if ((dark ? light / base : base / light) >= 4.6) return ink;
+  }
+  return dark ? '#ffffff' : '#000000';
+}
+
+export function colorPalette(input, resolved, custom = true) {
+  const hex = normalizeColor(input);
+  if (!hex) return {};
+  const dark = resolved === 'dark';
+  const color = rgb(hex);
+  const max = Math.max(...color);
+  const min = Math.min(...color);
+  const opposite = max - min < 20 ? [66, 127, 183] : color.map((v) => max + min - v);
+  const tint = (base) => mix(base, dark ? 26 : 255, dark ? 0.16 : 0.1);
+  const bg = tint(color);
+  const accent = tone(color, bg, dark);
+  const reverse = tint(opposite);
+  const onAccent = dark ? '#101114' : '#ffffff';
+  const vars = {
+    '--reading-literary-color': onAccent,
+    '--reading-literary-bg': accent,
+    '--reading-colloquial-color': accent,
+    '--reading-colloquial-bg': bg,
+    '--reading-inferred-color': tone(opposite, reverse, dark),
+    '--reading-inferred-bg': reverse,
+  };
+  if (!custom) return vars;
+  return {
+    ...vars,
+    '--accent-color': accent,
+    '--accent-subtle-color': bg,
+    '--on-accent-color': onAccent,
+    '--td-brand-color-6': accent,
+    '--td-primary-color-7': accent,
+    '--page-color': mix(color, dark ? 15 : 250, 0.04),
+    '--surface-color': mix(color, dark ? 26 : 255, 0.025),
+    '--surface-subtle-color': mix(color, dark ? 36 : 244, 0.05),
+    '--border-color': mix(color, dark ? 54 : 230, 0.08),
+    '--immersive-accent-color': accent,
+    '--immersive-wave-active-color': accent,
+  };
+}
+
+let currentColors = {};
+export function activeColors() { return currentColors; }
+
 export function getAccentPreference() {
   const saved = readStorage(ACCENT_STORAGE_KEY);
-  return ACCENT_VALUES.has(saved) ? saved : 'pine';
+  return validAccent(saved) ? saved : 'pine';
+}
+
+// Shells rehydrate the active outfit on every page mount. A quick palette
+// choice belongs to that outfit and must not recolor a newly selected theme.
+export function getQuickAccent(themeId) {
+  // Saved custom colors stay on this device across cloud outfit changes.
+  if (getAccentPreference() === 'custom') return 'custom';
+  const saved = readStorage(QUICK_ACCENT_KEY);
+  return saved?.themeId === themeId && ACCENT_VALUES.has(saved?.accent) ? saved.accent : '';
 }
 
 export function getPrimaryLookPreference() {
@@ -216,7 +323,8 @@ export function getEffectPreference() {
 }
 
 export function writeAppearancePreference(appearance = {}) {
-  if (appearance.accent && ACCENT_VALUES.has(appearance.accent)) {
+  if (appearance.accent && ACCENT_VALUES.has(appearance.accent)
+    && getAccentPreference() !== 'custom') {
     writeStorage(ACCENT_STORAGE_KEY, appearance.accent);
   }
   if (appearance.primaryLook && PRIMARY_LOOK_VALUES.has(appearance.primaryLook)) {
@@ -243,21 +351,26 @@ export function getMatchingStylePack() {
   ))?.value || '';
 }
 
-export function resolveTheme(preference = getThemePreference()) {
-  if (preference !== 'system') return preference;
+let nativeSystemTheme;
+let lastApplied;
 
+function colorSchemeQuery() {
   // #ifdef H5
-  if (
-    typeof window !== 'undefined'
-    && typeof window.matchMedia === 'function'
-    && window.matchMedia('(prefers-color-scheme: dark)').matches
-  ) {
-    return 'dark';
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: dark)');
   }
   // #endif
+  return null;
+}
 
+export function resolveTheme(preference = getThemePreference()) {
+  if (preference !== 'system') return preference;
+  const query = colorSchemeQuery();
+  if (query) return query.matches ? 'dark' : 'light';
+  if (nativeSystemTheme) return nativeSystemTheme;
   try {
-    return uni.getSystemInfoSync().theme === 'dark' ? 'dark' : 'light';
+    const theme = uni.getAppBaseInfo?.().theme || uni.getSystemInfoSync().theme;
+    return theme === 'dark' ? 'dark' : 'light';
   } catch {
     return 'light';
   }
@@ -303,6 +416,15 @@ export const ACCENT_CHROME = {
 };
 
 export function getAccentChrome(accent = getAccentPreference()) {
+  if (accent === 'custom' && customColor()) {
+    const color = rgb(customColor());
+    return {
+      page: mix(color, 250, 0.04),
+      pageDark: mix(color, 15, 0.04),
+      nav: customColor(),
+      immersive: mix(color, 12, 0.04),
+    };
+  }
   return ACCENT_CHROME[accent] || ACCENT_CHROME.pine;
 }
 
@@ -333,7 +455,7 @@ export function paintNativeChrome({
   const frontColor = immersive || resolved === 'dark' ? '#ffffff' : '#000000';
   callUni('setNavigationBarColor', {
     frontColor,
-    backgroundColor: immersive ? chrome.immersive : chrome.nav,
+    backgroundColor,
     animation: { duration: 0 },
   });
   callUni('setBackgroundColor', {
@@ -344,9 +466,15 @@ export function paintNativeChrome({
 }
 
 function writeDocumentTheme(resolved, appearance) {
+  const { accent } = appearance;
+  const nextColors = colorPalette(getAccentChrome(accent).nav, resolved, accent === 'custom');
   // #ifdef H5
   if (typeof document !== 'undefined') {
+    const { style } = document.documentElement;
+    Object.keys(currentColors).forEach((key) => style.removeProperty(key));
+    Object.entries(nextColors).forEach(([key, value]) => style.setProperty(key, value));
     document.documentElement.dataset.theme = resolved;
+    document.documentElement.dataset.fontSize = appearance.fontSize;
     document.documentElement.dataset.accent = appearance.accent;
     document.documentElement.dataset.buttonStyle = appearance.primaryLook;
     document.documentElement.dataset.primaryLook = appearance.primaryLook;
@@ -355,6 +483,7 @@ function writeDocumentTheme(resolved, appearance) {
     document.documentElement.style.colorScheme = resolved;
   }
   // #endif
+  currentColors = nextColors;
   paintNativeChrome({
     resolved,
     accent: appearance.accent,
@@ -377,13 +506,14 @@ export function applyTheme(
   effect = getEffectPreference(),
 ) {
   const safePreference = THEME_VALUES.has(preference) ? preference : 'system';
-  const safeAccent = ACCENT_VALUES.has(accent) ? accent : 'pine';
+  const safeAccent = validAccent(accent) ? accent : 'pine';
   const safePrimary = PRIMARY_LOOK_VALUES.has(primaryLook) ? primaryLook : 'fill';
   const safeGhost = GHOST_LOOK_VALUES.has(ghostLook) ? ghostLook : 'line';
   const safeEffect = EFFECT_VALUES.has(effect) ? effect : 'none';
   const resolved = resolveTheme(safePreference);
   const next = {
     preference: safePreference,
+    fontSize: getFontSizePreference(),
     resolved,
     accent: safeAccent,
     buttonStyle: safePrimary,
@@ -397,8 +527,49 @@ export function applyTheme(
       && pack.effect === safeEffect
     ))?.value || '',
   };
+  lastApplied = next;
   writeDocumentTheme(resolved, next);
   return emitTheme(next);
+}
+
+// A new mini-program page has its own window even when preferences did not change.
+export function paintPageChrome() {
+  if (lastApplied) paintNativeChrome(lastApplied);
+}
+
+export function refreshSystemTheme() {
+  nativeSystemTheme = undefined;
+  if (lastApplied?.preference === 'system' && resolveTheme('system') !== lastApplied.resolved) {
+    applyTheme();
+  }
+}
+
+export function watchSystemTheme() {
+  const query = colorSchemeQuery();
+  if (query) {
+    const update = () => {
+      if (getThemePreference() === 'system') applyTheme();
+    };
+    if (query.addEventListener) {
+      query.addEventListener('change', update);
+      return () => query.removeEventListener('change', update);
+    }
+    query.addListener?.(update);
+    return () => query.removeListener?.(update);
+  }
+
+  const runtime = typeof uni !== 'undefined' && uni.onThemeChange ? uni : globalThis.wx;
+  const updateNative = ({ theme }) => {
+    if (theme !== 'light' && theme !== 'dark') return;
+    nativeSystemTheme = theme;
+    if (getThemePreference() === 'system') applyTheme();
+    else paintPageChrome();
+  };
+  runtime?.onThemeChange?.(updateNative);
+  return () => {
+    runtime?.offThemeChange?.(updateNative);
+    nativeSystemTheme = undefined;
+  };
 }
 
 export function setThemePreference(preference) {
@@ -407,10 +578,31 @@ export function setThemePreference(preference) {
   return applyTheme(safePreference);
 }
 
+export function setFontSizePreference(fontSize) {
+  const size = FONT_SIZES.has(fontSize) ? fontSize : 'standard';
+  writeStorage(FONT_SIZE_STORAGE_KEY, size);
+  return applyTheme();
+}
+
+function storeAccent(accent) {
+  writeStorage(ACCENT_STORAGE_KEY, accent);
+  writeStorage(QUICK_ACCENT_KEY, {
+    themeId: readStorage(THEME_PACK_STORAGE_KEY) || DEFAULT_THEME_ID,
+    accent,
+  });
+}
+
 export function setAccentPreference(accent) {
-  const safeAccent = ACCENT_VALUES.has(accent) ? accent : 'pine';
-  writeStorage(ACCENT_STORAGE_KEY, safeAccent);
+  const safeAccent = validAccent(accent) ? accent : 'pine';
+  storeAccent(safeAccent);
   return applyTheme(getThemePreference(), safeAccent);
+}
+
+export function setCustomColor(input) {
+  const color = normalizeColor(input);
+  if (!color) return null;
+  writeStorage(CUSTOM_COLOR_KEY, color);
+  return setAccentPreference('custom');
 }
 
 export function setPrimaryLookPreference(primaryLook) {
@@ -455,7 +647,7 @@ export function setEffectPreference(effect) {
 
 export function setStylePack(packValue) {
   const pack = STYLE_PACKS.find((item) => item.value === packValue) || STYLE_PACKS[0];
-  writeStorage(ACCENT_STORAGE_KEY, pack.accent);
+  storeAccent(pack.accent);
   writeStorage(BUTTON_STYLE_STORAGE_KEY, pack.primaryLook);
   writeStorage(GHOST_LOOK_STORAGE_KEY, pack.ghostLook);
   writeStorage(EFFECT_STORAGE_KEY, pack.effect);

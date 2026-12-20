@@ -1,17 +1,5 @@
 <template>
   <PageShell title="贡献履历">
-    <view class="archive-intro">
-      <view class="eyebrow">
-        可追溯的参与记录
-      </view>
-      <view class="intro-title">
-        记录你留下了什么，不给人排权威高低
-      </view>
-      <view class="intro-copy">
-        每段录音、每份依据和每次修订各自留痕；数量只帮助你找回参与过的资料。
-      </view>
-    </view>
-
     <BaseLoading
       v-if="loading"
       text="正在整理你的贡献记录…"
@@ -43,51 +31,10 @@
       </view>
 
       <view class="archive-section">
-        <view class="section-heading">
-          <view>
-            <view class="section-kicker">
-              地区足迹
-            </view>
-            <view class="section-title">
-              你参与记录过的乡音
-            </view>
-          </view>
-          <view class="section-count">
-            {{ history.dialect_footprint?.length || 0 }} 处
-          </view>
-        </view>
-        <view
-          v-if="!history.dialect_footprint?.length"
-          class="inline-empty"
-        >
-          还没有形成地区足迹；录音或确认本地用法后，会在这里留下记录。
-        </view>
-        <view
-          v-for="item in history.dialect_footprint"
-          :key="item.dialect.id"
-          class="footprint-row"
-        >
-          <view class="footprint-copy">
-            <view
-              class="footprint-mark"
-              aria-hidden="true"
-            />
-            <DialectLabel
-              :dialect="item.dialect"
-              mode="card"
-            />
-          </view>
-          <text class="row-value">
-            {{ item.contribution_count }} 次参与
-          </text>
-        </view>
-      </view>
-
-      <view class="archive-section">
         <BaseButton
-          variant="ghost"
-          text="我的录音投稿"
-          :disabled="submissionsLoading"
+          size="small"
+          text="查看录音投稿状态"
+          :loading="submissionsLoading"
           @click="loadSubmissions(1)"
         />
         <template v-if="submissions !== null">
@@ -113,14 +60,49 @@
           {{ submissionsError }}
         </text>
       </view>
+      <view class="archive-section">
+        <view class="section-heading">
+          <view>
+            <view class="section-title">
+              地区足迹
+            </view>
+          </view>
+          <view class="section-count">
+            {{ history.dialect_footprint?.length || 0 }} 处
+          </view>
+        </view>
+        <view
+          v-if="!history.dialect_footprint?.length"
+          class="inline-empty"
+        >
+          录音或确认本地用法后，这里会显示你参与过的地区。
+        </view>
+        <view
+          v-for="item in history.dialect_footprint"
+          :key="item.dialect.id"
+          class="footprint-row"
+        >
+          <view class="footprint-copy">
+            <view
+              class="footprint-mark"
+              aria-hidden="true"
+            />
+            <DialectLabel
+              :dialect="item.dialect"
+              mode="card"
+            />
+          </view>
+          <text class="row-value">
+            {{ item.contribution_count }} 次参与
+          </text>
+        </view>
+      </view>
+
       <view class="archive-section activity-section">
         <view class="section-heading">
           <view>
-            <view class="section-kicker">
-              最近参与
-            </view>
             <view class="section-title">
-              按时间找回你的记录
+              最近参与
             </view>
           </view>
           <view class="section-count">
@@ -138,6 +120,8 @@
           v-for="event in history.recent_activity"
           :key="`${event.kind}-${event.target_id}-${event.created_at}`"
           class="activity-row"
+          :class="{ 'activity-row--linked': event.kind === 'recording' }"
+          @click="event.kind === 'recording' && goRecordingDetail(event.target_id)"
         >
           <view
             class="activity-mark"
@@ -157,13 +141,17 @@
             <view class="activity-label">
               {{ event.label }}
             </view>
-            <BaseButton
+            <view
               v-if="event.kind === 'recording'"
-              size="small"
-              variant="ghost"
-              text="查看录音详情"
-              @click="goRecordingDetail(event.target_id)"
-            />
+              @click.stop
+            >
+              <BaseButton
+                size="small"
+                variant="ghost"
+                text="查看录音详情"
+                @click="goRecordingDetail(event.target_id)"
+              />
+            </view>
           </view>
         </view>
       </view>
@@ -270,38 +258,7 @@ export default {
 </script>
 
 <style scoped>
-.archive-intro {
-  padding: var(--space-4);
-  border: 1px solid var(--accent-color);
-  border-radius: var(--radius-md);
-  background: var(--accent-subtle-color);
-}
-
-.eyebrow,
-.section-kicker,
-.activity-kind {
-  color: var(--accent-color);
-  font-size: var(--font-size-xs);
-  font-weight: 700;
-  letter-spacing: 0.1em;
-}
-
-.intro-title {
-  margin-top: var(--space-1);
-  color: var(--text-color);
-  font-family: STSong, SimSun, serif;
-  font-size: var(--font-size-xl);
-  font-weight: 900;
-  line-height: 1.35;
-}
-
-.intro-copy {
-  margin-top: var(--space-1);
-  color: var(--text-secondary-color);
-  font-size: var(--font-size-sm);
-  line-height: 1.65;
-}
-
+.activity-row--linked { cursor: pointer; }
 .metric-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

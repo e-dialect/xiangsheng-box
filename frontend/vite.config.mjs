@@ -1,17 +1,40 @@
+import { publicStationPlugin } from './build/publicStations.mjs';
 import { defineConfig } from 'vite';
 import uniModule from '@dcloudio/vite-plugin-uni';
 import alias from '@rollup/plugin-alias';
 import { resolve } from 'path';
 import { fileURLToPath } from 'url';
+import { miniIconStyles } from './build/miniIconStyles.mjs';
 import { h5NotFoundRoutePlugin } from './build/h5NotFoundRoutePlugin.mjs';
 
 const projectRootDir = fileURLToPath(new URL('.', import.meta.url));
 const uni = uniModule.default;
-const localTDesignIconFont = {
-  name: 'guantou:h5-local-tdesign-icon-font',
+// The full Uni H5 runtime includes its optional face API. The compiler sees
+// that definition as a call site and injects a remote SDK into every route,
+// including password forms. No station uses face verification.
+const localH5Login = {
+  name: 'guantou:h5-no-cloud-auth',
+  apply: 'build',
+  enforce: 'post',
+  transformIndexHtml: {
+    order: 'post',
+    handler(html) {
+      const sdk = 'https://cn-shanghai-aliyun-cloudauth.oss-cn-shanghai.aliyuncs.com/web_sdk_js/jsvm_all.js';
+      return html.replaceAll(`<script src="${sdk}"></script>`, '');
+    },
+  },
+};
+const localH5Styles = {
+  name: 'guantou:h5-local-styles',
   enforce: 'pre',
   transform(source, id) {
-    if (!id.split('?')[0].endsWith('/@tdesign/uniapp/dist/icon/icon.css')) return;
+    const file = id.split('?')[0];
+    // Custom page headers never use Uni's native title shadow. Its separate
+    // offscreen animation would still download a CDN image on every page.
+    if (file.endsWith('/@dcloudio/uni-h5/style/framework/shadow.css')) {
+      return { code: '', map: null };
+    }
+    if (!file.endsWith('/@tdesign/uniapp/dist/icon/icon.css')) return;
 
     // Keep the glyphs paired with TDesign's pinned 0.4.5 icon stylesheet.
     // Vite emits the local font under the configured H5 asset base.
@@ -60,8 +83,10 @@ export default defineConfig({
     },
   },
   plugins: [
-    ...(process.env.UNI_PLATFORM === 'h5' ? [localTDesignIconFont] : []),
+    publicStationPlugin(projectRootDir),
+    ...(process.env.UNI_PLATFORM === 'mp-weixin' ? [miniIconStyles(projectRootDir)] : []),
     uni(),
+    ...(process.env.UNI_PLATFORM === 'h5' ? [localH5Styles, localH5Login] : []),
     alias(),
     ...(isolatedH5Server ? [isolatedH5Server] : []),
     h5NotFoundRoutePlugin(),
@@ -69,6 +94,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': resolve(projectRootDir, 'src'),
+      'station-materials.json': resolve(projectRootDir, process.env.STATION_MATERIALS_FILE || 'profiles/empty-materials.json'),
     },
   },
 });

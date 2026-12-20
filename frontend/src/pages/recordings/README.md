@@ -1,0 +1,19 @@
+# 录音投稿从哪里查
+
+从 [create.vue](create.vue) 的 `onLoad` 看入口。录音进入 `startRecording`。补词、纠错和写文章交给 [ContributionEditor](components/ContributionEditor.vue)。补词和纠错共用 `correct`，由目标词条编号区分。
+
+## 试听正常，投稿音频却不对
+
+[AudioCapture](../../components/AudioCapture.vue) 采集原音。处理版从 `prepareAudio` 进入包内的[平台解码与临时文件处理](services/audioPreparation.js)，裁剪和降噪算法在[信号处理](services/audioPreparationSignal.js)。先核对 `audio_selection` 和 `submit` 保存的音频路径。部分平台保存草稿时会移动临时文件，上传时需要使用保存后的路径。
+
+## 口音确认与授权
+
+[录音页](create.vue)恢复草稿时沿用草稿中的有效口音。没有草稿时优先采用补录链接指定的口音。只有未指定口音的新录音才能自动采用常用口音。指定口音失效或格式有误时，保留录音与文字，由投稿人明确选择。关闭选择器不会改动草稿。目录不可用时先重试，确认有效口音和发声人授权后才能上传。精确位置另行征求同意。
+
+## 草稿、上传与投稿
+
+- [草稿列表](drafts.vue)缺少记录，查 [draftOwner](../../services/recordingDrafts.js) 的当前归属。能看到文字却无法试听，查 [restoreDraftAudio](../../services/recordingDraftAudio.js) 能否恢复本机文件。
+- 上传成功却找不到投稿，在 `submit` 中分别核对 [uploadFile](../../services/file.js) 返回的音频地址和 [createRecording](../../services/entryRecording.js) 返回的录音编号。期间若切换账号，检查 `hasCurrentOwner` 的结果。
+- 口音看 `usage_dialect_id`，实际录音地点看 `recorded_place_id`。更细位置沿[地点选择](components/PrivatePlacePicker.vue)和[地点服务](../../services/recordingLocation.js)追到 `private_location`，检查授权和清除逻辑。公开分享不得携带私有位置。
+
+[登录后恢复编辑](../../services/README.md) · [平台声音与地图](../../../../docs/platform/dialects.md)

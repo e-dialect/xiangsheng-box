@@ -160,6 +160,7 @@ export default {
       // #ifndef H5
       uni.setClipboardData({
         data: href,
+        showToast: false,
         success() {
           uni.showToast({
             title: '链接已复制！请在浏览器中打开',

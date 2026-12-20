@@ -4,6 +4,7 @@ import json
 import hashlib
 from importlib import import_module
 from pathlib import Path
+from unittest.mock import patch
 
 from django.contrib.auth.models import Group, User
 from django.apps import apps
@@ -62,7 +63,38 @@ CREATE TABLE word_pronunciation (
 """
 
 
+def create_legacy_test_dialects():
+    root = "闽.莆仙"
+    for branch, labels in (
+        ("莆田", ("城里", "江口", "湄洲", "国欢")),
+        ("仙游", ("城关", "枫亭")),
+    ):
+        parent = resolve_dialect(f"{root}.{branch}")
+        for label in labels:
+            Dialect.objects.get_or_create(
+                parent=parent, code=label, defaults={"name": label}
+            )
+    mountain = resolve_dialect(f"{root}.山里")
+    for branch, label in (("仙游", "游洋"), ("莆田", "新县")):
+        original = f"{root}.{branch}.{label}"
+        point = resolve_dialect(original)
+        if point and point.parent_id != mountain.pk:
+            point.parent = mountain
+            point.aliases = list(dict.fromkeys([*point.aliases, original]))
+            point.save(update_fields=["parent", "aliases"])
+        else:
+            Dialect.objects.get_or_create(
+                parent=mountain,
+                code=label,
+                defaults={"name": label, "aliases": [original]},
+            )
+
+
 class LegacyLocationTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        create_legacy_test_dialects()
+
     def test_normalizes_required_branches_and_unknown_user_location(self):
         self.assertEqual(
             normalize_legacy_location("仙游县", "鲤城街道", for_user=True)[
@@ -83,6 +115,48 @@ class LegacyLocationTests(TestCase):
                 "qualified_code"
             ]
         )
+
+    def test_youyang_is_preserved_across_old_and_new_paths(self):
+        for county, town in [
+            ("仙游县", "游洋镇"),
+            ("仙游", "游洋"),
+            ("山里", "仙游游洋"),
+        ]:
+            loc = normalize_legacy_location(county, town)
+            self.assertEqual(loc["legacy"], {"county": county, "town": town})
+            self.assertEqual(loc["qualified_code"], "闽.莆仙.山里.游洋")
+            self.assertEqual(
+                resolve_dialect(loc["qualified_code"]),
+                resolve_dialect("闽.莆仙.仙游.游洋"),
+            )
+        self.assertEqual(
+            normalize_legacy_location("山里", "")["qualified_code"], "闽.莆仙.山里"
+        )
+        self.assertEqual(
+            normalize_legacy_location("仙游县", "")["qualified_code"], "闽.莆仙.仙游"
+        )
+
+    def test_xinxian_keeps_its_administrative_origin(self):
+        for county, town in [
+            ("涵江区", "新县镇"),
+            ("莆田", "新县"),
+            ("山里", "莆田新县"),
+        ]:
+            loc = normalize_legacy_location(county, town)
+            self.assertEqual(loc["legacy"], {"county": county, "town": town})
+            self.assertEqual(loc["qualified_code"], "闽.莆仙.山里.新县")
+            dialect = resolve_dialect(loc["qualified_code"])
+            self.assertIsNotNone(dialect)
+            self.assertEqual(dialect, resolve_dialect("闽.莆仙.莆田.新县"))
+        for county, branch in [
+            ("涵江区", "莆田"),
+            ("仙游县", "仙游"),
+            ("山里", "山里"),
+        ]:
+            self.assertEqual(
+                normalize_legacy_location(county, "")["qualified_code"],
+                "闽.莆仙." + branch,
+            )
 
     def test_unseeded_leaf_uses_only_its_known_branch(self):
         original = normalize_legacy_location("仙游县", "未列镇")
@@ -143,34 +217,54 @@ class AccountPriorityTests(TestCase):
 
 
 class DialectSeedTests(TestCase):
-    def test_seed_is_complete_and_idempotent(self):
+    def test_public_seed_preserves_initial_points_and_is_idempotent(self):
+        migration = import_module("guantou.migrations.0031_puxian_locality_tree")
+        mountain = resolve_dialect("闽.莆仙.山里")
+        mountain.name = "人工维护的山里话"
+        mountain.sort_order = 999
+        mountain.save(update_fields=["name", "sort_order", "updated_at"])
+        dialect_count = Dialect.objects.count()
+        circle_count = DialectCircle.objects.count()
+
+        migration.normalize_puxian_tree(apps, None)
+        migration.normalize_puxian_tree(apps, None)
+
+        self.assertEqual(Dialect.objects.count(), dialect_count)
+        self.assertEqual(DialectCircle.objects.count(), circle_count)
+        for point in ("莆田.城里", "莆田.新县", "仙游.枫亭", "仙游.游洋"):
+            self.assertIsNotNone(resolve_dialect(f"闽.莆仙.{point}"))
+        self.assertFalse(mountain.children.exists())
+        mountain.refresh_from_db()
+        self.assertEqual(mountain.name, "人工维护的山里话")
+        self.assertEqual(mountain.sort_order, 999)
+
+    def test_initial_seed_replay_preserves_points_moved_by_directory_import(self):
+        from .management.commands import load_hinghwa_accents as command
+
+        old_code = "闽.莆仙.仙游.游洋"
+        target = "闽.莆仙.山里.游洋"
+        existing = resolve_dialect(old_code)
+        catalogue = [{"code": target, "features": [], "hint": ""}]
+        with (
+            patch.object(command, "MOVED", {"游洋": "仙游"}),
+            patch.object(command, "dialect_catalog", return_value=catalogue),
+        ):
+            command.install_hinghwa_accents(apply=True)
         migration = import_module("guantou.migrations.0012_seed_puxian_dialects")
+        dialect_count = Dialect.objects.count()
+
         migration.seed_puxian_dialects(apps, None)
-        city = resolve_dialect("闽.莆仙.莆田.城里")
-        city.name = "人工维护的城里话"
-        city.sort_order = 999
-        city.save(update_fields=["name", "sort_order", "updated_at"])
-        migration.seed_puxian_dialects(apps, None)
-        self.assertEqual(Dialect.objects.count(), 56)
-        self.assertEqual(DialectCircle.objects.count(), 56)
-        required = (
-            "闽.莆仙",
-            "闽.莆仙.莆田",
-            "闽.莆仙.莆田.城里",
-            "闽.莆仙.莆田.江口",
-            "闽.莆仙.莆田.湄洲",
-            "闽.莆仙.仙游",
-            "闽.莆仙.仙游.城关",
-            "闽.莆仙.仙游.游洋",
-            "闽.莆仙.仙游.枫亭",
-        )
-        self.assertTrue(all(resolve_dialect(code) is not None for code in required))
-        city.refresh_from_db()
-        self.assertEqual(city.name, "人工维护的城里话")
-        self.assertEqual(city.sort_order, 999)
+
+        self.assertEqual(Dialect.objects.count(), dialect_count)
+        self.assertEqual(resolve_dialect(old_code).pk, existing.pk)
+        self.assertEqual(resolve_dialect(target).pk, existing.pk)
 
 
 class LegacyImportTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        create_legacy_test_dialects()
+
     def setUp(self):
         super().setUp()
         self.directory = tempfile.TemporaryDirectory()
@@ -548,6 +642,258 @@ class LegacyImportTests(TestCase):
         ).get(source_metadata__table="word_pronunciation")
         self.assertEqual(recording_evidence.original_pronunciation, " kiang2 ")
         self.assertEqual(recording_evidence.source_metadata["ipa"], " kiaŋ2 ")
+
+    def test_public_clip_uses_only_its_own_evidence_on_the_original_word(self):
+        with sqlite3.connect(self.source_path) as db:
+            db.execute("UPDATE word_word SET visibility=1 WHERE id=11")
+            db.execute(
+                "UPDATE word_pronunciation SET pinyin=?, ipa=? WHERE id=20",
+                (" giang2 ", " kiaŋ13 "),
+            )
+        with open_legacy_database(self.source_path) as source:
+            HinghwaImporter(source, apply=True).run()
+        clip = Recording.objects.get()
+        link = clip.entry_links.get()
+        expected = {
+            "source": "legacy_recording",
+            "pinyin": "giang2",
+            "base_romanization": "giang2",
+            "ipa": "kiaŋ13",
+            "ipa_context": "connected",
+        }
+        variant = link.entry.pronunciation_variants.get(dialect=clip.usage_dialect)
+        self.assertEqual(variant.base_romanization, "giang2")
+        self.assertEqual(variant.surface_romanization, "")
+        self.assertEqual(variant.ipa_context, "connected")
+        self.assertEqual(link.entry.metadata["legacy"]["id"], 11)
+        self.assertEqual(Entry.objects.count(), 2)
+        self.assertEqual(
+            self.client.get(f"/recordings/{clip.pk}/").json()["pronunciation"], expected
+        )
+        payload = self.client.get("/recordings/").json()["results"][0]
+        self.assertEqual(payload["pronunciation"], expected)
+        self.assertEqual(payload["entry_links"][0]["entry"]["display_writing"], "行")
+        for path in ("/recordings/daily/", "/recordings/random/"):
+            self.assertEqual(self.client.get(path).json()["pronunciation"], expected)
+        from .models import Collection, CollectionEntry, CollectionRecording
+
+        box = Collection.objects.create(owner=self.target, title="语音", is_public=True)
+        section = CollectionEntry.objects.create(collection=box, entry=link.entry)
+        CollectionRecording.objects.create(
+            collection=box, section=section, recording=clip
+        )
+        item = self.client.get(f"/collections/{box.pk}/").json()["sections"][0][
+            "recordings"
+        ][0]
+        self.assertEqual(item["recording"]["pronunciation"], expected)
+
+        # A public word page also requires a reviewed definition in this
+        # fixture, which does not import a SourceRecord for the old book.
+        from .models import EntrySense
+
+        EntrySense.objects.filter(entry=link.entry).update(
+            status=EntrySense.Status.REVIEWED
+        )
+
+        def word_clip():
+            data = self.client.get(
+                "/lexicon/forms/", {"writing": "行", "view": "character"}
+            ).json()
+            return next(
+                item
+                for row in data["results"]
+                for item in row["recordings"]
+                if item["id"] == clip.pk
+            )
+
+        self.assertEqual(word_clip()["pronunciation"], expected)
+        self.assertNotIn("recorded_place", word_clip())
+        proof = clip.evidence_links.get().evidence
+        data = dict(proof.source_metadata)
+        for changed in ({"word_id": 10}, {"id": 21}, {"visibility": False}):
+            EvidenceRecord.objects.filter(pk=proof.pk).update(
+                source_metadata={**data, **changed}
+            )
+            self.assertIsNone(
+                self.client.get(f"/recordings/{clip.pk}/").json()["pronunciation"]
+            )
+            self.assertNotIn("pronunciation", word_clip())
+        EvidenceRecord.objects.filter(pk=proof.pk).update(source_metadata=data)
+        link.evidence_links.all().delete()
+        self.assertIsNone(
+            self.client.get(f"/recordings/{clip.pk}/").json()["pronunciation"]
+        )
+
+    def test_recording_audit_is_idempotent_and_leaves_edited_or_unrelated_variants(
+        self,
+    ):
+        from django.core.management import call_command, CommandError
+        from io import StringIO
+
+        def run(**options):
+            return json.loads(
+                call_command("audit_hinghwa_recordings", stdout=StringIO(), **options)
+            )
+
+        with sqlite3.connect(self.source_path) as db:
+            db.execute("UPDATE word_word SET visibility=1 WHERE id=11")
+        with open_legacy_database(self.source_path) as source:
+            HinghwaImporter(source, apply=True).run()
+        clip = Recording.objects.get()
+        entry = clip.entry_links.get().entry
+        variant = entry.pronunciation_variants.get(dialect=clip.usage_dialect)
+        unrelated = PronunciationVariant.objects.create(
+            entry=entry,
+            dialect=clip.usage_dialect,
+            surface_romanization="kiang2",
+            ipa="kiaŋ2",
+        )
+        base = run()
+        self.assertEqual(base["linked_primary"], 1)
+        self.assertEqual(base["already_correct"], 1)
+        prior = PronunciationVariant.objects.filter(pk=variant.pk)
+        prior.update(
+            base_romanization="",
+            surface_romanization="kiang2",
+            ipa_context="original",
+            plan_search="",
+            plan_alternates="",
+            usage_note="人工订正",
+        )
+        self.assertEqual(run()["changes"], 0)
+        prior.update(usage_note="")
+        self.assertEqual(run()["changes"], 1)
+        with self.assertRaises(CommandError):
+            run(apply=True, expect_changes=2)
+        variant.refresh_from_db()
+        self.assertEqual(variant.base_romanization, "")
+        self.assertEqual(run(apply=True, expect_changes=1)["changes"], 1)
+        self.assertEqual(run()["changes"], 0)
+        variant.refresh_from_db()
+        self.assertEqual(variant.base_romanization, "kiang2")
+        self.assertEqual(variant.ipa_context, "connected")
+        unrelated.refresh_from_db()
+        self.assertEqual(unrelated.surface_romanization, "kiang2")
+        clip.entry_links.update(is_current=False)
+        self.assertEqual(run()["missing_or_changed_claim"], 1)
+
+    def test_word_standard_uses_original_submission_not_publisher_or_clip_rules(self):
+        from django.core.management import call_command
+        from io import StringIO
+
+        def run(**options):
+            return json.loads(
+                call_command("audit_hinghwa_recordings", stdout=StringIO(), **options)
+            )
+
+        with sqlite3.connect(self.source_path) as db:
+            db.execute(
+                "UPDATE word_word SET standard_pinyin=' ba5 ',standard_ipa=' pa21 ' WHERE id=10"
+            )
+            db.execute(
+                "UPDATE word_pronunciation SET word_id=10,county='莆田',town='城里',pinyin='ba5',ipa='pa21'"
+            )
+        with open_legacy_database(self.source_path) as source:
+            HinghwaImporter(source, apply=True).run()
+        clip = Recording.objects.get()
+        entry = clip.entry_links.get().entry
+        row = entry.pronunciation_variants.get()
+        self.assertEqual(
+            (row.base_romanization, row.surface_romanization, row.ipa_context),
+            ("ba5", "", "connected"),
+        )
+        self.assertFalse(row.plan_version or row.plan_romanization)
+        self.assertEqual(row.usage_note, "旧注")
+        self.assertEqual(row.ipa, "pa21")
+        self.assertEqual(run()["changes"], 0)
+        standard = PronunciationVariant.objects.filter(pk=row.pk)
+        standard.update(
+            base_romanization="",
+            surface_romanization="ba5",
+            ipa_context="original",
+            plan_search="",
+            plan_alternates="",
+        )
+        self.assertEqual(run()["word_changes"], 1)
+        from unittest.mock import patch
+        from user.preview_wechat import SYSTEM
+        from django.core.management.base import CommandError
+
+        with self.assertRaises(CommandError):
+            run(apply=True, expect_changes=1, expect_sha256="0" * 64)
+        previous_owner = entry.created_by_id
+        restored = User.objects.create_user("public-author")
+        Entry.objects.filter(pk=entry.pk).update(created_by=restored)
+        user_ledger = LegacyImportRecord.objects.filter(
+            source_table="auth_user", target_model="auth.User", target_id=previous_owner
+        )
+        original = user_ledger.get()
+        user_ledger.update(metadata={"book_source": False, "locked": True})
+        with patch("user.preview_wechat.enabled", return_value=True):
+            self.assertEqual(run()["changes"], 0)
+            binding = LegacyImportRecord.objects.create(
+                source_system=SYSTEM,
+                source_table="auth_user",
+                source_id="23",
+                target_model="auth.User",
+                target_id=restored.pk,
+            )
+            self.assertEqual(
+                run()["changes"], 0
+            )  # an active account is never a placeholder
+            User.objects.filter(pk=previous_owner).update(
+                is_active=False, is_staff=False, is_superuser=False
+            )
+            self.assertEqual(run()["restored_byline"], 1)
+            self.assertEqual(run()["word_changes"], 1)
+            user_ledger.update(metadata={"book_source": True, "locked": True})
+            self.assertEqual(run()["changes"], 0)
+            binding.delete()
+        user_ledger.update(metadata=original.metadata)
+        Entry.objects.filter(pk=entry.pk).update(created_by_id=previous_owner)
+        for updates in (
+            {"usage_note": "人工订正"},
+            {"ipa": "pa11"},
+            {"status": "reviewed"},
+            {"plan_version": "pxm-plan-test"},
+        ):
+            with self.subTest(updates=updates):
+                old = standard.values(*updates).get()
+                standard.update(**updates)
+                self.assertEqual(run()["changes"], 0)
+                standard.update(**old)
+        # Even a word's own attached recording cannot override incompatible
+        # original transcriptions or stand in for its ledger.
+        proof = clip.evidence_links.get().evidence
+        data = dict(proof.source_metadata)
+        EvidenceRecord.objects.filter(pk=proof.pk).update(
+            source_metadata={**data, "pinyin": "ba4"}
+        )
+        self.assertEqual(run()["changes"], 0)
+        EvidenceRecord.objects.filter(pk=proof.pk).update(source_metadata=data)
+        ledger = LegacyImportRecord.objects.filter(
+            source_table="word_word", target_model=Entry._meta.label, target_id=entry.pk
+        )
+        meta = ledger.get().metadata
+        ledger.update(metadata={**meta, "evidence_record_id": proof.pk})
+        self.assertEqual(run()["changes"], 0)
+        ledger.update(metadata=meta)
+        self.assertEqual(run(apply=True, expect_changes=1)["word_changes"], 1)
+        self.assertEqual(run()["changes"], 0)
+        row.refresh_from_db()
+        self.assertEqual(
+            (row.base_romanization, row.surface_romanization, row.ipa_context),
+            ("ba5", "", "connected"),
+        )
+        self.assertFalse(row.plan_version or row.plan_romanization)
+        self.assertEqual(
+            EvidenceRecord.objects.get(
+                pk=meta["evidence_record_id"]
+            ).original_pronunciation,
+            " ba5 ",
+        )
+        proof.refresh_from_db()
+        self.assertEqual(proof.source_metadata, data)
 
     def test_v2_rerun_reports_source_changes_without_overwriting_evidence(self):
         with open_legacy_database(self.source_path) as source:

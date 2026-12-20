@@ -35,7 +35,6 @@ export * from '@/services/theme/contracts';
 export * from '@/services/theme/render';
 export * from '@/services/theme/sync';
 export {
-  THEME_PACK_STORAGE_KEY,
   THEME_OVERLAY_STORAGE_KEY,
   LOCAL_DRESS_STORAGE_KEY,
   THEME_CLOUD_QUEUE_KEY,

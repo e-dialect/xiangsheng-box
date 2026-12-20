@@ -217,7 +217,7 @@ class RegionalAdminTests(TestCase):
         form = (
             self.client.get(
                 admin_url("materialpack", "add"),
-                HTTP_ORIGIN="https://pxm.test.edialect.top",
+                HTTP_ORIGIN="https://pxm.test.example.invalid",
             )
             .context["adminform"]
             .form

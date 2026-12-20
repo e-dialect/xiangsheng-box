@@ -24,13 +24,16 @@ vi.mock('@/services/feedback', () => ({
 }));
 vi.mock('@/services/navigation', async (importOriginal) => ({
   ...await importOriginal(),
-  goRecordingDetail: vi.fn(), goRecordingDrafts: vi.fn(),
+  goRecordingDetail: vi.fn(),
+  goRecordingDrafts: vi.fn(),
 }));
 vi.mock('@/services/productAnalytics', () => ({
   PRODUCT_EVENTS: { RECORDING_SUBMIT: 'recording_submit' }, trackProductEvent: vi.fn(),
 }));
 
-const { draftOwner, saveRecordingDraft } = await import('@/services/recordingDrafts');
+const {
+  createRecordingDraftId, draftOwner, listRecordingDrafts, saveRecordingDraft,
+} = await import('@/services/recordingDrafts');
 const { uploadFile } = await import('@/services/file');
 const { createRecording } = await import('@/services/entryRecording');
 const { notify, notifySuccess } = await import('@/services/feedback');
@@ -42,7 +45,9 @@ function pageContext() {
     ...RecordingCreate.data(),
     ...RecordingCreate.methods,
     ownerScope: 'user:1',
+    dialects: [{ id: 11 }],
     draftReady: true,
+    dialects: [{ id: 11 }],
     $refs: { form: { validate: vi.fn(async () => true) } },
   };
   page.audio = { path: 'blob:recording', durationMs: 2300 };
@@ -55,6 +60,8 @@ function pageContext() {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  createRecordingDraftId.mockReturnValue('reserved-draft');
+  listRecordingDrafts.mockReturnValue([]);
   draftOwner.mockReturnValue('user:1');
   globalThis.uni = { getStorageSync: vi.fn(() => 1) };
   saveRecordingDraft.mockResolvedValue({ id: 'draft-1', audio: null, audioError: false });
@@ -74,7 +81,11 @@ describe('recording submission feedback', () => {
       canPresent: expect.any(Function),
       loading: false,
     });
-    expect(uploadFile).toHaveBeenCalledWith('/saved/recording.mp3', requestOptions);
+    expect(uploadFile).toHaveBeenCalledWith('/saved/recording.mp3', expect.objectContaining({
+      canPresent: expect.any(Function),
+      loading: false,
+      formData: { purpose: 'recording' },
+    }));
     expect(createRecording).toHaveBeenCalledWith(expect.objectContaining({
       publication_consent: 'public-display-v1',
       speaker_consent_source: 'speaker_oral',

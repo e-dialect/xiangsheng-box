@@ -1,6 +1,8 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
-from django.contrib.auth.models import Group
+from django.contrib.auth.models import Group, User
+from django.conf import settings
+from django.core.exceptions import PermissionDenied
 from django import forms
 
 from .models import UserInfo
@@ -33,3 +35,27 @@ admin.site.site_header = "乡声集盒后台管理"
 admin.site.site_title = "乡声集盒后台管理"
 UserAdmin.list_display = ("id", "username", "email", "is_staff", "is_superuser")
 UserAdmin.ordering = ("id",)
+
+if "user.preview_staff.PreviewBackend" in settings.AUTHENTICATION_BACKENDS:
+    from .preview_staff import is_managed_staff
+
+    class PreviewUserAdmin(UserAdmin):
+        def get_readonly_fields(self, request, obj=None):
+            fields = tuple(super().get_readonly_fields(request, obj))
+            if is_managed_staff(obj):
+                return fields + (
+                    "username",
+                    "password",
+                    "is_superuser",
+                    "groups",
+                    "user_permissions",
+                )
+            return fields
+
+        def user_change_password(self, request, id, form_url=""):
+            if is_managed_staff(self.get_object(request, id)):
+                raise PermissionDenied("此账号仅通过原站验证身份")
+            return super().user_change_password(request, id, form_url)
+
+    admin.site.unregister(User)
+    admin.site.register(User, PreviewUserAdmin)

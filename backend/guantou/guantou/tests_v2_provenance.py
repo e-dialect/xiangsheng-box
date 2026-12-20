@@ -32,7 +32,7 @@ class CurationProvenanceTests(TestCase):
         self.actor = User.objects.create_user("actor")
         self.peer = User.objects.create_user("peer")
         self.outsider = User.objects.create_user("outsider")
-        self.staff = User.objects.create_user("staff", is_staff=True)
+        self.staff = User.objects.create_user("staff", is_staff=True, is_superuser=True)
         self.grant = self.issue(self.actor, self.root)
         self.issue(self.peer, self.root)
         self.issue(self.outsider, self.other)

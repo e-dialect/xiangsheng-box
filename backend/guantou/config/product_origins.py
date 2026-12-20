@@ -5,9 +5,21 @@ from django.core.exceptions import ImproperlyConfigured
 
 PROFILE_KEY = re.compile(r"[a-z][a-z0-9-]{0,39}")
 DEFAULT_ORIGINS = {
-    "https://box.test.edialect.top": "box",
-    "https://pxm.test.edialect.top": "pxm",
+    "https://box.test.example.invalid": "box",
+    "https://pxm.test.example.invalid": "pxm",
 }
+
+
+_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def exact_host(name):
+    """An exact DNS name, never a Django wildcard or an origin with a port."""
+    return (
+        isinstance(name, str)
+        and 0 < len(name) <= 253
+        and all(_LABEL.fullmatch(part) for part in name.split("."))
+    )
 
 
 def product_profile_origins(origins, *, production=False):
@@ -32,7 +44,7 @@ def product_profile_origins(origins, *, production=False):
         if (
             not scheme_allowed
             or not url.hostname
-            or not re.fullmatch(r"[a-z0-9.-]+", url.hostname)
+            or not exact_host(url.hostname)
             or port == {"http": 80, "https": 443}.get(url.scheme)
             or url.netloc != f"{url.hostname}{f':{port}' if port else ''}"
             or origin != f"{url.scheme}://{url.netloc}"

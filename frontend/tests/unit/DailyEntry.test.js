@@ -1,17 +1,22 @@
-import { flushPromises, shallowMount } from '@vue/test-utils';
+import { flushPromises, mount, shallowMount } from '@vue/test-utils';
 import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
 
 import DailyEntry from '@/components/DailyEntry.vue';
 import Search from '@/pages/search.vue';
-import { goEntryDetail } from '@/services/navigation';
+import { goEntryDetail, openPage, ROUTES } from '@/services/navigation';
 import request from '@/utils/request';
 
+vi.mock('@/services/dialectCapabilities', async (original) => ({
+  ...(await original()),
+  useDialectCapabilities: () => ({}),
+}));
 vi.mock('@/utils/request', () => ({ default: { get: vi.fn() } }));
 vi.mock('@/services/navigation', async (original) => ({
   ...(await original()),
   goEntryDetail: vi.fn(),
+  openPage: vi.fn(),
 }));
 
 describe('daily entry', () => {
@@ -20,8 +25,8 @@ describe('daily entry', () => {
   });
 
   it('requests the selected scope as a visitor and opens the returned entry', async () => {
-    request.get.mockResolvedValueOnce({ id: 7, display_writing: '月娘', summary: '月亮' });
-    const wrapper = shallowMount(DailyEntry, { props: { dialectId: 12, dialectScope: 'subtree' } });
+    request.get.mockResolvedValueOnce({ id: 7, display_writing: '甲禾', summary: '月亮' });
+    const wrapper = mount(DailyEntry, { props: { dialectId: 12, dialectScope: 'subtree' } });
     await flushPromises();
 
     expect(request.get).toHaveBeenCalledWith(
@@ -30,10 +35,25 @@ describe('daily entry', () => {
       true,
       expect.objectContaining({ auth: false, visitor: false }),
     );
-    expect(wrapper.text()).toContain('月娘');
+    expect(wrapper.text()).toContain('甲禾');
     expect(wrapper.text()).toContain('月亮');
-    wrapper.findComponent({ name: 'BaseButton' }).vm.$emit('click');
+    await wrapper.get('.reading-sample__summary').trigger('click');
     expect(goEntryDetail).toHaveBeenCalledWith(7);
+  });
+
+  it('keeps the original reading ID on a detailed daily card', async () => {
+    request.get.mockResolvedValueOnce({
+      id: 7,
+      display_writing: '甲禾',
+      senses: [{ id: 62, gloss: '月亮' }],
+      pronunciation_variants: [{ id: 54, romanization: 'gueh7 niu2' }],
+    });
+    const wrapper = mount(DailyEntry);
+    await flushPromises();
+    expect(wrapper.text()).toContain('月亮');
+    await wrapper.get('.reading-sample__heading').trigger('keydown', { key: 'Enter' });
+    expect(openPage).toHaveBeenCalledWith(ROUTES.entryDetail, { id: 7, reading: 54 });
+    wrapper.unmount();
   });
 
   it('lets a visitor retry after a request failure and shows the empty region', async () => {

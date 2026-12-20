@@ -46,6 +46,7 @@ const entry = {
 const stubs = {
   PageShell: { template: '<main><slot /></main>' },
   BaseButton: {
+    emits: ['click'],
     props: ['text', 'disabled', 'loading'],
     template: '<button :disabled="disabled" @click="$emit(\'click\')">{{ text }}</button>',
   },
@@ -71,6 +72,9 @@ describe('personal contribution and bookmark archives', () => {
     await wrapper.vm.$nextTick();
     await wrapper.get('.activity-row button').trigger('click');
     expect(goRecordingDetail).toHaveBeenCalledWith(55);
+    expect(goRecordingDetail).toHaveBeenCalledTimes(1);
+    await wrapper.get('.activity-label').trigger('click');
+    expect(goRecordingDetail).toHaveBeenCalledTimes(2);
   });
 
   beforeEach(() => {
@@ -105,7 +109,9 @@ describe('personal contribution and bookmark archives', () => {
     expect(wrapper.vm.metrics.map((item) => item.label)).toEqual([
       '录音', '补证', '修订', '地区足迹',
     ]);
-    expect(wrapper.text()).toContain('你参与记录过的乡音');
+    expect(wrapper.text()).toContain('最近参与');
+    expect(wrapper.text()).toContain('查看录音投稿状态');
+    expect(wrapper.text()).toContain('查看录音详情');
     expect(wrapper.text()).toContain('表示雨忽然下得很大、来得很急的一个很长的说法');
     expect(wrapper.text()).not.toContain('积分');
     expect(wrapper.text()).not.toContain('权威等级');
@@ -131,7 +137,9 @@ describe('personal contribution and bookmark archives', () => {
     expect(wrapper.text()).toContain(entry.display_writing);
     expect(wrapper.text()).toContain('3 段录音');
     expect(wrapper.text()).toContain('2 份依据');
-    wrapper.vm.goEntryDetail(entry.id);
+    await wrapper.get('.bookmark-card__actions').trigger('click');
+    expect(goEntryDetail).not.toHaveBeenCalled();
+    await wrapper.get('.bookmark-card__summary').trigger('click');
     expect(goEntryDetail).toHaveBeenCalledWith(21);
   });
 
@@ -277,7 +285,9 @@ describe('personal contribution and bookmark archives', () => {
     const wrapper = mountPage(BookmarksPage);
     await wrapper.vm.load();
     let resolve;
-    archive.listEntryBookmarks.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    archive.listEntryBookmarks.mockImplementationOnce(() => new Promise((done) => {
+      resolve = done;
+    }));
     const removal = wrapper.vm.remove(entry.id);
     await Promise.resolve();
     await wrapper.vm.load(false, true);
@@ -290,5 +300,4 @@ describe('personal contribution and bookmark archives', () => {
     expect(wrapper.vm.entries.map((item) => item.id)).toEqual([22]);
     expect(wrapper.vm.refreshRequired).toBe(false);
   });
-
 });

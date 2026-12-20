@@ -18,7 +18,7 @@ class UserContentDeletionPolicyTests(TestCase):
         self.author = User.objects.create_user(username="departing", password="pw")
         self.viewer = User.objects.create_user(username="viewer", password="pw")
         self.staff = User.objects.create_user(
-            username="staff-governance", password="pw", is_staff=True
+            username="staff-governance", password="pw", is_staff=True, is_superuser=True
         )
         for user in (self.author, self.viewer, self.staff):
             UserInfo.objects.create(user=user, nickname=user.username)

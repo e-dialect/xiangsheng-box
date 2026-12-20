@@ -1,11 +1,16 @@
 import { ROUTES, routeDestination } from '@/services/navigation';
 import { publicSearchShareParams, readPublicSearchFilters } from '@/services/publicSearchFilters';
 
+export const HISTORY_TABS = Object.freeze(['liked', 'articles', 'recordings', 'words', 'comments', 'private', 'corrections']);
+
 function paramKeys(path) {
   return new Map([
-    [ROUTES.home, []], [ROUTES.search, ['key', 'filters']],
-    [ROUTES.entryDetail, ['id', 'comment', 'root']], [ROUTES.recordingDetail, ['id', 'comment', 'root']],
-    [ROUTES.collectionDetail, ['id']], [ROUTES.localTools, ['tool', 'dialect']],
+    [ROUTES.home, []], [ROUTES.search, ['key', 'filters', 'mode', 'sound_scope']],
+    [ROUTES.entryDetail, ['id', 'comment', 'root', 'sense', 'reading']],
+    [ROUTES.recordingDetail, ['id', 'comment', 'root']],
+    [ROUTES.articles, []], [ROUTES.articleDetail, ['id', 'mode']],
+    [ROUTES.media, []], [ROUTES.rewards, ['mode']], [ROUTES.records, ['tab']],
+    [ROUTES.collectionDetail, ['id']], [ROUTES.phonologyFilter, ['tool', 'dialect']],
     [ROUTES.circleList, []], [ROUTES.circleDetail, ['id']],
     [ROUTES.userDetail, ['id']], [ROUTES.mine, []],
   ]).get(path);
@@ -46,10 +51,21 @@ function publicPage(path, source = {}, view = {}) {
     }
   });
   if (keys.includes('id') && !/^[1-9]\d*$/.test(params.id)) return null;
+  if (path === ROUTES.articleDetail && params.mode !== 'comments') delete params.mode;
+  if (path === ROUTES.records && !HISTORY_TABS.includes(params.tab)) delete params.tab;
+  if (path === ROUTES.rewards && params.mode !== 'history') delete params.mode;
+  ['reading', 'sense'].forEach((key) => {
+    if (!/^[1-9]\d*$/.test(params[key])) delete params[key];
+  });
   if (path === ROUTES.search) {
+    const safe = publicSearchShareParams(params.key, readPublicSearchFilters(params.filters));
+    if (['literal', 'concept', 'sound', 'example'].includes(params.mode)) safe.mode = params.mode;
+    if (safe.mode === 'sound' && params.sound_scope === 'cross_accent') {
+      safe.sound_scope = 'cross_accent';
+    }
     return {
       path,
-      params: publicSearchShareParams(params.key, readPublicSearchFilters(params.filters)),
+      params: safe,
       scrollTop: Math.max(0, Number(view.scrollTop) || 0),
       pageCount: Math.max(1, Number(view.pageCount) || 1),
     };

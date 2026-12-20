@@ -1,4 +1,4 @@
-import { APP_NAME } from '@/const/branding';
+import { currentProductName } from '@/services/productProfile';
 import { isWechatMiniProgram } from '@/services/platform';
 import { setClipboardQuiet } from '@/utils/clipboard';
 
@@ -62,7 +62,7 @@ export function themeShareUrl(kind, item) {
 
 export function themeSharePayload(kind, item) {
   return {
-    title: `${themeShareCopy(item, kind)} · ${APP_NAME}`,
+    title: `${themeShareCopy(item, kind)} · ${currentProductName()}`,
     path: themeSharePath(kind, item).replace(/^\//, ''),
   };
 }
@@ -113,7 +113,7 @@ function saveH5Poster(kind, item) {
   ctx.fillRect(48, 80, 654, 1040);
   ctx.fillStyle = readToken('--accent-color', '#2f6b4f');
   ctx.font = 'bold 40px sans-serif';
-  ctx.fillText(APP_NAME, 80, 160);
+  ctx.fillText(currentProductName(), 80, 160);
   ctx.fillStyle = readToken('--text-color', '#1d2a24');
   ctx.font = 'bold 48px sans-serif';
   ctx.fillText(String(item?.name || '').slice(0, 12), 80, 260);
@@ -125,7 +125,7 @@ function saveH5Poster(kind, item) {
   const url = canvas.toDataURL('image/png');
   const link = document.createElement('a');
   link.href = url;
-  link.download = `${item?.name || 'theme'}-${APP_NAME}.png`;
+  link.download = `${item?.name || 'theme'}-${currentProductName()}.png`;
   link.click();
   return { ok: true };
 }
