@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 
 from utils.exceptions.types.bad_request import BadRequestException
 
-from .catalog_labels import catalog_aliases
+from .catalog_labels import catalog_text, displayed_catalog_field
 from .models import (
     CatalogVersion,
     DecorationItem,
@@ -94,6 +94,15 @@ def _match_json_text(queryset, alias, field, *values):
     return queryset.filter(query) if query else queryset
 
 
+def _style_matches(value):
+    match = Q()
+    for needle in _json_needles(value):
+        match |= Q(_style_text__icontains=needle)
+    for needle in _json_needles(catalog_text(value)):
+        match |= Q(_style_label__icontains=needle)
+    return match
+
+
 def apply_catalog_filters(queryset, params, *, decoration=False):
     if params.get("privilege_type"):
         queryset = queryset.filter(privilege_type=params["privilege_type"])
@@ -106,23 +115,32 @@ def apply_catalog_filters(queryset, params, *, decoration=False):
     if dialect:
         queryset = _match_json_text(queryset, "_dialect_text", "dialect_tags", dialect)
     style = params.get("style_tag")
-    if style:
-        queryset = _match_json_text(
-            queryset, "_style_text", "style_tags", *catalog_aliases(style)
-        )
     keyword = clean_search_keyword(params.get("keyword"))
+    if style or keyword:
+        queryset = queryset.alias(
+            _style_text=_json_text("style_tags"),
+            _style_label=displayed_catalog_field(
+                _json_text("style_tags"), json_text=True
+            ),
+        )
+    if style:
+        queryset = queryset.filter(_style_matches(style))
     if keyword:
-        queryset = queryset.annotate(
-            _style_kw=_json_text("style_tags"),
+        queryset = queryset.alias(
+            _name_label=displayed_catalog_field("name"),
+            _desc_label=displayed_catalog_field("desc"),
             _dialect_kw=_json_text("dialect_tags"),
         )
-        match = Q()
-        for text in catalog_aliases(keyword):
-            match |= Q(name__icontains=text) | Q(desc__icontains=text)
-            for needle in _json_needles(text):
-                match |= Q(_style_kw__icontains=needle) | Q(
-                    _dialect_kw__icontains=needle
-                )
+        label = catalog_text(keyword)
+        match = (
+            Q(name__icontains=keyword)
+            | Q(desc__icontains=keyword)
+            | Q(_name_label__icontains=label)
+            | Q(_desc_label__icontains=label)
+            | _style_matches(keyword)
+        )
+        for needle in _json_needles(keyword):
+            match |= Q(_dialect_kw__icontains=needle)
         queryset = queryset.filter(match)
     if decoration and params.get("component_type"):
         queryset = queryset.filter(component_type=params["component_type"])
