@@ -146,7 +146,9 @@ describe('recording page draft reuse by entry', () => {
     [{ dialect_id: '8', entry_id: '17' }, 8],
     [{ dialect_id: '999' }, ''],
     [{ dialect_id: '-8' }, ''],
-  ])('never substitutes another region for the requested recording in %j', async (options, expected) => {
+    [{ dialect_id: 'choose', entry_id: '17' }, ''],
+    [{}, 3],
+  ])('uses the specified region when available and only defaults on an unscoped route for %j', async (options, expected) => {
     const page = pageContext();
     page.primaryDialect = { id: 3 };
     listAllDialects.mockResolvedValueOnce([{ id: 3 }, { id: 8 }]);
