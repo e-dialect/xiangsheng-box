@@ -1,17 +1,19 @@
 """Django session entry points into the existing audited curation workflow."""
 
+from hashlib import sha256
 from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.db import transaction
+from django.db import OperationalError, transaction
 from django.db.models import OuterRef, Subquery
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
+from django.utils.crypto import salted_hmac
 from rest_framework import serializers
 
 from config.product_origins import product_profile_origins
@@ -22,8 +24,11 @@ from .models import (
     EntryWriting,
     PronunciationVariant,
     Recording,
+    RecordingEntryLink,
+    RecordingMedia,
     UsageSignalGroup,
 )
+from .review_transactions import sqlite_write_conflict
 from .v2_governance import perform_curation_action
 from .v2_serializers import CurationActionRequestSerializer
 
@@ -160,6 +165,12 @@ def _tasks(request, kind, kinds, regions):
         .order_by("pk")
         .values("writing__text")[:1]
     )
+    if kind == "recording_link":
+        rows = (
+            rows.select_related("sense", "recording__media__managed_asset__object")
+            .defer("recording__media__content")
+            .prefetch_related("evidence_links")
+        )
     return rows.annotate(headword=Subquery(primary))
 
 
@@ -179,7 +190,85 @@ def _choices(kind, obj):
     return options
 
 
+def _audio_revision(clip):
+    if not clip.media_id:
+        return clip.audio_url
+    media = clip.media
+    asset = getattr(media, "managed_asset", None)
+    if asset:
+        return (
+            media.pk,
+            asset.pk,
+            asset.state,
+            asset.kind,
+            asset.quarantined_at,
+            asset.object.sha256,
+            asset.object.content_type,
+            asset.object.size,
+            asset.object.purged_at,
+            asset.object.purge_pending_at,
+            media.duration_ms,
+        )
+    # Legacy database-backed uploads have no stored content digest. Read only
+    # this item's bytes, without retaining all blobs in the paginated queryset.
+    content = RecordingMedia.objects.values_list("content", flat=True).get(pk=media.pk)
+    return media.pk, media.duration_ms, sha256(content).hexdigest()
+
+
+def _link_revision(link):
+    clip, entry, sense = link.recording, link.entry, link.sense
+    evidence = sorted(
+        (row.pk, row.evidence_id, row.relation_type, row.note)
+        for row in link.evidence_links.all()
+    )
+    state = (
+        link.pk,
+        link.status,
+        link.role,
+        link.is_current,
+        link.supersedes_id,
+        link.review_reason,
+        link.reviewed_by_id,
+        link.reviewed_at,
+        clip.pk,
+        clip.updated_at,
+        clip.original_gloss,
+        clip.status,
+        clip.visibility,
+        clip.usage_dialect_id,
+        str(clip.usage_dialect),
+        clip.speaker_consent_source,
+        clip.publication_consent,
+        _audio_revision(clip),
+        entry.pk,
+        entry.updated_at,
+        link.headword,
+        entry.summary,
+        entry.status,
+        entry.visibility,
+        entry.usage_dialect_id,
+        (
+            (
+                sense.pk,
+                sense.entry_id,
+                sense.updated_at,
+                sense.sense_number,
+                sense.gloss,
+                sense.status,
+            )
+            if sense
+            else None
+        ),
+        evidence,
+    )
+    return salted_hmac(
+        "guantou.workbench-recording-link", repr(state), algorithm="sha256"
+    ).hexdigest()
+
+
 def _revision(obj):
+    if isinstance(obj, RecordingEntryLink):
+        return _link_revision(obj)
     if hasattr(obj, "updated_at"):
         return serializers.DateTimeField().to_representation(obj.updated_at)
     return obj.status
@@ -253,7 +342,9 @@ def _review(request, kind, tasks):
         ).run_validation(request.POST.get("target_id"))
     except serializers.ValidationError:
         raise PermissionDenied
-    obj = tasks.select_related(None).select_for_update().filter(pk=pk).first()
+    if kind != "recording_link":
+        tasks = tasks.select_related(None)
+    obj = tasks.select_for_update(of=("self",)).filter(pk=pk).first()
     if obj is None:
         raise PermissionDenied
     status = request.POST.get("status")
@@ -287,6 +378,10 @@ def workbench(request):
     if request.method == "POST":
         try:
             _review(request, kind, tasks)
+        except OperationalError as exc:
+            if not sqlite_write_conflict(exc):
+                raise
+            messages.warning(request, "材料正被更新，请重新核对。")
         except serializers.ValidationError:
             messages.error(
                 request, "未保存，请核对当前状态、授权与审核理由后重新处理。"
@@ -299,7 +394,6 @@ def workbench(request):
             + urlencode({"kind": kind, "page": request.GET.get("page", 1)})
         )
 
-    page = Paginator(tasks, 20).get_page(request.GET.get("page"))
     context = admin.site.each_context(request)
     models = {
         model["object_name"].lower()
@@ -308,11 +402,15 @@ def workbench(request):
         for model in app["models"]
         if model.get("admin_url")
     }
+    # The displayed rows and their tokens must describe the same read snapshot.
+    with transaction.atomic():
+        page = Paginator(tasks, 20).get_page(request.GET.get("page"))
+        rows = [_row(kind, obj, models) for obj in page]
     context.update(
         title="整理工作台",
         kinds=kinds,
         kind=kind,
         page=page,
-        rows=[_row(kind, obj, models) for obj in page],
+        rows=rows,
     )
     return TemplateResponse(request, "admin/guantou/workbench.html", context)
