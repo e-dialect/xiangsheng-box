@@ -47,6 +47,14 @@ export function readAppSession() {
   return cached.id === current.id && cached.user === current.user ? cached : current;
 }
 
+// Keep credentials out of reactive page state. A replacement session can
+// have the same account id, and H5 stores the two values independently.
+export function captureSessionCheck() {
+  const id = readStorage('id');
+  const token = readStorage('token');
+  return () => readStorage('id') === id && readStorage('token') === token;
+}
+
 export function hydrateAppSessionFromStorage(appState) {
   const state = appState || appGlobalData();
   const session = currentSession(state);
