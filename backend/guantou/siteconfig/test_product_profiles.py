@@ -52,6 +52,7 @@ class ProductProfileTests(TestCase):
         with override_settings(BOX_PRODUCT_PROFILE_ORIGINS={}):
             self.assertEqual(self.read(PXM)["profile"]["key"], "general")
 
+    @override_settings(BOX_STATION_ROOTS={"pxm": "闽.莆仙", "sample": "闽.莆仙.仙游"})
     def test_wechat_binding_and_neutral_third_station(self):
         third = ProductProfile.objects.create(key="sample")
         draft = ProductProfileRevision.objects.create(profile=third, name="第三站")
