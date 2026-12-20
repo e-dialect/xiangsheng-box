@@ -157,6 +157,47 @@ describe('recording page draft reuse by entry', () => {
     expect(page.draftId).toBe('');
   });
 
+  it.each([
+    ['different and available', 5, 5],
+    ['empty', '', 8],
+    ['no longer available', 99, 8],
+  ])('restores an explicit draft with a %s dialect without applying link or profile defaults', async (_case, saved, expected) => {
+    const page = pageContext();
+    page.primaryDialect = { id: 3 };
+    page.$refs = { form: { validate: vi.fn(async () => true) } };
+    page.$nextTick = vi.fn(async () => {});
+    listAllDialects.mockResolvedValue([{ id: 3 }, { id: 5 }, { id: 8 }]);
+    restoreRecordingDraft.mockResolvedValueOnce({
+      id: 'explicit', entryId: 17, audio: { path: 'blob:synthetic', durationMs: 550 },
+      form: { usage_dialect_id: saved, original_gloss: '合成大意', speaker_consent_source: 'self' },
+    });
+    saveRecordingDraft.mockImplementationOnce(async (draft) => draft);
+    uploadFile.mockResolvedValueOnce({ url: '/synthetic.wav' });
+    createRecording.mockResolvedValueOnce({ id: 27 });
+
+    await RecordingCreate.onLoad.call(page, { draft_id: 'explicit', entry_id: '17', dialect_id: '8' });
+    await page.loadDialects();
+
+    expect(restoreRecordingDraft).toHaveBeenCalledWith('explicit', 'user:1');
+    expect(page.form.usage_dialect_id).toBe(saved);
+    expect(page.audio.path).toBe('blob:synthetic');
+    if (saved !== expected) {
+      await page.submit();
+      expect(page.fieldErrors.usage_dialect_id).toBe('请选择这段话的使用地区');
+      expect(page.validationTarget).toBe('record-required-dialect');
+      expect(uploadFile).not.toHaveBeenCalled();
+      expect(createRecording).not.toHaveBeenCalled();
+      page.onDialectChange({ value: expected });
+    }
+
+    await page.submit();
+    expect(uploadFile).toHaveBeenCalledTimes(1);
+    expect(createRecording).toHaveBeenCalledTimes(1);
+    expect(createRecording).toHaveBeenCalledWith(expect.objectContaining({
+      usage_dialect_id: expected, primary_entry_id: 17, original_gloss: '合成大意',
+    }), expect.any(Object));
+  });
+
   it('loads the selected entry normally when it has no matching draft', async () => {
     const page = pageContext();
 
