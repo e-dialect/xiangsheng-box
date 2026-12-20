@@ -73,6 +73,84 @@ describe('kinship reciprocal terms', () => {
     expect(reverse()).toEqual([]);
   });
 
+  it.each([
+    ['哥哥', '弟弟', '妹妹'],
+    ['姐姐', '弟弟', '妹妹'],
+    ['弟弟', '哥哥', '姐姐'],
+    ['妹妹', '哥哥', '姐姐'],
+  ])('reverses sibling seniority for %s under both sex conditions', async (label, male, female) => {
+    const { press, reverse } = calculator({
+      selfId: 'me',
+      nodes: [
+        {
+          id: 'me',
+          label: '自己',
+          relations: {
+            xiong: 'olderBoy', jie: 'olderGirl', di: 'youngerBoy', mei: 'youngerGirl',
+          },
+        },
+        { id: 'olderBoy', label: '哥哥' },
+        { id: 'olderGirl', label: '姐姐' },
+        { id: 'youngerBoy', label: '弟弟' },
+        { id: 'youngerGirl', label: '妹妹' },
+      ],
+    });
+    await press(label);
+    expect(reverse()).toEqual([`我是男性：${male}`, `我是女性：${female}`]);
+  });
+
+  it('returns to the same son after visiting his wife and reverses in-law terms on undo', async () => {
+    const data = kinshipFixture();
+    data.nodes.find(({ id }) => id === 'son').relations.qi = 'daughterInLaw';
+    Object.assign(data.nodes.find(({ id }) => id === 'me').relations, {
+      fu: 'husband', qi: 'wife', mu: 'mother',
+    });
+    data.nodes.push(
+      { id: 'daughterInLaw', label: '儿媳' },
+      { id: 'wife', label: '妻子' },
+      { id: 'mother', label: '母亲' },
+      { id: 'husband', label: '丈夫', relations: { fa: 'fatherInLaw', mu: 'motherInLaw' } },
+      { id: 'fatherInLaw', label: '公公' },
+      { id: 'motherInLaw', label: '婆婆' },
+    );
+    const { wrapper, press, reverse } = calculator(data);
+    await press('儿子');
+    const son = wrapper.vm.current.personToken;
+    await press('妻子');
+    expect(reverse()).toEqual(['我是男性：公公', '我是女性：婆婆']);
+    await press('丈夫');
+    expect(wrapper.vm.current.personToken).toBe(son);
+    expect(reverse()).toEqual(['我是男性：父亲爸爸', '我是女性：母亲']);
+    await press('撤销一步');
+    expect(reverse()).toEqual(['我是男性：公公', '我是女性：婆婆']);
+  });
+
+  it('does not reuse a reverse path bound to the first son for another son of the same role', async () => {
+    const data = kinshipFixture();
+    const self = data.nodes.find(({ id }) => id === 'me');
+    self.relations.di = 'youngerBrother';
+    // From the younger brother the pack only names the starting person as his older brother.
+    data.nodes.push({ id: 'youngerBrother', label: '弟弟', relations: { xiong: 'me' } });
+    Object.assign(data.nodes.find(({ id }) => id === 'son').relations, { di: 'son', xiong: 'son' });
+    const { wrapper, press, reverse } = calculator(data);
+    await press('男性');
+    await press('儿子');
+    const first = wrapper.vm.current.personToken;
+    await press('弟弟');
+    expect(wrapper.vm.current.personToken).not.toBe(first);
+    await press('哥哥');
+    expect(reverse()).toEqual([]);
+    await press('儿子（第 1 步的人）');
+    expect(wrapper.vm.current.personToken).toBe(first);
+    expect(reverse()).toEqual(['父亲爸爸']);
+    await press('儿子（另一位）');
+    expect(wrapper.vm.current.roleId).toBe('son');
+    expect(wrapper.vm.current.personToken).not.toBe(first);
+    expect(reverse()).toEqual([]);
+    await press('儿子（第 1 步的人）');
+    expect(reverse()).toEqual(['父亲爸爸']);
+  });
+
   it('uses the sex inferred by a chosen co-parent without changing the preference', async () => {
     const data = kinshipFixture();
     Object.assign(data.nodes.find(({ id }) => id === 'son').relations, {
