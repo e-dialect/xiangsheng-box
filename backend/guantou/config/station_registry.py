@@ -6,13 +6,25 @@ from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 
-from .product_origins import PROFILE_KEY
+from .product_origins import PROFILE_KEY, exact_host
 
 
 def bind_station_hosts(path, environment, roots, web_hosts, mini_hosts):
     """Do not use client-provided region codes as server authorization input."""
+    if not isinstance(roots, dict):
+        raise ImproperlyConfigured("请使用站点与方言根的对应表")
+    for mapping in (web_hosts, mini_hosts):
+        if not isinstance(mapping, dict) or any(
+            not exact_host(name)
+            or not isinstance(key, str)
+            or not PROFILE_KEY.fullmatch(key)
+            for name, key in mapping.items()
+        ):
+            raise ImproperlyConfigured("站点绑定需要精确主机名和有效的站点标识")
+    if set(web_hosts).intersection(mini_hosts):
+        raise ImproperlyConfigured("网页和微信专用 API 的主机名冲突")
     if not path:
-        return
+        return ()
     if environment not in ("test", "production"):
         raise ImproperlyConfigured("地区清单环境只支持 test 或 production")
     try:
@@ -34,7 +46,10 @@ def bind_station_hosts(path, environment, roots, web_hosts, mini_hosts):
             url = urlsplit(raw if isinstance(raw, str) else "")
             if (
                 url.scheme != "https"
-                or not url.hostname
+                or not exact_host(url.hostname)
+                or url.port not in (None, 443)
+                or raw != raw.strip()
+                or any(ch.isspace() for ch in raw)
                 or url.username is not None
                 or url.password is not None
                 or url.query
@@ -45,12 +60,16 @@ def bind_station_hosts(path, environment, roots, web_hosts, mini_hosts):
         except ValueError as exc:
             raise ImproperlyConfigured(f"请核对地区清单 {field} 的 HTTPS 域名") from exc
 
+    shared = set()
     for key, record in catalog.items():
         if not PROFILE_KEY.fullmatch(key) or not isinstance(record, dict):
             raise ImproperlyConfigured("地区清单有无效标识或格式")
         code = record.get("dialect")
         if key == "box" and code == "":
-            # The shared API can also serve regional sites via dedicated hosts.
+            # Shared gateways accept registered origins without pinning one region.
+            for field in ("api", "h5"):
+                if field in record:
+                    shared.add(hostname(record, field))
             continue
         if not isinstance(code, str) or not all(
             part.strip() == part and part for part in code.split(".")
@@ -68,3 +87,6 @@ def bind_station_hosts(path, environment, roots, web_hosts, mini_hosts):
                 raise ImproperlyConfigured(f"地区 {key} 需要独立的小程序 API 域名")
     if set(web_hosts).intersection(mini_hosts):
         raise ImproperlyConfigured("网页和微信专用 API 的主机名冲突")
+    if shared.intersection(web_hosts) or shared.intersection(mini_hosts):
+        raise ImproperlyConfigured("综合站和地区站的主机名冲突")
+    return tuple(sorted(shared))

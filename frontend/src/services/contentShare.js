@@ -30,8 +30,9 @@ function contentShareMessage(content, route, title, dialect = content.usage_dial
 }
 
 export function recordingShareMessage(recording) {
+  // Older public recordings omit status. Once present, only publication permits a card.
   if (recording?.visibility !== true || !recording.id
-    || (recording.status && recording.status !== 'published')) {
+    || (recording.status !== undefined && recording.status !== 'published')) {
     return null;
   }
   const title = shareText(recording.original_gloss, 20) || '一段待整理的乡音';

@@ -90,16 +90,18 @@ function mountNativeCapture() {
 describe('AudioCapture', () => {
   it('shows untimed uploads without a zero duration and keeps late metadata while playing', async () => {
     const wrapper = mountCapture({ path: 'blob:first' });
-    expect(wrapper.vm.subtitleText).toBe('');
+    expect(wrapper.vm.subtitleText).toBe('可试听原音');
     wrapper.vm.togglePlayback();
     expect(wrapper.vm.titleText).toBe('正在播放');
     const { onTimeUpdate } = playManaged.mock.calls.at(-1)[1];
+    onTimeUpdate({ currentTime: 0.2 });
+    expect(wrapper.vm.subtitleText).toBe('0.2 秒');
     onTimeUpdate({ currentTime: 0.2, duration: 0.48 });
     expect(wrapper.vm.subtitleText).toBe('0.2 秒 / 0.5 秒');
     await wrapper.setProps({ audio: { path: 'blob:first', durationMs: 480 } });
     expect(wrapper.vm.playing).toBe(true);
     await wrapper.setProps({ audio: { path: 'blob:next' } });
-    expect(wrapper.vm.subtitleText).toBe('');
+    expect(wrapper.vm.subtitleText).toBe('可试听原音');
     await wrapper.setProps({ audio: { path: 'blob:next', durationMs: 45 } });
     expect(wrapper.vm.subtitleText).toBe('不足 0.1 秒');
     await wrapper.setProps({ audio: { path: 'blob:next', durationMs: 980 } });

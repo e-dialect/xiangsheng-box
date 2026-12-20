@@ -488,9 +488,10 @@ class EntryFirstApiTests(TestCase):
         )
         self.assertEqual(other.get("/recordings/", {"mine": True}).data["count"], 0)
 
-        def hidden():
+        def assert_hidden(audio_path, expected_content):
             for client in (anonymous, other):
-                for route in (path, detail, entry_url):
+                self.assertEqual(client.head(audio_path).status_code, 404)
+                for route in (audio_path, detail, entry_url):
                     self.assertEqual(client.get(route).status_code, 404, route)
                 self.assertEqual(
                     client.get("/recordings/", {"entry_id": entry_id}).data["count"], 0
@@ -504,7 +505,7 @@ class EntryFirstApiTests(TestCase):
                 self.assertEqual(
                     client.get("/entries/", source_filters).data["count"], 0
                 )
-            self.assertEqual(self.client.get(path).content, b"sample")
+            self.assertEqual(self.client.get(audio_path).content, expected_content)
 
         def review(new_status, revision=None):
             return reviewer.post(
@@ -522,7 +523,7 @@ class EntryFirstApiTests(TestCase):
                 format="json",
             )
 
-        hidden()
+        assert_hidden(path, b"sample")
         self.assertEqual(other.post(detail + "withdraw/").status_code, 404)
         self.assertEqual(
             self.client.patch(detail, {"visibility": True}).status_code, 400
@@ -532,7 +533,7 @@ class EntryFirstApiTests(TestCase):
         self.assertEqual(
             self.client.get(detail).data["review_reason"], "核实录制者的说明"
         )
-        hidden()
+        assert_hidden(path, b"sample")
         replacement = RecordingMedia.objects.create(
             owner=self.owner, content=b"revised", duration_ms=400
         )
@@ -564,7 +565,7 @@ class EntryFirstApiTests(TestCase):
             self.client.post(detail + "resubmit/", revision).status_code, 400
         )
         revised_path = urlsplit(revised_url).path
-        self.assertEqual(anonymous.get(revised_path).status_code, 404)
+        assert_hidden(revised_path, b"revised")
         self.assertEqual(reviewer.get(revised_path).content, b"revised")
         self.assertEqual(review("published", initial_revision).status_code, 400)
         self.assertEqual(review("published").status_code, 201)
@@ -587,10 +588,14 @@ class EntryFirstApiTests(TestCase):
         public_audio = anonymous.get(revised_path)
         self.assertEqual(public_audio.content, b"revised")
         self.assertIn("no-store", public_audio["Cache-Control"])
-        self.assertEqual(anonymous.get(path).status_code, 404)
+        for viewer in (anonymous, other, reviewer):
+            self.assertEqual(viewer.get(path).status_code, 404)
+            self.assertEqual(viewer.head(path).status_code, 404)
+            head = viewer.head(revised_path)
+            self.assertEqual(head.status_code, 200)
+            self.assertIn("no-store", head["Cache-Control"])
         self.assertEqual(review("rejected").status_code, 201)
-        self.assertEqual(anonymous.get(detail).status_code, 404)
-        self.assertEqual(anonymous.get(revised_path).status_code, 404)
+        assert_hidden(revised_path, b"revised")
         self.assertEqual(
             self.client.post(
                 detail + "resubmit/", {**revision, "audio_url": ""}
@@ -602,15 +607,14 @@ class EntryFirstApiTests(TestCase):
         self.assertEqual(self.client.post(detail + "withdraw/").status_code, 200)
         self.assertEqual(review("published").status_code, 400)
         self.assertEqual(self.client.get(detail).data["status"], "withdrawn")
-        self.assertEqual(anonymous.get("/entries/", source_filters).data["count"], 0)
-        for route in (detail, entry_url, revised_path):
-            self.assertEqual(anonymous.get(route).status_code, 404)
-        self.assertTrue(
+        assert_hidden(revised_path, b"revised")
+        self.assertEqual(
             ObjectChangeLog.objects.filter(
                 content_type__model="recording",
                 object_id=str(recording_id),
                 after__status="withdrawn",
-            ).exists()
+            ).count(),
+            1,
         )
 
     def test_existing_unattributed_submission_is_not_silently_treated_as_self(self):

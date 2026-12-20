@@ -55,15 +55,16 @@ describe('recording region catalog recovery', () => {
     expect(page.form.usage_dialect_id).toBe(3);
   });
 
-  it('does not overwrite a selection made while the initial request was pending', async () => {
+  it.each([null, 2])('preserves a manual choice while loading requested region %s', async (requested) => {
     let resolve;
     listAllDialects.mockReturnValue(new Promise((done) => { resolve = done; }));
     const page = pageContext();
+    page.circleDialectId = requested;
     const pending = page.loadDialects();
     await page.loadDialects();
     expect(listAllDialects).toHaveBeenCalledTimes(1);
     expect(page.dialectsLoading).toBe(true);
-    page.form.usage_dialect_id = 3;
+    page.onDialectChange({ value: 3 });
     resolve(catalog);
     await pending;
     expect(page.form.usage_dialect_id).toBe(3);
@@ -129,6 +130,67 @@ describe('recording region catalog recovery', () => {
       wrapper.unmount();
       vi.unstubAllGlobals();
     }
+  });
+
+  it('requires a current local match before suggesting a profile dialect', async () => {
+    const page = pageContext();
+    page.draftReady = true;
+    page.draftId = 'saved';
+    page.form.usage_dialect_id = 17;
+    const suggestion = () => RecordingCreate.computed.suggestedDialect.call(page);
+    expect(page.dialectAvailable()).toBe(false);
+    expect(suggestion()).toBeNull();
+    page.dialects = [{ id: 2, qualified_code: '甲.乙' }];
+    page.primaryDialect = { id: 2, qualified_code: '丙.丁' };
+    expect(suggestion()).toBeNull();
+    page.primaryDialect = { id: 2, qualified_code: '甲.乙' };
+    expect(suggestion()).toEqual(page.dialects[0]);
+    expect(page.form.usage_dialect_id).toBe(17);
+    page.onDialectChange({ value: 2 });
+    expect(page.dialectAvailable()).toBe(true);
+    expect(suggestion()).toBeNull();
+  });
+
+  it.each([
+    [7, '甲.乙', 2],
+    [7, '丙.丁', null],
+    [8, '甲.乙', null],
+  ])('uses only a verified shortcut inside the picker for account %s and code %s', async (id, code, expected) => {
+    const userInfo = { id, primary_dialect: { id: 2, qualified_code: code } };
+    const state = { userInfo };
+    vi.stubGlobal('getApp', () => ({ globalData: state }));
+    vi.stubGlobal('uni', {
+      getStorageSync: (key) => ({ id: '7', token: 'test' }[key]),
+    });
+    hydrateAppSessionFromStorage(state);
+    const wrapper = shallowMount(RecordingCreate, {
+      global: { renderStubDefaultSlot: true, stubs: { DialectSelector: false } },
+    });
+    try {
+      await wrapper.setData({
+        ownerScope: 'user:7',
+        dialects: [{ id: 2, name: '乙', qualified_code: '甲.乙' }],
+        dialectPickerVisible: true,
+      });
+      const picker = wrapper.findComponent({ name: 'DialectSelector' });
+      expect(picker.vm.resolvedDefaultDialect?.id ?? null).toBe(expected);
+      expect(wrapper.vm.form.usage_dialect_id).toBe('');
+    } finally {
+      wrapper.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('ignores another account’s preference and refuses confirmation after switching owners', () => {
+    const page = pageContext();
+    page.ownerScope = 'user:7';
+    const userInfo = { id: 8, primary_dialect: catalog[0] };
+    vi.stubGlobal('getApp', () => ({ globalData: { userInfo } }));
+    expect(RecordingCreate.computed.primaryDialect.call(page)).toBeNull();
+    page.suggestedDialect = catalog[0];
+    vi.stubGlobal('uni', { getStorageSync: () => '8' });
+    page.confirmPreferredDialect();
+    expect(page.form.usage_dialect_id).toBe('');
   });
 
   it('offers recovery for an empty catalog instead of a silent dead end', async () => {

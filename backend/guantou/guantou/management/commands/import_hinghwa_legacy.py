@@ -69,6 +69,12 @@ class Command(BaseCommand):
         ]
         if len(set(outputs)) != len(outputs) or any(path.exists() for path in outputs):
             raise CommandError("报告和演示文件须使用互不相同的新路径，不能覆盖已有文件")
+        if (
+            settings.ENVIRONMENT == "production"
+            and options["fixture"] is not None
+            and options["apply"]
+        ):
+            raise CommandError("生产库禁止写入演示 fixture，只允许 --dry-run 校验")
         if options["source"] and settings.ENVIRONMENT == "production":
             if not (
                 options["apply"] and options["all"] and options["confirmed_freeze"]

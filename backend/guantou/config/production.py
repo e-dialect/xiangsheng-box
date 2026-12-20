@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 
-from .product_origins import product_profile_origins
+from .product_origins import exact_host, product_profile_origins
 from .settings import *  # noqa: F403,F401
 
 if ENVIRONMENT != "production":
@@ -20,9 +20,9 @@ for name, value in (("SECRET_KEY", SECRET_KEY), ("JWT_KEY", JWT_KEY)):
 origin = urlsplit(PUBLIC_BACKEND_URL)
 if (
     origin.scheme != "https"
-    or not origin.hostname
-    or origin.username
-    or origin.password
+    or not exact_host(origin.hostname)
+    or origin.username is not None
+    or origin.password is not None
     or origin.path not in ("", "/")
     or origin.query
     or origin.fragment
@@ -40,6 +40,9 @@ ALLOWED_HOSTS = list(
             "127.0.0.1",
             "localhost",
             *(urlsplit(site).hostname for site in BOX_PRODUCT_PROFILE_ORIGINS),
+            *BOX_SHARED_HOSTS,
+            *BOX_STATION_HOSTS,
+            *BOX_MINI_API_HOSTS,
         ]
     )
 )

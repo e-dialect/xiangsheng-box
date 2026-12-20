@@ -11,6 +11,7 @@ const RecordingCreate = (await import('@/pages/recordings/create.vue')).default;
 function pageContext(audio = {}, fields = {}) {
   return {
     ...RecordingCreate.methods,
+    dialects: [{ id: 2 }],
     audio,
     dialects: [{ id: 2 }],
     form: fields,
@@ -43,7 +44,7 @@ describe('first missing recording step', () => {
     expect(await page.validateForm()).toBe(false);
     expect(page.validationTarget).toBe('record-required-dialect');
     expect(page.form.usage_dialect_id).toBe(9);
-    expect(RecordingCreate.computed.selectedDialectLabel.call(page)).toContain('不在本站');
+    expect(RecordingCreate.computed.selectedDialectLabel.call(page)).toBe('原口音不可用');
   });
 
   it('keeps a generic notice for an unexpected base-form validation failure', async () => {

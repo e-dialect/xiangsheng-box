@@ -12,7 +12,100 @@ function shortWav() {
   return wav;
 }
 
+async function savedDraft(page) {
+  return page.evaluate(() => {
+    const raw = uni.getStorageSync('recording_drafts:v2:user:7');
+    return JSON.parse(raw || '[]')[0];
+  });
+}
+
+async function originalAudio(page, mediaId) {
+  const bytes = await page.evaluate(async (id) => {
+    const database = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('guantou-recording-drafts-v2', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const audio = await new Promise((resolve, reject) => {
+        const request = database.transaction('audio').objectStore('audio').get(id);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      return Array.from(new Uint8Array(await audio.arrayBuffer()));
+    } finally {
+      database.close();
+    }
+  }, mediaId);
+  return Buffer.from(bytes);
+}
+
 ['light', 'dark'].forEach((theme) => {
+  test(`confirm a missing dialect without losing audio in ${theme}`, async ({ page }, testInfo) => {
+    await installVisualFixture(page, { persona: 'member', theme, preserveStorage: true });
+    let uploads = 0;
+    let submissions = 0;
+    await page.route('**/files', async (route) => {
+      uploads += 1;
+      await route.fulfill({ status: 503, json: { message: '暂时无法上传' } });
+    });
+    await page.route('**/recordings/', async (route) => {
+      if (route.request().method() === 'POST') submissions += 1;
+      await route.fallback();
+    });
+    await openVisualRoute(page, '/pages/recordings/create?dialect_id=999', { persona: 'member' });
+    const region = page.locator('#record-required-dialect');
+    const useMine = region.getByText('使用我的口音 · 莆仙方言', { exact: true });
+    await expect(region).toContainText('原口音不可用');
+    await expect(useMine).toBeVisible();
+    const meaning = page.locator('textarea:visible').first();
+    await meaning.fill('保存的原声');
+    const wav = shortWav();
+    for (let i = 0; i < 8000; i += 1) {
+      wav.writeInt16LE(Math.round(4096 * Math.sin(i * Math.PI / 20)), 44 + 2 * i);
+    }
+    const choose = page.waitForEvent('filechooser');
+    await page.getByText('选择本地录音', { exact: true }).click();
+    await (await choose).setFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: wav });
+    await expect.poll(async () => (await savedDraft(page))?.audio?.mediaId).toBeTruthy();
+    const draft = await savedDraft(page);
+    expect(draft.form.usage_dialect_id).toBe('');
+    await region.getByRole('button', { name: '选择方言点' }).click();
+    await page.getByRole('dialog', { name: '选择方言点' })
+      .getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(useMine).toBeVisible();
+    await expect(meaning).toHaveValue('保存的原声');
+    expect((await originalAudio(page, draft.audio.mediaId)).equals(wav)).toBe(true);
+    await region.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`confirm-${theme}.png`) });
+    const submit = page.getByText('同意并提交审核', { exact: true });
+    await page.getByRole('button', { name: '本人发声并同意' }).click();
+    await submit.click();
+    await expect(region.getByRole('alert')).toContainText('请选择这段话的使用地区');
+    expect(uploads).toBe(0);
+    await useMine.click();
+    await expect(useMine).toBeHidden();
+    await expect(region).toContainText('莆仙话');
+    await expect.poll(async () => (await savedDraft(page)).form.usage_dialect_id).toBe(3);
+    await submit.click();
+    await expect(page.locator('.record-draft-message')).toContainText('草稿已保存');
+    expect(uploads).toBe(1);
+    expect(submissions).toBe(0);
+    const restored = await savedDraft(page);
+    expect(restored.id).toBe(draft.id);
+    expect(restored.form.original_gloss).toBe('保存的原声');
+    expect((await originalAudio(page, restored.audio.mediaId)).equals(wav)).toBe(true);
+    await page.goto(`/pages/recordings/create?draft_id=${restored.id}`);
+    await expect(page.getByRole('button', { name: '试听录音', exact: true })).toBeVisible();
+    await expect(page.getByText(/^(可试听原音|1 秒)$/u)).toBeVisible();
+    await expect(meaning).toHaveValue('保存的原声');
+    await expect(region).toContainText('莆仙话');
+    await expect(useMine).toBeHidden();
+    await page.screenshot({ path: testInfo.outputPath(`restored-${theme}.png`) });
+    expect(uploads).toBe(1);
+    expect(submissions).toBe(0);
+  });
+
   test(`upload error keeps its server reason and readable toast in ${theme} theme`, async ({ page }, testInfo) => {
     await installVisualFixture(page, { persona: 'member', theme });
     let recordingsCreated = 0;

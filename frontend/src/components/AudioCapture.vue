@@ -217,12 +217,12 @@ export default {
         return `${formatSeconds(this.recordingElapsed)} / ${formatSeconds(this.recordLimit)}`;
       }
       if (this.playing) {
-        if (!this.resolvedDurationMs) return '';
+        if (!this.resolvedDurationMs) return formatSeconds(this.playbackPosition);
         return `${formatSeconds(this.playbackPosition)} / ${formatSeconds(this.resolvedDurationMs)}`;
       }
       if (this.invalid) return '请重新录制，或选择一段录音';
       if (this.audio.path) {
-        return this.resolvedDurationMs ? formatSeconds(this.resolvedDurationMs) : '';
+        return this.resolvedDurationMs ? formatSeconds(this.resolvedDurationMs) : '可试听原音';
       }
       return `最长 ${formatSeconds(this.recordLimit)}`;
     },
