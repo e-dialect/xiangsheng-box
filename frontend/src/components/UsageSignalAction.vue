@@ -98,7 +98,7 @@ export default {
       else if (mine && Number(primary?.id) === mine.dialectId && primary?.name) {
         text = `我在${primary.name}也这么说`;
       }
-      return count ? `${text} · ${count}` : text;
+      return count ? `${text} · ${count} 人认可这段录音` : text;
     },
   },
   watch: {

@@ -27,6 +27,8 @@ function noteData(row, primary) {
       if (personal.has(vote.kind)) mine.add(personal.get(vote.kind));
     });
   }
+  // The server publishes an entry's regional status after deduplicating people
+  // across recordings. Recording counts cannot be added to obtain that status.
   const regions = new Map();
   if (Array.isArray(row.regions)) {
     row.regions.forEach((region) => {

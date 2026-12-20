@@ -135,6 +135,24 @@ it('re-reads only the changed entry, without letting the earlier response restor
   expect(duplicate.text()).toBe('');
 });
 
+it('shows mixed personal feedback across clips without deriving a regional headcount', async () => {
+  owner(8);
+  request.get.mockResolvedValueOnce({
+    results: [{
+      ...row,
+      mine: [vote, { ...vote, recording_id: 102, kind: 'different_word' }],
+      regions: [],
+    }],
+  });
+  const note = card();
+  await flushPromises();
+  expect(note.text()).toBe('你已反馈过');
+  expect(note.text()).not.toContain('人认可');
+  uni.$emit(event, { entryId: 11, recordingId: 102 });
+  await flushPromises();
+  expect(note.text()).toBe('你也这么说 · 示例话乡亲同读');
+});
+
 it('drops stale personal feedback on account, primary dialect and entry changes', async () => {
   owner(7);
   let finish;

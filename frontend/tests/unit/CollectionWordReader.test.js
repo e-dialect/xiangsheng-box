@@ -1,15 +1,21 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount, shallowMount } from '@vue/test-utils';
 import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import CollectionDetails from '@/components/details/CollectionDetailBody.vue';
 import CollectionRecordingCard from '@/components/collections/CollectionRecordingCard.vue';
 import CollectionBoxCard from '@/components/collections/CollectionBoxCard.vue';
+import CollectionBoxView from '@/components/collections/CollectionBoxView.vue';
 import { publicationLabel } from '@/components/collections/publication';
 import { getCollection } from '@/services/collections';
+import { getLexiconTopic, listExpressions } from '@/services/lexicon';
+import { layoutState } from '@/services/layoutState';
 
 vi.mock('@/services/collections', async (importOriginal) => ({
   ...await importOriginal(), getCollection: vi.fn(),
+}));
+vi.mock('@/services/lexicon', async (importOriginal) => ({
+  ...await importOriginal(), getLexiconTopic: vi.fn(), listExpressions: vi.fn(),
 }));
 
 const stopPlayback = vi.fn();
@@ -271,7 +277,8 @@ describe('集盒内资料的发布状态', () => {
     expect(page.text()).not.toContain('候选录音');
     await page.setData({
       box: {
-        ...page.vm.box, is_public: false,
+        ...page.vm.box,
+        is_public: false,
         pending: [{ id: 10, recording: { id: 27, visibility: true } }],
       },
     });
@@ -362,4 +369,43 @@ describe('集盒内资料的发布状态', () => {
     expect(card.text()).not.toContain('私有');
     card.unmount();
   });
+});
+
+it('ignores an outstanding restoration page after the topic dialect changes', async () => {
+  const previous = { width: layoutState.width, isSplitView: layoutState.isSplitView };
+  Object.assign(layoutState, { width: 840, isSplitView: true });
+  const initial = { id: 1, code: 'initial', label: '甲区首页' };
+  const saved = { id: 2, code: 'saved', label: '甲区原选' };
+  const local = { id: 3, code: 'local', label: '乙区首页' };
+  const topic = { id: 17, title: '示例集盒' };
+  let finish;
+  const oldPage = new Promise((resolve) => { finish = resolve; });
+  getLexiconTopic.mockImplementation((id, page, query, dialect) => {
+    if (dialect === '乙区') return Promise.resolve({ topic, results: [local], next: null });
+    if (page === 2) return oldPage;
+    return Promise.resolve({ topic, results: [initial], next: 2 });
+  });
+  listExpressions.mockResolvedValue({ results: [] });
+  const view = shallowMount(CollectionBoxView, {
+    props: {
+      topicId: 17, mode: 'list', dialect: '甲区', initialConcept: saved.code,
+    },
+    global: { renderStubDefaultSlot: true },
+  });
+  try {
+    await vi.waitFor(() => expect(getLexiconTopic).toHaveBeenCalledWith(17, 2, '', '甲区'));
+    expect(view.vm.current).toBeNull();
+    await view.setProps({ dialect: '乙区' });
+    await flushPromises();
+    expect(view.vm.current).toEqual(local);
+    finish({ topic, results: [saved], next: null });
+    await flushPromises();
+    expect(view.vm.visibleConcepts).toEqual([local]);
+    expect(view.vm.current).toEqual(local);
+    expect(listExpressions).not.toHaveBeenCalledWith(saved.id, 1);
+  } finally {
+    finish({ topic, results: [saved], next: null });
+    view.unmount();
+    Object.assign(layoutState, previous);
+  }
 });
