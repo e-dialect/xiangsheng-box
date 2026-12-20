@@ -6,6 +6,8 @@ from .models import SiteSettings
 
 @admin.register(SiteSettings)
 class SiteSettingsAdmin(admin.ModelAdmin):
+    # Retained for old installations only. It has no current publication route.
+    exclude = ("featured_cans",)
     list_display = (
         "id",
         "announcements",
