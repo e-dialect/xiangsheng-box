@@ -106,6 +106,34 @@ class RestorationTests(TestCase):
         )
         self.assertEqual(RecordingEntryLink.objects.count(), 2)
 
+    def test_shared_pending_recording_tracks_visibility_without_losing_item(self):
+        self.link.delete()
+        added = self.client.post(
+            self.url + "recordings/", {"recording_id": self.recording.id}
+        )
+        self.assertEqual(added.status_code, 200, added.data)
+        self.client.patch(self.url, {"is_public": True}, format="json")
+        visitor = APIClient()
+        visitor.force_authenticate(User.objects.create_user("visitor"))
+        anonymous = APIClient()
+
+        for visible in (True, False, True):
+            self.recording.visibility = visible
+            self.recording.save(update_fields=["visibility"])
+            for viewer in (anonymous, visitor):
+                response = viewer.get(self.url)
+                self.assertEqual(response.status_code, 200)
+                data = response.data
+                self.assertEqual(data["recording_count"], int(visible))
+                self.assertEqual(
+                    [item["id"] for item in data["pending"]],
+                    [added.data["id"]] if visible else [],
+                )
+                if not visible:
+                    self.assertNotIn(
+                        self.recording.audio_url, response.content.decode()
+                    )
+
     def test_private_and_hidden_resources_are_not_leaked(self):
         self.client.post(
             self.url + "recordings/",

@@ -9,6 +9,34 @@ import {
   openQQSharedContent, publicPageShareMessage, qqContentShareMessage, recordingShareMessage,
 } from '@/services/contentShare';
 import { ROUTES } from '@/services/navigation';
+import { fallbackProductProfile, productProfile } from '@/services/productProfile';
+
+describe.each([
+  ['box.test.example.invalid', '乡声集盒'],
+  ['pxm.test.example.invalid', '兴化语记'],
+])('recording shares on %s', (host, name) => {
+  const original = { key: productProfile.key, name: productProfile.name };
+  afterEach(() => Object.assign(productProfile, original));
+
+  it('shares legacy and published audio but falls back to the station home after withdrawal', () => {
+    const profile = fallbackProductProfile(host);
+    Object.assign(productProfile, { key: profile.key, name: profile.name });
+    const legacy = { id: 34, visibility: true, original_gloss: '走路' };
+    const card = recordingShareMessage(legacy);
+    expect(card).toMatchObject({
+      title: `乡音｜走路 · 地区待补充 · ${name}`,
+      path: '/pages/recordings/details?id=34',
+    });
+    expect(recordingShareMessage({ ...legacy, status: 'published' })).toEqual(card);
+    for (const status of ['draft', 'disputed', 'rejected', 'withdrawn', 'unknown', '', null]) {
+      const recording = { ...legacy, status };
+      expect(recordingShareMessage(recording)).toBeNull();
+      expect(publicPageShareMessage(ROUTES.recordingDetail, { id: '34' }, { recording }))
+        .toEqual({ title: name, path: ROUTES.home });
+    }
+    expect(recordingShareMessage({ ...legacy, status: 'published', visibility: false })).toBeNull();
+  });
+});
 
 const dialect = {
   path_names: ['闽语', '莆仙方言', '仙游'],
