@@ -65,6 +65,17 @@ def https_address(value):
         return False
 
 
+# Account collisions lock a new account or leave credentials unbound.
+# Only a proven one-way withdrawal may advance an existing fingerprint.
+NON_BLOCKING_CONFLICTS = {
+    "username_reserved",
+    "email_not_bound",
+    "phone_not_bound",
+    "wechat_not_bound",
+    "visibility_withdrawn",
+}
+
+
 class SnapshotImporter(HinghwaImporter):
     """Never transfer a pre-existing account, its credentials, privileges or balance."""
 
@@ -506,22 +517,21 @@ class SnapshotImporter(HinghwaImporter):
             and row["id"] not in self.hold_audio
             and https_address(row["source"] or "")
         }
-        for table, model, allowed in [
-            ("word_word", Entry, visible),
-            ("word_pronunciation", Recording, approved),
+        articles = self._rows("article_article")
+        for table, model, allowed, rows in [
+            ("word_word", Entry, visible, words),
+            ("word_pronunciation", Recording, approved, audio),
             (
                 "article_article",
                 Article,
-                {
-                    row["id"]
-                    for row in self._rows("article_article")
-                    if row["visibility"]
-                },
+                {row["id"] for row in articles if row["visibility"]},
+                articles,
             ),
             (
                 "article_comment",
                 ArticleComment,
                 {row["id"] for row in self._rows("article_comment")},
+                (),
             ),
         ]:
             if table not in self.tables:
@@ -546,6 +556,27 @@ class SnapshotImporter(HinghwaImporter):
                 targets.update(visible=False)
             self.report["withheld"][table] = len(excluded)
 
+            # Accept exactly visibility 1 -> 0 after hiding the mapped target.
+            # Any concurrent edit or later attempt to republish remains blocking.
+            changed = {
+                item["source_id"]: item
+                for item in self.report["conflicts"]
+                if item.get("table") == table
+                and item["reason"] in ("source_changed", "source_changed_after_import")
+            }
+            if not changed:
+                continue
+            for row in rows:
+                if row["id"] not in changed or row["visibility"] != 0:
+                    continue
+                previous = ledger.filter(
+                    source_id=str(row["id"]),
+                    target_id__in=model.objects.values("pk"),
+                    fingerprint=row_fingerprint({**row, "visibility": 1}),
+                )
+                if previous.update(fingerprint=row_fingerprint(row)):
+                    changed[row["id"]]["reason"] = "visibility_withdrawn"
+
     @transaction.atomic
     def run(self):
         self.report["source_counts"]["auth_user"] = len(self.users)
@@ -560,6 +591,19 @@ class SnapshotImporter(HinghwaImporter):
             self._community()
         self._withdrawals(words, audio)
         result = self.final_report()
+        blocking = Counter(
+            item["reason"]
+            for item in result["conflicts"]
+            if item["reason"] not in NON_BLOCKING_CONFLICTS
+        )
+        result["blocking_conflicts"] = dict(blocking)
+        if self.apply and blocking:
+            summary = ", ".join(
+                f"{reason}={n}" for reason, n in sorted(blocking.items())
+            )
+            raise ValueError(
+                f"关键来源冲突（{summary}），已取消整批写入。请在隔离副本核对差异。"
+            )
         if self.apply and settings.ENVIRONMENT == "production" and result["failed"]:
             raise ValueError("存在迁移失败项，已取消整批写入。请先在隔离副本查明原因。")
         if not self.apply:
