@@ -196,6 +196,9 @@ test('confirms, refines and withdraws using the listener’s own dialect', async
   };
   await routeRecordings(page, { json: { count: 1, next: null, results: [clip] } });
   const writes = [];
+  let signal = {
+    entry_id: 21, recording_id: 11, mine: null, public_count: 0,
+  };
   await page.route('**/usage-signals/**', async (route) => {
     const request = route.request();
     if (request.method() === 'GET') {
@@ -203,23 +206,19 @@ test('confirms, refines and withdraws using the listener’s own dialect', async
       await route.fulfill({
         json: {
           primary_dialect: { id: 87, name: '富顺' },
-          results: [{
-            entry_id: 21, recording_id: 11, mine: null, public_count: 0,
-          }],
+          results: [signal],
         },
       });
       return;
     }
     const data = request.postDataJSON();
     writes.push(data);
-    await route.fulfill({
-      json: {
-        entry_id: 21,
-        recording_id: 11,
-        public_count: data.kind === 'same_word_and_sound' ? 3 : 0,
-        mine: data.kind === 'withdraw' ? null : { kind: data.kind, dialect_id: data.dialect_id },
-      },
-    });
+    signal = {
+      ...signal,
+      public_count: data.kind === 'same_word_and_sound' ? 3 : 0,
+      mine: data.kind === 'withdraw' ? null : { kind: data.kind, dialect_id: data.dialect_id },
+    };
+    await route.fulfill({ json: signal });
   });
   await page.goto('/');
   const card = page.locator('[data-feed-state="normal"] .recording-card');
@@ -251,7 +250,7 @@ test('confirms, refines and withdraws using the listener’s own dialect', async
   expect(consoleLayout.delimitersFit).toBe(true);
   expect(consoleLayout.fits).toBe(true);
   await action.click();
-  await expect(action).toContainText('我在富顺也这么说 · 3');
+  await expect(action).toContainText('我在富顺也这么说 · 3 人认可这段录音');
   await expect(card.getByText('我们换个词？')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('usage-signal-375.png') });
   await card.getByText('读音略不同？').click();
@@ -278,6 +277,7 @@ test('saves an explicitly chosen primary dialect only after the user agrees', as
   };
   const saved = [];
   const signals = [];
+  let mine = null;
   await page.route('**/dialects/**', (route) => route.fulfill({
     json: { count: 1, next: null, results: [dialect] },
   }));
@@ -299,15 +299,14 @@ test('saves an explicitly chosen primary dialect only after the user agrees', as
     const row = { entry_id: 21, recording_id: 11, public_count: 0 };
     if (route.request().method() === 'GET') {
       await route.fulfill({
-        json: { primary_dialect: saved.length ? dialect : null, results: [{ ...row, mine: null }] },
+        json: { primary_dialect: saved.length ? dialect : null, results: [{ ...row, mine }] },
       });
       return;
     }
     const data = route.request().postDataJSON();
     signals.push(data);
-    await route.fulfill({
-      json: { ...row, mine: { kind: data.kind, dialect_id: data.dialect_id } },
-    });
+    mine = { kind: data.kind, dialect_id: data.dialect_id };
+    await route.fulfill({ json: { ...row, mine } });
   });
   await page.goto('/');
   const action = page.locator('[data-feed-state="normal"] .usage-signal__toggle');

@@ -61,7 +61,8 @@ function applyResult(state, row, signedIn) {
     ? { kind: row.mine.kind, dialectId: id(row.mine.dialect_id) } : null;
   Object.assign(state, {
     count: Number.isSafeInteger(count) && count >= 3 ? count : 0,
-    mine,
+    mine: state.mine?.kind === mine?.kind && state.mine?.dialectId === mine?.dialectId
+      ? state.mine : mine,
     loaded: true,
     available: Boolean(row),
   });
@@ -69,20 +70,24 @@ function applyResult(state, row, signedIn) {
 
 const pending = new WeakMap();
 
+function currentLookup(lookup) {
+  return pending.get(lookup.handle) === lookup && currentSignal(lookup.handle);
+}
+
 async function readBatch(scope, lookups) {
-  const visible = lookups.map(({ handle }) => handle).filter(currentSignal);
+  const visible = lookups.filter(currentLookup);
   try {
     if (!visible.length) return;
     const { id: viewer, user } = readAppSession();
     const response = await request.get(path, {
-      recording_ids: visible.map(({ target }) => target.recordingId).join(','),
+      recording_ids: visible.map(({ handle }) => handle.target.recordingId).join(','),
     }, true, { loading: false, auth: Boolean(viewer) });
     if (!Array.isArray(response?.results) || channel() !== scope) return;
     const primary = response.primary_dialect === undefined
       ? user?.primary_dialect : response.primary_dialect;
-    visible.forEach((handle) => {
-      if (!currentSignal(handle)) return;
-      const { target, state } = handle;
+    visible.forEach((lookup) => {
+      const { target, state } = lookup.handle;
+      if (!currentLookup(lookup) || state.busy) return;
       const row = response.results.find((item) => matches(item, target));
       state.primary = viewer && id(primary?.id) ? primary : null;
       applyResult(state, row, Boolean(viewer));
@@ -90,25 +95,44 @@ async function readBatch(scope, lookups) {
   } catch {
     // A press can retry a failed lookup. Never guess that there was no previous vote.
   } finally {
-    lookups.forEach(({ handle, resolve }) => {
-      pending.delete(handle);
-      resolve();
+    lookups.forEach((lookup) => {
+      if (pending.get(lookup.handle) === lookup) pending.delete(lookup.handle);
+      lookup.resolve();
     });
   }
 }
 
-export function readSignal(handle) {
-  if (!currentSignal(handle) || handle.state.loaded) return Promise.resolve();
-  if (pending.has(handle)) return pending.get(handle);
-  const scope = channel();
+function queueRead(scope, handle) {
+  const existing = pending.get(handle);
+  if (existing) return existing.promise;
   if (!scope.batch.length) {
     Promise.resolve().then(() => {
       while (scope.batch.length) readBatch(scope, scope.batch.splice(0, 50));
     });
   }
-  const promise = new Promise((resolve) => { scope.batch.push({ handle, resolve }); });
-  pending.set(handle, promise);
-  return promise;
+  const lookup = { handle };
+  lookup.promise = new Promise((resolve) => { lookup.resolve = resolve; });
+  pending.set(handle, lookup);
+  scope.batch.push(lookup);
+  return lookup.promise;
+}
+
+export function readSignal(handle) {
+  if (!currentSignal(handle) || handle.state.loaded) return Promise.resolve();
+  return queueRead(channel(), handle);
+}
+
+function refreshEntry(scope, { entryId, recordingId }, accepted = null) {
+  scope.rows.forEach((handle) => {
+    if (handle.target.entryId !== entryId || !handle.references) return;
+    // A word's regional group can hide or restore counts on any of its clips.
+    const { state } = handle;
+    pending.delete(handle);
+    state.count = 0;
+    if (handle !== accepted) state.loaded = false;
+    queueRead(scope, handle);
+  });
+  uni.$emit?.('usage-signal-change', { entryId, recordingId });
 }
 
 // Share a single row between the feed, the detail pane and any retained tab.
@@ -148,6 +172,8 @@ export async function writeSignal(handle, kind, surface) {
       || (withdraw ? !state.mine : !dialect || !kinds.includes(kind))
       || state.mine?.kind === kind) return false;
   const { entryId, recordingId } = target;
+  const scope = channel();
+  pending.delete(handle);
   state.busy = true;
   try {
     const row = await request.post(path, {
@@ -165,15 +191,16 @@ export async function writeSignal(handle, kind, surface) {
       : row.mine?.kind !== kind || id(row.mine?.dialect_id) !== dialect)) {
       throw new Error('没有收到这段录音的确认结果');
     }
-    applyResult(state, row, true);
-    uni.$emit?.('usage-signal-change', { entryId, recordingId });
+    // The POST confirms this recording's personal feedback. A fresh batch
+    // supplies counts even if another recording's write finished meanwhile.
+    applyResult(state, { ...row, public_count: 0 }, true);
+    refreshEntry(scope, target, handle);
     trackProductEvent(PRODUCT_EVENTS.EVIDENCE_SUBMIT, { surface, result: 'success' });
     return true;
   } catch (error) {
     if (!currentSignal(handle)) return false;
-    // A lost response may have reached the server. Reconcile before allowing a retry.
-    state.loaded = false;
-    readSignal(handle);
+    // A lost response may have changed the group on the server as well.
+    refreshEntry(scope, target);
     trackProductEvent(PRODUCT_EVENTS.EVIDENCE_SUBMIT, { surface, result: 'error' });
     throw error;
   } finally {

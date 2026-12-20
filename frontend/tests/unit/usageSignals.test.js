@@ -43,6 +43,20 @@ const row = {
 };
 const readResult = (dialect = primary) => ({ results: [row], primary_dialect: dialect });
 const same = 'same_word_and_sound';
+const dissent = 'different_word';
+const sibling = { recordingId: 12, entryId: 21 };
+const siblingRow = { ...row, recording_id: sibling.recordingId };
+const mine = (kind) => ({ kind, dialect_id: primary.id });
+const feedback = new Map();
+
+function clips(...results) {
+  return { results, primary_dialect: primary };
+}
+function deferredReply() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}
 let storage;
 let state;
 
@@ -52,9 +66,9 @@ function setOwner(id) {
   hydrateAppSessionFromStorage(state);
 }
 
-async function action(surface = 'listen', pickUsageDialect = vi.fn()) {
+async function action(surface = 'listen', pickUsageDialect = vi.fn(), clip = target) {
   const component = shallowMount(UsageSignalAction, {
-    props: { target, surface },
+    props: { target: clip, surface },
     global: { provide: { pickUsageDialect } },
   });
   await flushPromises();
@@ -71,10 +85,21 @@ beforeEach(() => {
   vi.stubGlobal('getApp', () => ({ globalData: state }));
   setOwner(7);
   requireAuth.mockReturnValue(true);
-  request.get.mockResolvedValue(readResult());
-  request.post.mockImplementation(async (path, { kind, dialect_id: dialect }) => ({
-    ...row, mine: kind === 'withdraw' ? null : { kind, dialect_id: dialect },
+  feedback.clear();
+  request.get.mockImplementation(async (path, { recording_ids: ids }) => ({
+    ...readResult(),
+    results: ids.split(',').includes(String(target.recordingId))
+      ? [{ ...row, mine: feedback.get(target.recordingId) || null }] : [],
   }));
+  request.post.mockImplementation(async (path, {
+    kind, dialect_id: dialect, recording_id: recording, entry_id: entry,
+  }) => {
+    const vote = kind === 'withdraw' ? null : { kind, dialect_id: dialect };
+    feedback.set(recording, vote);
+    return {
+      ...row, recording_id: recording, entry_id: entry, mine: vote,
+    };
+  });
 });
 
 afterEach(() => {
@@ -163,13 +188,112 @@ it('updates the original signal to a different word and reconciles a lost withdr
   await card.vm.submit();
   await card.vm.submit('different_word');
   expect(card.text()).toContain('我用别的词');
+  feedback.delete(target.recordingId);
   request.post.mockRejectedValueOnce(new Error('断开连接'));
   await card.vm.submit();
   await flushPromises();
   expect(notify).toHaveBeenCalledWith({ title: '断开连接' });
   expect(card.vm.row.mine).toBeNull();
-  expect(request.get).toHaveBeenCalledTimes(2);
+  expect(request.get).toHaveBeenCalledTimes(4);
   card.unmount();
+});
+
+it('refreshes both panes after dissent and withdrawal, without relabeling the viewer’s other clip', async () => {
+  const snapshots = [
+    { ...row, mine: mine(same), public_count: 3 },
+    { ...siblingRow, mine: mine(same), public_count: 3 },
+    {
+      ...row, recording_id: 13, entry_id: 22, public_count: 5,
+    },
+  ];
+  request.get.mockImplementation(async (path, { recording_ids: ids }) => (
+    clips(...snapshots.filter((item) => ids.split(',').includes(String(item.recording_id))))
+  ));
+  request.post.mockImplementation(async (path, { kind }) => {
+    const disagree = kind === dissent;
+    snapshots[0] = { ...snapshots[0], public_count: disagree ? 0 : 3 };
+    snapshots[1] = {
+      ...siblingRow, mine: disagree ? mine(dissent) : null, public_count: disagree ? 0 : 3,
+    };
+    return snapshots[1];
+  });
+
+  const [feed, detail, unrelated] = await Promise.all([
+    action(),
+    action('recording', vi.fn(), sibling),
+    action('recording', vi.fn(), { recordingId: 13, entryId: 22 }),
+  ]);
+  try {
+    expect(feed.text()).toContain('3 人认可这段录音');
+    expect(detail.text()).toContain('3 人认可这段录音');
+    await detail.vm.submit(dissent);
+    await flushPromises();
+    expect(request.get.mock.calls.map(([, query]) => query.recording_ids)).toEqual(['11,12,13', '11,12']);
+    expect(feed.text()).toContain('我在富顺也这么说');
+    expect(detail.text()).toContain('我用别的词');
+    expect(feed.text()).not.toContain('人认可这段录音');
+    expect(detail.text()).not.toContain('人认可这段录音');
+    expect(unrelated.text()).toContain('5 人认可这段录音');
+
+    await detail.vm.submit();
+    await flushPromises();
+    expect(request.get.mock.calls.map(([, query]) => query.recording_ids)).toEqual([
+      '11,12,13', '11,12', '11,12',
+    ]);
+    expect(feed.text()).toContain('3 人认可这段录音');
+    expect(detail.text()).toContain('3 人认可这段录音');
+    expect(detail.vm.row.mine).toBeNull();
+  } finally {
+    [feed, detail, unrelated].forEach((wrapper) => wrapper.unmount());
+  }
+});
+
+it('does not restore a sibling’s obsolete lookup after a newer entry refresh', async () => {
+  request.get.mockResolvedValueOnce(clips(siblingRow));
+  const second = observeSignal(sibling);
+  await readSignal(second);
+  const obsolete = deferredReply();
+  request.get.mockReturnValueOnce(obsolete.promise);
+  const first = observeSignal(target);
+  const pendingOld = readSignal(first);
+  await flushPromises();
+  request.post.mockResolvedValueOnce({ ...siblingRow, mine: mine(dissent) });
+  request.get.mockResolvedValueOnce(clips(row, { ...siblingRow, mine: mine(dissent) }));
+  await writeSignal(second, dissent, 'recording');
+  await readSignal(first);
+  expect(first.state.count).toBe(0);
+  obsolete.resolve(clips({ ...row, public_count: 3 }));
+  await pendingOld;
+  expect(first.state.count).toBe(0);
+  expect(second.state.mine?.kind).toBe(dissent);
+  [first, second].forEach(releaseSignal);
+});
+
+it('uses a fresh count when a prior write resolves after another clip enters dispute', async () => {
+  request.get.mockResolvedValueOnce(clips(
+    { ...row, public_count: 3 },
+    { ...siblingRow, public_count: 3 },
+  ));
+  const first = observeSignal(target);
+  const second = observeSignal(sibling);
+  await Promise.all([readSignal(first), readSignal(second)]);
+  const firstWrite = deferredReply();
+  const agreed = { ...row, mine: mine(same) };
+  const disagreed = { ...siblingRow, mine: mine(dissent) };
+  request.post.mockReturnValueOnce(firstWrite.promise).mockResolvedValueOnce(disagreed);
+  request.get.mockResolvedValue(clips(agreed, disagreed));
+
+  const pendingFirst = writeSignal(first, same, 'listen');
+  await writeSignal(second, dissent, 'recording');
+  expect(first.state.count).toBe(0);
+  firstWrite.resolve({ ...agreed, public_count: 3 });
+  await pendingFirst;
+  await flushPromises();
+  expect(first.state.count).toBe(0);
+  expect(first.state.mine?.kind).toBe(same);
+  expect(second.state.count).toBe(0);
+  expect(second.state.mine?.kind).toBe(dissent);
+  [first, second].forEach(releaseSignal);
 });
 
 it('keeps a guest intent scoped to its recording and waits for another tap after login', async () => {
