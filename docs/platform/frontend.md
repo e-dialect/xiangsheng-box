@@ -29,6 +29,7 @@
 - [查词](../../frontend/src/pages/search.vue)只保留一组查词工具。播放按钮只管发音，卡片主体打开内容，释义可以用整行。用户可以留在结果列表旁看详情，切换读音不需要关掉整页。
 - [集盒详情](../../frontend/src/components/details/CollectionDetailBody.vue)可以占满导航以外的可用区域，自带目录的页面不再套一层结果栏。官方主题和自定义内容各自保留编号及可见性。
 - [录语料](../../frontend/src/pages/recordings/README.md)将草稿箱与内容形式分开。进入新编辑页、切换账号和失去定位授权时要分别处理草稿、正在使用的设备和临时位置。
+- [分享卡片](sharing.md)通过公开编号直达录音、选定的读音与词义或概念地图。预览和保存分别核对访客可见内容。见[跨站接收验收](https://github.com/e-dialect/xiangsheng-box/issues/704)。
 - [账户](../../frontend/src/pages/users/me.vue)集中提供外观、常用口音和已关注方言入口。全局页眉不放常驻调色器。
 
 相关改动沿用[录音阅读体验](https://github.com/e-dialect/xiangsheng-box/issues/404)和[中文缩放与可读性](https://github.com/e-dialect/xiangsheng-box/issues/705)的验收场景。

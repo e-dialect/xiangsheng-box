@@ -42,6 +42,7 @@ describe.each(cases)('%s native sharing', (name, page, field, route) => {
 
   it('returns the public detail destination from the native share callback', () => {
     const shareMessage = detailMessage(page, {
+      id: '42',
       [field]: {
         id: 42, visibility: true, is_public: true, summary: '走路', original_gloss: '走路',
       },
@@ -54,16 +55,18 @@ describe.each(cases)('%s native sharing', (name, page, field, route) => {
 
   it('keeps private content out of native share payloads', () => {
     const shareMessage = detailMessage(page, {
+      id: '42',
       [field]: { id: 42, visibility: false, is_public: false },
       loading: false,
     });
     expect(shareMessage).toBeNull();
-    expect(page.methods.shareAppMessage.call({ shareMessage })).toMatchObject({ path: ROUTES.home });
+    expect(page.methods.shareAppMessage.call({ shareMessage }).path).toBe(ROUTES.home);
   });
 
   it('returns the QQ launch query for the public detail', () => {
     isQQMiniProgram.mockReturnValue(true);
     const shareMessage = detailMessage(page, {
+      id: '42',
       [field]: {
         id: 42, visibility: true, is_public: true, summary: '走路', original_gloss: '走路',
       },
@@ -94,4 +97,28 @@ it('shares the selected reviewed reading and sense only after loading succeeds',
   });
   expect(detailMessage(EntryDetails, { ...state, loading: true })).toBeNull();
   expect(detailMessage(EntryDetails, { ...state, errorMessage: '加载失败' })).toBeNull();
+});
+
+describe('recording share destinations', () => {
+  const recording = {
+    id: 42, status: 'published', visibility: true, original_gloss: '示例',
+  };
+
+  it('carries the recording marker through direct, timeline and QQ shares', () => {
+    const shareMessage = detailMessage(RecordingDetails, { id: '42', recording });
+    const { shareAppMessage, shareTimeline } = RecordingDetails.methods;
+    isQQMiniProgram.mockReturnValue(false);
+    expect(shareAppMessage.call({ shareMessage }).path)
+      .toBe(`${ROUTES.recordingDetail}?id=42&share_kind=recording`);
+    expect(shareTimeline.call({ shareMessage }).query).toBe('id=42&share_kind=recording');
+    isQQMiniProgram.mockReturnValue(true);
+    expect(shareAppMessage.call({ shareMessage }).query)
+      .toBe('box_share=recording&id=42&share_kind=recording');
+  });
+
+  it.each([
+    {}, { id: '43' }, { id: '42', loading: true }, { id: '42', error: 'offline' },
+  ])('blocks unresolved or stale recording details %j', (route) => {
+    expect(detailMessage(RecordingDetails, { ...route, recording })).toBeNull();
+  });
 });

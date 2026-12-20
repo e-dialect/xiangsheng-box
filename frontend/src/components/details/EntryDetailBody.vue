@@ -36,14 +36,26 @@
           :dialect="entry.usage_dialect"
           mode="detail"
         />
-        <ReaderText
-          class="entry-hero__title"
-          :text="entryTitle(entry)"
-          :headword="entry.display_writing"
-          :tokens="readerHeading?.tokens"
-          :entry-id="entry.id"
-          @lookup="rememberReaderPlace"
-        />
+        <view class="entry-hero__heading">
+          <ReaderText
+            class="entry-hero__title"
+            :text="entryTitle(entry)"
+            :headword="entry.display_writing"
+            :tokens="readerHeading?.tokens"
+            :entry-id="entry.id"
+            @lookup="rememberReaderPlace"
+          />
+          <!-- #ifdef H5 -->
+          <LexiconPoster
+            v-if="canMakePoster"
+            :id="entry.id"
+            :key="[entry.id, shareReadingId, selectedSense?.id].join('-')"
+            kind="entry"
+            :reading="shareReadingId"
+            :sense="selectedSense?.id"
+          />
+          <!-- #endif -->
+        </view>
         <ReadingHeadword
           v-if="projection?.inferred"
           :writing="entryTitle(entry)"
@@ -408,6 +420,7 @@
           收藏与投稿
         </view>
         <view class="detail-actions__buttons">
+          <!-- #ifndef H5 -->
           <BaseButton
             v-if="shareMessage?.imageUrl"
             class="entry-hero__preview"
@@ -419,6 +432,7 @@
             title="看词卡"
             @click="previewCard"
           />
+          <!-- #endif -->
           <BaseButton
             v-if="qqShare"
             class="entry-hero__share"
@@ -489,6 +503,10 @@ import { bookSourceLine, briefBookGloss, publicConceptNote } from '@/utils/lexic
 import SenseConcepts from '@/components/SenseConcepts.vue';
 import SenseExamples from '@/components/SenseExamples.vue';
 import EntryLexicon from '@/components/lexicon/EntryLexicon.vue';
+// #ifdef H5
+import LexiconPoster from '@/components/lexicon/LexiconPoster.vue';
+import { eligibleEntry } from '@/services/lexiconPoster';
+// #endif
 import ReaderText from '@/components/lexicon/ReaderText.vue';
 import DiscussionThread from '@/components/DiscussionThread.vue';
 import CollectionPicker from '@/components/CollectionPicker.vue';
@@ -541,6 +559,9 @@ export default {
     UsageSignalPicker,
     UsageSignalNote,
     EntryPhoneticGroup,
+    // #ifdef H5
+    LexiconPoster,
+    // #endif
     ReadingHeadword,
     ReadingDoubt,
     ReadingPointTabs,
@@ -804,6 +825,12 @@ export default {
         && this.visibleSenses.some((item) => item.status === 'reviewed');
     },
     qqShare() { return Boolean(isQQMiniProgram() && this.shareMessage); },
+    // #ifdef H5
+    canMakePoster() {
+      return this.routeActive && this.entry?.id === this.id
+        && eligibleEntry(this.entry, this.shareReadingId, this.selectedSense?.id);
+    },
+    // #endif
     shareReadingId() {
       const current = this.regionalReading ? this.heroReading : null;
       const selected = this.selectedSense;
@@ -1258,6 +1285,13 @@ export default {
 }
 /* #endif */
 
+.entry-hero__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.entry-hero__heading > :first-child { min-width: 0; }
 .entry-hero,
 .detail-section,
 .detail-actions {

@@ -13,7 +13,7 @@ const sharedKeys = {
   concept: ['id', 'code', 'place', 'layer', 'compare', 'view', 'point', 'writing'],
   word: ['writing', 'entry', 'reading', 'concept', 'from_concept', 'point', 'dialect', 'basis'],
   collection: ['id', 'topic_id', 'preset', 'mode', 'dialect', 'concept', 'section'],
-  recording: ['id', 'comment', 'root'],
+  recording: ['id', 'comment', 'root', 'share_kind'],
   article: ['id', 'mode'],
   record: ['entry_id', 'pron_id', 'sense_id', 'dialect_id', 'circle_id', 'tab'],
 };
@@ -77,6 +77,7 @@ function publicParams(key, source) {
     const value = source?.[name];
     if (!['string', 'number'].includes(typeof value) || !String(value) || String(value).length > 160) return [];
     if (/^(?:id|\w+_id|sense|reading|entry|root|comment|section|from_concept)$/.test(name) && !/^[1-9]\d{0,18}$/.test(value)) return [];
+    if (name === 'share_kind' && value !== 'recording') return [];
     if (name === 'tab' && !['record', 'correct', 'write'].includes(value)) return [];
     return [[name, String(value)]];
   }));
