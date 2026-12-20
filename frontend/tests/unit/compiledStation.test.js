@@ -42,6 +42,37 @@ describe('compiled regional distributions', () => {
     });
   });
 
+  it('applies an authorized publication on the next load inside the compiled scope', async () => {
+    vi.stubEnv('VITE_BOX_STATION', 'sample-region');
+    vi.stubEnv('VITE_PRODUCT_NAME', '构建时名称');
+    vi.stubEnv('VITE_PRODUCT_CREDIT', '构建时署名');
+    vi.stubEnv('VITE_PRODUCT_DIALECT', '示例.地方话');
+    const profile = {
+      key: 'sample-region', version: 23, name: '山间乡音', credit: '',
+      default_dialect: '示例.地方话.北片', local_tools_dialect: '示例.地方话外',
+      enabled_tools: [], home_sections: ['tools'],
+    };
+    vi.stubGlobal('uni', { request: vi.fn().mockResolvedValue({ statusCode: 200, data: { profile } }) });
+    const { loadProductProfile } = await import('@/services/productProfile');
+    expect(await loadProductProfile()).toMatchObject({
+      ...profile, local_tools_dialect: '示例.地方话.北片', switchTargets: [],
+    });
+  });
+
+  it.each([null, { key: 'another', version: 21, name: '其他站' }])(
+    'retains the build fallback when the profile is missing or belongs to another station',
+    async (profile) => {
+      vi.stubEnv('VITE_BOX_STATION', 'sample-region');
+      vi.stubEnv('VITE_PRODUCT_NAME', '构建时名称');
+      vi.stubEnv('VITE_PRODUCT_CREDIT', '原署名');
+      vi.stubGlobal('uni', { request: vi.fn().mockResolvedValue({ statusCode: 200, data: { profile } }) });
+      const { loadProductProfile } = await import('@/services/productProfile');
+      expect(await loadProductProfile()).toMatchObject({
+        key: 'sample-region', name: '构建时名称', credit: '原署名', version: null,
+      });
+    },
+  );
+
   it.each([
     ['box', '', '乡声集盒', '乡声集盒'],
     ['pxm', '闽.莆仙', '兴化语记 2.0', '兴化语记'],

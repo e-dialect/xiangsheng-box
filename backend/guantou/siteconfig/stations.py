@@ -117,6 +117,7 @@ class StationMiddleware:
         )
         request.station_platform = platform
         request.station_key = key
+        request.pinned_station_key = pinned
         try:
             root = root_for(key)
         except LookupError:

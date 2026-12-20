@@ -1,0 +1,23 @@
+{% extends "admin/change_list.html" %}
+{% load static %}
+{% block extrastyle %}{{ block.super }}
+<link rel="stylesheet" href="{% static 'siteconfig/profile.css' %}">
+{% endblock %}
+{% block content %}
+  {% if editable_stations %}
+    <section class="station-panel" aria-labelledby="my-stations">
+      <h2 id="my-stations">我的站点</h2>
+      {% for station in editable_stations %}
+        <div class="station-line">
+          <a class="station-action" href="{% url 'admin:siteconfig_station_configure' station.pk %}">配置本站 · {{ station.key }}</a>
+          {% if station.active_revision.profile_id == station.pk and station.active_revision.first_published_at %}
+            <a href="{% url 'admin:siteconfig_revision_preview' station.active_revision_id %}">{{ station.active_revision.name }} · 查看线上版本</a>
+          {% else %}
+            尚未发布
+          {% endif %}
+        </div>
+      {% endfor %}
+    </section>
+  {% endif %}
+  {{ block.super }}
+{% endblock %}
