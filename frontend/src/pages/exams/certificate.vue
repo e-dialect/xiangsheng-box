@@ -165,6 +165,9 @@ import PageShell from '@/components/PageShell.vue';
 import { examCertificateVerificationUrl, loadExamCertificate } from '@/services/exams';
 import { openPage, ROUTES } from '@/services/navigation';
 import { isH5Runtime } from '@/services/platform';
+import { captureSessionCheck, readAppSession } from '@/services/session';
+
+const activeLookups = new WeakMap();
 
 export default {
   components: {
@@ -182,6 +185,9 @@ export default {
     };
   },
   computed: {
+    viewerId() {
+      return readAppSession().id;
+    },
     fullCertificate() {
       return Boolean(this.certificate?.name && this.certificate.status === 'valid');
     },
@@ -196,6 +202,30 @@ export default {
       return Number.isNaN(date.getTime()) ? this.certificate.issued_at : date.toLocaleDateString();
     },
   },
+  watch: {
+    viewerId() { this.checkSession(); },
+  },
+  mounted() {
+    // #ifdef H5
+    window.addEventListener('storage', this.checkSession);
+    window.addEventListener('pageshow', this.checkSession);
+    window.addEventListener('focus', this.checkSession);
+    window.addEventListener('beforeprint', this.checkSession);
+    document.addEventListener('visibilitychange', this.checkSession);
+    // #endif
+  },
+  beforeUnmount() {
+    activeLookups.delete(this);
+    // #ifdef H5
+    window.removeEventListener('storage', this.checkSession);
+    window.removeEventListener('pageshow', this.checkSession);
+    window.removeEventListener('focus', this.checkSession);
+    window.removeEventListener('beforeprint', this.checkSession);
+    document.removeEventListener('visibilitychange', this.checkSession);
+    // #endif
+  },
+  onShow() { this.checkSession(); },
+  onUnload() { activeLookups.delete(this); },
   onLoad(query = {}) {
     this.id = query.id || query.number || '';
     this.form.id = this.id;
@@ -203,6 +233,13 @@ export default {
     else this.loading = false;
   },
   methods: {
+    checkSession() {
+      const current = activeLookups.get(this);
+      if (!current || current()) return true;
+      this.newLookup();
+      this.error = '登录状态已变化，请重新查验。';
+      return false;
+    },
     lookup() {
       this.id = this.form.id.trim();
       if (!this.id) {
@@ -212,24 +249,31 @@ export default {
       this.load(this.id);
     },
     newLookup() {
+      activeLookups.delete(this);
+      this.loading = false;
       this.id = '';
       this.form.id = '';
       this.certificate = null;
       this.error = '';
     },
     async load(id) {
+      const lookup = captureSessionCheck();
+      activeLookups.set(this, lookup);
+      const current = () => activeLookups.get(this) === lookup && this.checkSession();
+      this.certificate = null;
       this.loading = true;
       this.error = '';
       try {
-        this.certificate = await loadExamCertificate(id);
+        const result = await loadExamCertificate(id);
+        if (current()) this.certificate = result;
       } catch (error) {
-        this.error = error.message || '请核对证书编号后重试。';
+        if (current()) this.error = error.message || '请核对证书编号后重试。';
       } finally {
-        this.loading = false;
+        if (current()) this.loading = false;
       }
     },
     print() {
-      if (!this.verificationUrl) return;
+      if (!this.checkSession() || !this.verificationUrl) return;
       if (!this.$refs.verificationCode?.canvasReady) {
         this.error = '查验码正在生成，请稍后重试。';
         return;

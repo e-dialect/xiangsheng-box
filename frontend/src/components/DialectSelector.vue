@@ -556,6 +556,7 @@ export default {
     value: { type: [Number, String], default: '' },
     dialects: { type: Array, default: () => [] },
     defaultDialect: { type: Object, default: null },
+    allowProfileFallback: { type: Boolean, default: true },
     title: { type: String, default: '选择地区范围' },
     ownerScope: { type: [Number, String], default: 'guest' },
     initialMode: {
@@ -759,7 +760,8 @@ export default {
       });
     },
     resolvedDefaultDialect() {
-      const requested = this.defaultDialect || readAppSession().user?.primary_dialect;
+      const requested = this.defaultDialect
+        || (this.allowProfileFallback ? readAppSession().user?.primary_dialect : null);
       const requestedCode = canonicalDialectCode(requested?.qualified_code);
       return this.flatDialects.find((item) => {
         const code = canonicalDialectCode(item.qualified_code);

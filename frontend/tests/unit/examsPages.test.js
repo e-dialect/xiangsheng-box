@@ -200,6 +200,82 @@ describe('exam pages', () => {
     wrapper.unmount();
   });
 
+  it('clears the result and print action when the active account signs out', async () => {
+    const id = 'PLPT0123456789';
+    const session = { id: '7', token: 'local-session' };
+    uni.getStorageSync.mockImplementation((key) => session[key] || '');
+    isH5Runtime.mockReturnValue(true);
+    examApi.examCertificateVerificationUrl.mockReturnValue('/verify');
+    examApi.loadExamCertificate.mockResolvedValueOnce({
+      id, status: 'valid', name: '合成持证人', place: '模拟考点', scores: [65],
+    });
+    const page = mountPage(CertificatePage);
+    await page.vm.load(id);
+    expect(page.text()).toContain('打印或保存为 PDF');
+    window.dispatchEvent(new Event('storage'));
+    expect(page.vm.certificate?.id).toBe(id);
+    session.token = '';
+    window.dispatchEvent(new Event('storage'));
+    await flushPromises();
+    expect(page.vm.certificate).toBeNull();
+    expect(page.text()).not.toMatch(/合成持证人|模拟考点|成绩记录|打印/);
+    expect(page.text()).toContain('重新查验');
+    page.unmount();
+  });
+
+  it('checks session replacement on print before the browser signals the change', async () => {
+    const session = { id: '7', token: 'first' };
+    uni.getStorageSync.mockImplementation((key) => session[key] || '');
+    isH5Runtime.mockReturnValue(true);
+    examApi.examCertificateVerificationUrl.mockReturnValue('/verify');
+    const id = 'PLPT0123456789';
+    examApi.loadExamCertificate.mockResolvedValueOnce({ id, status: 'valid', name: '合成' });
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    const page = mountPage(CertificatePage);
+    await page.vm.load(id);
+    session.token = 'second';
+    page.vm.print();
+    expect(print).not.toHaveBeenCalled();
+    expect(page.vm.certificate).toBeNull();
+    page.unmount();
+    print.mockRestore();
+  });
+
+  it('drops an old response without overwriting a later public lookup', async () => {
+    const session = { id: '7', token: 'first' };
+    uni.getStorageSync.mockImplementation((key) => session[key] || '');
+    const id = 'PLPT0123456789';
+    let finish;
+    examApi.loadExamCertificate.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const page = mountPage(CertificatePage);
+    const pending = page.vm.load(id);
+    session.id = '';
+    session.token = '';
+    page.vm.$options.onShow.call(page.vm);
+    expect(page.vm.loading).toBe(false);
+    const masked = { id, status: 'valid', name_masked: '合**' };
+    examApi.loadExamCertificate.mockResolvedValueOnce(masked);
+    await page.vm.load(id);
+    finish({ id, status: 'valid', name: '合成' });
+    await pending;
+    expect(page.vm.certificate).toEqual(masked);
+    page.unmount();
+  });
+
+  it('discards an in-flight result if account storage changed before a lifecycle event', async () => {
+    const session = { id: '7', token: 'first' };
+    uni.getStorageSync.mockImplementation((key) => session[key] || '');
+    const id = 'PLPT0123456789';
+    examApi.loadExamCertificate.mockResolvedValueOnce({ id, name: '合成', status: 'valid' });
+    const page = mountPage(CertificatePage);
+    const response = page.vm.load(id);
+    session.id = '8';
+    await response;
+    expect(page.vm.certificate).toBeNull();
+    expect(page.vm.loading).toBe(false);
+    page.unmount();
+  });
+
   it('prints a public certificate as a masked verification record with a QR destination', async () => {
     const id = 'PLPT9012345678';
     const url = `http://localhost/pages/exams/certificate?id=${id}`;

@@ -297,6 +297,14 @@
               role="alert"
               @action="loadDialects"
             />
+            <BaseButton
+              v-else-if="suggestedDialect"
+              variant="ghost"
+              size="small"
+              :text="`使用我的口音 · ${suggestedDialect.name}`"
+              :disabled="isSubmissionLocked()"
+              @click="confirmPreferredDialect"
+            />
             <view
               v-if="fieldErrors.usage_dialect_id"
               class="field-error"
@@ -588,7 +596,8 @@
         v-model:visible="dialectPickerVisible"
         :value="form.usage_dialect_id"
         :dialects="dialects"
-        :default-dialect="primaryDialect"
+        :default-dialect="preferredDialect()"
+        :allow-profile-fallback="false"
         :owner-scope="dialectOwnerScope"
         title="选择方言点"
         @change="onDialectChange"
@@ -845,18 +854,25 @@ export default {
         ? '信息和授权已确认，可以提交审核' : '三项必要信息已齐，请确认发声人授权';
     },
     primaryDialect() {
-      return readAppSession().user?.primary_dialect || null;
+      const { user } = readAppSession();
+      if (this.ownerScope && this.ownerScope !== `user:${user?.id}`) return null;
+      return user?.primary_dialect || null;
     },
     dialectOwnerScope() {
       return readAppSession().id || 'guest';
     },
     selectedDialectLabel() {
-      const dialect = this.dialects.find(
-        (item) => String(item.id) === String(this.form.usage_dialect_id),
-      );
+      const dialect = this.catalogDialect(this.form.usage_dialect_id);
       if (dialect) return dialectBreadcrumb(dialect, this.dialects);
-      return this.form.usage_dialect_id && this.dialects.length
-        ? '原选口音不在本站，请重新选择' : '请选择已知范围';
+      if (this.dialects.length && (this.form.usage_dialect_id || this.circleDialectId !== null)) {
+        return '原口音不可用';
+      }
+      return '请选择已知范围';
+    },
+    suggestedDialect() {
+      if (!this.draftReady || this.dialectsLoading || this.dialectsError
+        || this.dialectAvailable()) return null;
+      return this.preferredDialect();
     },
   },
   watch: {
@@ -960,11 +976,13 @@ export default {
       const entryId = resume?.entryId || options.entry_id;
       const pronId = resume?.pronId || options.pron_id;
       if (entryId && /^[1-9]\d*$/u.test(pronId)) this.form.target_pron_id = String(pronId);
-      const dialectId = resume?.dialectId || options.dialect_id;
+      const dialectId = resume?.dialectId ?? options.dialect_id;
       this.circleId = resume?.circleId || options.circle_id || null;
-      if (!draftId && /^[1-9]\d*$/.test(dialectId || '')) {
+      if (draftId) this.dialectChosen = true;
+      else if (dialectId != null) {
+        // Keep an unavailable or malformed link distinct from an unscoped recording.
         const id = Number(dialectId);
-        if (Number.isSafeInteger(id)) this.circleDialectId = id;
+        this.circleDialectId = /^[1-9]\d*$/u.test(dialectId) && Number.isSafeInteger(id) ? id : '';
       }
       await this.loadDialects();
       if (draftOwner() !== this.ownerScope) return;
@@ -974,11 +992,11 @@ export default {
         const matchingDraft = listRecordingDrafts(this.ownerScope)
           .filter((draft) => String(draft.entryId) === String(entryId)
             && (!pronId || String(draft.form?.target_pron_id) === String(pronId))
-          && (!dialectId || Number(draft.form?.usage_dialect_id) === this.circleDialectId))
+          && (dialectId == null || Number(draft.form?.usage_dialect_id) === this.circleDialectId))
           .sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0))[0];
         if (matchingDraft) await this.restoreDraft(matchingDraft.id);
         else this.loadEntry(entryId);
-      } else if (!dialectId) {
+      } else if (dialectId == null) {
         const [latestDraft] = listRecordingDrafts(this.ownerScope)
           .sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0));
         if (latestDraft) {
@@ -1160,9 +1178,10 @@ export default {
         this.draftId = draft.id;
         const restoredForm = Object.fromEntries(Object.entries(draft.form || {})
           .filter(([key]) => Object.prototype.hasOwnProperty.call(this.form, key)));
-        if (Object.prototype.hasOwnProperty.call(restoredForm, 'usage_dialect_id')) this.dialectChosen = true;
+        this.dialectChosen = true;
         this.form = {
           ...this.form,
+          usage_dialect_id: '',
           ...restoredForm,
           recorded_place_id: recordingPlaceId(restoredForm.recorded_place_id),
           reading_type: recordingReadingType(restoredForm.reading_type) === 'unknown' ? '' : restoredForm.reading_type,
@@ -1274,21 +1293,35 @@ export default {
     },
     dialectLabel,
     entryTitle,
+    catalogDialect(id) {
+      if (!['number', 'string'].includes(typeof id) || !/^[1-9]\d*$/.test(id)) return null;
+      return this.dialects.find((row) => String(row.id) === String(id));
+    },
     dialectAvailable() {
-      const id = this.form.usage_dialect_id;
-      return Boolean(id) && this.dialects.some((row) => String(row.id) === String(id));
+      return !this.dialectsLoading && !this.dialectsError
+        && Boolean(this.catalogDialect(this.form.usage_dialect_id));
+    },
+    preferredDialect() {
+      const preferred = this.primaryDialect;
+      const match = this.catalogDialect(preferred?.id);
+      if (!match || (preferred.qualified_code && match.qualified_code
+          && preferred.qualified_code !== match.qualified_code)) return null;
+      return match;
+    },
+    confirmPreferredDialect() {
+      if (!this.suggestedDialect || this.ownerScope !== draftOwner()
+        || this.isSubmissionLocked()) return;
+      this.onDialectChange({ value: this.suggestedDialect.id });
     },
     applyDefaultDialect() {
-      if (!this.dialects.length || this.dialectChosen || this.isSubmissionLocked()) return;
+      if (!this.dialects.length || this.dialectsError || this.dialectChosen
+        || this.isSubmissionLocked()) return;
       if (this.ownerScope && this.ownerScope !== draftOwner()) return;
       const current = this.form.usage_dialect_id;
       if (current && String(current) !== String(this.automaticDialectId)) return;
-      const preferred = this.primaryDialect;
-      const explicit = this.dialects.find((row) => Number(row.id) === this.circleDialectId);
-      const local = this.dialects.find((row) => String(row.id) === String(preferred?.id)
-        && (!preferred?.qualified_code || !row.qualified_code
-          || row.qualified_code === preferred.qualified_code));
-      this.automaticDialectId = explicit?.id || local?.id || '';
+      const target = this.circleDialectId === null
+        ? this.preferredDialect() : this.catalogDialect(this.circleDialectId);
+      this.automaticDialectId = target?.id || '';
       this.form.usage_dialect_id = this.automaticDialectId;
       if (this.automaticDialectId) this.clearFieldError('usage_dialect_id');
     },
@@ -1303,6 +1336,7 @@ export default {
         this.dialects = dialects;
         this.dialectsError = '';
         this.applyDefaultDialect();
+        if (this.catalogDialect(this.form.usage_dialect_id)) this.clearFieldError('usage_dialect_id');
       } catch (error) {
         if (owner === this.ownerScope) {
           this.dialectsError = '地区列表暂时无法读取，请重试。已填写的内容会保留。';

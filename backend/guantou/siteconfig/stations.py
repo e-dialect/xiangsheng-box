@@ -38,9 +38,11 @@ def role_ids(user, role):
 def root_for(key):
     code = settings.BOX_STATION_ROOTS.get(key)
     if not code:
-        if key == "pxm":
-            raise LookupError("缺少莆仙地区配置")
-        return None
+        if key in ("general", "box"):
+            return None
+        raise LookupError("缺少地区站方言根配置")
+    if not isinstance(code, str):
+        raise LookupError("方言根配置无效")
     node = resolve_dialect(code)
     if not node:
         raise LookupError("站点范围不可用")
@@ -113,14 +115,6 @@ class StationMiddleware:
             if host in ports or request.headers.get("X-Box-Platform") == "mp-weixin"
             else "h5"
         )
-        # Unconfigured regional exports must not accidentally show the full corpus.
-        if (
-            request.headers.get("X-Box-Station") == key
-            and not pinned
-            and key not in ("box", "general")
-            and key not in settings.BOX_STATION_ROOTS
-        ):
-            return JsonResponse({"message": "地区尚未登记"}, status=503)
         request.station_platform = platform
         request.station_key = key
         request.pinned_station_key = pinned

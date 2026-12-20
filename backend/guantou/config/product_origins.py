@@ -10,6 +10,18 @@ DEFAULT_ORIGINS = {
 }
 
 
+_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def exact_host(name):
+    """An exact DNS name, never a Django wildcard or an origin with a port."""
+    return (
+        isinstance(name, str)
+        and 0 < len(name) <= 253
+        and all(_LABEL.fullmatch(part) for part in name.split("."))
+    )
+
+
 def product_profile_origins(origins, *, production=False):
     if origins is None:
         return {} if production else DEFAULT_ORIGINS
@@ -32,7 +44,7 @@ def product_profile_origins(origins, *, production=False):
         if (
             not scheme_allowed
             or not url.hostname
-            or not re.fullmatch(r"[a-z0-9.-]+", url.hostname)
+            or not exact_host(url.hostname)
             or port == {"http": 80, "https": 443}.get(url.scheme)
             or url.netloc != f"{url.hostname}{f':{port}' if port else ''}"
             or origin != f"{url.scheme}://{url.netloc}"

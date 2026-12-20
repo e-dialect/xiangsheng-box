@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from django.core.exceptions import ImproperlyConfigured
+from django.conf import settings
 from django.test import TestCase
 
 from guantou.models import Entry
@@ -62,11 +63,64 @@ class StationRegistryTests(TestCase):
             ).json()
             self.assertTrue(data["actions"]["comment_write"])
 
+    def test_production_catalog_station_and_client(self):
+        self.path = Path(settings.PROJECT_ROOT, "frontend/profiles/stations.json")
+        roots, web, mini = {}, {}, {}
+        bind_station_hosts(self.path, "production", roots, web, mini)
+        with self.settings(
+            ALLOWED_HOSTS=[*web, *mini],
+            BOX_STATION_ROOTS=roots,
+            BOX_STATION_HOSTS=web,
+            BOX_MINI_API_HOSTS=mini,
+        ):
+            for host, client in (
+                ("api.pxm.example.invalid", "h5"),
+                ("mp-api.pxm.example.invalid", "mp-weixin"),
+            ):
+                with self.subTest(host=host):
+                    response = self.client.get(
+                        "/site-settings/capabilities", HTTP_HOST=host, secure=True
+                    )
+                    request = response.wsgi_request
+                    self.assertEqual(request.station_key, "pxm")
+                    self.assertEqual(request.station_platform, client)
+                    self.assertEqual(request.station_root_id, root_for("pxm").pk)
+                    self.assertEqual(
+                        response.json()["actions"]["comment_write"], client == "h5"
+                    )
+
+    def test_missing_region_never_uses_the_shared_dictionary(self):
+        entry = Entry.objects.create(summary="公开样词", visibility=True)
+        path = f"/entries/{entry.pk}/"
+        for roots in ({}, {"sample": "absent"}):
+            with self.settings(
+                BOX_STATION_HOSTS={"sample.test": "sample"},
+                BOX_MINI_API_HOSTS={"mini.sample.test": "sample"},
+                BOX_PRODUCT_PROFILE_ORIGINS={"https://public.sample.test": "sample"},
+                BOX_STATION_ROOTS=roots,
+            ):
+                for headers in (
+                    {"HTTP_HOST": "sample.test"},
+                    {"HTTP_HOST": "mini.sample.test"},
+                    {"HTTP_HOST": "public.sample.test"},
+                    {"HTTP_ORIGIN": "https://public.sample.test"},
+                    {"HTTP_X_BOX_STATION": "sample"},
+                ):
+                    with self.subTest(roots=roots, headers=headers):
+                        reply = self.client.get(path, secure=True, **headers)
+                        self.assertEqual(reply.status_code, 503)
+                        self.assertNotIn(entry.summary, reply.json().values())
+                for key in ("box", "general"):
+                    self.assertEqual(
+                        self.client.get(path, HTTP_X_BOX_STATION=key).status_code, 200
+                    )
+
     def test_bad_declarations_do_not_open_unscoped_fallback(self):
         profile = self.catalog["sample-region"]
         for field, bad in [
             ("dialect", ""),
             ("api", {"test": "http://x.test"}),
+            ("api", {"test": "https://*.sample.test"}),
             ("mini_api", profile["api"]),
         ]:
             good = profile[field]

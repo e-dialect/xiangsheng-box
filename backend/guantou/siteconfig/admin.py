@@ -6,6 +6,8 @@ from .models import SiteSettings
 
 @admin.register(SiteSettings)
 class SiteSettingsAdmin(admin.ModelAdmin):
+    # Retained for old installations only. It has no current publication route.
+    exclude = ("featured_cans",)
     list_display = (
         "id",
         "announcements",
@@ -183,7 +185,10 @@ class StationRuleAdmin(RegionalAdmin):
         return ("profile", "dialect", "platform", "action") if obj else ()
 
     def save_model(self, request, obj, form, change):
-        root = root_for(obj.profile_id)
+        try:
+            root = root_for(obj.profile_id)
+        except LookupError as error:
+            raise PermissionDenied("本站尚未配置可用的方言范围") from error
         if (
             not request.user.is_superuser
             and (root is None or obj.dialect_id not in self.regions(request))

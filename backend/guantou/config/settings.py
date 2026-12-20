@@ -52,27 +52,35 @@ BOX_PRODUCT_PROFILE_ORIGINS = env.json("BOX_PRODUCT_PROFILE_ORIGINS", default=No
 BOX_STATION_ROOTS = env.json("BOX_STATION_ROOTS", default={"pxm": "闽.莆仙"})
 BOX_STATION_HOSTS = env.json(
     "BOX_STATION_HOSTS",
-    default={
-        host: "pxm"
-        for host in (
-            "hinghwa.example.invalid",
-            "www.hinghwa.example.invalid",
-            "m.hinghwa.example.invalid",
-            "pxm.example.invalid",
-            "api.pxm.example.invalid",
-            "api.pxm.test.example.invalid",
-        )
-    },
+    default=(
+        {}
+        if ENVIRONMENT == "production"
+        else {
+            host: "pxm"
+            for host in (
+                "hinghwa.example.invalid",
+                "www.hinghwa.example.invalid",
+                "m.hinghwa.example.invalid",
+                "pxm.example.invalid",
+                "api.pxm.example.invalid",
+                "api.pxm.test.example.invalid",
+            )
+        }
+    ),
 )
 BOX_MINI_API_HOSTS = env.json(
     "BOX_MINI_API_HOSTS",
-    default={
-        "mp-api.pxm.example.invalid": "pxm",
-        "mp-api.pxm.test.example.invalid": "pxm",
-    },
+    default=(
+        {}
+        if ENVIRONMENT == "production"
+        else {
+            "mp-api.pxm.example.invalid": "pxm",
+            "mp-api.pxm.test.example.invalid": "pxm",
+        }
+    ),
 )
 
-bind_station_hosts(
+BOX_SHARED_HOSTS = bind_station_hosts(
     env.str("BOX_STATION_REGISTRY", ""),
     env.str("BOX_STATION_ENV", "production" if ENVIRONMENT == "production" else "test"),
     BOX_STATION_ROOTS,

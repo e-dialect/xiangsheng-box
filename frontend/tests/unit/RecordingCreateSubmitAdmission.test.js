@@ -152,7 +152,11 @@ describe('recording submit admission', () => {
     const original = { path: 'blob:restored', durationMs: 3000 };
     const prepared = { path: 'blob:regenerated', durationMs: 1900, removedMs: 1100 };
     restoreRecordingDraft.mockResolvedValueOnce({
-      id: 'draft-1', form: { audio_selection: 'prepared', reading_type: 'literary' }, audio: original,
+      id: 'draft-1',
+      form: {
+        audio_selection: 'prepared', reading_type: 'literary', usage_dialect_id: 1,
+      },
+      audio: original,
     });
     prepareRecordingAudio.mockReturnValueOnce(work.promise);
     await page.restoreDraft('draft-1');
@@ -320,6 +324,18 @@ describe('recording submit admission', () => {
     expect(loadAccentCatalog).not.toHaveBeenCalled();
     expect(page.form).not.toHaveProperty('private_location');
     expect(page.privateLocation).toBeNull();
+  });
+
+  it('preserves the draft and requires a known dialect before uploading', async () => {
+    const page = pageContext();
+    page.form.usage_dialect_id = 99;
+    await page.submit();
+    expect(page.validationTarget).toBe('record-required-dialect');
+    expect(uploadFile).not.toHaveBeenCalled();
+    expect(createRecording).not.toHaveBeenCalled();
+    expect(deleteRecordingDraft).not.toHaveBeenCalled();
+    expect(page.form.usage_dialect_id).toBe(99);
+    expect(page.audio.path).toBe('blob:recording');
   });
 
   it('uploads and creates only once when tapped twice during validation', async () => {
