@@ -99,6 +99,76 @@ class FeatureScopeTests(TestCase):
         self.station.refresh_from_db()
         self.assertIsNone(self.station.active_revision_id)
 
+    @override_settings(BOX_STATION_HOSTS={"hill.test": "hill", "bay.test": "bay"})
+    def test_editor_on_another_host_can_feature_the_target_stations_public_section(
+        self,
+    ):
+        ProductProfile.objects.create(key="bay")
+        editor = User.objects.create_user("hill-editor", is_staff=True)
+        editor.user_permissions.add(
+            *Permission.objects.filter(
+                content_type__app_label="siteconfig",
+                codename__in=[
+                    "add_productprofilerevision",
+                    "change_productprofilerevision",
+                ],
+            )
+        )
+        self.station.editors.add(editor)
+        admin = Client(HTTP_HOST="bay.test")
+        admin.force_login(editor)
+        configure = reverse("admin:siteconfig_station_configure", args=["hill"])
+        entry = self.entry(self.local)
+        clip = self.recording(
+            media=RecordingMedia.objects.create(
+                generated_entry=entry, content=b"synthetic", duration_ms=1000
+            )
+        )
+        box = Collection.objects.create(
+            owner=self.owner, title="山间集盒", is_public=True
+        )
+        CollectionEntry.objects.create(collection=box, entry=entry)
+        fields = {
+            "name": "山间",
+            "base": "",
+            "base_version": "0",
+            "home_sections": "混合精选",
+        }
+        foreign = self.entry(self.other)
+        invalid = admin.post(configure, {**fields, "featured": f"词条 {foreign.pk}"})
+        self.assertContains(invalid, "超出本站范围")
+        self.assertFalse(self.station.revisions.exists())
+
+        saved = admin.post(
+            configure, {**fields, "featured": f"词条 {entry.pk}\n集盒 {box.pk}"}
+        )
+        self.assertEqual(saved.status_code, 302)
+        preview = admin.get(saved.url)
+        self.assertContains(preview, entry.summary)
+        self.assertContains(preview, box.title)
+        admin.post(
+            saved.url,
+            {"action": "publish", "confirmation": preview.context["confirmation"]},
+        )
+        featured = self.public()["featured"]
+        self.assertEqual([row["title"] for row in featured], [entry.summary, box.title])
+        self.assertEqual(
+            admin.get("/site-settings/product-profile/hill").json()["profile"][
+                "featured"
+            ],
+            featured,
+        )
+        self.assertEqual(
+            admin.get(
+                reverse("admin:siteconfig_station_configure", args=["bay"])
+            ).status_code,
+            404,
+        )
+        Recording.objects.filter(pk=clip.pk).update(
+            status="withdrawn", visibility=False
+        )
+        self.assertEqual(self.public()["featured"], [])
+
     def test_missing_or_invalid_station_root_fails_closed_even_with_blank_defaults(
         self,
     ):

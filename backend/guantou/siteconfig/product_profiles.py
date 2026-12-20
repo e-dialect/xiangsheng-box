@@ -25,7 +25,7 @@ from .profile_layout import (
     default_enabled_tools,
     default_home_sections,
 )
-from .stations import root_for
+from .stations import root_for, station_query_scope
 
 GENERAL_KEY = "general"
 GENERAL_PROFILE = {
@@ -144,9 +144,12 @@ def visible_features(features, *, root):
 
     scope = root.descendant_ids() if root else None
     clips = public_audio(scope).exclude(metadata__has_key="demo_fixture_key")
-    entries = reader_entries(scope).filter(
-        Q(submission_media__isnull=True) | Q(submission_media__recording__in=clips)
-    )
+    # The editor may be signed in through a different station. The public
+    # reader captures the current scope for both entries and their recordings.
+    with station_query_scope(scope):
+        entries = reader_entries(scope).filter(
+            Q(submission_media__isnull=True) | Q(submission_media__recording__in=clips)
+        )
     collections = Collection.objects.filter(is_public=True)
     if scope is not None:
         # A shared collection has no dialect. A section is visible through its

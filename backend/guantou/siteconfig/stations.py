@@ -1,5 +1,6 @@
 """Station boundaries shared by public API queries, actions and the editor."""
 
+from contextlib import contextmanager
 from contextvars import ContextVar
 
 from django.conf import settings
@@ -15,6 +16,16 @@ from .models import RegionalGrant, SiteSettings, StationRule
 from .capabilities import resolved_remote_capabilities
 
 _scope = ContextVar("station_scope", default=None)
+
+
+@contextmanager
+def station_query_scope(dialect_ids):
+    """Apply a resolved station's dialects, then restore the enclosing query scope."""
+    token = _scope.set(dialect_ids)
+    try:
+        yield
+    finally:
+        _scope.reset(token)
 
 
 def scoped(queryset, field="usage_dialect_id"):
@@ -124,16 +135,13 @@ class StationMiddleware:
             return JsonResponse({"message": "地区资料暂不可用"}, status=503)
         request.station_root_id = root.pk if root else None
         request.station_scope_ids = frozenset(root.descendant_ids()) if root else None
-        token = _scope.set(request.station_scope_ids)
-        try:
+        with station_query_scope(request.station_scope_ids):
             from lexicon.credits import public_credits
 
             with public_credits(request.station_scope_ids):
                 response = self.get_response(request)
             patch_vary_headers(response, ("Origin", "X-Box-Station", "X-Box-Platform"))
             return response
-        finally:
-            _scope.reset(token)
 
 
 def check_submission(serializer, action):
