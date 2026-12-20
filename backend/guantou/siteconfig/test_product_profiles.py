@@ -52,6 +52,7 @@ class ProductProfileTests(TestCase):
         with override_settings(BOX_PRODUCT_PROFILE_ORIGINS={}):
             self.assertEqual(self.read(PXM)["profile"]["key"], "general")
 
+    @override_settings(BOX_STATION_ROOTS={"pxm": "闽.莆仙", "sample": "闽.莆仙.仙游"})
     def test_wechat_binding_and_neutral_third_station(self):
         third = ProductProfile.objects.create(key="sample")
         draft = ProductProfileRevision.objects.create(profile=third, name="第三站")
@@ -217,16 +218,21 @@ class ProductProfileEditorTests(TestCase):
         self.assertNotContains(preview, "拼音方案")
         self.box.refresh_from_db()
         self.assertEqual(self.box.active_revision, self.original)
-        self.client.post(self.preview_url(draft), {"action": "publish"})
+        self.client.post(
+            self.preview_url(draft),
+            {"action": "publish", "confirmation": preview.context["confirmation"]},
+        )
         self.box.refresh_from_db()
         self.assertEqual(self.box.active_revision, draft)
         published = self.client.get(URL, HTTP_ORIGIN=BOX).json()["profile"]
         self.assertEqual(published["home_sections"], ["entries", "tools"])
         self.assertEqual(published["enabled_tools"], ["quiz"])
-        self.assertContains(
-            self.client.get(self.preview_url(self.original)), "恢复此版本"
+        history = self.client.get(self.preview_url(self.original))
+        self.assertContains(history, "恢复此版本")
+        self.client.post(
+            self.preview_url(self.original),
+            {"action": "restore", "confirmation": history.context["confirmation"]},
         )
-        self.client.post(self.preview_url(self.original), {"action": "publish"})
         self.box.refresh_from_db()
         self.assertEqual(self.box.active_revision, self.original)
         restored = self.client.get(URL, HTTP_ORIGIN=BOX).json()["profile"]

@@ -121,9 +121,9 @@ class StationMiddleware:
             and key not in settings.BOX_STATION_ROOTS
         ):
             return JsonResponse({"message": "地区尚未登记"}, status=503)
-        request.pinned_station_key = pinned
         request.station_platform = platform
         request.station_key = key
+        request.pinned_station_key = pinned
         try:
             root = root_for(key)
         except LookupError:

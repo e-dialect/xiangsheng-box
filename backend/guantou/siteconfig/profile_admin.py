@@ -16,20 +16,17 @@ from django.views.decorators.http import require_http_methods
 from localtools.models import MaterialPack
 
 from .models import ProductProfile, ProductProfileRevision
-from .product_profiles import MAX_FEATURED, publish_revision, revision_payload
+from .product_profiles import (
+    MAX_FEATURED,
+    PUBLIC_FIELDS,
+    preview_confirmation,
+    publish_revision,
+    revision_payload,
+)
 from .profile_layout import HOME_SECTION_LABELS
 
 FEATURE_LABELS = {"词条": "entry", "录音": "recording", "集盒": "collection"}
 SECTION_BY_LABEL = {label: key for key, label in HOME_SECTION_LABELS.items()}
-PUBLIC_FIELDS = (
-    "name",
-    "credit",
-    "default_dialect",
-    "local_tools_dialect",
-    "home_sections",
-    "enabled_tools",
-    "featured",
-)
 
 
 class ProductProfileRevisionForm(forms.ModelForm):
@@ -310,26 +307,33 @@ class ProductProfileRevisionAdmin(admin.ModelAdmin):
         if request.method == "POST":
             action = request.POST.get("action")
             if action == "copy" and can_copy:
-                draft = ProductProfileRevision.objects.create(
+                draft = ProductProfileRevision(
                     profile=revision.profile,
-                    name=revision.name,
-                    credit=revision.credit,
-                    default_dialect=revision.default_dialect,
-                    local_tools_dialect=revision.local_tools_dialect,
-                    home_sections=revision.home_sections,
-                    enabled_tools=revision.enabled_tools,
-                    featured=revision.featured,
+                    **{field: getattr(revision, field) for field in PUBLIC_FIELDS},
                 )
-                self.log_addition(request, draft, f"从版本 {revision.pk} 复制")
+                try:
+                    draft.full_clean()
+                except ValidationError as error:
+                    self.message_user(
+                        request, "。".join(error.messages), level=messages.ERROR
+                    )
+                    return redirect("admin:siteconfig_revision_preview", revision.pk)
+                with transaction.atomic():
+                    draft.save()
+                    self.log_addition(request, draft, f"从版本 {revision.pk} 复制")
                 return redirect(
                     "admin:siteconfig_productprofilerevision_change", draft.pk
                 )
-            if action != "publish" or not can_publish:
+            if action not in ("publish", "restore") or not can_publish:
                 return HttpResponseForbidden()
             try:
-                restoring = bool(revision.first_published_at)
+                restoring = action == "restore"
                 with transaction.atomic():
-                    changed = publish_revision(revision)
+                    changed = publish_revision(
+                        revision,
+                        confirmation=request.POST.get("confirmation", ""),
+                        restore=restoring,
+                    )
                     if changed:
                         label = "恢复" if restoring else "发布"
                         self.log_change(
@@ -348,6 +352,14 @@ class ProductProfileRevisionAdmin(admin.ModelAdmin):
                     request, "；".join(error.messages), level=messages.ERROR
                 )
             return redirect("admin:siteconfig_revision_preview", revision.pk)
+        problems = []
+        try:
+            revision.full_clean()
+        except ValidationError as error:
+            problems = error.messages
+        stale = not revision.first_published_at and (
+            revision.base_version != revision.profile.publication_version
+        )
         profile = revision_payload(revision)
         return TemplateResponse(
             request,
@@ -367,8 +379,13 @@ class ProductProfileRevisionAdmin(admin.ModelAdmin):
                     if key in profile["enabled_tools"]
                 ],
                 "status": self.state(revision),
+                "problems": problems,
+                "stale": stale,
+                "confirmation": preview_confirmation(revision, profile),
                 "can_publish": can_publish
+                and not stale
+                and not problems
                 and revision.pk != revision.profile.active_revision_id,
-                "can_copy": can_copy,
+                "can_copy": can_copy and not problems,
             },
         )

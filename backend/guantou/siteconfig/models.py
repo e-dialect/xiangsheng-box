@@ -46,6 +46,8 @@ class ProductProfile(models.Model):
     """A registered product identity, independent of global site settings."""
 
     key = models.SlugField(max_length=40, primary_key=True, verbose_name="站点标识")
+    # Restoring an older revision is a new publication too.
+    publication_version = models.PositiveBigIntegerField(default=0, editable=False)
     editors = models.ManyToManyField(
         "auth.User",
         blank=True,
@@ -91,6 +93,8 @@ class ProductProfileRevision(models.Model):
         default=default_enabled_tools, blank=True, verbose_name="启用工具"
     )
     featured = models.JSONField(default=list, blank=True, verbose_name="精选")
+    # Existing drafts have no verifiable base. Copy after review to start afresh.
+    base_version = models.PositiveBigIntegerField(null=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间")
     first_published_at = models.DateTimeField(
         null=True, blank=True, editable=False, verbose_name="首次发布时间"
@@ -106,6 +110,13 @@ class ProductProfileRevision(models.Model):
         from .product_profiles import validate_profile_revision
 
         validate_profile_revision(self)
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.base_version is None:
+            self.base_version = ProductProfile.objects.values_list(
+                "publication_version", flat=True
+            ).get(pk=self.profile_id)
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.profile_id} / {self.pk or '草稿'}"

@@ -1,10 +1,14 @@
 from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import Permission, User
+from django.core.exceptions import ValidationError
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
+from guantou.models import Entry
+
 from .models import ProductProfile, ProductProfileRevision
 from .product_profiles import publish_revision
+from .stations import root_for
 
 
 @override_settings(
@@ -51,6 +55,16 @@ class StationConfigurationTests(TestCase):
     def preview(self, revision):
         return reverse("admin:siteconfig_revision_preview", args=[revision.pk])
 
+    def confirm(self, revision, action="publish", *, preview=None):
+        url = self.preview(revision)
+        if preview is None:
+            preview = self.client.get(url)
+        return self.client.post(
+            url,
+            {"action": action, "confirmation": preview.context["confirmation"]},
+            follow=True,
+        )
+
     def public(self, host="hill.test", **headers):
         return self.client.get(self.api, HTTP_HOST=host, secure=True, **headers).json()[
             "profile"
@@ -64,7 +78,7 @@ class StationConfigurationTests(TestCase):
         first = self.hill.revisions.get()
         self.assertRedirects(response, self.preview(first))
         self.assertEqual(self.public()["key"], "general")
-        self.client.post(response.url, {"action": "publish"})
+        self.confirm(first)
         payload = self.public(HTTP_ORIGIN="https://legacy.test")
         self.assertEqual(payload["name"], self.values["name"])
         self.assertEqual(self.public("mini.test"), payload)
@@ -75,11 +89,135 @@ class StationConfigurationTests(TestCase):
         self.client.post(self.url, {**self.values, "name": "新版", "base": first.pk})
         second = self.hill.revisions.latest("pk")
         self.assertNotEqual(first.pk, second.pk)
-        self.client.post(self.preview(second), {"action": "publish"})
+        self.confirm(second)
         self.assertEqual(self.public()["name"], "新版")
-        self.client.post(self.preview(first), {"action": "publish"})
+        self.confirm(first, "restore")
         self.assertEqual(self.public(), payload)
         self.assertEqual(LogEntry.objects.filter(user=self.editor).count(), 5)
+
+    def test_two_editors_must_preview_the_same_content_they_publish(self):
+        self.client.post(self.url, self.values)
+        draft = self.hill.revisions.get()
+        old = self.client.get(self.preview(draft))
+        self.assertContains(old, 'name="confirmation"')
+        colleague = User.objects.create_user("other-editor", is_staff=True)
+        colleague.user_permissions.set(self.editor.user_permissions.all())
+        self.hill.editors.add(colleague)
+        second = Client()
+        second.force_login(colleague)
+        edits = dict(self.values, name="另一位编辑的修改", _save="保存")
+        edits.pop("base")
+        change = reverse(
+            "admin:siteconfig_productprofilerevision_change", args=[draft.pk]
+        )
+        self.assertEqual(second.post(change, edits).status_code, 302)
+        before = LogEntry.objects.count()
+        with self.assertRaisesMessage(ValidationError, "请重新预览"):
+            publish_revision(draft)
+        self.assertContains(self.confirm(draft, preview=old), "预览已失效")
+        self.client.post(self.preview(draft), {"action": "publish"})
+        self.assertEqual(self.public()["key"], "general")
+        self.assertEqual(LogEntry.objects.count(), before)
+        draft.refresh_from_db()
+        self.assertIsNone(draft.first_published_at)
+        self.confirm(draft)
+        self.assertEqual(self.public()["name"], edits["name"])
+
+    def test_old_draft_cannot_replace_new_publication_even_after_restoring_base(self):
+        self.client.post(self.url, self.values)
+        original = self.hill.revisions.get()
+        self.confirm(original)
+        for name in ("较早草稿", "较晚草稿"):
+            self.client.post(self.url, dict(self.values, base=original.pk, name=name))
+        earlier = self.hill.revisions.get(name="较早草稿")
+        later = self.hill.revisions.get(name="较晚草稿")
+        preview = self.client.get(self.preview(earlier))
+        self.confirm(later)
+        before = LogEntry.objects.count()
+        self.assertContains(self.confirm(earlier, preview=preview), "线上版本已更改")
+        self.assertNotContains(self.client.get(self.preview(earlier)), "发布此版本")
+        with self.assertRaises(ValidationError):
+            publish_revision(earlier)
+        self.confirm(original, "publish")
+        self.assertEqual(self.public()["version"], later.pk)
+        self.assertEqual(LogEntry.objects.count(), before)
+        self.confirm(original, "restore")
+        self.assertEqual(self.public()["version"], original.pk)
+        self.assertContains(self.confirm(earlier, preview=preview), "线上版本已更改")
+        self.assertEqual(LogEntry.objects.count(), before + 1)
+        self.assertEqual(self.public()["version"], original.pk)
+        self.client.post(self.preview(earlier), {"action": "copy"})
+        fresh = self.hill.revisions.latest("pk")
+        self.assertNotEqual(fresh.pk, earlier.pk)
+        self.confirm(fresh)
+        self.assertEqual(self.public()["version"], fresh.pk)
+
+    def test_history_restore_cannot_reuse_confirmation_after_another_publication(self):
+        first = self.hill.revisions.create(name="一")
+        self.confirm(first)
+        second = self.hill.revisions.create(name="二")
+        self.confirm(second)
+        preview = self.client.get(self.preview(first))
+        self.assertContains(preview, 'value="restore"')
+        third = self.hill.revisions.create(name="三")
+        self.confirm(third)
+        before = LogEntry.objects.count()
+        self.assertContains(
+            self.confirm(first, "restore", preview=preview), "预览已失效"
+        )
+        self.assertEqual(self.public()["version"], third.pk)
+        self.assertEqual(LogEntry.objects.count(), before)
+        self.confirm(first, "restore")
+        self.assertEqual(self.public()["version"], first.pk)
+
+    def test_pre_migration_draft_requires_reviewed_copy(self):
+        draft = self.hill.revisions.create(name="旧稿")
+        self.hill.revisions.filter(pk=draft.pk).update(base_version=None)
+        self.assertNotContains(self.client.get(self.preview(draft)), "发布此版本")
+        with self.assertRaises(ValidationError):
+            publish_revision(draft)
+        self.assertEqual(self.public()["key"], "general")
+
+    def test_feature_title_change_requires_a_new_preview_even_if_ids_match(self):
+        entry = Entry.objects.create(
+            summary="最初的释义",
+            usage_dialect=root_for("hill"),
+            status=Entry.Status.REVIEWED,
+            visibility=True,
+        )
+        saved = self.client.post(
+            self.url, dict(self.values, featured=f"词条 {entry.pk}")
+        )
+        draft = self.hill.revisions.get()
+        self.assertRedirects(saved, self.preview(draft))
+        preview = self.client.get(self.preview(draft))
+        self.assertContains(preview, entry.summary)
+        Entry.objects.filter(pk=entry.pk).update(summary="修订的释义")
+        before = LogEntry.objects.count()
+        self.assertContains(self.confirm(draft, preview=preview), "预览已失效")
+        self.assertEqual(self.public()["key"], "general")
+        self.assertEqual(LogEntry.objects.count(), before)
+        self.confirm(draft)
+        self.assertEqual(self.public()["featured"][0]["title"], "修订的释义")
+
+    def test_draft_preview_shows_effective_dialects_and_rechecks_station_root(self):
+        self.client.post(self.url, dict(self.values, default_dialect=""))
+        draft = self.hill.revisions.get()
+        preview = self.client.get(self.preview(draft))
+        self.assertContains(preview, "<dd>闽.莆仙</dd>", count=2, html=True)
+        for roots in ({}, {"hill": "无效根"}):
+            with self.subTest(roots=roots), override_settings(BOX_STATION_ROOTS=roots):
+                self.assertContains(
+                    self.client.post(self.url, dict(self.values, default_dialect="")),
+                    "方言根",
+                )
+                self.assertNotContains(
+                    self.client.get(self.preview(draft)), "发布此版本"
+                )
+                self.confirm(draft, preview=preview)
+        self.assertEqual(self.hill.revisions.count(), 1)
+        self.assertEqual(LogEntry.objects.count(), 1)
+        self.assertEqual(self.public()["key"], "general")
 
     def test_another_station_same_root_and_revoked_access(self):
         other = ProductProfileRevision.objects.create(profile=self.bay, name="海湾")
