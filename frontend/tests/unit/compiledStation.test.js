@@ -36,9 +36,13 @@ describe('compiled regional distributions', () => {
       url: expect.stringMatching(/\/site-settings\/product-profile\/sample-region$/),
     }));
     expect(profile).toMatchObject({
-      key: 'sample-region', name: '岭上乡音', credit: '',
-      default_dialect: '示例.地方话', local_tools_dialect: '示例.地方话',
-      enabled_tools: ['quiz'], switchTargets: [],
+      key: 'sample-region',
+      name: '岭上乡音',
+      credit: '',
+      default_dialect: '示例.地方话',
+      local_tools_dialect: '示例.地方话',
+      enabled_tools: ['quiz'],
+      switchTargets: [],
     });
   });
 
@@ -48,15 +52,43 @@ describe('compiled regional distributions', () => {
     vi.stubEnv('VITE_PRODUCT_CREDIT', '构建时署名');
     vi.stubEnv('VITE_PRODUCT_DIALECT', '示例.地方话');
     const profile = {
-      key: 'sample-region', version: 23, name: '山间乡音', credit: '',
-      default_dialect: '示例.地方话.北片', local_tools_dialect: '示例.地方话外',
-      enabled_tools: [], home_sections: ['tools'],
+      key: 'sample-region',
+      version: 23,
+      name: '山间乡音',
+      credit: '',
+      default_dialect: '示例.地方话.北片',
+      local_tools_dialect: '示例.地方话外',
+      enabled_tools: [],
+      home_sections: ['tools'],
     };
     vi.stubGlobal('uni', { request: vi.fn().mockResolvedValue({ statusCode: 200, data: { profile } }) });
     const { loadProductProfile } = await import('@/services/productProfile');
     expect(await loadProductProfile()).toMatchObject({
       ...profile, local_tools_dialect: '示例.地方话.北片', switchTargets: [],
     });
+  });
+
+  it('reloads published and restored profiles only on a new app lifetime', async () => {
+    vi.stubEnv('VITE_BOX_STATION', 'sample-region');
+    vi.stubEnv('VITE_PRODUCT_DIALECT', '示例.地方话');
+    const original = { key: 'sample-region', name: '山间乡音', version: 7 };
+    const published = { ...original, name: '山间新声', version: 8 };
+    let live = original;
+    const request = vi.fn(async () => ({ statusCode: 200, data: { profile: live } }));
+    vi.stubGlobal('uni', { request });
+    const first = await import('@/services/productProfile');
+    expect(await first.loadProductProfile()).toMatchObject(original);
+    live = published;
+    expect(await first.loadProductProfile()).toMatchObject(original);
+    vi.resetModules();
+    const second = await import('@/services/productProfile');
+    expect(await second.loadProductProfile()).toMatchObject(published);
+    live = original;
+    expect(await second.loadProductProfile()).toMatchObject(published);
+    vi.resetModules();
+    const third = await import('@/services/productProfile');
+    expect(await third.loadProductProfile()).toMatchObject(original);
+    expect(request).toHaveBeenCalledTimes(3);
   });
 
   it.each([null, { key: 'another', version: 21, name: '其他站' }])(
