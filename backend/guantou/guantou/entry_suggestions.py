@@ -31,6 +31,8 @@ class SuggestionInput(serializers.Serializer):
 
 @transaction.atomic
 def submit_suggestion(*, actor, entry_id, data):
+    from .v2_views import visible_entries_for_user
+
     if not actor.is_authenticated or not actor.is_active:
         raise PermissionDenied()
     entry = (
@@ -39,7 +41,9 @@ def submit_suggestion(*, actor, entry_id, data):
         .exclude(status=Entry.Status.REDIRECTED)
         .first()
     )
-    if entry is None:
+    # Check the public dictionary after locking the entry. Its nullable
+    # submission joins cannot be part of PostgreSQL's FOR UPDATE query.
+    if entry is None or not visible_entries_for_user(None).filter(pk=entry.pk).exists():
         raise NotFound()
     form = SuggestionInput(data=data)
     form.is_valid(raise_exception=True)

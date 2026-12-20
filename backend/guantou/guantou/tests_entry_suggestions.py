@@ -1,9 +1,19 @@
 from django.contrib.auth.models import AnonymousUser, User
-from django.test import TestCase
+from django.http import HttpResponse
+from django.test import RequestFactory, TestCase, override_settings
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from siteconfig.stations import StationMiddleware
 
 from .entry_suggestions import submit_suggestion
-from .models import Dialect, Entry, EntrySuggestion, EntryWriting, WritingForm
+from .models import (
+    Dialect,
+    Entry,
+    EntrySuggestion,
+    EntryWriting,
+    Recording,
+    RecordingMedia,
+    WritingForm,
+)
 
 
 class SuggestionTests(TestCase):
@@ -66,6 +76,45 @@ class SuggestionTests(TestCase):
             with self.subTest(change=change), self.assertRaises(ValidationError):
                 self.submit(**change)
         self.assertFalse(EntrySuggestion.objects.exists())
+
+    def test_generated_target_follows_publication_even_for_its_recorder(self):
+        recording = Recording.objects.create(
+            media=RecordingMedia.objects.create(
+                owner=self.reader,
+                generated_entry=self.entry,
+                content=b"fixture",
+                duration_ms=100,
+            ),
+            usage_dialect_id=self.data["dialect_id"],
+            recorder=self.reader,
+            publication_consent="public-display-v1",
+            status=Recording.Status.PUBLISHED,
+            visibility=True,
+        )
+        saved = self.submit()
+        recording.status = Recording.Status.WITHDRAWN
+        recording.visibility = False
+        recording.save(update_fields=["status", "visibility"])
+        with self.assertRaises(NotFound):
+            self.submit(proposed_value="新的建议")
+        self.assertEqual(EntrySuggestion.objects.get(), saved)
+
+    @override_settings(
+        BOX_STATION_HOSTS={"testserver": "local"},
+        BOX_STATION_ROOTS={"local": "suggest"},
+    )
+    def test_target_follows_current_station_scope(self):
+        def check_scope(request):
+            with self.assertRaises(NotFound):
+                self.submit()
+            return HttpResponse()
+
+        self.entry.usage_dialect = Dialect.objects.create(name="异地", code="away")
+        self.entry.save(update_fields=["usage_dialect"])
+        response = StationMiddleware(check_scope)(RequestFactory().get("/"))
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(EntrySuggestion.objects.exists())
+        self.assertEqual(self.submit().entry, self.entry)
 
     def test_only_authenticated_readers_and_public_current_entries(self):
         with self.assertRaises(PermissionDenied):
