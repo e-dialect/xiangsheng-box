@@ -218,16 +218,21 @@ class ProductProfileEditorTests(TestCase):
         self.assertNotContains(preview, "拼音方案")
         self.box.refresh_from_db()
         self.assertEqual(self.box.active_revision, self.original)
-        self.client.post(self.preview_url(draft), {"action": "publish"})
+        self.client.post(
+            self.preview_url(draft),
+            {"action": "publish", "confirmation": preview.context["confirmation"]},
+        )
         self.box.refresh_from_db()
         self.assertEqual(self.box.active_revision, draft)
         published = self.client.get(URL, HTTP_ORIGIN=BOX).json()["profile"]
         self.assertEqual(published["home_sections"], ["entries", "tools"])
         self.assertEqual(published["enabled_tools"], ["quiz"])
-        self.assertContains(
-            self.client.get(self.preview_url(self.original)), "恢复此版本"
+        history = self.client.get(self.preview_url(self.original))
+        self.assertContains(history, "恢复此版本")
+        self.client.post(
+            self.preview_url(self.original),
+            {"action": "restore", "confirmation": history.context["confirmation"]},
         )
-        self.client.post(self.preview_url(self.original), {"action": "publish"})
         self.box.refresh_from_db()
         self.assertEqual(self.box.active_revision, self.original)
         restored = self.client.get(URL, HTTP_ORIGIN=BOX).json()["profile"]
