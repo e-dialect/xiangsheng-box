@@ -656,6 +656,20 @@ class EntryViewSet(viewsets.ModelViewSet):
     ]
     permission_classes = [V2ResourcePermission]
 
+    @action(
+        detail=False,
+        methods=["get"],
+        url_path="dedup-candidates",
+        authentication_classes=[],
+    )
+    def dedup_candidates(self, request):
+        from .entry_candidates import attachment_candidates
+
+        return Response(
+            attachment_candidates(request, public_concept_links()),
+            headers={"Cache-Control": "no-store"},
+        )
+
     @action(detail=False, methods=["get"], url_path="character-readings")
     def character_readings(self, request):
         from .character_readings import lookup_characters

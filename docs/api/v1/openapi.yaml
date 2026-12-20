@@ -701,6 +701,49 @@ paths:
         schema:
           type: integer
           minimum: 1
+  /entries/dedup-candidates/:
+    get:
+      tags: [Entries]
+      operationId: entryAttachmentCandidates
+      summary: 补词前按已审写法查找可补录的公开词条
+      description: 请求包含词头、浏览范围和可选翻页位置。端侧以读音检索键和确切概念辅助排序，不上传释义草稿，不自动关联。
+      security: []
+      parameters:
+        - name: writing
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 160 }
+        - name: dialect
+          in: query
+          schema: { type: string }
+        - name: after
+          in: query
+          description: 继续相同词头和浏览范围的查询时，使用上一页的 next_cursor。
+          schema: { type: string, pattern: '^[1-9][0-9]{0,18}$' }
+      responses:
+        "200":
+          description: 同形异义保留独立候选。检索键不可作读音展示。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results, next_cursor]
+                properties:
+                  results:
+                    type: array
+                    maxItems: 12
+                    items:
+                      type: object
+                      required: [id, writing, dialect, sounds, concepts]
+                      properties:
+                        id: { type: integer }
+                        writing: { type: string }
+                        dialect: { type: object, nullable: true }
+                        sounds: { type: array, items: { type: string } }
+                        concepts: { type: array, items: { type: string } }
+                  next_cursor: { type: string, nullable: true }
+        "400":
+          description: 词头为空或过长，或翻页位置无效
   /entries/character-readings/:
     get:
       tags: [Entries]
