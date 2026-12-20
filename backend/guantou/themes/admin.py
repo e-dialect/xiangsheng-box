@@ -1,5 +1,6 @@
 from django.contrib import admin
 
+from .catalog_labels import catalog_text
 from .models import (
     CatalogVersion,
     DecorationItem,
@@ -15,6 +16,10 @@ from .services import clean_catalog_item, item_is_referenced
 
 
 class CatalogAdminMixin:
+    @admin.display(description="名称", ordering="name")
+    def catalog_name(self, item):
+        return catalog_text(item.name)
+
     def save_model(self, request, obj, form, change):
         clean_catalog_item(obj)
         super().save_model(request, obj, form, change)
@@ -38,7 +43,7 @@ class CatalogAdminMixin:
 class ThemeItemAdmin(CatalogAdminMixin, admin.ModelAdmin):
     list_display = (
         "theme_id",
-        "name",
+        "catalog_name",
         "privilege_type",
         "status",
         "support_terminal",
@@ -91,7 +96,7 @@ class ThemeItemAdmin(CatalogAdminMixin, admin.ModelAdmin):
 class DecorationItemAdmin(CatalogAdminMixin, admin.ModelAdmin):
     list_display = (
         "decoration_id",
-        "name",
+        "catalog_name",
         "component_type",
         "privilege_type",
         "status",

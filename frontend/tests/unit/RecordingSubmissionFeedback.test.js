@@ -47,6 +47,7 @@ function pageContext() {
     ownerScope: 'user:1',
     dialects: [{ id: 11 }],
     draftReady: true,
+    dialects: [{ id: 11 }],
     $refs: { form: { validate: vi.fn(async () => true) } },
   };
   page.audio = { path: 'blob:recording', durationMs: 2300 };

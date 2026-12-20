@@ -642,6 +642,57 @@ class ThemeApiTests(TestCase):
         with self.assertRaises(ValidationError):
             item.full_clean()
 
+    def test_installed_recording_card_keeps_identity_and_accepts_both_labels(self):
+        DecorationItem.objects.filter(pk="cards-plain").update(
+            name="系统默认罐头卡", desc="罐头卡片说明", style_tags=["罐头卡片", "简约"]
+        )
+        for field in ("style_tag", "keyword"):
+            for label in ("罐头卡片", "录音卡片"):
+                with self.subTest(field=field, label=label):
+                    response = self.client.get(
+                        "/decorations/", {field: label, "page_size": 100}
+                    )
+                    cards = {
+                        row["decoration_id"]: row for row in response.json()["results"]
+                    }
+                    self.assertEqual(cards["cards-plain"]["name"], "系统默认录音卡")
+        detail = self.client.get("/decorations/cards-plain/").json()
+        self.assertEqual(detail["desc"], "录音卡片说明")
+        self.assertEqual(detail["component_type"], "card")
+        self.assertEqual(detail["style_tags"], ["录音卡片", "简约"])
+        item = DecorationItem.objects.get(pk="cards-plain")
+        self.assertEqual(item.name, "系统默认罐头卡")
+        self.assertEqual(item.style_tags, ["罐头卡片", "简约"])
+        from .services import clean_catalog_item
+
+        clean_catalog_item(item)
+        self.assertEqual(item.style_tags, ["录音卡片", "简约"])
+
+    def test_queries_match_displayed_catalog_terms_without_renaming_ordinary_text(self):
+        row = DecorationItem.objects.filter(pk="cards-plain")
+        row.update(name="原有名称", desc="", style_tags=[], dialect_tags=[])
+
+        def matches(**params):
+            response = self.client.get("/decorations/", {**params, "page_size": 200})
+            self.assertEqual(response.status_code, 200)
+            return "cards-plain" in {
+                item["decoration_id"] for item in response.json()["results"]
+            }
+
+        for field in ("name", "desc", "style_tags"):
+            with self.subTest(field=field):
+                label = "系统默认罐头卡"
+                row.update(**{field: [label] if field == "style_tags" else label})
+                for keyword in ("录音", "默认录音", "录音卡", "罐头卡"):
+                    self.assertTrue(matches(keyword=keyword), keyword)
+                self.assertEqual(matches(style_tag="录音"), field == "style_tags")
+                row.update(**{field: [] if field == "style_tags" else "普通罐头"})
+        self.assertFalse(matches(keyword="录音"))
+        self.assertTrue(matches(keyword="罐头"))
+        row.update(style_tags=["中秋听罐头"])
+        self.assertTrue(matches(style_tag="乡音"))
+        self.assertTrue(matches(keyword="听乡音"))
+
     def test_catalog_search_filters_and_free_sort(self):
         by_desc = self.client.get("/themes/", {"keyword": "巴蜀"})
         self.assertEqual(by_desc.status_code, 200)

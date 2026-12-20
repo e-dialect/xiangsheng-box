@@ -6,6 +6,10 @@
 
 [AudioCapture](../../components/AudioCapture.vue) 采集原音。处理版从 `prepareAudio` 进入包内的[平台解码与临时文件处理](services/audioPreparation.js)，裁剪和降噪算法在[信号处理](services/audioPreparationSignal.js)。先核对 `audio_selection` 和 `submit` 保存的音频路径。部分平台保存草稿时会移动临时文件，上传时需要使用保存后的路径。
 
+## 口音确认与授权
+
+[录音页](create.vue)恢复草稿时沿用草稿中的有效口音。没有草稿时优先采用补录链接指定的口音。只有未指定口音的新录音才能自动采用常用口音。指定口音失效或格式有误时，保留录音与文字，由投稿人明确选择。关闭选择器不会改动草稿。目录不可用时先重试，确认有效口音和发声人授权后才能上传。精确位置另行征求同意。
+
 ## 草稿、上传与投稿
 
 - [草稿列表](drafts.vue)缺少记录，查 [draftOwner](../../services/recordingDrafts.js) 的当前归属。能看到文字却无法试听，查 [restoreDraftAudio](../../services/recordingDraftAudio.js) 能否恢复本机文件。

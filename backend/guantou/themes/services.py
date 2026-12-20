@@ -13,6 +13,7 @@ from rest_framework.exceptions import APIException
 from utils.exceptions.types.bad_request import BadRequestException
 from utils.exceptions.types.not_found import NotFoundException
 
+from .catalog_labels import catalog_text
 from .models import (
     CatalogVersion,
     ComponentType,
@@ -57,7 +58,7 @@ STYLE_TAGS_DRESS = STYLE_TAGS_THEME | {
     "导航栏",
     "底部Tab",
     "交互按钮",
-    "罐头卡片",
+    ComponentType.CARD.label,
     "个人主页",
     "头像挂件",
     "评论区",
@@ -148,6 +149,8 @@ def clean_catalog_item(item):
 
     allowed_style = STYLE_TAGS_DRESS if component else STYLE_TAGS_THEME
     styles = normalize_tag_list(item.style_tags)
+    if component:
+        styles = list(dict.fromkeys(catalog_text(tag) for tag in styles))
     if any(tag not in allowed_style for tag in styles):
         raise ValidationError({"style_tags": "风格标签不在字典内"})
     item.style_tags = styles

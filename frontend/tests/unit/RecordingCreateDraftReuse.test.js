@@ -78,6 +78,28 @@ describe('recording page draft reuse by entry', () => {
     expect(createRecording).not.toHaveBeenCalled();
   });
 
+  it('recovers the requested region after an offline start and an automatic save', async () => {
+    const page = pageContext();
+    page.primaryDialect = { id: 3 };
+    listAllDialects.mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([{ id: 3 }, { id: 8 }]);
+    saveRecordingDraft.mockImplementationOnce(async (draft) => draft);
+
+    await RecordingCreate.onLoad.call(page, { dialect_id: '8' });
+    expect(page.dialectsError).toContain('请重试');
+    page.form.original_gloss = '已填的大意';
+    page.audio = { path: 'blob:recording' };
+    await page.persistDirtyDraft();
+    expect(page.draftId).toBe('reserved-draft');
+    expect(page.form.usage_dialect_id).toBe('');
+
+    await page.loadDialects();
+    expect(page.form.usage_dialect_id).toBe(8);
+    expect(page.form.original_gloss).toBe('已填的大意');
+    expect(page.audio.path).toBe('blob:recording');
+    expect(uploadFile).not.toHaveBeenCalled();
+  });
+
   it('reopens the exact private draft captured on expiry without uploading', async () => {
     takeResumedEditor.mockReturnValueOnce({ draftId: 'interrupted', entryId: 17, dialectId: 3 });
     restoreRecordingDraft.mockResolvedValueOnce({
@@ -94,6 +116,7 @@ describe('recording page draft reuse by entry', () => {
     expect(createRecording).not.toHaveBeenCalled();
   });
   it('restores the newest draft for the selected entry instead of opening a duplicate', async () => {
+    listAllDialects.mockResolvedValueOnce([{ id: 3 }]);
     listRecordingDrafts.mockReturnValue([
       { id: 'older', entryId: 17, updatedAt: 10 },
       { id: 'newest', entryId: '17', updatedAt: 20 },
@@ -106,11 +129,13 @@ describe('recording page draft reuse by entry', () => {
       audio: { path: 'blob:saved', invalid: false },
     });
     const page = pageContext();
+    page.primaryDialect = { id: 3 };
 
     await RecordingCreate.onLoad.call(page, { entry_id: '17' });
 
     expect(restoreRecordingDraft).toHaveBeenCalledWith('newest', 'user:1');
     expect(page.draftId).toBe('newest');
+    expect(page.form.usage_dialect_id).toBe('');
     expect(page.form.original_gloss).toBe('已写的大意');
     expect(page.audio.path).toBe('blob:saved');
     expect(page.selectedEntry).toEqual({ id: 17, title: '已有词条' });
@@ -120,9 +145,12 @@ describe('recording page draft reuse by entry', () => {
   it.each([
     [{ dialect_id: '8' }, 8],
     [{ dialect_id: '8', entry_id: '17' }, 8],
-    [{ dialect_id: '999' }, 3],
-    [{ dialect_id: '-8' }, 3],
-  ])('selects the circle region or a safe default for %j', async (options, expected) => {
+    [{ dialect_id: '999' }, ''],
+    [{ dialect_id: '-8' }, ''],
+    [{ dialect_id: '' }, ''],
+    [{ dialect_id: 'choose', entry_id: '17' }, ''],
+    [{}, 3],
+  ])('uses the specified region when available and only defaults on an unscoped route for %j', async (options, expected) => {
     const page = pageContext();
     page.primaryDialect = { id: 3 };
     listAllDialects.mockResolvedValueOnce([{ id: 3 }, { id: 8 }]);
@@ -131,6 +159,47 @@ describe('recording page draft reuse by entry', () => {
     expect(page.form.usage_dialect_id).toBe(expected);
     expect(restoreRecordingDraft).not.toHaveBeenCalled();
     expect(page.draftId).toBe('');
+  });
+
+  it.each([
+    ['different and available', 5, 5],
+    ['empty', '', 8],
+    ['no longer available', 99, 8],
+  ])('restores an explicit draft with a %s dialect without applying link or profile defaults', async (_case, saved, expected) => {
+    const page = pageContext();
+    page.primaryDialect = { id: 3 };
+    page.$refs = { form: { validate: vi.fn(async () => true) } };
+    page.$nextTick = vi.fn(async () => {});
+    listAllDialects.mockResolvedValue([{ id: 3 }, { id: 5 }, { id: 8 }]);
+    restoreRecordingDraft.mockResolvedValueOnce({
+      id: 'explicit', entryId: 17, audio: { path: 'blob:synthetic', durationMs: 550 },
+      form: { usage_dialect_id: saved, original_gloss: '合成大意', speaker_consent_source: 'self' },
+    });
+    saveRecordingDraft.mockImplementationOnce(async (draft) => draft);
+    uploadFile.mockResolvedValueOnce({ url: '/synthetic.wav' });
+    createRecording.mockResolvedValueOnce({ id: 27 });
+
+    await RecordingCreate.onLoad.call(page, { draft_id: 'explicit', entry_id: '17', dialect_id: '8' });
+    await page.loadDialects();
+
+    expect(restoreRecordingDraft).toHaveBeenCalledWith('explicit', 'user:1');
+    expect(page.form.usage_dialect_id).toBe(saved);
+    expect(page.audio.path).toBe('blob:synthetic');
+    if (saved !== expected) {
+      await page.submit();
+      expect(page.fieldErrors.usage_dialect_id).toBe('请选择这段话的使用地区');
+      expect(page.validationTarget).toBe('record-required-dialect');
+      expect(uploadFile).not.toHaveBeenCalled();
+      expect(createRecording).not.toHaveBeenCalled();
+      page.onDialectChange({ value: expected });
+    }
+
+    await page.submit();
+    expect(uploadFile).toHaveBeenCalledTimes(1);
+    expect(createRecording).toHaveBeenCalledTimes(1);
+    expect(createRecording).toHaveBeenCalledWith(expect.objectContaining({
+      usage_dialect_id: expected, primary_entry_id: 17, original_gloss: '合成大意',
+    }), expect.any(Object));
   });
 
   it('loads the selected entry normally when it has no matching draft', async () => {
@@ -174,6 +243,7 @@ describe('recording entry association survives unavailable metadata', () => {
   });
 
   it('keeps the restored association when editing and saving, then submitting', async () => {
+    listAllDialects.mockResolvedValueOnce([{ id: 11 }]);
     const page = pageContext();
     await RecordingCreate.onLoad.call(page, { draft_id: 'existing' });
     expect(page.selectedEntry).toBeNull();
