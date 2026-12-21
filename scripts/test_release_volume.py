@@ -109,12 +109,15 @@ class ReleaseVolumeTests(unittest.TestCase):
         self.assertFalse((self.snapshot / "snapshot.json").exists())
 
     def test_failed_upgrade_returns_failure_and_fresh_verified_rollback(self):
-        self.check_rollback(1)
+        self.check_upgrade(exit_code=1, change_media=False, ok=False)
 
     def test_media_change_requires_rollback_even_if_migrate_succeeds(self):
-        self.check_rollback(0)
+        self.check_upgrade(exit_code=0, change_media=True, ok=False)
 
-    def check_rollback(self, exit_code):
+    def test_database_only_upgrade_retains_original_and_needs_no_rollback(self):
+        self.check_upgrade(exit_code=0, change_media=False, ok=True)
+
+    def check_upgrade(self, *, exit_code, change_media, ok):
         # Use a temporary repository so the command never invokes real Django.
         scripts = self.root / "scripts"
         shutil.copytree(SCRIPTS / "ops", scripts / "ops")
@@ -128,15 +131,34 @@ from pathlib import Path
 assert sys.argv[1:] == ['migrate', '--noinput']
 assert os.environ['ENV_FILE'] == os.devnull
 with sqlite3.connect(os.environ['SQLITE_PATH']) as db:
-    db.execute("DELETE FROM recordings")
-Path(os.environ['MEDIA_ROOT'], 'partial').touch()
+    db.execute("INSERT INTO django_migrations VALUES (2)")
+if {change_media}:
+    Path(os.environ['MEDIA_ROOT'], 'partial').touch()
 sys.exit({exit_code})
 """)
         original = self.db.read_bytes()
         self.invoke(
-            "upgrade_with_rollback", self.source, self.output, ok=False, scripts=scripts
+            "upgrade_with_rollback", self.source, self.output, ok=ok, scripts=scripts
         )
         self.assertEqual(self.db.read_bytes(), original)
-        self.assertTrue((self.output / "candidate/media/partial").is_file())
-        self.assertFalse((self.output / "recovered/media/partial").exists())
-        self.check_restored(self.output / "recovered")
+        self.assertEqual((self.source / self.media).read_bytes(), b"synthetic")
+        self.assertFalse((self.source / "media/partial").exists())
+        self.check_restored(self.output / "snapshot")
+        candidate = self.output / "candidate"
+        with closing(sqlite3.connect(candidate / "db.sqlite3")) as db:
+            self.assertEqual(
+                db.execute("SELECT id FROM django_migrations ORDER BY id").fetchall(),
+                [(1,), (2,)],
+            )
+            self.assertEqual(
+                db.execute("SELECT owner, consent FROM recordings").fetchall(),
+                [(1, "withdrawn")],
+            )
+        self.assertEqual((candidate / self.media).read_bytes(), b"synthetic")
+        self.assertEqual((candidate / "media/partial").exists(), change_media)
+        recovered = self.output / "recovered"
+        if ok:
+            self.assertFalse(recovered.exists())
+        else:
+            self.assertFalse((recovered / "media/partial").exists())
+            self.check_restored(recovered)

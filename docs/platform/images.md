@@ -28,7 +28,7 @@
 
 仅在隔离、断网的可信目录操作，使用合成数据或已获授权的冻结副本。示例假设 `/drill/old` 同时含有停写后取得的独立 `db.sqlite3` 和同一时点的 `media/`。有 WAL、SHM 或 journal 时，先由数据库负责人在停写窗口生成一致副本，勿手动删除伴随文件。运行期间禁止其他进程修改输入、输出或其父目录。使用无链接的绝对路径，输出目录必须尚不存在，升级演练要另预留三份卷和迁移临时空间。
 
-在已核对提交的仓库根目录运行以下[脚本入口](../../scripts/ops/)。备份和恢复使用 Python 3.12，升级使用已安装后端依赖的仓库虚拟环境。
+在已核对提交的仓库根目录运行以下[脚本入口](../../scripts/ops/)。三个目标默认都使用 `backend/guantou/.venv/bin/python`。无仓库虚拟环境时可在每条命令中指定解释器，例如 `make backup PYTHON=python3.12 SOURCE=/drill/old TARGET=/drill/backup`。备份和恢复只需 Python 3.11 以上的标准库。升级需使用已安装对应后端依赖的 Python 3.12 环境。
 
 ```sh
 make backup SOURCE=/drill/old TARGET=/drill/backup
