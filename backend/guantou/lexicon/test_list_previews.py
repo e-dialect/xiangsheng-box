@@ -134,6 +134,25 @@ class ListPreviewTests(TestCase):
             },
         )
 
+    def test_preview_keeps_unresolved_source_notation_out_of_pinyin(self):
+        for idx, version, plan in [(0, "v1", ""), (1, "v1", "verified"), (2, "", "")]:
+            PronunciationVariant.objects.filter(
+                entry__recording_links__recording=self.public[idx]
+            ).update(
+                plan_version=version,
+                plan_romanization=plan,
+                surface_romanization="surface",
+                base_romanization="base",
+            )
+        row = self.get(
+            concept_search, "/lexicon/concepts/", q="月亮", audio_previews=1
+        )[0]
+        clips = row["preview_variants"]
+        self.assertEqual(
+            [clip["pinyin"] for clip in clips], ["", "verified", "surface"]
+        )
+        self.assertEqual(clips[0]["ipa"], "ŋu˥")
+
     def test_excludes_lost_consent_and_disputed_sound_even_with_public_text(self):
         self.public[1].publication_consent = ""
         self.public[1].save(update_fields=["publication_consent"])

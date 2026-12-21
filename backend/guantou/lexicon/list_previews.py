@@ -114,6 +114,7 @@ def public_audio_previews(scope, concept_ids, *, accent=(None, ())):
             ),
             headword=Subquery(writing.values("writing__text")[:1]),
             ipa=Subquery(reading.values("ipa")[:1]),
+            version=Subquery(reading.values("plan_version")[:1]),
             plan=Subquery(reading.values("plan_romanization")[:1]),
             base=Subquery(reading.values("base_romanization")[:1]),
             surface=Subquery(reading.values("surface_romanization")[:1]),
@@ -138,6 +139,7 @@ def public_audio_previews(scope, concept_ids, *, accent=(None, ())):
             f"{RECORDING}__metadata__{Recording.READING_TYPE_KEY}",
             "headword",
             "ipa",
+            "version",
             "plan",
             "base",
             "surface",
@@ -159,6 +161,7 @@ def public_audio_previews(scope, concept_ids, *, accent=(None, ())):
             clip_stratum,
             headword,
             ipa,
+            version,
             plan,
             base,
             surface,
@@ -173,7 +176,9 @@ def public_audio_previews(scope, concept_ids, *, accent=(None, ())):
             and stratum != clip_stratum
         ):
             continue
-        pinyin = plan or base or surface or ""
+        # Match the atlas. An unresolved versioned plan has no citation
+        # spelling yet, even when the source preserves a transcription.
+        pinyin = plan if version else (surface or base or "")
         if (
             not headword
             or not (pinyin.strip() or ipa.strip())
