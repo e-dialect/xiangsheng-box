@@ -7,9 +7,11 @@ import Details from '@/components/details/RecordingDetailBody.vue';
 import { listRecordings } from '@/services/entryRecording';
 import { canPlayRecording } from '@/services/playbackAvailability';
 import { goRecordingDetail } from '@/services/navigation';
+import { layoutState } from '@/services/layoutState';
 import { markRecordingSubmitted } from '@/services/recordingSubmissionFeedback';
 import {
-  requestRecordingPoster, startRecordingTabs, takeRecordingPosterRequest, takeRecordingTabs,
+  isCurrentPosterRequest, pendingRecordingPoster, requestRecordingPoster, startRecordingTabs,
+  takeRecordingPosterRequest, takeRecordingTabs,
 } from '@/services/recordingTabs';
 
 vi.mock('@/services/entryRecording', async (original) => ({
@@ -139,22 +141,50 @@ it('replaces the active clip, stops the player and scopes drafts to the same cli
 
 it('carries a poster preview only once for the same recording and session', () => {
   requestRecordingPoster(7);
-  expect(takeRecordingPosterRequest('7')).toBe(true);
-  expect(takeRecordingPosterRequest('7')).toBe(false);
+  expect(takeRecordingPosterRequest('7')).toMatchObject({ id: '7' });
+  expect(takeRecordingPosterRequest('7')).toBeNull();
   requestRecordingPoster(7);
-  expect(takeRecordingPosterRequest(9)).toBe(false);
-  expect(takeRecordingPosterRequest(7)).toBe(false);
+  expect(takeRecordingPosterRequest(9)).toBeNull();
+  expect(takeRecordingPosterRequest(7)).toBeNull();
   requestRecordingPoster(7);
   token = 'b';
-  expect(takeRecordingPosterRequest(7)).toBe(false);
+  expect(takeRecordingPosterRequest(7)).toBeNull();
+});
+
+it('lets only the active matching pane claim an intent after navigation', () => {
+  const previous = layoutState.detailTarget;
+  try {
+    layoutState.detailTarget = { token: 2, key: 'recording' };
+    requestRecordingPoster(7);
+    const request = pendingRecordingPoster.value;
+    const pane = {
+      discussionActive: true,
+      fromShare: false,
+      id: 7,
+      paneTarget: { token: 1 },
+      previewRequestedPoster: vi.fn(),
+    };
+    Details.watch.incomingPoster.call(pane, request);
+    expect(pane.previewRequestedPoster).not.toHaveBeenCalled();
+    pane.paneTarget = layoutState.detailTarget;
+    Details.watch.incomingPoster.call(pane, request);
+    expect(pane.previewRequestedPoster).toHaveBeenCalledOnce();
+    expect(pane.requestedPoster).toBe(request);
+    expect(pendingRecordingPoster.value).toBeNull();
+  } finally {
+    layoutState.detailTarget = previous;
+  }
 });
 
 it('expires a recording poster preview request', () => {
   vi.useFakeTimers();
   try {
     requestRecordingPoster(7);
+    const inFlight = takeRecordingPosterRequest(7);
+    requestRecordingPoster(7);
     vi.setSystemTime(Date.now() + 6001);
-    expect(takeRecordingPosterRequest(7)).toBe(false);
+    expect(isCurrentPosterRequest(inFlight, 7)).toBe(false);
+    expect(takeRecordingPosterRequest(7)).toBeNull();
   } finally {
     vi.useRealTimers();
   }

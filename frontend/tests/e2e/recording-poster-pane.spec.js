@@ -1,0 +1,72 @@
+import { expect, test } from '@playwright/test';
+import { installVisualFixture } from './helpers/visualReviewFixture';
+
+test('an open recording pane consumes each feed preview and rechecks public playback', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await installVisualFixture(page, { persona: 'member' });
+  await page.goto('/');
+  const card = page.locator('.split__master .recording-card--listen').first();
+  await card.getByRole('button', { name: /查看录音详情$/ }).click();
+  const pane = page.locator('.split__detail .pane-host');
+  const detailAction = pane.getByRole('button', { name: '生成有声卡片', exact: true });
+  await expect(detailAction).toBeVisible();
+  const host = await pane.elementHandle();
+  const entry = card.getByRole('button', { name: '生成有声卡片', exact: true });
+  const preview = pane.locator('.voice-poster__image');
+  let allowed = true;
+  let checks = 0;
+  let downloads = 0;
+  page.on('download', () => { downloads += 1; });
+  await page.route('**/recordings/playable/**', (route) => {
+    expect(route.request().headers()).not.toHaveProperty('authorization');
+    expect(route.request().headers()).not.toHaveProperty('x-visitor-id');
+    checks += 1;
+    return route.fulfill({ json: { ids: allowed ? [11] : [] } });
+  });
+  await entry.press('Enter');
+  await expect(preview).toBeVisible();
+  const firstChecks = checks;
+  expect(firstChecks).toBeGreaterThan(0);
+  await pane.getByRole('button', { name: '收起', exact: true }).click();
+  await expect(preview).toHaveCount(0);
+  await entry.click();
+  await expect(preview).toBeVisible();
+  expect(checks).toBeGreaterThan(firstChecks);
+  expect(downloads).toBe(0);
+  const beforeSave = checks;
+  const saved = page.waitForEvent('download');
+  await pane.getByRole('button', { name: '保存图片', exact: true }).click();
+  await saved;
+  expect(checks).toBeGreaterThan(beforeSave);
+  allowed = false;
+  await entry.click();
+  await expect(pane.getByText(/已停止分享/)).toBeVisible();
+  await expect(preview).toHaveCount(0);
+  expect(await host.evaluate((node) => node.isConnected)).toBe(true);
+  expect(downloads).toBe(1);
+});
+
+test('an expired feed intent cannot open a late preview in the same pane', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await installVisualFixture(page);
+  const clickedAt = new Date('2026-12-01T00:00:00Z');
+  await page.clock.setFixedTime(clickedAt);
+  await page.goto('/');
+  const card = page.locator('.split__master .recording-card--listen').first();
+  await card.getByRole('button', { name: /查看录音详情$/ }).click();
+  const detailAction = page.locator('.split__detail').getByRole('button', { name: '生成有声卡片' });
+  await expect(detailAction).toBeVisible();
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route('**/recordings/playable/**', async (route) => {
+    await gate;
+    await route.fulfill({ json: { ids: [11] } });
+  });
+  const check = page.waitForRequest('**/recordings/playable/**');
+  await card.getByRole('button', { name: '生成有声卡片' }).click();
+  await check;
+  await page.clock.setFixedTime(new Date(clickedAt.getTime() + 6001));
+  release();
+  await expect(detailAction).toHaveAttribute('aria-disabled', 'false');
+  await expect(page.locator('.voice-poster__image')).toHaveCount(0);
+});

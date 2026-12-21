@@ -1,3 +1,4 @@
+import { shallowRef } from 'vue';
 import { readingText } from '@/utils/pronunciationAlignment';
 import confirmedHeadword, { recordingAccent } from '@/utils/recordingPresentation';
 import { membershipSession } from './circleMembership';
@@ -53,15 +54,21 @@ export function startRecordingTabs(id, rows) {
 }
 
 // Preview intent travels in memory only, never in a recording URL or a share.
-let requestedPoster;
+export const pendingRecordingPoster = shallowRef(null);
 
 export function requestRecordingPoster(id) {
-  requestedPoster = { id: String(id), session: membershipSession(), expires: Date.now() + 6000 };
+  pendingRecordingPoster.value = {
+    id: String(id), session: membershipSession(), expires: Date.now() + 6000,
+  };
+}
+
+export function isCurrentPosterRequest(request, id) {
+  return request?.id === String(id) && request.session === membershipSession()
+    && request.expires > Date.now();
 }
 
 export function takeRecordingPosterRequest(id) {
-  const request = requestedPoster;
-  requestedPoster = null;
-  return Boolean(request?.id === String(id) && request.session === membershipSession()
-    && request.expires > Date.now());
+  const request = pendingRecordingPoster.value;
+  pendingRecordingPoster.value = null;
+  return isCurrentPosterRequest(request, id) ? request : null;
 }

@@ -336,7 +336,11 @@ import { canUseNativeMiniProgramShare, isQQMiniProgram } from '@/services/platfo
 import {
   canUseSystemShare, hasShareTarget, sharePage, WECHAT_SHARE_IMAGE,
 } from '@/services/pageShare';
-import { carryRecordingTabs, takeRecordingTabs, takeRecordingPosterRequest } from '@/services/recordingTabs';
+import {
+  carryRecordingTabs, isCurrentPosterRequest, pendingRecordingPoster, takeRecordingPosterRequest,
+  takeRecordingTabs,
+} from '@/services/recordingTabs';
+import { layoutState } from '@/services/layoutState';
 import { membershipSession } from '@/services/circleMembership';
 import { detailBody } from './detailLifecycle';
 // #ifdef H5
@@ -375,12 +379,13 @@ export default {
     detailBody,
   ],
   provide: provideUsagePicker,
+  inject: { paneTarget: { from: 'detailPane', default: null } },
   data: () => ({
     id: null,
     fromShare: false,
     poster: '',
     posterBusy: false,
-    requestedPoster: false,
+    requestedPoster: null,
     likeKnown: true,
     posterVersion: 0,
     feed: [],
@@ -415,6 +420,7 @@ export default {
 
   }),
   computed: {
+    incomingPoster() { return pendingRecordingPoster.value; },
     submissionStamp() {
       if (!this.justSubmitted || !this.discussionActive) return null;
       return recordingSubmissionStamp(this.recording, readAppSession().id);
@@ -477,6 +483,14 @@ export default {
     },
   },
   watch: {
+    // Navigation keeps the existing detail instance when the selected card is unchanged.
+    incomingPoster(request) {
+      if (!this.discussionActive || this.fromShare || !this.paneTarget
+        || this.paneTarget.token !== layoutState.detailTarget?.token
+        || !isCurrentPosterRequest(request, this.id)) return;
+      this.requestedPoster = takeRecordingPosterRequest(this.id);
+      if (!this.loading) this.previewRequestedPoster();
+    },
     shareMessage(message) {
       syncContentShareMenu(this, Boolean(message));
     },
@@ -485,7 +499,8 @@ export default {
     loadDetail(options = {}) {
       this.id = validRecordingId(options.id) ? options.id : '';
       this.fromShare = options.share_kind === 'recording';
-      this.requestedPoster = takeRecordingPosterRequest(this.id) && !this.fromShare;
+      const request = takeRecordingPosterRequest(this.id);
+      this.requestedPoster = this.fromShare ? null : request;
       this.tabState = takeRecordingTabs(this.id);
       this.anchorCommentId = this.fromShare ? null : Number(options.comment) || null;
       this.anchorRootId = this.fromShare ? null : Number(options.root) || this.anchorCommentId;
@@ -505,7 +520,7 @@ export default {
       this.justSubmitted = false;
       this.discussionActive = false;
       this.loadVersion += 1;
-      this.requestedPoster = false;
+      this.requestedPoster = null;
       this.closePoster();
       this.recordedPlaceLabel = '';
       this.$refs.player?.stopPlayback?.();
@@ -601,6 +616,14 @@ export default {
         if (loadVersion === this.loadVersion) this.placeBusy = false;
       }
     },
+    previewRequestedPoster() {
+      const request = this.requestedPoster;
+      this.requestedPoster = null;
+      if (!this.discussionActive || this.fromShare || !this.canMakePoster
+        || !isCurrentPosterRequest(request, this.id)) return;
+      this.closePoster();
+      this.makePoster(false, request);
+    },
     closePoster() {
       this.posterVersion += 1;
       this.posterBusy = false;
@@ -632,9 +655,11 @@ export default {
     },
     // #endif
     // #ifdef H5 || MP-WEIXIN
-    makePoster(save) {
+    makePoster(save, request = null) {
       if (!this.canMakePoster) return;
-      this.verifiedShare(async (row, current) => {
+      this.verifiedShare(async (row, isCurrent) => {
+        const current = () => isCurrent() && (!request || isCurrentPosterRequest(request, this.id));
+        if (!current()) return;
         // #ifdef MP-WEIXIN
         const filePath = await buildMiniPoster(row, this);
         if (!current()) return;
@@ -645,7 +670,6 @@ export default {
         }
         // #endif
         // #ifdef H5
-        if (!current()) return;
         const image = recordingPoster(row, this.$el);
         this.poster = image;
         if (save) {
@@ -712,14 +736,13 @@ export default {
       } finally {
         if (version === this.loadVersion) {
           this.loading = false;
-          const previewRequested = this.requestedPoster;
-          this.requestedPoster = false;
+          if (!this.recording) this.requestedPoster = null;
           if (this.recording) {
             this.$nextTick(() => {
               if (version !== this.loadVersion) return;
               this.restoreTabDraft();
               // #ifdef H5 || MP-WEIXIN
-              if (previewRequested) this.makePoster(false);
+              this.previewRequestedPoster();
               // #endif
             });
           }
