@@ -1,14 +1,9 @@
 from collections import defaultdict
 
-from django.db.models import Exists, F, OuterRef, Q
-
-from guantou.models import EntrySense, EntrySenseConcept, Recording, RecordingEntryLink
-
 from localtools.presentations import topic_presentations
 
-from .parsing import CIRCLED, parse_definition
+from .list_previews import exact_concept_audio, has_one_gloss, public_audio_previews
 from .queries import (
-    public_expression_links,
     public_topic_memberships,
     public_topic_structure,
     visible_concept_at,
@@ -16,36 +11,9 @@ from .queries import (
 
 
 def recorded_concepts(scope, topic_ids):
-    # Join only accepted whole-word clips. Like the concept atlas, never
-    # attribute an ambiguous whole-entry recording to a specific meaning.
-    from .atlas import available_public_audio
-
     members = public_topic_memberships().filter(topic_id__in=topic_ids)
-    other_senses = EntrySense.objects.filter(
-        entry_id=OuterRef("sense__entry_id")
-    ).exclude(pk=OuterRef("sense_id"))
     rows = (
-        public_expression_links(scope)
-        .filter(
-            Q(sense__entry__recording_links__sense_id=F("sense_id"))
-            | (
-                Q(sense__entry__recording_links__sense_id__isnull=True)
-                & ~Exists(other_senses)
-            ),
-            relation_type=EntrySenseConcept.RelationType.EXACT,
-            concept_id__in=members.values("concept_id"),
-            sense__entry__recording_links__is_current=True,
-            sense__entry__recording_links__status=RecordingEntryLink.Status.ACCEPTED,
-            sense__entry__recording_links__role=RecordingEntryLink.Role.PRIMARY,
-            sense__entry__recording_links__recording__in=available_public_audio(
-                scope
-            ).filter(
-                recording_type__in=[
-                    Recording.RecordingType.WORD,
-                    Recording.RecordingType.PHRASE,
-                ]
-            ),
-        )
+        exact_concept_audio(scope, members.values("concept_id"))
         .order_by()
         .values_list("concept_id", "sense__gloss")
         .distinct()
@@ -54,12 +22,7 @@ def recorded_concepts(scope, topic_ids):
     for concept_id, gloss in rows.iterator(chunk_size=1000):
         if concept_id in covered:
             continue
-        # definition_sections only treats a run beginning with ① as numbered
-        # senses. Plain glosses need no notes, references or example parsing.
-        if (
-            not gloss.lstrip().startswith(CIRCLED[0])
-            or len(parse_definition(gloss).senses) <= 1
-        ):
+        if has_one_gloss(gloss):
             covered.add(concept_id)
     return covered
 
@@ -81,7 +44,7 @@ def topic_data(item, counts, presentations, previews, children=()):
     }
 
 
-def public_topic_data(items, scope, *, shelf=False):
+def public_topic_data(items, scope, *, shelf=False, audio_accent=None):
     items = list(items)
     if not items:
         return []
@@ -112,21 +75,35 @@ def public_topic_data(items, scope, *, shelf=False):
             labels[concept_id] = row[2]
     counts = {pk: len(members[pk]) for pk in ids}
     previews = {}
+    examples_by_topic = {}
     if shelf and labels:
         covered = recorded_concepts(scope, ids)
         for pk, concepts in members.items():
             # Prefer audible examples, then stable concept order. A repeated
             # label or membership never consumes two preview slots.
             examples = []
+            example_ids = []
             for key in sorted(concepts, key=lambda key: (key not in covered, key)):
                 if labels[key] and labels[key] not in examples:
                     examples.append(labels[key])
+                    example_ids.append(key)
                     if len(examples) == 3:
                         break
+            examples_by_topic[pk] = example_ids
             previews[pk] = {
                 "preview_labels": examples,
                 "recorded_concept_count": len(covered.intersection(concepts)),
             }
+    if audio_accent is not None and examples_by_topic:
+        spoken = public_audio_previews(
+            scope,
+            (pk for ids in examples_by_topic.values() for pk in ids),
+            accent=audio_accent,
+        )
+        for pk, concepts in examples_by_topic.items():
+            previews[pk]["preview_variants"] = next(
+                (spoken[key][:1] for key in concepts if spoken.get(key)), []
+            )
     presentations = topic_presentations({pk for pk in ids if counts[pk]}, scope)
     return [
         topic_data(

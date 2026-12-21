@@ -1,13 +1,9 @@
 <template>
   <view
-    role="button"
-    tabindex="0"
     class="case"
     :class="{ 'case--kin': kinship, 'case--selected': selected }"
     :title="box.title"
-    :aria-label="[box.title, caption, coverage].filter(Boolean).join('，')"
     @tap="$emit('open', box)"
-    @keydown.enter.space.stop.prevent="$emit('open', box)"
   >
     <view class="case__tab">
       <text class="case__index">
@@ -18,7 +14,13 @@
       </text>
     </view>
     <view class="case__front">
-      <view class="case__line">
+      <view
+        class="case__line"
+        role="button"
+        tabindex="0"
+        :aria-label="[box.title, caption, coverage].filter(Boolean).join('，')"
+        @keydown.enter.space.stop.prevent="$emit('open', box)"
+      >
         <text class="case__title">
           {{ box.title }}
         </text>
@@ -47,6 +49,10 @@
           {{ summary }}
         </text>
       </view>
+      <RegionalSoundPreviews
+        v-if="box.is_public !== false && box.preview_variants?.length"
+        :variants="box.preview_variants"
+      />
       <view
         v-if="coverage"
         class="case__progress"
@@ -69,8 +75,11 @@
 </template>
 
 <script>
+import RegionalSoundPreviews from '@/components/lexicon/RegionalSoundPreviews.vue';
+
 export default {
   name: 'CollectionBoxCard',
+  components: { RegionalSoundPreviews },
   props: {
     box: { type: Object, required: true },
     index: { type: Number, default: 1 },
@@ -192,5 +201,6 @@ export default {
   border-color: var(--accent-color);
   background: var(--accent-subtle-color);
 }
+.case__line:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 3px; }
 @media (hover: hover) { .case:hover .case__front { border-color: var(--accent-color); } }
 </style>

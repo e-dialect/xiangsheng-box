@@ -380,7 +380,7 @@ describe('集盒内资料的发布状态', () => {
     expect(card.text()).not.toContain('私有');
     await card.setProps({ box: { title: '示例集盒', is_public: false } });
     expect(card.text()).toContain('私有');
-    expect(card.attributes('aria-label')).toContain('私有');
+    expect(card.get('.case__line').attributes('aria-label')).toContain('私有');
     await card.setProps({ box: { title: '示例集盒', is_public: true } });
     expect(card.text()).not.toContain('私有');
     card.unmount();

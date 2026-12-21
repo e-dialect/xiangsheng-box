@@ -353,9 +353,25 @@ def concept_search(request):
     query = request.GET.get("q", request.GET.get("search", "")).strip()
     if len(query) > 120:
         return JsonResponse({"detail": "检索词太长"}, status=400)
-    return page_response(
-        request, search_concepts(public_concepts(scope), query, scope), concept_data
-    )
+    rows = search_concepts(public_concepts(scope), query, scope)
+    if request.GET.get("audio_previews") != "1":
+        return page_response(request, rows, concept_data)
+
+    from .list_previews import preview_accent, public_audio_previews
+
+    def concepts_page(items):
+        items = list(items)
+        variants = public_audio_previews(
+            scope,
+            (item.pk for item in items),
+            accent=preview_accent(request.GET, scope),
+        )
+        return [
+            {**concept_data(item), "preview_variants": variants.get(item.pk, [])}
+            for item in items
+        ]
+
+    return page_response(request, rows, serialize_page=concepts_page)
 
 
 @require_safe
@@ -719,14 +735,23 @@ def topic_list(request):
     scope = station_scope(request)
     if request.GET.get("dialect", "").strip() not in ("", "all"):
         _, scope = requested_dialect(request)
+    from .list_previews import preview_accent
+
     shelf = request.GET.get("shelf") == "1"
+    accent = (
+        preview_accent(request.GET, scope)
+        if shelf and request.GET.get("audio_previews") == "1"
+        else None
+    )
     topics = public_topics(scope)
     if request.GET.get("roots") == "1":
         topics = topics.filter(parent__isnull=True)
     return page_response(
         request,
         topics,
-        serialize_page=lambda items: public_topic_data(items, scope, shelf=shelf),
+        serialize_page=lambda items: public_topic_data(
+            items, scope, shelf=shelf, audio_accent=accent
+        ),
     )
 
 
