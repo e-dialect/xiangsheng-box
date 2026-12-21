@@ -43,6 +43,10 @@
 
 相关改动沿用[录音阅读体验](https://github.com/e-dialect/xiangsheng-box/issues/404)和[中文缩放与可读性](https://github.com/e-dialect/xiangsheng-box/issues/705)的验收场景。
 
+## 贡献履历
+
+直接打开[贡献履历](../../frontend/src/pages/users/contributions.vue)时，自动续期与履历请求可并行完成。同一账号的编号在本地存储和续期响应中可能采用不同的类型。比较编号的文本值，保留页面版本校验，换账号或离开后丢弃旧响应。浏览器回归见 [contribution-renewal](../../frontend/tests/e2e/contribution-renewal.spec.js)，涉及 [有声卡 PR 的履历检查](https://github.com/e-dialect/xiangsheng-box/pull/806)。
+
 ## 验证
 
 在 `frontend` 运行 `yarn test:unit PageRoutes VisualRouteMatrix DocumentationLinks` 核对路径与页面文件。涉及主导航、分享或登录时再跑对应流程，构建与检查命令见[测试说明](testing.md)。

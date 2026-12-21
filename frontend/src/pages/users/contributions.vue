@@ -257,8 +257,10 @@ export default {
     async load() {
       this.historyVersion += 1;
       const version = this.historyVersion;
-      const viewer = readAppSession().id;
-      const valid = () => version === this.historyVersion && viewer === readAppSession().id;
+      // Startup can renew the same account from a stored string ID to a number.
+      const viewerId = () => String(readAppSession().id || '');
+      const viewer = viewerId();
+      const valid = () => version === this.historyVersion && viewer === viewerId();
       this.loading = true;
       this.error = '';
       this.history = {};

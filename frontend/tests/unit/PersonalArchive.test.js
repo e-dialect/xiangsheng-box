@@ -28,6 +28,7 @@ vi.mock('@/services/navigation', async (importOriginal) => ({
 enableAutoUnmount(afterEach);
 
 const archive = await import('@/services/entryRecording');
+const session = await import('@/services/session');
 const { notify, notifySuccess } = await import('@/services/feedback');
 const { goEntryDetail, goRecordingDetail } = await import('@/services/navigation');
 const { default: BookmarksPage } = await import('@/pages/users/bookmarks.vue');
@@ -128,6 +129,28 @@ describe('personal contribution and bookmark archives', () => {
     expect(wrapper.text()).toContain('表示雨忽然下得很大、来得很急的一个很长的说法');
     expect(wrapper.text()).not.toContain('积分');
     expect(wrapper.text()).not.toContain('权威等级');
+  });
+
+  it.each([
+    [7, true],
+    ['8', false],
+    ['', false],
+  ])('keeps history only for the original viewer after renewal to %s', async (id, sameOwner) => {
+    const wrapper = mountPage(ContributionsPage);
+    const viewer = vi.spyOn(session, 'readAppSession').mockReturnValue({ id: '7' });
+    try {
+      const request = wrapper.vm.load();
+      viewer.mockReturnValue({ id });
+      await request;
+      if (sameOwner) {
+        expect(wrapper.vm.loading).toBe(false);
+        expect(wrapper.vm.history.summary.recordings).toBe(12);
+      } else {
+        expect(wrapper.vm.history).toEqual({});
+      }
+    } finally {
+      viewer.mockRestore();
+    }
   });
 
   it('clears stale contribution data when the archive request fails', async () => {
