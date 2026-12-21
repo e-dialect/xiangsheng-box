@@ -27,6 +27,27 @@ class EvidenceTest(unittest.TestCase):
         self.assertNotIn("private-fixture", output)
         return json.loads(output)
 
+    def test_only_known_search_phases_and_timings_survive(self):
+        result = dict(
+            status="failed",
+            startTime="2026-01-01T16:00:00.000Z",
+            duration=350,
+            steps=[
+                dict(title="search-home", duration=145),
+                dict(title="search-click", duration=190, error={"message": "private-fixture"}),
+                dict(title="search-route/private-fixture", duration=15),
+            ],
+        )
+        spec = dict(file="example.spec.js", line=7, tests=[dict(results=[result])])
+        self.report.write_text(json.dumps(dict(suites=[dict(specs=[spec])])))
+        self.assertEqual(
+            self.collect()["failedTests"][0]["searchNavigation"],
+            [
+                dict(phase="search-home", durationMs=145, error=False),
+                dict(phase="search-click", durationMs=190, error=True),
+            ],
+        )
+
     def test_rotated_application_log_and_traceback_match_failed_test_in_utc(self):
         result = dict(
             status="timedOut",

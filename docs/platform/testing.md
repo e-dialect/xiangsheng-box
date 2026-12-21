@@ -40,6 +40,8 @@ Playwright 默认地址见 [playwright.config.js](../../frontend/playwright.conf
 
 诊断归档仅含时序元数据。它不复制 URL、请求和响应内容、错误正文、凭据或 Playwright 原始报告。诊断步骤独立于测试结果。评估 [#401](https://github.com/e-dialect/xiangsheng-box/issues/401) 时核对同一主线提交连续三次完整旅程和视觉分片，逐次核查测试结果及后端日志。
 
+查词按钮视觉用例从首页主导航进入。失败时，`searchNavigation` 依次标出首屏、点击「查词条」、路由到达、搜索框可见的耗时和报错标记。结合最后出现的阶段排查 [#810](https://github.com/e-dialect/xiangsheng-box/issues/810)。会员身份恢复可能早于首页挂载。阶段缺失或同期出现锁日志都不足以单独判定原因。
+
 ## 容器与发布
 
 ```bash

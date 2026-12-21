@@ -18,6 +18,9 @@ SQLITE_LOCK = re.compile(
 )
 
 
+SEARCH_STEPS = {"search-home", "search-click", "search-route", "search-ready"}
+
+
 def failing_tests(suites):
     for suite in suites:
         for spec in suite.get("specs", []):
@@ -25,13 +28,26 @@ def failing_tests(suites):
                 for result in test["results"]:
                     if result["status"] not in ("failed", "timedOut", "interrupted"):
                         continue
-                    yield {
+                    failure = {
                         "file": spec["file"],
                         "line": spec["line"],
                         "status": result["status"],
                         "startedAt": result["startTime"],
                         "durationMs": result["duration"],
                     }
+                    # Arbitrary step names can include URL parameters or inputs.
+                    steps = [
+                        {
+                            "phase": step["title"],
+                            "durationMs": step["duration"],
+                            "error": bool(step.get("error")),
+                        }
+                        for step in result.get("steps", [])
+                        if step["title"] in SEARCH_STEPS
+                    ]
+                    if steps:
+                        failure["searchNavigation"] = steps
+                    yield failure
         yield from failing_tests(suite.get("suites", []))
 
 
