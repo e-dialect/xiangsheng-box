@@ -41,7 +41,7 @@
         <ConceptComparisonMatrix
           :concept-id="concept.id"
           :concept-label="concept.label"
-          overview
+          :initial-focus="{ place: target.params.place, layer: target.params.layer }"
           :expressions="expressions"
           :show-atlas="caps.hasAtlas"
         />

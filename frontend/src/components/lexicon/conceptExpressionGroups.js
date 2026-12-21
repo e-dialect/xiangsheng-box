@@ -203,20 +203,11 @@ export function groupByWriting(groups, showRecordings, local, conceptId) {
     );
     const writing = primary.writing || '未标写法';
     const { length } = Array.from(writing);
-    const remaining = [...new Set(places.filter(({ dialect, items }) => {
-      // A broad source label adds no second spoken point to an exact child.
-      const parent = dialect?.qualified_code;
-      return !parent || !primary.region?.qualified_code?.startsWith(`${parent}.`)
-        || items.some((item) => item.pronunciations.length || item.recordings.length);
-    }).map((place) => readingPlace(place.dialect, place.label, local))
-      .filter((label) => label && label !== location))];
-    const others = remaining.length > 2 ? `${remaining.slice(0, 2).join('、')}等` : remaining.join('、');
     return {
       key: entries[0].id,
       writing,
       places,
       primary,
-      others,
       location,
       projection: selection?.inferred ? selection : null,
       long: length >= 3 || (selection?.spelling || primary.spelling).length > 14,
@@ -321,6 +312,7 @@ export function comparisonRows(points, expressions, prefix) {
         pinyin,
         ipa: item.ipa,
         planned: !!item.plan_version?.startsWith('pxm-'),
+        glosses: new Set(),
         connected: item.ipa_context === 'connected',
         citation: item.ipa_context === 'citation',
         sandhi: item.base_romanization && item.base_romanization !== item.surface_romanization
@@ -332,6 +324,7 @@ export function comparisonRows(points, expressions, prefix) {
       });
     }
     const row = rows.get(key);
+    if (item.gloss) row.glosses.add(item.gloss);
     if (pointId && !row.pointIds.includes(pointId)) row.pointIds.push(pointId);
     if (item.status === 'disputed') row.disputed = true;
     if (!row.pinyin && pinyin) row.pinyin = pinyin;
@@ -372,7 +365,12 @@ export function comparisonRows(points, expressions, prefix) {
     });
   });
   expressions.forEach((item) => {
-    const base = { writing: item.writing, entry_id: item.entry_id, sense_id: item.id };
+    const base = {
+      writing: item.writing,
+      entry_id: item.entry_id,
+      sense_id: item.id,
+      gloss: briefBookGloss(item.gloss, item.sources),
+    };
     (item.pronunciations || []).forEach((reading) => {
       const clips = mapped.has(`${item.entry_id}:${reading.id}`)
         ? [] : matched(item.entry_id, reading).map(({ id }) => id);
@@ -384,16 +382,25 @@ export function comparisonRows(points, expressions, prefix) {
   });
   const differences = soundDifferences(rows);
   const rank = (row) => 2 * Number(!!row.recordingId) + Number(!!(row.pinyin || row.ipa));
+  const regionOrder = (dialect) => {
+    const path = zonePath(dialect);
+    const index = zoneOrder.indexOf(path[path.length - 1]);
+    return index < 0 ? zoneOrder.length : index;
+  };
   return [...rows.values()].map((row) => ({
     ...row,
     soundDifference: differences.get(row) || '',
+    glosses: [...row.glosses],
     recordingIds: [...row.recordingIds.values()],
     pointRecordings: Object.fromEntries([...row.pointRecordings].map(([point, ids]) => [
       point, [...ids].map((id) => row.recordingIds.get(id)),
     ])),
     targets: [...row.targets.values()],
   })).sort((a, b) => (
-    Number(!a.place) - Number(!b.place) || a.location.localeCompare(b.location, 'zh')
+    Number(!a.place) - Number(!b.place)
+    || regionOrder(a.variant.dialect) - regionOrder(b.variant.dialect)
+    || (a.variant.dialect.sort_order || 0) - (b.variant.dialect.sort_order || 0)
+    || a.location.localeCompare(b.location, 'zh')
     || rank(b) - rank(a)
   ));
 }

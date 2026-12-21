@@ -53,12 +53,6 @@
             >
               {{ word.primary.gloss }}
             </view>
-            <view
-              v-if="word.others"
-              class="expression-writing__others"
-            >
-              也见于{{ word.others }}
-            </view>
           </view>
           <text
             class="expression-chevron"
@@ -129,7 +123,7 @@ export default {
     previewLabel(word) {
       const { spelling, gloss } = word.primary;
       const sound = word.projection ? `推读 ${word.projection.spelling}` : spelling;
-      return [word.writing, sound, word.location, word.others, gloss, '查看词条']
+      return [word.writing, sound, word.location, gloss, '查看词条']
         .filter(Boolean).join(' · ');
     },
     openWord(word) {
@@ -223,14 +217,6 @@ export default {
   align-items: center;
   flex-wrap: wrap;
   gap: 4px 8px;
-}
-.expression-writing__others {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--text-secondary-color);
-}
-.expression-writing__others {
-  margin-top: 4px;
 }
 .expression-writing__gloss {
   display: -webkit-box;
