@@ -197,3 +197,75 @@ test('wide dark landing keeps the target and play action on screen', async ({ pa
   await play.press('Space');
   await expect(page.getByRole('slider', { name: '录音进度' })).toBeVisible();
 });
+
+test('recommended recording opens a checked card preview in one tap and only saves explicitly', async ({ page, baseURL }, testInfo) => {
+  await installVisualFixture(page, { persona: 'member', theme: 'dark' });
+  await page.goto('/');
+  const card = page.locator('.recording-card--listen').first();
+  await expect(card).toContainText('表示雨突然下得很大');
+  const entry = card.getByRole('button', { name: '生成有声卡片', exact: true });
+  let downloads = 0;
+  let checks = 0;
+  page.on('download', () => { downloads += 1; });
+  await page.route('**/recordings/playable/**', (route) => {
+    expect(route.request().headers()).not.toHaveProperty('authorization');
+    expect(route.request().headers()).not.toHaveProperty('x-visitor-id');
+    checks += 1;
+    return route.fulfill({ json: { ids: [11] } });
+  });
+  await entry.click();
+  await expect(page).toHaveURL(new URL(path, baseURL).href);
+  await expect(page.locator('.voice-poster__image')).toBeVisible();
+  expect(checks).toBeGreaterThanOrEqual(1);
+  expect(downloads).toBe(0);
+  const start = checks;
+  const downloaded = page.waitForEvent('download');
+  await page.getByText('保存图片', { exact: true }).click();
+  const file = testInfo.outputPath('from-listen.png');
+  await (await downloaded).saveAs(file);
+  expect(downloads).toBe(1);
+  expect(checks).toBeGreaterThan(start);
+  expect(decode(file)).toBe(new URL(shared, baseURL).href);
+  await page.goto(path);
+  await expect(posterButton(page)).toBeVisible();
+  await expect(page.locator('.voice-poster__image')).toHaveCount(0);
+  expect(downloads).toBe(1);
+});
+
+test('a stale recommendation cannot preview a withdrawn clip', async ({ page }) => {
+  await installVisualFixture(page, { persona: 'member' });
+  await page.goto('/');
+  const entry = page.locator('.recording-card--listen').first()
+    .getByRole('button', { name: '生成有声卡片', exact: true });
+  await expect(entry).toBeVisible();
+  await page.route('**/recordings/playable/**', (route) => route.fulfill({ json: { ids: [] } }));
+  const anonymous = [];
+  await page.route('**/recordings/11/**', (route) => {
+    const headers = route.request().headers();
+    if (!headers.authorization) anonymous.push(headers);
+    return route.fulfill({ json: {
+      id: 11, status: headers.authorization ? 'published' : 'withdrawn',
+      visibility: true, audio_url: '/test-audio/fixture.wav', original_writing: '落大雨',
+    } });
+  });
+  await entry.click();
+  await expect(page.getByText(/已停止分享/)).toBeVisible();
+  await expect(page.locator('.voice-poster__image')).toHaveCount(0);
+  expect(anonymous.length).toBeGreaterThanOrEqual(1);
+  expect(anonymous[0]).not.toHaveProperty('x-visitor-id');
+});
+
+test('on wide screens the feed action previews the same recording in the detail pane', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await installVisualFixture(page);
+  await page.goto('/');
+  await page.locator('.recording-card--listen').first()
+    .getByRole('button', { name: '生成有声卡片', exact: true }).press('Enter');
+  const preview = page.locator('.split__detail .voice-poster__image');
+  await expect(preview).toBeVisible();
+  const url = new URL(page.url());
+  expect(url.searchParams.get('detail')).toBe('recording');
+  expect(url.searchParams.get('detail_id')).toBe('11');
+  expect([...url.searchParams.keys()].sort()).toEqual(['detail', 'detail_id']);
+  await page.screenshot({ path: testInfo.outputPath('feed-poster-wide.png') });
+});

@@ -7,6 +7,8 @@ import { alignRuby } from './rubyAligner';
 const ink = '#162b24';
 const paper = '#faf8f0';
 const font = 'system-ui, sans-serif';
+export const POSTER_WIDTH = 1080;
+export const POSTER_HEIGHT = 1350;
 
 export function shorten(value, limit) {
   const chars = Array.from(String(value || '').replace(/\s+/gu, ' ').trim());
@@ -111,12 +113,24 @@ function drawPlay(ctx) {
   ctx.fillText('扫码听乡音', 235, 1067);
 }
 
-export default function drawPoster(fields, element) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1080;
-  canvas.height = 1350;
+function drawRegion(ctx, region, accent) {
+  ctx.fillStyle = paper;
+  ctx.fillRect(82, 892, 507, 86);
+  ctx.strokeStyle = accent;
+  ctx.strokeRect(82, 892, 507, 86);
+  ctx.strokeRect(87, 897, 497, 76);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = ink;
+  ctx.font = `24px ${font}`;
+  ctx.fillText('发声人口音地区', 104, 925);
+  ctx.font = `32px ${font}`;
+  ctx.fillText(region, 104, 962, 459);
+}
+
+export function paintPoster(canvas, fields, accent = '#256347') {
+  Object.assign(canvas, { width: POSTER_WIDTH, height: POSTER_HEIGHT });
   const ctx = canvas.getContext('2d');
-  const accent = getComputedStyle(element).getPropertyValue('--accent-color').trim() || '#256347';
+  if (!ctx) throw new Error('无法绘制有声卡片');
   ctx.fillStyle = paper;
   ctx.fillRect(0, 0, 1080, 1350);
   ctx.fillStyle = accent;
@@ -126,7 +140,7 @@ export default function drawPoster(fields, element) {
   ctx.fillText(currentProductName(), 118, 126, 388);
   ctx.textAlign = 'right';
   ctx.font = `36px ${font}`;
-  ctx.fillText(fields.dialect, 998, 126, 460);
+  if (!fields.region) ctx.fillText(fields.dialect, 998, 126, 460);
   if (fields.regions) drawComparison(ctx, fields, accent);
   else drawHeadline(ctx, fields);
 
@@ -143,6 +157,7 @@ export default function drawPoster(fields, element) {
     ctx.fill();
   });
   ctx.globalAlpha = 1;
+  if (fields.region) drawRegion(ctx, fields.region, accent);
   ctx.fillStyle = ink;
   ctx.textAlign = 'left';
   if (fields.caption) {
@@ -154,5 +169,11 @@ export default function drawPoster(fields, element) {
   ctx.font = `36px ${font}`;
   ctx.fillText('你那里怎么说？', 86, 1210);
   drawCode(ctx, fields.url);
+}
+
+export default function drawPoster(fields, element) {
+  const canvas = document.createElement('canvas');
+  const accent = getComputedStyle(element).getPropertyValue('--accent-color').trim();
+  paintPoster(canvas, fields, accent || undefined);
   return canvas.toDataURL('image/png');
 }

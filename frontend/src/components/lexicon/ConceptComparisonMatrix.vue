@@ -232,7 +232,11 @@ import audioPlayer from '@/services/audioPlayer';
 import { canPlayRecording } from '@/services/playbackAvailability';
 import { CAPABILITIES, isCapabilityEnabled } from '@/services/capabilities';
 import { openWrittenForm } from '@/services/lexicon';
-import { goEntryDetail, goRecord } from '@/services/navigation';
+import { goEntryDetail, goRecord, goRecordingDetail } from '@/services/navigation';
+import { requestRecordingPoster } from '@/services/recordingTabs';
+// #ifdef MP-WEIXIN
+import { canMakeMiniPoster } from '@/utils/miniRecordingPoster';
+// #endif
 import { comparisonRows } from './conceptExpressionGroups';
 import ConceptExpressions from './ConceptExpressions.vue';
 import LexiconAtlas from './LexiconAtlas.vue';
@@ -257,6 +261,20 @@ function placeCount(rows) {
 export default {
   components: {
     BaseButton, ConceptExpressions, LexiconAtlas, InlinePhonetic, ReadingHeadword,
+  },
+  provide() {
+    // Only the chosen clip can represent a reading. Never select a clip
+    // from a different row or put preview intent in the resulting URL.
+    // #ifdef MP-WEIXIN
+    if (!canMakeMiniPoster()) return {};
+    // #endif
+    return {
+      openReadingPoster: (id) => {
+        this.stopPlayback();
+        requestRecordingPoster(id);
+        goRecordingDetail(id);
+      },
+    };
   },
   props: {
     conceptId: { type: [String, Number], required: true },

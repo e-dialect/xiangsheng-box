@@ -2,7 +2,9 @@ import {
   afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import rawRequest from '@/utils/rawRequest';
-import { posterFields } from '@/utils/recordingPoster';
+import * as canvasPainter from '@/utils/posterCanvas';
+import { miniPosterBase, miniPosterFields, posterFields } from '@/utils/recordingPoster';
+import { buildMiniPoster, canMakeMiniPoster, saveMiniPoster } from '@/utils/miniRecordingPoster';
 import { sharedRecording } from '@/services/sharedRecording';
 import { recordingShareMessage, publicPageShareMessage } from '@/services/contentShare';
 import { ROUTES } from '@/services/navigation';
@@ -39,6 +41,28 @@ describe('public voice cards', () => {
     expect(posterFields({ ...row, original_writing: '下大雨' }, origin).units).toEqual([]);
     expect(posterFields(row, origin, '//elsewhere.invalid/')).toBeNull();
     expect(recordingShareMessage(row)?.query).toBe('id=34&share_kind=recording');
+  });
+
+  it('uses only the approved public dialect path for the provenance label', () => {
+    const card = posterFields({
+      ...row,
+      usage_dialect: { qualified_code: '闽.合成片区', path_names: ['闽语', '合成片区'] },
+      recorded_place: { name: '合成私有地点', latitude: 10, longitude: 20 },
+      recorder: { nickname: '合成账户' },
+    }, origin);
+    expect(card.region).toBe('闽语 › 合成片区');
+    expect(JSON.stringify(card)).not.toMatch(/合成私有地点|合成账户|latitude|longitude/);
+  });
+
+  it('builds a mini-program QR from the configured HTTPS station and public route only', () => {
+    const fields = miniPosterFields(row, origin + '/%E4%B9%A1%E9%9F%B3/');
+    expect(fields.url).toBe(origin + '/%E4%B9%A1%E9%9F%B3/pages/recordings/details?id=34&share_kind=recording');
+    expect(JSON.stringify(fields)).not.toContain('private');
+    expect(miniPosterFields({ ...row, status: 'withdrawn' }, origin)).toBeNull();
+    for (const invalid of [
+      '', 'http://test.example.invalid', 'https://account@test.example.invalid', origin + '?query=1',
+      origin + '/#fragment', origin + '/other/..', origin + '/%2e%2e', origin + '/%2f', origin + '/%xx',
+    ]) expect(miniPosterBase(invalid)).toBe('');
   });
 
   it.each([
@@ -100,5 +124,60 @@ describe('public voice cards', () => {
         window.history.replaceState({}, '', '/');
       }
     }
+  });
+});
+
+describe('WeChat poster canvas and save', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_H5_BASE_URL', origin);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('draws the card locally into a fixed-size native PNG without saving on generation', async () => {
+    const canvas = {};
+    const paint = vi.spyOn(canvasPainter, 'paintPoster').mockImplementation(() => {});
+    const scope = {};
+    const query = {
+      in: vi.fn(() => query),
+      select: vi.fn(() => query),
+      fields: vi.fn((options, done) => {
+        done({ node: canvas });
+        return query;
+      }),
+      exec: vi.fn(),
+    };
+    const saveImageToPhotosAlbum = vi.fn();
+    vi.stubGlobal('uni', { createSelectorQuery: () => query, saveImageToPhotosAlbum });
+    const canvasToTempFilePath = vi.fn(({ success }) => success({ tempFilePath: 'wxfile://card.png' }));
+    vi.stubGlobal('wx', { canvasToTempFilePath });
+    expect(canMakeMiniPoster()).toBe(true);
+    expect(await buildMiniPoster(row, scope)).toBe('wxfile://card.png');
+    expect(query.in).toHaveBeenCalledWith(scope);
+    expect(paint).toHaveBeenCalledOnce();
+    expect(paint).toHaveBeenCalledWith(canvas, expect.objectContaining({
+      region: '示例口音',
+      url: origin + '/pages/recordings/details?id=34&share_kind=recording',
+    }));
+    expect(canvasToTempFilePath).toHaveBeenCalledWith(expect.objectContaining({
+      canvas, fileType: 'png', width: 1080, height: 1350, destWidth: 1080, destHeight: 1350,
+    }));
+    expect(saveImageToPhotosAlbum).not.toHaveBeenCalled();
+    await expect(buildMiniPoster({ ...row, visibility: false }, scope)).rejects.toThrow('未公开');
+    expect(canvasToTempFilePath).toHaveBeenCalledTimes(1);
+    paint.mockRestore();
+  });
+
+  it('handles an unavailable mini-program address and denied album request', async () => {
+    vi.stubEnv('VITE_H5_BASE_URL', '');
+    vi.stubGlobal('wx', { canvasToTempFilePath: vi.fn() });
+    const save = vi.fn(({ fail }) => fail({ errMsg: 'auth deny' }));
+    vi.stubGlobal('uni', { saveImageToPhotosAlbum: save });
+    expect(canMakeMiniPoster()).toBe(false);
+    expect(await saveMiniPoster('wxfile://card.png')).toBe(false);
+    expect(save).toHaveBeenCalledTimes(1);
   });
 });

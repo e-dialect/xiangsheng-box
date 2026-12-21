@@ -191,6 +191,23 @@
         </view><text>/</text>
       </view>
     </view>
+    <!-- #ifdef H5 || MP-WEIXIN -->
+    <view
+      v-if="showPosterAction"
+      class="recording-card__poster"
+      @click.stop
+      @keydown.stop
+    >
+      <BaseButton
+        size="small"
+        variant="ghost"
+        icon="image"
+        text="有声卡片"
+        aria-label="生成有声卡片"
+        @click="openPoster"
+      />
+    </view>
+    <!-- #endif -->
     <RecordingContext
       v-if="!summarizeRights"
       :recording="recording"
@@ -357,6 +374,10 @@ import RubyWordBlock from '@/components/lexicon/RubyWordBlock.vue';
 import RecordingTimeline from '@/components/RecordingTimeline.vue';
 import { publicRecordingAvailable } from '@/services/audioPlayer';
 import { recordingShareClosed } from '@/services/sharedRecording';
+import { requestRecordingPoster } from '@/services/recordingTabs';
+// #ifdef MP-WEIXIN
+import { canMakeMiniPoster } from '@/utils/miniRecordingPoster';
+// #endif
 import { setClipboard } from '@/utils/clipboard';
 import { formatDialectLabel } from '@/utils/dialectDisplay';
 import { rubyCharacters } from '@/utils/rubyAligner';
@@ -424,6 +445,13 @@ export default {
     };
   },
   computed: {
+    showPosterAction() {
+      // #ifdef MP-WEIXIN
+      if (!canMakeMiniPoster()) return false;
+      // #endif
+      return this.listenFeed && this.detailLink && !this.recording.is_test
+        && publicRecordingAvailable(this.recording, this.recording.id);
+    },
     headword() { return confirmedHeadword(this.recording); },
     primaryLink() {
       return this.headword || primaryEntryLink(this.recording);
@@ -617,6 +645,11 @@ export default {
     openTitle() {
       if (this.headword) this.$emit('open-entry', this.headword.entry.id);
       else this.openDetails();
+    },
+    openPoster() {
+      if (!this.showPosterAction) return;
+      requestRecordingPoster(this.recording.id);
+      this.openDetails();
     },
     openDetails() {
       if (!this.detailLink || !this.recording.id) return;
@@ -943,6 +976,11 @@ export default {
 }
 .recording-card--row :deep(.base-button) {
   margin: 0;
+}
+.recording-card__poster {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-2);
 }
 .recording-card--listen {
   min-width: 0;
