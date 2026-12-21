@@ -104,24 +104,43 @@ class RecordingStationReceiptTests(APITestCase):
 
         assert_owner_receipt(Recording.Status.DRAFT)
         assert_public_state(False)
-        to_review = reviewer.get(detail)
-        self.assertEqual(to_review.status_code, 200)
-        reason = "核对合成录音与公开授权"
-        reviewed = reviewer.post(
-            "/curation/actions/",
-            {
-                "action_type": "review",
-                "target_type": "recording",
-                "target_id": recording_id,
-                "reason": reason,
-                "changes": {
-                    "status": Recording.Status.PUBLISHED,
-                    "revision": to_review.data["updated_at"],
+
+        def review(status, reason):
+            to_review = reviewer.get(detail)
+            self.assertEqual(to_review.status_code, 200)
+            reviewed = reviewer.post(
+                "/curation/actions/",
+                {
+                    "action_type": "review",
+                    "target_type": "recording",
+                    "target_id": recording_id,
+                    "reason": reason,
+                    "changes": {
+                        "status": status,
+                        "revision": to_review.data["updated_at"],
+                    },
                 },
+                format="json",
+            )
+            self.assertEqual(reviewed.status_code, 201, reviewed.data)
+
+        review(Recording.Status.REJECTED, "请补充录音大意")
+        assert_owner_receipt(Recording.Status.REJECTED, "请补充录音大意")
+        assert_public_state(False)
+        resubmitted = collector.post(
+            detail + "resubmit/",
+            {
+                "original_gloss": "合成例词的补充说明",
+                "publication_consent": "public-display-v1",
+                "speaker_consent_source": "self",
             },
             format="json",
         )
-        self.assertEqual(reviewed.status_code, 201, reviewed.data)
+        self.assertEqual(resubmitted.status_code, 200, resubmitted.data)
+        assert_owner_receipt(Recording.Status.DRAFT)
+        assert_public_state(False)
+        reason = "核对合成录音与公开授权"
+        review(Recording.Status.PUBLISHED, reason)
         assert_owner_receipt(Recording.Status.PUBLISHED, reason)
         assert_public_state(True)
 
