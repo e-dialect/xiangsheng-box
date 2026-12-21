@@ -100,9 +100,10 @@ test('the listen sheet keeps the original draft after failure and returns to the
   await expect(sheet.locator('.record-entry-context')).toContainText('夜雨');
   await expect(sheet.locator('#record-required-dialect')).toContainText('莆仙');
   await expect(page).toHaveURL(listenUrl);
-  const bounds = await sheet.boundingBox();
-  expect(bounds.height).toBeLessThan(844 * 0.7);
-  expect(bounds.height + bounds.y).toBeCloseTo(844, 0);
+  // TPopup becomes visible before its slide-in transition has settled.
+  await expect.poll(() => sheet.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeCloseTo(844, 0);
+  expect((await sheet.boundingBox()).height).toBeLessThan(844 * 0.7);
   await page.screenshot({ path: testInfo.outputPath('listen-inline-light-390.png') });
 
   const chooser = page.waitForEvent('filechooser');
