@@ -56,8 +56,10 @@
           aria-hidden="true"
         >
           <view
-            class="case__done"
-            :style="{ width: progress }"
+            v-for="slot in coverageSlots"
+            :key="slot"
+            class="case__slot"
+            :class="{ 'case__slot--covered': slot <= coveredSlots }"
           />
         </view>
         <text>{{ coverage }}</text>
@@ -91,12 +93,19 @@ export default {
     },
     summary() { return this.box.description !== this.box.title ? this.box.description : ''; },
     coverage() {
-      const count = this.box.recorded_concept_count;
-      if (count == null || !this.box.concept_count) return '';
-      return `有录音 ${count}/${this.box.concept_count}`;
+      const { recorded_concept_count: count, concept_count: total } = this.box;
+      if (!Number.isSafeInteger(count) || !Number.isSafeInteger(total)
+        || total <= 0 || count < 0 || count > total) return '';
+      return `有录音 ${count}/${total}`;
     },
-    progress() {
-      return `${Math.min(100, (100 * this.box.recorded_concept_count) / this.box.concept_count)}%`;
+    coverageSlots() { return Math.min(this.box.concept_count, 8); },
+    coveredSlots() {
+      const { recorded_concept_count: count, concept_count: total } = this.box;
+      if (count === total) return this.coverageSlots;
+      if (count === 0) return 0;
+      return Math.min(this.coverageSlots - 1, Math.max(1, Math.round(
+        (this.coverageSlots * count) / total,
+      )));
     },
   },
 };
@@ -165,13 +174,19 @@ export default {
 }
 .case__progress { margin-top: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .case__track {
+  display: flex;
   flex: 1;
-  background: var(--border-color);
-  border-radius: 3px;
-  height: 4px;
-  overflow: hidden;
+  min-width: 0;
+  gap: 3px;
 }
-.case__done { background: var(--accent-color); height: 100%; min-width: 0; }
+.case__slot {
+  flex: 1;
+  max-width: 12px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--border-color);
+}
+.case__slot--covered { background: var(--accent-color); }
 .case--kin .case__tab { background: var(--accent-color); color: var(--on-accent-color); }
 .case:active .case__front, .case:focus-visible .case__front, .case--selected .case__front {
   border-color: var(--accent-color);

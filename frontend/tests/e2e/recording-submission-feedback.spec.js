@@ -166,6 +166,7 @@ async function originalAudio(page, mediaId) {
     });
     expect(contrast).toBeGreaterThanOrEqual(4.5);
     expect(recordingsCreated).toBe(0);
+    await expect(page.locator('.recording-submission-stamp')).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath(`feedback-${theme}.png`) });
   });
 });
@@ -219,40 +220,53 @@ async function originalAudio(page, mediaId) {
   });
 });
 
-test('submits for an elder with oral permission and no speaker name', async ({ page }) => {
-  await installVisualFixture(page, { persona: 'member' });
-  const media = 'b4e46e29-3d56-4698-b281-353126ab4b29';
-  const url = `http://localhost:8000/files/recording-media/${media}/`;
-  let submitted;
-  await page.route('**/files', (route) => route.fulfill({ json: { url, duration_ms: 500 } }));
-  await page.route('**/recordings/', (route) => {
-    if (route.request().method() !== 'POST') return route.fallback();
-    submitted = route.request().postDataJSON();
-    return route.fulfill({ status: 201, json: { id: 11, visibility: false, status: 'draft' } });
+['light', 'dark'].forEach((theme) => {
+  test(`submits for an elder and shows the receipt in ${theme}`, async ({ page }, testInfo) => {
+    await installVisualFixture(page, { persona: 'member', theme });
+    const media = 'b4e46e29-3d56-4698-b281-353126ab4b29';
+    const url = `http://localhost:8000/files/recording-media/${media}/`;
+    let submitted;
+    await page.route('**/files', (route) => route.fulfill({ json: { url, duration_ms: 500 } }));
+    await page.route('**/recordings/', (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      submitted = route.request().postDataJSON();
+      return route.fulfill({ status: 201, json: { id: 11, visibility: false, status: 'draft' } });
+    });
+    await page.route('**/recordings/11/', (route) => route.fulfill({
+      json: {
+        id: 11, media_id: media, audio_url: url, original_gloss: '长辈讲的问候语',
+        status: 'draft', visibility: false, can_withdraw: true, entry_links: [],
+        usage_dialect: { name: '合成方言' },
+        created_at: '2026-12-19T23:50:00+08:00',
+        recorder: { id: 7, nickname: '登录投稿人' }, speaker_role: 'other',
+        speaker_consent_source: 'speaker_oral', speaker_label: '',
+      },
+    }));
+    await openVisualRoute(page, '/pages/recordings/create', { persona: 'member' });
+    await page.locator('textarea:visible').first().fill('长辈讲的问候语');
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByText('选择本地录音', { exact: true }).click();
+    await (await chooser).setFiles({ name: 'elder.wav', mimeType: 'audio/wav', buffer: shortWav() });
+    await page.getByRole('button', { name: '同意并提交审核', exact: true }).click();
+    await expect(page.getByText('请选择发声人及其同意方式')).toBeVisible();
+    expect(submitted).toBeUndefined();
+    await page.getByRole('button', { name: '帮他人录，发声人已口头同意' }).click();
+    await page.getByRole('button', { name: '同意并提交审核', exact: true }).click();
+    await expect(page.getByText('发声人 · 他人发声，由投稿人代录')).toBeVisible();
+    await expect(page.getByText('代录投稿 · 登录投稿人', { exact: true })).toBeVisible();
+    expect(submitted).toMatchObject({
+      audio_url: url, speaker_consent_source: 'speaker_oral', speaker_label: '',
+      publication_consent: 'public-display-v1',
+    });
+    expect(submitted).not.toHaveProperty('recorder');
+    const stamp = page.locator('.recording-submission-stamp');
+    await expect(stamp).toContainText('合成方言');
+    await expect(stamp).toContainText('提交日期 2026-12-19');
+    await expect(stamp).toHaveCSS('animation-name', 'none');
+    await stamp.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`submission-stamp-${theme}.png`) });
+    await page.reload();
+    await expect(page.getByText('发声人 · 他人发声，由投稿人代录')).toBeVisible();
+    await expect(stamp).toHaveCount(0);
   });
-  await page.route('**/recordings/11/', (route) => route.fulfill({
-    json: {
-      id: 11, media_id: media, audio_url: url, original_gloss: '长辈讲的问候语',
-      status: 'draft', visibility: false, can_withdraw: true, entry_links: [],
-      recorder: { id: 7, nickname: '登录投稿人' }, speaker_role: 'other',
-      speaker_consent_source: 'speaker_oral', speaker_label: '',
-    },
-  }));
-  await openVisualRoute(page, '/pages/recordings/create', { persona: 'member' });
-  await page.locator('textarea:visible').first().fill('长辈讲的问候语');
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByText('选择本地录音', { exact: true }).click();
-  await (await chooser).setFiles({ name: 'elder.wav', mimeType: 'audio/wav', buffer: shortWav() });
-  await page.getByRole('button', { name: '同意并提交审核', exact: true }).click();
-  await expect(page.getByText('请选择发声人及其同意方式')).toBeVisible();
-  expect(submitted).toBeUndefined();
-  await page.getByRole('button', { name: '帮他人录，发声人已口头同意' }).click();
-  await page.getByRole('button', { name: '同意并提交审核', exact: true }).click();
-  await expect(page.getByText('发声人 · 他人发声，由投稿人代录')).toBeVisible();
-  await expect(page.getByText('代录投稿 · 登录投稿人', { exact: true })).toBeVisible();
-  expect(submitted).toMatchObject({
-    audio_url: url, speaker_consent_source: 'speaker_oral', speaker_label: '',
-    publication_consent: 'public-display-v1',
-  });
-  expect(submitted).not.toHaveProperty('recorder');
 });

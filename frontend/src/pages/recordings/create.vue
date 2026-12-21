@@ -662,6 +662,7 @@ import RecordingPlaceField from '@/components/RecordingPlaceField.vue';
 import { uploadFile } from '@/services/file';
 import { confirm, notify, notifySuccess } from '@/services/feedback';
 import { contributionSuccessMessage } from '@/services/contributionStatus';
+import { markRecordingSubmitted } from '@/services/recordingSubmissionFeedback';
 import { readAppSession } from '@/services/session';
 import { listAllDialects } from '@/services/guantou';
 import {
@@ -1720,6 +1721,7 @@ export default {
         if (!canPresent()) return;
         if (cleanupFailed) notify({ title: '乡音已提交，请手动清理旧草稿' });
         else notifySuccess(contributionSuccessMessage());
+        markRecordingSubmitted(recording.id);
         goRecordingDetail(recording.id, { replace: true });
       } catch (error) {
         if (!hasCurrentOwner()) return;

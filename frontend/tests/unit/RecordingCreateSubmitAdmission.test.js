@@ -28,6 +28,7 @@ vi.mock('@/services/entryRecording', () => ({
   pageResults: vi.fn(),
 }));
 vi.mock('@/services/file', () => ({ uploadFile: vi.fn() }));
+vi.mock('@/services/recordingSubmissionFeedback', () => ({ markRecordingSubmitted: vi.fn() }));
 vi.mock('@/services/feedback', () => ({
   confirm: vi.fn(), notify: vi.fn(), notifySuccess: vi.fn(),
 }));
@@ -52,6 +53,7 @@ const {
 const { createRecording } = await import('@/services/entryRecording');
 const { notify, notifySuccess } = await import('@/services/feedback');
 const { uploadFile } = await import('@/services/file');
+const { markRecordingSubmitted } = await import('@/services/recordingSubmissionFeedback');
 const { requestRecordingLocation } = await import('@/services/recordingLocation');
 const { loadAccentCatalog } = await import('@/services/accentCatalog');
 const { prepareRecordingAudio, removePreparedAudio } = await import('@/pages/recordings/services/audioPreparation');
@@ -371,6 +373,18 @@ describe('recording submit admission', () => {
     await Promise.all([first, second]);
     expect(uploadFile).toHaveBeenCalledTimes(1);
     expect(createRecording).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks a submission once after successful creation, never during a draft save or a failed request', async () => {
+    const page = pageContext();
+    await page.saveDraft();
+    expect(markRecordingSubmitted).not.toHaveBeenCalled();
+    createRecording.mockRejectedValueOnce(new Error('offline'));
+    await page.submit();
+    expect(markRecordingSubmitted).not.toHaveBeenCalled();
+    await page.submit();
+    expect(markRecordingSubmitted).toHaveBeenCalledTimes(1);
+    expect(markRecordingSubmitted).toHaveBeenCalledWith(23);
   });
 
   it('allows retry after validation fails', async () => {

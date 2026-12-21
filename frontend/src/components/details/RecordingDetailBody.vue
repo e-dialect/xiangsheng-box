@@ -23,6 +23,10 @@
         :feed="feed"
         @choose="switchRecording"
       />
+      <RecordingSubmissionStamp
+        v-if="submissionStamp"
+        :stamp="submissionStamp"
+      />
       <view class="box-panel">
         <EntryRecordingCard
           ref="player"
@@ -248,7 +252,8 @@ import {
 import { returnFromUnavailable } from '@/services/authJourney';
 import { requireAuth } from '@/services/authGuard';
 import { recordingPlaceLabel } from '@/services/recordingLocation';
-import { resolveSessionUserId } from '@/services/session';
+import { readAppSession, resolveSessionUserId } from '@/services/session';
+import { recordingSubmissionStamp, takeRecordingSubmission } from '@/services/recordingSubmissionFeedback';
 import { chooseAudioFile, uploadFile } from '@/services/file';
 import { confirm, notify } from '@/services/feedback';
 import { stopAudio } from '@/utils/audio';
@@ -265,6 +270,7 @@ import { detailBody } from './detailLifecycle';
 // #ifdef H5
 import DetailAdminLink, { detailAdminViewer, watchDetailLogin } from './DetailAdminLink.vue';
 // #endif
+import RecordingSubmissionStamp from './RecordingSubmissionStamp.vue';
 import RecordingTabs from './RecordingTabs.vue';
 
 export default {
@@ -274,6 +280,7 @@ export default {
     DetailAdminLink,
     // #endif
     UsageSignalPicker,
+    RecordingSubmissionStamp,
     RecordingTabs,
     RecordingSpeakerDeclaration,
     RecordingReadingType,
@@ -302,6 +309,7 @@ export default {
     anchorCommentId: null,
     anchorRootId: null,
     discussionActive: false,
+    justSubmitted: false,
     recording: null,
     // #ifdef H5
     adminViewer: null,
@@ -329,6 +337,10 @@ export default {
 
   }),
   computed: {
+    submissionStamp() {
+      if (!this.justSubmitted || !this.discussionActive) return null;
+      return recordingSubmissionStamp(this.recording, readAppSession().id);
+    },
     showPrivateLocation() {
       return Boolean(this.discussionActive && this.sessionUserId && this.recording?.recorder?.id
         && String(this.recording.recorder.id) === String(this.sessionUserId));
@@ -389,6 +401,7 @@ export default {
     },
     showDetail() {
       this.discussionActive = true;
+      this.justSubmitted = takeRecordingSubmission(this.id);
       this.sessionUserId = resolveSessionUserId();
       if (this.tabState?.session !== membershipSession()) {
         this.tabState = takeRecordingTabs(this.id);
@@ -398,6 +411,7 @@ export default {
       this.load();
     },
     hideDetail() {
+      this.justSubmitted = false;
       this.discussionActive = false;
       this.recordedPlaceLabel = '';
       this.$refs.player?.stopPlayback?.();
