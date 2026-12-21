@@ -87,6 +87,7 @@ async function loadStatus() {
   await readSignal(handle);
   if (!mounted || !currentSignal(handle)) return;
   lookupFailed.value = !state.loaded;
+  if (state.loaded) message.value = '';
   checking.value = false;
 }
 
@@ -118,7 +119,13 @@ async function answer(kind) {
     }
     if (await writeSignal(handle, kind, 'recording') && mounted) emit('done');
   } catch {
-    if (mounted) message.value = '未能确认反馈结果，请联网后重试。';
+    if (!mounted || !currentSignal(handle)) return;
+    // A lost POST receipt invalidates this signal. Join its recovery lookup,
+    // never resubmit it without a new press.
+    if (!state.loaded) await loadStatus();
+    if (mounted && currentSignal(handle) && state.loaded && !state.mine) {
+      message.value = '未能确认反馈结果，请联网后重试。';
+    }
   } finally {
     busy.value = false;
     if (mounted) emit('busy', false);

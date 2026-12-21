@@ -3,13 +3,25 @@ import { fixtureWav, installVisualFixture, openVisualRoute } from './helpers/vis
 
 const dialect = { id: 3, name: '合成口音' };
 const entry = {
-  id: 21, display_writing: '示例词甲', summary: '测试释义', usage_dialect: dialect,
-  recording_count: 0, needs_audio: true, status: 'reviewed',
+  id: 21,
+  display_writing: '示例词甲',
+  summary: '测试释义',
+  usage_dialect: dialect,
+  recording_count: 0,
+  needs_audio: true,
+  status: 'reviewed',
 };
 const clip = {
-  id: 11, original_writing: '核音示例', original_gloss: '测试释义', usage_dialect: dialect,
-  status: 'published', visibility: true, audio_url: '/test-audio/fixture.wav',
-  entry_links: [{ role: 'primary', status: 'accepted', is_current: true, entry }],
+  id: 11,
+  original_writing: '核音示例',
+  original_gloss: '测试释义',
+  usage_dialect: dialect,
+  status: 'published',
+  visibility: true,
+  audio_url: '/test-audio/fixture.wav',
+  entry_links: [{
+    role: 'primary', status: 'accepted', is_current: true, entry,
+  }],
 };
 
 async function hub(page, configure = async () => {}) {
@@ -23,8 +35,8 @@ async function hub(page, configure = async () => {}) {
 
 test('prompt stays through cancellation and failed upload, and advances after a confirmed submission', async ({ page }, testInfo) => {
   let offline = true;
-  await hub(page, () => page.route(/\/entries\/\?/, (route) => offline ? route.abort('internetdisconnected')
-    : route.fulfill({ json: { results: [entry, { ...entry, id: 22, display_writing: '示例词乙' }] } })));
+  await hub(page, () => page.route(/\/entries\/\?/, (route) => (offline ? route.abort('internetdisconnected')
+    : route.fulfill({ json: { results: [entry, { ...entry, id: 22, display_writing: '示例词乙' }] } }))));
   await expect(page.getByText('题卡未能读取，请检查网络。')).toBeVisible();
   offline = false;
   await page.getByRole('button', { name: '重试', exact: true }).click();
@@ -42,8 +54,8 @@ test('prompt stays through cancellation and failed upload, and advances after a 
   await page.locator('textarea:visible').first().fill('合成释义');
   await page.getByRole('button', { name: '本人发声并同意' }).click();
   let failed = true;
-  await page.route('**/files', (route) => failed ? route.fulfill({ status: 503, json: { message: '离线' } })
-    : route.fulfill({ json: { url: 'http://localhost:8000/files/recording-media/b4e46e29-3d56-4698-b281-353126ab4b29/' } }));
+  await page.route('**/files', (route) => (failed ? route.fulfill({ status: 503, json: { message: '离线' } })
+    : route.fulfill({ json: { url: 'http://localhost:8000/files/recording-media/b4e46e29-3d56-4698-b281-353126ab4b29/' } })));
   let count = 0;
   await page.route('**/recordings/', (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
@@ -70,7 +82,9 @@ test('peer feedback requires a played public matched clip and a successful serve
   let failWrite = true;
   let failLookup = true;
   let writes = 0;
-  const row = { entry_id: entry.id, recording_id: clip.id, mine: null, public_count: 0 };
+  const row = {
+    entry_id: entry.id, recording_id: clip.id, mine: null, public_count: 0,
+  };
   await page.route('**/usage-signals/**', (route) => {
     if (route.request().method() === 'GET') {
       return failLookup ? route.fulfill({ status: 503, json: {} })
@@ -78,7 +92,9 @@ test('peer feedback requires a played public matched clip and a successful serve
     }
     writes += 1;
     const payload = route.request().postDataJSON();
-    expect(payload).toEqual({ entry_id: 21, recording_id: 11, dialect_id: 3, kind: 'same_word_diff_sound' });
+    expect(payload).toEqual({
+      entry_id: 21, recording_id: 11, dialect_id: 3, kind: 'same_word_diff_sound',
+    });
     return failWrite ? route.fulfill({ status: 503, json: {} })
       : route.fulfill({ json: { ...row, mine: { kind: payload.kind, dialect_id: 3 } } });
   });
@@ -91,13 +107,24 @@ test('peer feedback requires a played public matched clip and a successful serve
   await expect(page.getByText('暂时无法读取反馈状态，请联网后重试。')).toHaveCount(0);
   await page.getByRole('button', { name: '听这段录音' }).click();
   await expect(vote).toHaveAttribute('aria-disabled', 'false');
+  failLookup = true;
+  await vote.click();
+  await expect(vote).toHaveAttribute('aria-disabled', 'true');
+  const retry = page.getByRole('button', { name: '重新读取反馈状态' });
+  await expect(retry).toBeVisible();
+  expect(writes).toBe(1);
+  failLookup = false;
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect(vote).toHaveAttribute('aria-disabled', 'false');
+  expect(writes).toBe(1);
   await vote.click();
   await expect(page.getByText('未能确认反馈结果，请联网后重试。')).toBeVisible();
-  expect(writes).toBe(1);
+  expect(writes).toBe(2);
   failWrite = false;
   await vote.click();
   await expect(page.getByText('当前口音暂无可核对的公开录音')).toBeVisible();
-  expect(writes).toBe(2);
+  expect(writes).toBe(3);
 });
 
 test('preserves the standalone recorder, article editor and draft box destinations', async ({ page }) => {
@@ -118,16 +145,24 @@ async function installSyntheticMicrophone(page) {
     window.promptMicrophone = metrics;
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
-      value: { getUserMedia: async () => ({ getTracks: () => [{
-        stop: () => { metrics.released += 1; },
-      }] }) },
+      value: {
+        getUserMedia: async () => ({
+          getTracks: () => [{
+            stop: () => { metrics.released += 1; },
+          }],
+        }),
+      },
     });
     window.MediaRecorder = class SyntheticRecorder {
       mimeType = 'audio/wav';
 
-      start() { metrics.starts += 1; }
+      start() {
+        this.state = 'recording';
+        metrics.starts += 1;
+      }
 
       stop() {
+        this.state = 'inactive';
         metrics.stops += 1;
         this.ondataavailable?.({ data: new Blob([new Uint8Array(data)], { type: 'audio/wav' }) });
         this.onstop?.();
