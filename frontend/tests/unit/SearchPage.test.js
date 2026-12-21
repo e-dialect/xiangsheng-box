@@ -6,7 +6,6 @@ import {
 
 vi.mock('station-materials.json', () => import('../fixtures/stationExample'));
 
-
 vi.mock('@/services/dialectCapabilities', async (original) => ({
   ...await original(),
   useDialectCapabilities: vi.fn(() => ({})),
@@ -802,6 +801,8 @@ describe('search controls and reading cards', () => {
             template: '<button @click="$emit(\'click\')">{{ text }}</button>',
           },
           DelightBentoGrid: false,
+          ProPhonologyDrawer: false,
+          teleport: true,
           ConceptPreview: false,
           ReadingIndex: false,
           ReadingStratumBadge: false,
@@ -911,10 +912,44 @@ describe('search controls and reading cards', () => {
     wrapper.unmount();
   });
 
+  it('removes only the requested criterion without submitting draft edits or changing accent', async () => {
+    const applied = {
+      ...SearchPage.data().filters,
+      keyword: '已查词',
+      ipa: 'a',
+      hasRecording: false,
+      source: '来源甲',
+      dialectId: city.id,
+      dialectMatch: 'exact',
+    };
+    const wrapper = mountSearch({
+      filters: { ...applied, keyword: '未查词', source: '来源乙' },
+      requestedFilters: { ...applied },
+      appliedFilters: { ...applied },
+      dialects: [city],
+    });
+    const search = vi.spyOn(wrapper.vm, 'search').mockImplementation(({ filters }) => {
+      wrapper.vm.requestedFilters = filters;
+    });
+    await wrapper.get('[aria-label="移除筛选：IPA a"]').trigger('click');
+    expect(search).toHaveBeenLastCalledWith({ filters: { ...applied, ipa: '' } });
+    await wrapper.get('[aria-label="移除筛选：仅洋面 · 城里"]').trigger('click');
+    expect(search).toHaveBeenLastCalledWith({
+      filters: {
+        ...applied, ipa: '', dialectId: '', dialectMatch: 'subtree',
+      },
+    });
+    expect(wrapper.vm.filters).toMatchObject({
+      keyword: '未查词', source: '来源乙', hasRecording: false, ipa: '', dialectId: '',
+    });
+    wrapper.unmount();
+  });
+
   it('shows applied filters when the panel is closed', async () => {
     const filters = { ...SearchPage.data().filters, dialectId: city.id, hasRecording: true };
     const wrapper = mountSearch({ filters, appliedFilters: filters, dialects: [station, city] });
-    expect(wrapper.get('.entry-search__active').text()).toContain('洋面 · 城里、有录音');
+    expect(wrapper.get('[aria-label="移除筛选：洋面 · 城里"]').exists()).toBe(true);
+    expect(wrapper.get('[aria-label="移除筛选：有录音"]').exists()).toBe(true);
     expect(wrapper.find('#entry-search-filters').exists()).toBe(false);
     const search = vi.spyOn(wrapper.vm, 'search').mockImplementation(() => {});
     await wrapper.findAll('button').find((item) => item.text() === '清空筛选').trigger('click');
