@@ -44,6 +44,18 @@
         size="1em"
       />
     </view>
+    <!-- #ifdef H5 || MP-WEIXIN -->
+    <BaseButton
+      v-if="posterClip"
+      icon="image"
+      shape="circle"
+      size="extra-small"
+      variant="ghost"
+      :aria-label="posterLabel"
+      :title="posterLabel"
+      @click="openPoster"
+    />
+    <!-- #endif -->
     <text
       v-if="kind === 'synthetic'"
       class="phonetic__badge"
@@ -61,13 +73,14 @@
 
 <script>
 import {
-  computed, onBeforeUnmount, ref, watch,
+  computed, inject, onBeforeUnmount, ref, watch,
 } from 'vue';
 import TIcon from '@tdesign/uniapp/icon/icon.vue';
 import voiceGlyph from '@/components/voiceGlyph';
 import { formatIpa } from '@/utils/pronunciationAlignment';
 import audioPlayer, { phoneticSource } from '@/services/audioPlayer';
 import { recordingShareClosed } from '@/services/sharedRecording';
+import BaseButton from '@/components/BaseButton.vue';
 import VoiceIcon from '@/components/VoiceIcon.vue';
 import { canPlayRecording, canPlaySpeech, forgetUnavailable } from '@/services/playbackAvailability';
 import { notify } from '@/services/feedback';
@@ -76,7 +89,7 @@ let sequence = 0;
 
 export default {
   name: 'InlinePhonetic',
-  components: { TIcon, VoiceIcon },
+  components: { BaseButton, TIcon, VoiceIcon },
   props: {
     uid: { type: String, default: '' },
     label: { type: String, default: '' },
@@ -110,6 +123,9 @@ export default {
       if (props.sourceType === 'synthetic') return 'synthetic';
       return source.value === props.ttsPayload ? 'synthetic' : 'human';
     });
+    const openReadingPoster = inject('openReadingPoster', null);
+    const posterClip = computed(() => (openReadingPoster && props.iconOnly && !props.shared
+      && kind.value === 'human' ? source.value?.recordingId : null));
     const checking = ref(false);
     const actionable = computed(() => (
       !!source.value || (!checking.value && props.allowContributePrompt)
@@ -196,6 +212,11 @@ export default {
       stopPlayback();
     });
     return {
+      posterClip,
+      posterLabel: computed(() => `生成有声卡片 ${props.label}`.trim()),
+      openPoster() {
+        if (posterClip.value) openReadingPoster(posterClip.value);
+      },
       formattedIpa: computed(() => formatIpa(props.ipa)),
       playable: computed(() => !!source.value),
       kind,
