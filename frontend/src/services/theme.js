@@ -306,9 +306,9 @@ export function getQuickAccent(themeId) {
   if (getAccentPreference() === 'custom') return 'custom';
   const saved = readStorage(QUICK_ACCENT_KEY);
   // Older devices may only have a local accent, without an outfit binding.
-  if (!saved && themeId === DEFAULT_THEME_ID && !readStorage(THEME_PACK_STORAGE_KEY)) {
+  if (!saved?.themeId && themeId === DEFAULT_THEME_ID && !readStorage(THEME_PACK_STORAGE_KEY)) {
     const local = readStorage(ACCENT_STORAGE_KEY);
-    if (ACCENT_VALUES.has(local)) return local;
+    if (ACCENT_VALUES.has(local) && local !== saved?.inherited) return local;
   }
   return saved?.themeId === themeId && ACCENT_VALUES.has(saved?.accent) ? saved.accent : '';
 }
@@ -335,6 +335,15 @@ export function getEffectPreference() {
 export function writeAppearancePreference(appearance = {}) {
   if (appearance.accent && ACCENT_VALUES.has(appearance.accent)
     && getAccentPreference() !== 'custom') {
+    // ui_accent caches the rendered palette as well as old user choices.
+    // Preserve an unbound legacy choice before the first outfit writes its
+    // own accent. A later catalog refresh may replace an inherited color.
+    if (!readStorage(QUICK_ACCENT_KEY)?.themeId) {
+      const legacy = getQuickAccent(DEFAULT_THEME_ID);
+      writeStorage(QUICK_ACCENT_KEY, legacy
+        ? { themeId: DEFAULT_THEME_ID, accent: legacy }
+        : { inherited: appearance.accent });
+    }
     writeStorage(ACCENT_STORAGE_KEY, appearance.accent);
   }
   if (appearance.primaryLook && PRIMARY_LOOK_VALUES.has(appearance.primaryLook)) {

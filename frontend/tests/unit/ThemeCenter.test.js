@@ -606,6 +606,15 @@ describe('themeCenter catalog', () => {
         '--dress-nav-bar-background': 'var(--page-color)',
         '--dress-tab-bar-background': 'var(--page-color)',
       });
+      mergeRemoteCatalog({ themes: [{
+        id: 'default', available: true, description: '本站自定义', style_json: { accent: 'tea' },
+      }] });
+      hydrateOutfitStyle();
+      hydrateOutfitStyle();
+      expect(getAccentPreference()).toBe('tea');
+
+      // A pre-outfit local selection has no binding on its first launch.
+      delete store.ui_quick_accent;
       store.ui_accent = 'pine';
       hydrateOutfitStyle();
       expect(getAccentPreference()).toBe('pine');
@@ -613,6 +622,8 @@ describe('themeCenter catalog', () => {
         id: 'default', available: true, description: '本站自定义', style_json: { accent: 'tea' },
       }] });
       expect(getRenderableTheme().style_json.accent).toBe('tea');
+      hydrateOutfitStyle();
+      expect(getAccentPreference()).toBe('pine');
     } finally {
       Object.assign(theme, original);
     }
