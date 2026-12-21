@@ -1,4 +1,4 @@
-import { runtimeApiOrigin } from "./runtimeConfig";
+import { runtimeApiOrigin } from './runtimeConfig';
 
 export const COS_URL = import.meta.env.VITE_MEDIA_BASE || '';
 

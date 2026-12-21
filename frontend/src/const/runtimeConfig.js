@@ -1,5 +1,8 @@
 function publicConfig() {
-  return typeof window === 'undefined' ? undefined : window.__BOX_PUBLIC_CONFIG__;
+  if (typeof window === 'undefined') return undefined;
+  // Fixed name exported by the Docker-entrypoint script.
+  // eslint-disable-next-line no-underscore-dangle
+  return window.__BOX_PUBLIC_CONFIG__;
 }
 
 export function runtimeApiOrigin() {

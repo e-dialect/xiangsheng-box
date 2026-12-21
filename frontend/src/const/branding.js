@@ -1,5 +1,6 @@
 /* global __PUBLIC_STATIONS__ */
-import { runtimeStation } from "./runtimeConfig";
+import { runtimeStation } from './runtimeConfig';
+
 const { stations, roots } = __PUBLIC_STATIONS__;
 const stationKey = /^[a-z][a-z0-9-]{0,39}$/;
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
@@ -8,8 +9,9 @@ const buildStation = import.meta.env.VITE_BOX_STATION || '';
 const deploymentStation = runtimeStation();
 // Regional exports were already validated by the build tool. Only the
 // shared container accepts a runtime key, and it must be in the compiled catalogue.
-export const compiledStation = stationKey.test(buildStation) ? buildStation
-  : (stations.some(({ key }) => key === deploymentStation) ? deploymentStation : '');
+const registeredDeployment = stations.some(({ key }) => key === deploymentStation);
+export const compiledStation = (stationKey.test(buildStation) && buildStation)
+  || (registeredDeployment && deploymentStation) || '';
 
 export function registeredStation(key, hostname = '') {
   const host = hostname.toLowerCase();
