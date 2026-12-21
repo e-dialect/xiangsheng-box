@@ -17,43 +17,11 @@
       v-else
       class="concept-detail"
     >
-      <view class="concept-panel concept-panel--intro">
-        <view class="concept-heading">
-          <view
-            class="concept-title"
-            role="heading"
-            aria-level="1"
-          >
-            <ReaderText
-              :text="concept.label"
-              :headword="concept.label"
-              :tokens="readerHeading?.tokens"
-            />
-          </view>
-          <!-- #ifdef H5 -->
-          <LexiconPoster
-            v-if="pageVisible && canMakePoster"
-            :id="concept.id"
-            :key="concept.id"
-            kind="concept"
-          />
-          <!-- #endif -->
-        </view>
-        <ReaderText
-          v-if="concept.definition"
-          class="concept-definition"
-          :text="readerDefinition?.text || concept.definition"
-          :tokens="readerDefinition?.tokens"
-          :headword="concept.label"
-        />
-      </view>
-
       <ConceptComparisonMatrix
         :key="'matrix-' + concept.id"
         ref="matrix"
         :show-atlas="canBrowseAtlas"
         :concept-label="concept.label"
-        overview
         :initial-focus="initialFocus"
         :concept-id="concept.id"
         :expressions="expressions"
@@ -64,7 +32,47 @@
         @focus="setFocus"
         @load-entries="loadAtlasEntries($event, true)"
         @load-more="load(page + 1)"
-      />
+      >
+        <template #heading="{ tour, toggleTour }">
+          <view class="concept-panel concept-panel--intro">
+            <view class="concept-heading">
+              <view
+                class="concept-title"
+                role="heading"
+                aria-level="1"
+              >
+                <ReaderText
+                  :text="concept.label"
+                  :headword="concept.label"
+                  :tokens="readerHeading?.tokens"
+                />
+              </view>
+              <BaseButton
+                v-if="tour"
+                v-bind="tour"
+                size="small"
+                class="concept-tour"
+                @click="toggleTour"
+              />
+              <!-- #ifdef H5 -->
+              <LexiconPoster
+                v-if="pageVisible && canMakePoster"
+                :id="concept.id"
+                :key="concept.id"
+                kind="concept"
+              />
+              <!-- #endif -->
+            </view>
+            <ReaderText
+              v-if="concept.definition"
+              class="concept-definition"
+              :text="readerDefinition?.text || concept.definition"
+              :tokens="readerDefinition?.tokens"
+              :headword="concept.label"
+            />
+          </view>
+        </template>
+      </ConceptComparisonMatrix>
       <view
         v-if="!expressions.length"
         class="concept-panel concept-panel--expressions"
@@ -398,12 +406,14 @@ export default {
   gap: var(--space-2);
 }
 .concept-title {
+  flex: 1 1 auto;
   min-width: 0;
   font-family: 'Box Rare Han', 'Songti SC', STSong, SimSun, serif;
   font-size: calc(var(--font-size-xl) * 1.5);
   line-height: 1.25;
   font-weight: 800;
 }
+.concept-tour { flex: none; min-height: 36px; }
 .concept-definition { font-size: var(--font-size-base); }
 .concept-explore,
 .concept-aliases,
