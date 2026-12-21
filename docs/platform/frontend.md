@@ -35,6 +35,7 @@
 - 布局按当前可用宽度决定，自动分栏和用户选择双栏使用[同一个判定函数](../../frontend/src/services/layoutState.js)。展开或收起折叠屏时重新测量。屏幕不足时保留单栏和页面返回路径。
 - [查词](../../frontend/src/pages/search.vue)在未输入内容时按站点可用能力展示快捷入口，亲属称谓计算器可直接进入官方集盒。声韵调工具与高级筛选收到「专业音系」，见[音系检索](https://github.com/e-dialect/xiangsheng-box/issues/597)。播放按钮只管发音，卡片主体打开内容，释义可以用整行。用户可以留在结果列表旁看详情，切换读音不需要关掉整页。
 - [集盒详情](../../frontend/src/components/details/CollectionDetailBody.vue)可以占满导航以外的可用区域，自带目录的页面不再套一层结果栏。官方主题和自定义内容各自保留编号及可见性。
+- [概念列表](../../frontend/src/pages/concepts/index.vue)和[官方集盒卡片](../../frontend/src/components/collections/CollectionBoxCard.vue)随列表页批量接收可试听的代表读音。多地读音优先展示主口音，拼音与汉字对齐。试听前重新确认公开录音资格。播放和打开详情是各自的操作。见[列表试听浏览器测试](../../frontend/tests/e2e/regional-list-previews.spec.js)。
 - [录语料](../../frontend/src/pages/recordings/README.md)将草稿箱与内容形式分开。进入新编辑页、切换账号和失去定位授权时要分别处理草稿、正在使用的设备和临时位置。
 - [分享卡片](sharing.md)通过公开编号直达录音、选定的读音与词义或概念地图。预览和保存分别核对访客可见内容。见[跨站接收验收](https://github.com/e-dialect/xiangsheng-box/issues/704)。
 - [账户](../../frontend/src/pages/users/me.vue)集中提供外观、常用口音和已关注方言入口。全局页眉不放常驻调色器。

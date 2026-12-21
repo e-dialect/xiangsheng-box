@@ -124,34 +124,43 @@
         v-if="resultRows.length"
         class="lexicon-browser__rows"
       >
-        <BaseButton
+        <view
           v-for="row in resultRows"
           :key="row.id"
-          class="lexicon-browser__row"
-          :text="rowTitle(row)"
-          variant="light"
-          shape="rectangle"
-          block
-          @click="select(row)"
+          class="lexicon-browser__result"
         >
-          <view class="lexicon-topic-card__content">
-            <text class="lexicon-browser__row-title">
-              {{ rowTitle(row) }}
-            </text>
-            <text
-              v-if="rowDescription(row)"
-              class="lexicon-browser__description"
-            >
-              {{ rowDescription(row) }}
-            </text>
-            <text
-              class="lexicon-browser__chevron"
-              aria-hidden="true"
-            >
-              ›
-            </text>
-          </view>
-        </BaseButton>
+          <BaseButton
+            class="lexicon-browser__row"
+            :text="rowTitle(row)"
+            variant="light"
+            shape="rectangle"
+            block
+            @click="select(row)"
+          >
+            <view class="lexicon-topic-card__content">
+              <text class="lexicon-browser__row-title">
+                {{ rowTitle(row) }}
+              </text>
+              <text
+                v-if="rowDescription(row)"
+                class="lexicon-browser__description"
+              >
+                {{ rowDescription(row) }}
+              </text>
+              <text
+                class="lexicon-browser__chevron"
+                aria-hidden="true"
+              >
+                ›
+              </text>
+            </view>
+          </BaseButton>
+          <RegionalSoundPreviews
+            v-if="mode === 'concepts' && row.preview_variants?.length"
+            class="lexicon-browser__previews"
+            :variants="row.preview_variants"
+          />
+        </view>
       </view>
       <BaseButton
         v-if="!showDiscovery && hasMore"
@@ -233,6 +242,7 @@ import BaseField from '@/components/BaseField.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import PageShell from '@/components/PageShell.vue';
+import RegionalSoundPreviews from '@/components/lexicon/RegionalSoundPreviews.vue';
 import {
   goCollections, goEntryDetail, ROUTES,
 } from '@/services/navigation';
@@ -247,7 +257,7 @@ const DISCOVERY_TOPIC_LIMIT = 4;
 
 export default {
   components: {
-    BaseButton, BaseField, BaseLoading, EmptyState, PageShell,
+    BaseButton, BaseField, BaseLoading, EmptyState, PageShell, RegionalSoundPreviews,
   },
   setup() { return { caps: useDialectCapabilities() }; },
   data() {
@@ -540,7 +550,9 @@ export default {
   font-size: 24px;
 }
 
-.lexicon-browser__row + .lexicon-browser__row {
+.lexicon-browser__previews { padding: 0 var(--space-3) var(--space-2); }
+
+.lexicon-browser__result + .lexicon-browser__result {
   border-top: 1px solid var(--border-color);
   border-top-left-radius: 0;
   border-top-right-radius: 0;
