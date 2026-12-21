@@ -91,7 +91,8 @@ export default {
   justify-items: start;
   padding: 22rpx 24rpx;
   border-radius: var(--radius-md);
-  background: var(--accent-subtle-color);
+  background: var(--surface-color);
+  border: 1px solid var(--border-color);
   color: var(--text-color);
   overflow-wrap: anywhere;
 }

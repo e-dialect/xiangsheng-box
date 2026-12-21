@@ -56,12 +56,13 @@ export default {
   padding: calc(20px + env(safe-area-inset-top)) 5px calc(18px + env(safe-area-inset-bottom));
   height: 100%;
   box-sizing: border-box;
-  background: var(--surface-color);
+  background: var(--page-color);
   border-right: 1px solid var(--border-color);
   overflow-y: auto;
 }
 .rail__items { display: grid; gap: 10px; }
 .rail__item {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -70,20 +71,29 @@ export default {
   border-radius: 13px;
   padding: 9px 1px;
   cursor: pointer;
-  color: var(--text-secondary-color);
+  color: var(--muted-color);
   min-height: 52px;
   box-sizing: border-box;
 }
 .rail__item:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
 .rail__item:focus-visible, .rail__item:hover {
-  background: var(--accent-subtle-color);
-  color: var(--accent-color);
+  background: var(--surface-subtle-color);
+  color: var(--text-color);
 }
-.rail__item--active, .rail__item--active:hover {
+.rail__item--active { color: var(--text-color); }
+.rail__letter {
+  position: relative;
+  font: 500 22px/1.2 'Songti SC', STSong, SimSun, serif;
+}
+.rail__item--active .rail__letter { font-weight: 800; }
+.rail__item--active::before, .rail__item--active .rail__letter::after {
+  content: '';
+  position: absolute;
   background: var(--accent-color);
-  color: var(--on-accent-color);
+  border-radius: var(--radius-pill);
 }
-.rail__letter { font: 700 22px/1.2 'Songti SC', STSong, serif; }
+.rail__item--active::before { left: 0; top: calc(50% - 12px); width: 2px; height: 24px; }
+.rail__item--active .rail__letter::after { top: 1px; right: -5px; width: 4px; height: 4px; }
 .rail__name { font-size: 12px; font-weight: 600; line-height: 1.35; letter-spacing: .08em; }
 .rail__scope { min-height: 38px; display: flex; align-items: center; }
 @media (min-width: 1200px) {
@@ -92,7 +102,7 @@ export default {
   .rail__name { font-size: var(--font-size-base); }
   .rail__letter {
     display: grid; place-items: center; width: 34px; height: 34px;
-    border: 1px solid currentColor; border-radius: 10px; font-size: 20px;
+    font-size: 24px;
   }
 }
 @media (max-width: 1199px) { .rail__scope { display: none; } }

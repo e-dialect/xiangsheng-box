@@ -71,7 +71,7 @@
         label="十六进制主色"
         aria-label="十六进制主色"
         :maxlength="7"
-        placeholder="#1f5c43"
+        placeholder="#c43c29"
         :error="color ? '' : '请输入六位十六进制色值'"
         @confirm="saveColor"
       />
@@ -155,7 +155,7 @@ import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';
 import {
   ACCENT_OPTIONS, THEME_OPTIONS, FONT_SIZE_OPTIONS,
-  colorPalette, customColor, getAccentChrome, normalizeColor, resolveTheme, setCustomColor,
+  colorPalette, customColor, accentPigment, normalizeColor, resolveTheme, setCustomColor,
   getAccentPreference, getThemePreference, getFontSizePreference,
   setAccentPreference, setThemePreference, setFontSizePreference,
 } from '@/services/theme';
@@ -180,7 +180,7 @@ export default {
   computed: {
     color() { return normalizeColor(this.draft); },
     values() {
-      const hex = this.color || getAccentChrome(this.accent).nav;
+      const hex = this.color || accentPigment(this.accent);
       return hex.slice(1).match(/../gu).map((s) => Number.parseInt(s, 16));
     },
     preview() { return colorPalette(this.color, this.mode); },
@@ -203,7 +203,7 @@ export default {
   beforeUnmount() { uni.$off('theme-change', this.sync); },
   methods: {
     editColor() {
-      this.draft = this.savedColor || getAccentChrome(this.accent).nav;
+      this.draft = this.savedColor || accentPigment(this.accent);
       this.editing = !this.editing;
     },
     adjust(index, event) {
@@ -287,10 +287,12 @@ export default {
 .appearance__value { color: var(--accent-color); font-size: var(--font-size-sm); }
 .appearance__label { color: var(--text-secondary-color); }
 .appearance__palette, .appearance__segments { display: grid; min-width: 0; }
-.appearance__palette { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.appearance__palette { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .appearance__segments {
   flex: 1;
-  grid-template-columns: minmax(4.4em, 1fr) repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  text-align: center;
+  font-size: var(--font-size-sm);
   padding: 3px;
   border-radius: var(--radius-md);
   background: var(--surface-subtle-color);
@@ -324,7 +326,7 @@ export default {
   outline-offset: -2px;
 }
 @media (max-width: 375px) {
-  .appearance__palette { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .appearance__palette { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 .appearance--compact {
@@ -336,7 +338,7 @@ export default {
   flex-wrap: wrap;
   gap: 2px 8px;
 }
-.appearance--compact .appearance__palette { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.appearance--compact .appearance__palette { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .appearance--compact .appearance__swatch { padding: 0; }
 .appearance--compact .appearance__ink { width: 23px; height: 23px; }
 .appearance--compact .appearance__option {
@@ -345,7 +347,5 @@ export default {
   overflow-wrap: anywhere;
 }
 .appearance--compact .appearance__row { gap: 8px; }
-.appearance--compact .appearance__segments {
-  grid-template-columns: minmax(0, 1.45fr) repeat(2, minmax(0, 1fr));
-}
+.appearance__option { text-wrap: balance; }
 </style>

@@ -488,6 +488,10 @@ export default {
   color: var(--text-secondary-color);
 }
 
+.accent-chip-vermilion {
+  background: var(--accent-preview-vermilion);
+}
+
 .accent-chip-pine {
   background: var(--accent-preview-pine);
 }

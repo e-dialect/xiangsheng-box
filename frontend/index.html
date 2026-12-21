@@ -10,6 +10,20 @@
       '<meta name="viewport" content="width=device-width, initial-scale=1.0' +
       (coverSupport ? ', viewport-fit=cover' : '') + '" />')
   </script>
+  <style>
+    html { background: var(--page-color, #faf9f6); }
+    html[data-theme="dark"] { background: var(--page-color, #000000); }
+  </style>
+  <script>
+    // Paint the same canvas before the Uni-App bundle hydrates the full theme.
+    (function () {
+      var mode
+      try { mode = localStorage.getItem('ui_theme') } catch (_) {}
+      var dark = mode === 'dark' || (mode !== 'light' && window.matchMedia &&
+        window.matchMedia('(prefers-color-scheme: dark)').matches)
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+    })()
+  </script>
   <title></title>
   <!--preload-links-->
   <!--app-context-->

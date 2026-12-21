@@ -7,7 +7,7 @@
  * - 浅色为默认主题，定义在 page（小程序）与 :root/page（H5）上；
  * - 暗色通过 html[data-theme='dark']（H5，由 services/theme.js 写入）
  *   与 .theme-dark（PageShell/页面根元素）覆盖，两者均只覆盖颜色类 Token；
- * - 配色通过 html[data-accent] 与 .accent-* 覆盖强调色和相衬底色，松绿为默认；
+ * - 配色通过 html[data-accent] 与 .accent-* 只替换点睛色，纸色和墨色独立于个人配色；
  * - 字号独立由 html[data-font-size] 和 .font-* 控制，间距与圆角保持不变。
  *
  * 命名约定：
@@ -24,44 +24,65 @@
  */
 
 @mixin light-color-tokens {
-  --page-color: #f6f7f3;
+  --page-color: #faf9f6;
   --surface-color: #ffffff;
-  --surface-subtle-color: #f2f4ef;
-  --text-color: #1d2a24;
-  --text-secondary-color: #425148;
-  --muted-color: #647068;
-  --border-color: #e1e6dc;
-  --accent-color: #1f5c43;
-  --accent-subtle-color: #e8f1eb;
+  --surface-subtle-color: #f3f2ee;
+  --surface-elevated-color: #ffffff;
+  --text-color: #18181b;
+  --text-secondary-color: #52525b;
+  --muted-color: #71717a;
+  --border-color: #e7e5e0;
+  --accent-color: #c43c29;
+  --accent-subtle-color: #fdf2f0;
   --on-accent-color: #ffffff;
-  --danger-color: #d54941;
+  --danger-color: #d9383a;
   --danger-subtle-color: #fff1ed;
   --on-danger-color: #ffffff;
-  --warning-color: #ed7b2f;
-  --success-color: #2ba471;
-  --gilt-color: #c4a35a;
-  /* 全屏浮层遮罩（如半屏评论面板）：中性深色，深浅主题通用 */
+  --warning-color: #c86d25;
+  --success-color: #2a7e5b;
+  --gilt-color: #9e7b3b;
   --veil-color: rgba(0, 0, 0, 0.5);
+  --td-brand-color-1: #fdf2f0;
+  --td-brand-color-2: #fadcd7;
+  --td-brand-color-3: #f3b9af;
+  --td-brand-color-4: #ea9183;
+  --td-brand-color-5: #dc6655;
+  --td-brand-color-6: #c43c29;
+  --td-brand-color-7: #a33020;
+  --td-brand-color-8: #822518;
+  --td-brand-color-9: #611b11;
+  --td-brand-color-10: #42110b;
 }
 
 @mixin dark-color-tokens {
-  --page-color: #121915;
-  --surface-color: #1d2822;
-  --surface-subtle-color: #26312b;
-  --text-color: #edf4ef;
-  --text-secondary-color: #c3d1c7;
-  --muted-color: #a9b8ae;
-  --border-color: #34443a;
-  --accent-color: #69b58b;
-  --accent-subtle-color: #24402f;
-  --on-accent-color: #10201a;
-  --danger-color: #fb8f86;
+  --page-color: #000000;
+  --surface-color: #121214;
+  --surface-subtle-color: #1b1b1f;
+  --surface-elevated-color: #222227;
+  --text-color: #e8e6e0;
+  --text-secondary-color: #a3a098;
+  --muted-color: #88857d;
+  --border-color: #222226;
+  --accent-color: #e26d54;
+  --accent-subtle-color: #261714;
+  --on-accent-color: #12100f;
+  --danger-color: #f25767;
   --danger-subtle-color: #46282a;
   --on-danger-color: #2b1010;
-  --warning-color: #f5a56c;
-  --success-color: #5fce9f;
-  --gilt-color: #e0c56a;
+  --warning-color: #e89b4c;
+  --success-color: #58b88d;
+  --gilt-color: #d6b26e;
   --veil-color: rgba(0, 0, 0, 0.5);
+  --td-brand-color-1: #211412;
+  --td-brand-color-2: #361e1a;
+  --td-brand-color-3: #522c25;
+  --td-brand-color-4: #753c32;
+  --td-brand-color-5: #a34f40;
+  --td-brand-color-6: #e26d54;
+  --td-brand-color-7: #ea8a75;
+  --td-brand-color-8: #f1a898;
+  --td-brand-color-9: #f7c7bc;
+  --td-brand-color-10: #fce5e0;
 }
 
 @mixin typography-bridge {
@@ -134,13 +155,13 @@
   --grain-ink: repeating-linear-gradient(0deg, var(--text-color) 0 1rpx, transparent 1rpx 26rpx);
 
   /* 配色预览：个人中心色点，不随明暗翻转 */
+  --accent-preview-vermilion: #c43c29;
   --accent-preview-pine: #1f5c43;
   --accent-preview-tea: #8b5a2b;
   --accent-preview-ink: #2c4a6e;
   --accent-preview-clay: #b85c38;
   --accent-preview-mist: #4a6b6c;
   --accent-preview-osmanthus: #b8860b;
-  --gilt-color: #c4a35a;
 }
 
 /* 小程序与 App 端：page 是页面根元素 */
@@ -208,16 +229,7 @@ html[data-theme='dark'] page {
  * .theme-dark，使 TDesign 不再单独跟随系统 media query。
  */
 @mixin tdesign-brand-overrides {
-  --td-brand-color-1: #eef4f0;
-  --td-brand-color-2: #d8e6dd;
-  --td-brand-color-3: #b3cfbf;
-  --td-brand-color-4: #87b39d;
-  --td-brand-color-5: #57937a;
-  --td-brand-color-6: #1f5c43;
-  --td-brand-color-7: #194a36;
-  --td-brand-color-8: #123a2a;
-  --td-brand-color-9: #0c291e;
-  --td-brand-color-10: #071a13;
+  --td-primary-color-7: var(--td-brand-color-7);
   --reading-literary-color: var(--on-accent-color);
   --reading-literary-bg: var(--accent-color);
   --reading-colloquial-color: var(--accent-color);
@@ -247,7 +259,7 @@ html[data-theme='dark'] page {
   --td-bg-color-component: var(--surface-subtle-color);
   --td-bg-color-component-active: var(--border-color);
   --td-bg-color-component-disabled: var(--surface-subtle-color);
-  --td-bg-color-specialcomponent: var(--surface-color);
+  --td-bg-color-specialcomponent: var(--surface-elevated-color);
   --td-text-color-primary: var(--text-color);
   --td-text-color-secondary: var(--text-secondary-color);
   --td-text-color-placeholder: var(--muted-color);
@@ -288,188 +300,86 @@ page {
 }
 /* #endif */
 
-/*
- * 用户可选配色（个人中心 ThemeSwitcher）。只覆盖强调色与相衬的底/边，
- * 正文与危险/警告/成功语义色保持不变。松绿是默认品牌，无需额外规则。
- * H5 写在 html[data-accent]；小程序写在 PageShell/AppShell 的 .accent-*。
- */
+/* 个人点睛色只接管强调与选中态。组件背景、文字及窗口底色由明暗模式决定。 */
 $accent-palettes: (
+  pine: (
+    light: (accent-color: #1f5c43, accent-subtle-color: #e8f1eb, on-accent-color: #ffffff),
+    dark: (accent-color: #69b58b, accent-subtle-color: #24402f, on-accent-color: #10201a),
+  ),
   tea: (
     light: (
-      page-color: #f7f3ee,
-      surface-color: #fffaf6,
-      surface-subtle-color: #f3ebe3,
-      border-color: #e6d9cc,
       accent-color: #8b5a2b,
       accent-subtle-color: #f4ebe1,
       on-accent-color: #ffffff,
-      td-brand-color-6: #8b5a2b,
     ),
     dark: (
-      page-color: #191410,
-      surface-color: #262019,
-      surface-subtle-color: #2f2820,
-      border-color: #3f352c,
       accent-color: #d4a574,
       accent-subtle-color: #3a2c20,
       on-accent-color: #1a120c,
-      td-brand-color-6: #d4a574,
     ),
   ),
   ink: (
     light: (
-      page-color: #f3f5f8,
-      surface-color: #fbfcfe,
-      surface-subtle-color: #e8edf3,
-      border-color: #d7dee7,
       accent-color: #2c4a6e,
       accent-subtle-color: #e6eef6,
       on-accent-color: #ffffff,
-      td-brand-color-6: #2c4a6e,
     ),
     dark: (
-      page-color: #12161c,
-      surface-color: #1c232c,
-      surface-subtle-color: #252d38,
-      border-color: #344050,
       accent-color: #8fb0d4,
       accent-subtle-color: #243044,
       on-accent-color: #10151c,
-      td-brand-color-6: #8fb0d4,
     ),
   ),
   clay: (
     light: (
-      page-color: #f8f2ed,
-      surface-color: #fffaf7,
-      surface-subtle-color: #f3e8e1,
-      border-color: #ead9ce,
-      accent-color: #b85c38,
+      accent-color: #a44c2c,
       accent-subtle-color: #f6e6dc,
       on-accent-color: #ffffff,
-      td-brand-color-6: #b85c38,
     ),
     dark: (
-      page-color: #1a1411,
-      surface-color: #271e1a,
-      surface-subtle-color: #322621,
-      border-color: #45342d,
       accent-color: #e8a07a,
       accent-subtle-color: #3d2a22,
       on-accent-color: #1a100c,
-      td-brand-color-6: #e8a07a,
     ),
   ),
   mist: (
     light: (
-      page-color: #f3f6f6,
-      surface-color: #f9fbfb,
-      surface-subtle-color: #e7eeee,
-      border-color: #d4e0e0,
       accent-color: #4a6b6c,
       accent-subtle-color: #e4efef,
       on-accent-color: #ffffff,
-      td-brand-color-6: #4a6b6c,
     ),
     dark: (
-      page-color: #121918,
-      surface-color: #1c2727,
-      surface-subtle-color: #253333,
-      border-color: #334242,
       accent-color: #8fbfc0,
       accent-subtle-color: #243636,
       on-accent-color: #0e1616,
-      td-brand-color-6: #8fbfc0,
     ),
   ),
   osmanthus: (
     light: (
-      page-color: #f8f5ea,
-      surface-color: #fffdf6,
-      surface-subtle-color: #f3edd8,
-      border-color: #e8dfc4,
-      accent-color: #b8860b,
+      accent-color: #8a6108,
       accent-subtle-color: #f6edd0,
       on-accent-color: #ffffff,
-      td-brand-color-6: #b8860b,
     ),
     dark: (
-      page-color: #18160f,
-      surface-color: #252318,
-      surface-subtle-color: #302c1e,
-      border-color: #433c28,
       accent-color: #e0c56a,
       accent-subtle-color: #3a341c,
       on-accent-color: #1a1608,
-      td-brand-color-6: #e0c56a,
     ),
   ),
 );
 
 @mixin apply-token-map($tokens) {
+  --td-brand-color-6: var(--accent-color);
+  --td-primary-color-7: var(--accent-color);
+  --td-brand-color-light-active: var(--accent-subtle-color);
   @each $key, $value in $tokens {
     --#{$key}: #{$value};
   }
 }
 
-/* 媒体深色背景的衍生色随配色变化 */
-$accent-immersive: (
-  tea: (
-    immersive-bg-color: #140f0c,
-    immersive-bg-soft-color: #241c16,
-    immersive-bg-strong-color: #6b4320,
-    immersive-glow-color: rgba(212, 165, 116, 0.28),
-    immersive-veil-color: rgba(14, 10, 8, 0.5),
-    immersive-border-color: rgba(247, 239, 230, 0.16),
-    immersive-accent-color: #d4a574,
-    immersive-wave-active-color: #e0b888,
-  ),
-  ink: (
-    immersive-bg-color: #0c1016,
-    immersive-bg-soft-color: #161d28,
-    immersive-bg-strong-color: #2c4a6e,
-    immersive-glow-color: rgba(143, 176, 212, 0.28),
-    immersive-veil-color: rgba(8, 12, 18, 0.5),
-    immersive-border-color: rgba(230, 238, 246, 0.16),
-    immersive-accent-color: #8fb0d4,
-    immersive-wave-active-color: #a6c4e0,
-  ),
-  clay: (
-    immersive-bg-color: #140e0c,
-    immersive-bg-soft-color: #241814,
-    immersive-bg-strong-color: #8a4028,
-    immersive-glow-color: rgba(232, 160, 122, 0.28),
-    immersive-veil-color: rgba(16, 10, 8, 0.5),
-    immersive-border-color: rgba(247, 230, 220, 0.16),
-    immersive-accent-color: #e8a07a,
-    immersive-wave-active-color: #f0b494,
-  ),
-  mist: (
-    immersive-bg-color: #0c1414,
-    immersive-bg-soft-color: #162020,
-    immersive-bg-strong-color: #3a5556,
-    immersive-glow-color: rgba(143, 191, 192, 0.28),
-    immersive-veil-color: rgba(8, 14, 14, 0.5),
-    immersive-border-color: rgba(228, 239, 239, 0.16),
-    immersive-accent-color: #8fbfc0,
-    immersive-wave-active-color: #a8d0d1,
-  ),
-  osmanthus: (
-    immersive-bg-color: #14120a,
-    immersive-bg-soft-color: #221e12,
-    immersive-bg-strong-color: #8a6608,
-    immersive-glow-color: rgba(224, 197, 106, 0.28),
-    immersive-veil-color: rgba(16, 14, 8, 0.5),
-    immersive-border-color: rgba(246, 237, 208, 0.16),
-    immersive-accent-color: #e0c56a,
-    immersive-wave-active-color: #ead58a,
-  ),
-);
-
 @each $name, $modes in $accent-palettes {
   .accent-#{$name} {
     @include apply-token-map(map.get($modes, light));
-    @include apply-token-map(map.get($accent-immersive, $name));
   }
 
   .theme-dark.accent-#{$name} {
@@ -482,7 +392,6 @@ $accent-immersive: (
   html[data-accent='#{$name}'],
   html[data-accent='#{$name}'] page {
     @include apply-token-map(map.get($modes, light));
-    @include apply-token-map(map.get($accent-immersive, $name));
   }
 
   html[data-theme='dark'][data-accent='#{$name}'],
@@ -492,49 +401,32 @@ $accent-immersive: (
 }
 /* #endif */
 
-/*
- * 沉浸式场景 Token（首页录音流）
- *
- * 默认用于深色媒体画面；听音首页和个人页在白天使用下方浅色映射。
- * 色相由上方 $accent-immersive 覆盖。只由 .immersive-shell 子树消费，
- * 新代码一律使用 --immersive-* / --on-immersive-*，不得在组件内新增 hex。
- */
+/* 深底媒体区域不跟随色相染色。在外壳上重新绑定，避免继承根上的日间强调色。 */
 @mixin immersive-color-tokens {
-  /* 深绿渐变底（三档：深底 / 中调 / 品牌深绿） */
-  --immersive-bg-color: #0a1410;
-  --immersive-bg-soft-color: #13261d;
-  --immersive-bg-strong-color: #1f5c43;
-  /* 氛围光与遮罩 */
-  --immersive-glow-color: rgba(105, 181, 139, 0.28);
-  --immersive-veil-color: rgba(6, 13, 10, 0.44);
-  /* 深底文字三档 */
-  --on-immersive-color: #eef6f0;
-  --on-immersive-muted-color: rgba(226, 238, 230, 0.64);
-  --on-immersive-faint-color: rgba(226, 238, 230, 0.36);
-  /* 互动栏图标与玻璃表面 */
-  --immersive-icon-color: #f1f7f2;
-  --immersive-surface-color: rgba(238, 246, 240, 0.09);
-  --immersive-surface-strong-color: rgba(238, 246, 240, 0.18);
-  --immersive-border-color: rgba(238, 246, 240, 0.16);
-  /* 深底强调色与波形 */
-  --immersive-accent-color: #8fd6ac;
-  /* 深底语义色：错误文案（如评论区加载失败）在深绿底上的可读版本 */
-  --immersive-danger-color: #ff9d95;
-  --immersive-wave-color: rgba(238, 246, 240, 0.3);
-  --immersive-wave-active-color: #9fe0bd;
-  /* 情感互动暖色（点赞等情绪表达）：与品牌深绿形成情绪分层 ——
-   * 绿 = 品牌结构（tab 指示、录音键），暖色 = 情感互动；
-   * strong 为按下/激活加深态，glow 供爆发光环/粒子复用 */
+  --immersive-bg-color: #000000;
+  --immersive-bg-soft-color: #121214;
+  --immersive-bg-strong-color: #1b1b1f;
+  --immersive-glow-color: rgba(232, 230, 224, 0.06);
+  --immersive-veil-color: rgba(0, 0, 0, 0.5);
+  --on-immersive-color: #e8e6e0;
+  --on-immersive-muted-color: #a3a098;
+  --on-immersive-faint-color: #88857d;
+  --immersive-icon-color: #e8e6e0;
+  --immersive-surface-color: #121214;
+  --immersive-surface-strong-color: #1b1b1f;
+  --immersive-border-color: #222226;
+  --immersive-accent-color: var(--accent-color);
+  --immersive-danger-color: #f25767;
+  --immersive-wave-color: #88857d;
+  --immersive-wave-active-color: var(--accent-color);
   --immersive-like-color: #ff7d8f;
   --immersive-like-strong-color: #f85570;
   --immersive-like-glow-color: rgba(255, 125, 143, 0.4);
-  /* 骨架屏 */
-  --immersive-skeleton-color: rgba(238, 246, 240, 0.08);
-  --immersive-skeleton-highlight-color: rgba(238, 246, 240, 0.18);
+  --immersive-skeleton-color: #121214;
+  --immersive-skeleton-highlight-color: #222227;
 }
 
-/* 基础色由根节点下传，子页面的 immersive-shell 不可覆盖已选配色。 */
-page {
+page, .theme-light, .theme-dark {
   @include immersive-color-tokens;
 }
 /* #ifdef H5 */
@@ -548,14 +440,14 @@ page {
 .theme-light .guest-profile {
   --immersive-bg-color: var(--page-color);
   --immersive-bg-soft-color: var(--surface-color);
-  --immersive-bg-strong-color: var(--accent-subtle-color);
-  --immersive-glow-color: var(--accent-subtle-color);
+  --immersive-bg-strong-color: var(--surface-subtle-color);
+  --immersive-glow-color: var(--surface-subtle-color);
   --on-immersive-color: var(--text-color);
   --on-immersive-muted-color: var(--text-secondary-color);
   --on-immersive-faint-color: var(--muted-color);
   --immersive-icon-color: var(--text-color);
   --immersive-surface-color: var(--surface-color);
-  --immersive-surface-strong-color: var(--accent-subtle-color);
+  --immersive-surface-strong-color: var(--surface-subtle-color);
   --immersive-border-color: var(--border-color);
   --immersive-accent-color: var(--accent-color);
   --immersive-danger-color: var(--danger-color);

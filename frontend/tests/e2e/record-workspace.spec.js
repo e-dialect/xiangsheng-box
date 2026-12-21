@@ -63,7 +63,7 @@ test('wide account has profile and activity panes with a single edit action', as
   const me = page.locator('.account-page--split');
   await expect(me.getByRole('button', { name: '编辑资料' })).toHaveCount(1);
   await expect(me.getByRole('heading', { name: '外观与颜色主题' })).toBeInViewport();
-  await expect(me.locator('.appearance__swatch')).toHaveCount(6);
+  await expect(me.locator('.appearance__swatch')).toHaveCount(7);
   const identity = await me.locator('.account-identity').boundingBox();
   const activity = await me.locator('.account-activity').boundingBox();
   expect(activity.x).toBeGreaterThanOrEqual(identity.x + identity.width);
@@ -115,9 +115,9 @@ test('guest appearance controls work without a login', async ({ page }) => {
   await openVisualRoute(page, '/pages/users/me');
   const me = page.locator('.account-page');
   await expect(me.getByRole('heading', { name: '外观与颜色主题' })).toBeInViewport();
-  const accent = me.locator('.appearance__swatch').nth(1);
+  const accent = me.getByRole('button', { name: '配色，茶褐' });
   await accent.press('Enter');
   await expect(accent).toHaveAttribute('aria-pressed', 'true');
-  await me.getByText('黑夜', { exact: true }).click();
+  await me.getByText('玄墨 · 绛砂', { exact: true }).click();
   await expect(page.locator('.split.theme-dark:visible').first()).toBeVisible();
 });

@@ -375,7 +375,7 @@ export default {
 
 .home-page__top {
   position: relative;
-  background: var(--dress-nav-bar-background, var(--surface-color));
+  background: var(--dress-nav-bar-background, var(--page-color));
   color: var(--dress-nav-bar-color, var(--text-color));
   border-bottom: 1px solid var(--dress-nav-bar-border-color, var(--border-color));
   z-index: 10;
