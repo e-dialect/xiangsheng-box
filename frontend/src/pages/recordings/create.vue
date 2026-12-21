@@ -670,7 +670,7 @@ function mergeSavedAudio(current, saved) {
   return {
     ...current,
     ...saved,
-    path: saved.path || current.path,
+    path: saved.available === false ? '' : saved.path || current.path,
     durationMs: current.durationMs || saved.durationMs || 0,
   };
 }
