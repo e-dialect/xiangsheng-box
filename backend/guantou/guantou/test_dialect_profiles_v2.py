@@ -3,6 +3,7 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase
@@ -10,7 +11,7 @@ from django.test import TestCase
 from .dialect_codes import resolve_dialect
 from .dialect_profiles_v2 import MACRO_ZONES
 from .management.commands.sync_puxian_profiles_v2 import BRANCHES, ROOT, zone_catalog
-from .models import Dialect
+from .models import CircleMembership, Dialect, Recording
 
 CITY = f"{ROOT}.莆田.城里"
 COUNTY = f"{ROOT}.仙游.城关"
@@ -176,6 +177,52 @@ class DialectProfileSyncTests(TestCase):
                 resolve_dialect(path).external_refs["taxonomy_v2"]["micro_2char"], micro
             )
 
+    def test_circle_release_uses_installed_zone_ids_not_the_physical_children(self):
+        root = resolve_dialect(ROOT)
+        previous_children = set(root.children.values_list("pk", flat=True))
+        old_branch_circle = resolve_dialect(f"{ROOT}.莆田").circle
+        headers = {"HTTP_X_BOX_STATION": "pxm"}
+
+        # A profiles-only deployment still presents the legacy circles.
+        profiles = self.run_sync()
+        self.run_sync(apply=True, confirm=profiles["digest"])
+        before = self.client.get("/circles/", **headers).json()["results"]
+        self.assertIn(old_branch_circle.pk, [row["id"] for row in before])
+        self.assertEqual(
+            set(root.children.values_list("pk", flat=True)), previous_children
+        )
+
+        zones = self.run_sync(include_zones=True)
+        self.assertEqual(zones["circles_created"], 5)
+        self.run_sync(include_zones=True, apply=True, confirm=zones["digest"])
+        self.assertEqual(self.run_sync(include_zones=True)["circles_created"], 0)
+
+        detail = self.client.get(
+            f"/dialects/{root.pk}/", {"expand": "children"}, **headers
+        ).json()
+        self.assertEqual(detail["children_count"], len(previous_children) + 5)
+        self.assertTrue(
+            previous_children.issubset(row["id"] for row in detail["children"])
+        )
+        circles = self.client.get("/circles/", **headers).json()
+        expected = [
+            resolve_dialect(f"{ROOT}.{short}").circle.pk
+            for short, _ in MACRO_ZONES.values()
+        ]
+        self.assertEqual(circles["count"], 5)
+        self.assertEqual([row["id"] for row in circles["results"]], expected)
+        root_detail = self.client.get(f"/circles/{root.circle.pk}/", **headers).json()
+        self.assertEqual(
+            [row["id"] for row in root_detail["navigation"]["divisions"]], expected
+        )
+        rows = self.client.get(
+            "/circles/", {"dialect_id": self.city.pk}, **headers
+        ).json()
+        self.assertEqual([row["id"] for row in rows["results"]], expected[:1])
+        self.assertEqual(resolve_dialect(CITY).pk, self.city.pk)
+        old_branch_circle.refresh_from_db()
+        self.assertEqual(old_branch_circle.dialect.qualified_code, f"{ROOT}.莆田")
+
     def test_parallel_directory_and_public_projection(self):
         preview = self.run_sync(include_zones=True)
         self.assertEqual((preview["total"], preview["created"]), (143, 70))
@@ -245,3 +292,82 @@ class DialectProfileSyncTests(TestCase):
             path.write_text(json.dumps(rows), encoding="utf-8")
             with self.assertRaises(CommandError):
                 self.run_sync(seed=path)
+
+
+class PublicPuxianDirectoryTests(TestCase):
+    def run_directory(self, **kwargs):
+        out = StringIO()
+        call_command(
+            "sync_puxian_profiles_v2", public_directory=True, stdout=out, **kwargs
+        )
+        return json.loads(out.getvalue())
+
+    def test_five_circles_keep_original_point_membership_and_public_scope(self):
+        root = resolve_dialect(ROOT)
+        city = resolve_dialect(CITY)
+        city.external_refs = {"profile": {"features": ["合成介绍"]}, "key": "已存在"}
+        city.save(update_fields=["external_refs"])
+        owner = User.objects.create_user(username="directory-fixture")
+        membership = CircleMembership.objects.create(user=owner, circle=city.circle)
+        clip = Recording.objects.create(
+            recorder=owner,
+            usage_dialect=city,
+            audio_url="https://example.test/fixture.wav",
+            visibility=True,
+            status=Recording.Status.PUBLISHED,
+        )
+        legacy = clip.usage_dialect_id
+        preview = self.run_directory()
+        self.assertEqual(preview["created"], 70)
+        self.assertEqual(preview["circles_created"], 5)
+        self.assertEqual(
+            preview["assigned_points"] + len(preview["unmatched_points"]), 68
+        )
+        self.assertIsNone(resolve_dialect(ZONE))
+        self.run_directory(apply=True, confirm=preview["digest"])
+        rerun = self.run_directory()
+        self.assertEqual(
+            (rerun["created"], rerun["circles_created"], rerun["updated"]), (0, 0, 0)
+        )
+
+        city.refresh_from_db()
+        self.assertEqual(city.external_refs["profile"], {"features": ["合成介绍"]})
+        self.assertEqual(city.external_refs["key"], "已存在")
+        self.assertEqual(city.external_refs["taxonomy_v2"]["micro_code"], "I-1a")
+        membership.refresh_from_db()
+        self.assertEqual(membership.circle.dialect_id, legacy)
+        clip.refresh_from_db()
+        self.assertEqual(clip.usage_dialect_id, legacy)
+        self.assertFalse(
+            any(resolve_dialect(path) for path in rerun["unmatched_points"])
+        )
+
+        headers = {"HTTP_X_BOX_STATION": "pxm"}
+        local = self.client.get("/circles/", **headers).json()
+        self.assertEqual(local["count"], 5)
+        names = {short + "大片" for short, _ in MACRO_ZONES.values()}
+        self.assertEqual({row["name"] for row in local["results"]}, names)
+        self.assertEqual(
+            {
+                row["name"]
+                for row in self.client.get("/circles/").json()["results"]
+                if row["name"] in names
+            },
+            names,
+        )
+        macro_circle = resolve_dialect(f"{ROOT}.洋面").circle
+        for circle in (root.circle, macro_circle):
+            rows = self.client.get(
+                f"/circles/{circle.pk}/recordings/", **headers
+            ).json()
+            self.assertEqual([row["id"] for row in rows["results"]], [clip.pk])
+
+    def test_existing_conflicting_attribution_is_preserved(self):
+        city = resolve_dialect(CITY)
+        city.external_refs = {"taxonomy_v2": {"micro_code": "V-1a"}}
+        city.save(update_fields=["external_refs"])
+        with self.assertRaisesMessage(CommandError, "已登记不同的分片资料"):
+            self.run_directory()
+        city.refresh_from_db()
+        self.assertEqual(city.external_refs["taxonomy_v2"]["micro_code"], "V-1a")
+        self.assertIsNone(resolve_dialect(ZONE))
