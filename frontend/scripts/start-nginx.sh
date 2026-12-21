@@ -17,5 +17,9 @@ if [ -n "$station" ] && ! printf '%s\n' "$station" | grep -Eq '^[a-z][a-z0-9-]{0
   exit 1
 fi
 case "$station" in *[!a-z0-9-]*) echo "Invalid H5 station ID" >&2; exit 1;; esac
+if [ -n "$station" ] && ! grep -Fxq "$station" /etc/box-stations.list; then
+  echo "Unregistered H5 station ID" >&2
+  exit 1
+fi
 printf 'window.__BOX_PUBLIC_CONFIG__=Object.freeze({apiOrigin:"%s",station:"%s"});\n' "$api" "$station" > /tmp/box-runtime-config.js
 exec nginx -g "daemon off;"

@@ -11,11 +11,13 @@ ARG VITE_PHONE_CODE_LOGIN_ENABLED=false
 ENV VITE_PHONE_CODE_LOGIN_ENABLED=${VITE_PHONE_CODE_LOGIN_ENABLED}
 RUN yarn build && \
     sed -i 's@<head>@<head><script src="/box-runtime-config.js"></script>@' dist/build/h5/index.html && \
-    grep -q 'src="/box-runtime-config.js"' dist/build/h5/index.html
+    grep -q 'src="/box-runtime-config.js"' dist/build/h5/index.html && \
+    node -e 'const c=require("./profiles/stations.json"); for(const [k,v] of Object.entries(c)) if (/^[a-z][a-z0-9-]{0,39}$/.test(k) && v.name?.trim()) console.log(k)' > /tmp/box-stations.list
 
 FROM nginx:stable-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY scripts/start-nginx.sh /
+COPY --from=build /tmp/box-stations.list /etc/box-stations.list
 RUN chmod +x /start-nginx.sh
 RUN addgroup -g 10001 app && adduser -D -u 10001 -G app app && \
     sed -i -e '/^user /d' -e 's@pid[[:space:]][^;]*;@pid /tmp/nginx.pid;@' /etc/nginx/nginx.conf && \
