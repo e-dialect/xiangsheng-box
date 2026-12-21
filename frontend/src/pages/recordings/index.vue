@@ -7,7 +7,66 @@
     @scope="goMine()"
     @action="goRecordingDrafts()"
   >
-    <view class="contribution-hub">
+    <template #companion>
+      <scroll-view
+        v-if="session.id && active"
+        scroll-y
+        class="contribution-companion"
+      >
+        <view class="contribution-companion__body">
+          <view
+            v-if="dialect?.id"
+            class="contribution-companion__section"
+          >
+            <text class="contribution-companion__title">
+              本片区缺音进度
+            </text>
+            <text role="status">
+              {{ dialect.name }} · {{ progress }}
+            </text>
+            <text class="contribution-companion__title">
+              本次献声回执
+            </text>
+            <text>本片区已提交 {{ receiptCount }} 道题卡</text>
+            <text class="contribution-companion__note">
+              按本次会话最近 {{ PROMPT_RECEIPT_LIMIT }} 道题卡的回执统计，审核结果以贡献履历为准。
+            </text>
+          </view>
+          <view class="contribution-companion__section">
+            <text class="contribution-companion__title">
+              本地草稿速览
+            </text>
+            <text class="contribution-companion__note">
+              {{ draftCount ? '仅显示本机最近编辑的草稿' : '当前账号在本机还没有草稿' }}
+            </text>
+            <view
+              v-for="draft in previews"
+              :key="draft.id"
+              class="contribution-companion__draft"
+            >
+              <text>{{ draft.title }}</text>
+              <BaseButton
+                variant="ghost"
+                size="small"
+                text="继续编辑"
+                :aria-label="'继续编辑：' + draft.title"
+                @click="resume(draft)"
+              />
+            </view>
+            <BaseButton
+              v-if="draftCount > previews.length"
+              variant="text"
+              text="查看全部草稿"
+              @click="goRecordingDrafts()"
+            />
+          </view>
+        </view>
+      </scroll-view>
+    </template>
+    <view
+      class="contribution-hub"
+      :class="{ 'contribution-hub--single': !layoutState.isSplitView }"
+    >
       <view
         class="contribution-hub__modes"
         role="group"
@@ -29,6 +88,7 @@
         :mode="mode"
         :dialect="dialect"
         :active="active"
+        @queue-change="queue = $event"
       />
       <EmptyState
         v-else-if="session.id"
@@ -41,7 +101,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import {
   onHide, onLoad, onShow, onUnload,
 } from '@dcloudio/uni-app';
@@ -51,9 +111,11 @@ import EmptyState from '@/components/EmptyState.vue';
 import { requireAuth } from '@/services/authGuard';
 import { CAPABILITIES, ensureCapability } from '@/services/capabilities';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
+import { layoutState } from '@/services/layoutState';
 import { goMine, goRecord, goRecordingDrafts } from '@/services/navigation';
 import { listRecordingDrafts } from '@/services/recordingDrafts';
 import { readAppSession } from '@/services/session';
+import { promptReceiptCount, PROMPT_RECEIPT_LIMIT } from './services/promptReceipts';
 import ContributionCards from './components/ContributionCards.vue';
 
 const mode = ref('prompt');
@@ -68,8 +130,42 @@ const modes = computed(() => [
   ...(caps.hasArticleWrite || caps.hasEntryCreate || caps.hasCorrections
     ? [{ key: 'write', label: '写词与专栏' }] : []),
 ]);
-const draftCount = computed(() => (active.value && session.value.id
-  ? listRecordingDrafts(`user:${session.value.id}`).length : 0));
+const queue = ref(null);
+const receiptCount = ref(0);
+const draftCount = ref(0);
+const previews = ref([]);
+const progress = computed(() => {
+  if (mode.value !== 'prompt') return '切换到题卡快录查看进度';
+  if (queue.value?.remaining) return `本批还有 ${queue.value.remaining} 题待录`;
+  if (!queue.value || queue.value.loading) return '正在读取题卡';
+  if (queue.value.failed) return '题卡暂时无法读取';
+  return queue.value.more ? '本批已看完，可继续查找' : '当前没有更多待录题卡';
+});
+
+function refreshLocal() {
+  const id = active.value && session.value.id;
+  const drafts = id ? listRecordingDrafts(`user:${id}`) : [];
+  draftCount.value = drafts.length;
+  previews.value = drafts.slice(0, 3).map((item) => ({
+    id: item.id,
+    owner: item.owner,
+    title: item.form.original_gloss || item.form.original_writing || '未命名乡音',
+  }));
+  receiptCount.value = id && dialect.value?.id ? promptReceiptCount(dialect.value.id) : 0;
+}
+
+function resume(draft) {
+  const { id } = readAppSession();
+  if (!active.value || !id || draft.owner !== `user:${id}`) return;
+  if (!listRecordingDrafts(draft.owner).some((item) => item.id === draft.id)) {
+    refreshLocal();
+    return;
+  }
+  goRecord({ draft_id: draft.id });
+}
+
+watch([() => session.value.id, () => dialect.value?.id, mode], () => { queue.value = null; });
+watch([active, session, dialect, () => layoutState.detailTarget], refreshLocal);
 
 function select(key) {
   if (key === 'write') {
@@ -89,13 +185,47 @@ onUnload(() => { active.value = false; });
 </script>
 
 <style scoped>
-.contribution-hub { display: grid; gap: var(--space-3); max-width: 48rem; margin-inline: auto; }
+.contribution-hub { display: grid; width: 100%; min-width: 0; gap: var(--space-3); }
 .contribution-hub__modes {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
 }
+.contribution-hub--single { max-width: 48rem; margin-inline: auto; }
 @media (min-width: 700px) {
-  .contribution-hub__modes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .contribution-hub--single .contribution-hub__modes {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.contribution-companion { height: 100%; min-width: 0; }
+.contribution-companion__body {
+  display: grid;
+  gap: var(--space-3);
+  padding: calc(var(--header-inset) + 16px) clamp(12px, 3vw, 32px) 24px;
+}
+.contribution-companion__section {
+  display: grid;
+  gap: var(--space-2);
+  padding: clamp(12px, 2vw, 24px);
+  min-width: 0;
+  background: var(--surface-color);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  overflow-wrap: anywhere;
+}
+.contribution-companion__title { font-weight: 700; font-size: var(--font-size-lg); }
+.contribution-companion__note { color: var(--muted-color); font-size: var(--font-size-sm); }
+.contribution-companion__draft {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  border-top: 1px solid var(--border-color);
+  padding-top: var(--space-2);
+}
+.contribution-companion__draft > text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

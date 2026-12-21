@@ -221,3 +221,49 @@ test('browser Back cannot discard an active microphone capture in the dark sheet
   expect(writes.uploads).toBe(0);
   expect(writes.posts).toHaveLength(0);
 });
+
+test('a local draft follows the same recorder between the sheet and the right pane', async ({ page }, testInfo) => {
+  const writes = await openListen(page);
+  const opener = page.getByRole('button', { name: /^录下我这边的说法/ });
+  await opener.click();
+  const editor = page.getByRole('dialog', { name: '录下我这边的说法' });
+  const field = editor.getByRole('textbox', { name: '大意', exact: true });
+  const file = page.waitForEvent('filechooser');
+  await editor.getByRole('button', { name: '选择本地录音', exact: true }).click();
+  const bytes = fixtureWav();
+  await (await file).setFiles({ name: 'local.wav', mimeType: 'audio/wav', buffer: bytes });
+  await expect(editor.getByRole('button', { name: '试听录音', exact: true })).toBeVisible();
+  await field.fill('折叠前的草稿');
+  const original = await field.elementHandle();
+  for (const width of [712, 1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(editor).toHaveAttribute('aria-modal', String(width === 390));
+    await expect(field).toHaveValue('折叠前的草稿');
+    expect(await original.evaluate((node) => node.isConnected)).toBe(true);
+    await expect(editor.getByRole('button', { name: '试听录音', exact: true })).toBeVisible();
+    if (width > 390) {
+      await expect(opener).toBeEnabled();
+      await expect(page.getByRole('navigation', { name: '主要入口' })).toBeVisible();
+      const master = await page.locator('.split__master:visible').first().boundingBox();
+      const card = await editor.boundingBox();
+      expect(card.x).toBeGreaterThanOrEqual(master.x + master.width);
+      expect(card.x + card.width).toBeLessThanOrEqual(width + 1);
+    }
+    await page.screenshot({ path: testInfo.outputPath(`recording-${width}.png`) });
+  }
+  await editor.getByRole('button', { name: '关闭补录' }).click();
+  await expect(editor).toHaveCount(0);
+  const draft = await readDraft(page);
+  expect(draft.form.original_gloss).toBe('折叠前的草稿');
+  expect(await readDraftBytes(page, draft.audio.mediaId)).toEqual(bytes);
+
+  await page.setViewportSize({ width: 712, height: 844 });
+  await page.getByRole('navigation', { name: '主要入口' }).getByRole('button', { name: '录语料' }).click();
+  const drafts = page.locator('.split__detail .contribution-companion');
+  await expect(drafts).toBeVisible();
+  await drafts.getByRole('button', { name: '继续编辑：折叠前的草稿' }).click();
+  await expect(page.getByRole('textbox', { name: '大意', exact: true })).toHaveValue('折叠前的草稿');
+  await expect(page.getByRole('button', { name: '试听录音', exact: true })).toBeVisible();
+  expect(writes.uploads).toBe(0);
+  expect(writes.posts).toHaveLength(0);
+});

@@ -3,10 +3,7 @@
     title="我的账户"
     active="me"
   >
-    <view
-      class="account-page"
-      :class="{ 'account-page--split': accountReady && !layoutState.detailTarget }"
-    >
+    <view class="account-page">
       <view class="account-identity">
         <view
           v-if="loggedIn && loading"
@@ -385,7 +382,6 @@ import TCell from '@tdesign/uniapp/cell/cell.vue';
 import AppShell from '@/components/AppShell.vue';
 import DialectSelector from '@/components/DialectSelector.vue';
 import QuickAppearance from '@/components/QuickAppearance.vue';
-import { layoutState } from '@/services/layoutState';
 import { listAllDialects, listCircles } from '@/services/guantou';
 import BaseButton from '@/components/BaseButton.vue';
 import confirmDialog from '@/components/ConfirmDialog';
@@ -444,7 +440,6 @@ export default {
   data() {
     return {
       id: '',
-      layoutState,
       profileVersion: 0,
       dialectBusy: false,
       dialectOptions: [],
@@ -839,6 +834,7 @@ export default {
 .account-page {
   color: var(--dress-home-bg-color, var(--text-color));
   background: var(--dress-home-bg-background, transparent);
+  width: 100%;
   max-width: 40rem;
   min-width: 0;
   margin-inline: auto;
@@ -852,18 +848,6 @@ export default {
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
-}
-@media (min-width: 960px) {
-  .account-page--split {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-    grid-template-rows: auto 1fr;
-    align-items: start;
-    gap: 18px 24px;
-    max-width: 1120px;
-    padding-block: 10px;
-  }
-  .account-page--split .account-activity { grid-column: 2; grid-row: 1 / 3; }
-  .account-page--split .account-panel { grid-column: 1; }
 }
 .state-card, .hero, .archive-menu, .account-section,
 .guest-shortcut, .contribution-stats {

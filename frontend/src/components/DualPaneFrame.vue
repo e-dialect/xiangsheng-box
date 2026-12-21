@@ -4,8 +4,6 @@
     :class="{
       'split--wide': split, 'split--focused': focused, 'split--nested': embedded,
       'split--record': frame?.detailTarget?.key === 'record',
-      'split--workspace': fullWorkspace,
-      'split--collection': collectionWorkspace,
     }"
   >
     <NavigationRail
@@ -13,24 +11,25 @@
       class="split__rail"
       :active="active"
       :scope-in-page="scopeInPage"
-      :inert="inlineRecord ? true : undefined"
+      :inert="modalRecord ? true : undefined"
     />
     <HomeTabBar
       v-else-if="!embedded"
       :active="currentAxis"
-      :inert="inlineRecord ? true : undefined"
+      :inert="modalRecord ? true : undefined"
     />
     <view
-      v-show="!focused && !collectionWorkspace"
+      v-show="!focused"
       class="split__master"
-      :inert="inlineRecord ? true : undefined"
+      :inert="modalRecord ? true : undefined"
     >
       <slot />
     </view>
     <view
-      v-if="(split && !fullWorkspace) || focused"
+      v-if="split || focused"
+      v-show="!inlineRecord"
       class="split__detail"
-      :inert="inlineRecord ? true : undefined"
+      :inert="modalRecord ? true : undefined"
     >
       <DetailHost
         v-if="displayed"
@@ -38,8 +37,12 @@
         :target="displayed"
         :active="frame.active"
       />
+      <slot
+        v-else-if="split && hasCompanion"
+        name="companion"
+      />
       <scroll-view
-        v-else-if="split"
+        v-else-if="split && !inlineRecord"
         scroll-y
         class="split__welcome"
       >
@@ -58,7 +61,7 @@
           />
           <OfficialShelf
             v-else
-            compact
+            :compact="active !== 'me'"
           />
           <view
             v-if="active === 'search' && popular.length"
@@ -91,6 +94,7 @@
     <InlineRecordSheet
       v-if="inlineRecord"
       :key="inlineRecord.token"
+      :docked="split"
       :target="inlineRecord"
       :active="frame.active"
     />
@@ -129,7 +133,10 @@ export default {
     InlineRecordSheet,
     // #endif
   },
-  props: { active: { type: String, required: true } },
+  props: {
+    active: { type: String, required: true },
+    hasCompanion: Boolean,
+  },
   setup(props) {
     const embedded = Boolean(inject('detailPane', null));
     const frame = embedded ? null : registerPaneFrame(props.active);
@@ -143,14 +150,10 @@ export default {
   computed: {
     split() { return !this.embedded && this.layoutState.isSplitView; },
     scopeInPage() {
-      return !this.focused && !this.collectionWorkspace && ['search', 'listen'].includes(this.active);
+      return !this.focused && (this.active === 'listen'
+        || (this.active === 'search' && this.layoutState.width < 1200));
     },
-    fullWorkspace() {
-      return this.split && !this.frame?.detailTarget && ['me', 'record'].includes(this.active);
-    },
-    collectionWorkspace() {
-      return this.split && this.layoutState.width >= 768 && this.displayed?.key === 'collection';
-    },
+    modalRecord() { return Boolean(this.inlineRecord && !this.split); },
     inlineRecord() {
       const target = this.frame?.detailTarget;
       return target?.inlineRecord ? target : null;
@@ -212,13 +215,27 @@ export default {
 .split__welcome { height: 100%; }
 .split--wide {
   display: grid;
-  grid-template-columns: 72px minmax(310px, 42fr) 16px minmax(340px, 58fr);
+  grid-template-columns: auto minmax(0, 45fr) 10px minmax(0, 55fr);
   grid-template-rows: minmax(0,1fr);
 }
 .split--wide .split__master { grid-column: 2; border-right: 1px solid var(--border-color); }
 .split--wide .split__detail { grid-column: 4; }
-.split--wide.split--collection .split__detail { grid-column: 2 / -1; }
-.split--workspace .split__master { grid-column: 2 / -1; border-right: 0; }
+/* The rail owns its own width in both shells. Forced split may have less
+   room than the two automatic minimums, especially with safe area insets. */
+@media (min-width: 640px) {
+  .split--wide {
+    grid-template-columns: auto minmax(min(270px, 43%), 45fr) 10px minmax(min(290px, 46%), 55fr);
+  }
+}
+@media (min-width: 900px) {
+  .split--wide { grid-template-columns: auto minmax(350px, 44fr) 14px minmax(410px, 56fr); }
+}
+@media (min-width: 1200px) {
+  .split--wide { grid-template-columns: auto minmax(440px, 43fr) 16px minmax(520px, 57fr); }
+}
+@media (min-width: 1600px) {
+  .split--wide { grid-template-columns: auto minmax(480px, 580px) 20px minmax(600px, 1fr); }
+}
 @media (min-width: 560px) and (max-width: 767px) {
   .split:not(.split--wide):not(.split--nested) .split__master {
     max-width: 640px;
@@ -230,7 +247,7 @@ export default {
   gap: 21px;
   max-width: 790px;
   margin-inline: auto;
-  padding: 38px clamp(18px,4vw,65px);
+  padding: 38px clamp(18px,3vw,52px);
   grid-template-columns: minmax(0,1fr);
 }
 .welcome__head { display: flex; align-items: center; gap: 12px; }
@@ -243,12 +260,8 @@ export default {
 .welcome__shortcuts { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
 .welcome__label { font-size: var(--font-size-base); font-weight: 700; }
 .welcome__related { display: grid; gap: 10px; }
-@media (max-width: 767px) {
-  .split--wide { grid-template-columns: 58px minmax(0, 47fr) 8px minmax(0, 53fr); }
+@media (max-width: 899px) {
   .welcome { padding: 22px 10px; gap: 14px; }
   .welcome__title { font-size: var(--font-size-xl); }
-}
-@media (min-width: 1200px) {
-  .split--wide { grid-template-columns: 188px 380px 16px minmax(0,1fr); }
 }
 </style>

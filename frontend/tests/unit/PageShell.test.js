@@ -32,18 +32,30 @@ describe('PageShell', () => {
       props: { title: '设置' },
       global: { stubs: { PlatformScroll: true, QuickAppearance: true, DialectScopeChip: true } },
     };
-    const page = mount(PageShell, options);
+    const page = mount(PageShell, {
+      ...options, slots: { default: '<div class="draft">草稿</div>' },
+      props: { ...options.props, scroll: false },
+    });
     const pane = mount(PageShell, {
       ...options, global: { ...options.global, provide: { detailPane: { path: '/pages/entries/details' } } },
     });
     try {
+      await page.vm.$nextTick();
+      const draft = page.get('.draft').element;
       expect(page.get('[aria-current="page"]').attributes('aria-label')).toBe('我的账户');
       expect(pane.find('[role="navigation"]').exists()).toBe(false);
+      global.getCurrentPages = () => [{ route: 'pages/exams/index' }];
       layoutState.isSplitView = true;
       await page.vm.$nextTick();
       expect(page.findAll('[role="navigation"]')).toHaveLength(1);
       expect(page.get('.rail [aria-current="page"]').attributes('aria-label')).toBe('我的账户');
       expect(pane.find('[role="navigation"]').exists()).toBe(false);
+      expect(page.get('.draft').element).toBe(draft);
+      layoutState.isSplitView = false;
+      await page.vm.$nextTick();
+      expect(page.find('.rail').exists()).toBe(false);
+      expect(page.get('[aria-current="page"]').attributes('aria-label')).toBe('我的账户');
+      expect(page.get('.draft').element).toBe(draft);
     } finally {
       page.unmount();
       pane.unmount();

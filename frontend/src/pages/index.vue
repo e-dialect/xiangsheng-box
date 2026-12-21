@@ -503,7 +503,7 @@ export default {
   }
 }
 /* #endif */
-.home-page__body--wide { padding-bottom: 0; }
+.home-page__body--wide { width: 100%; max-width: none; padding-bottom: 0; }
 
 /* #ifdef H5 */
 /* 横屏分栏时，列表仍是窄栏。让操作按钮单独占行，避免说明被挤成竖排。 */

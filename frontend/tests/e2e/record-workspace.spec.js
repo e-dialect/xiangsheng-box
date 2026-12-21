@@ -56,22 +56,46 @@ test('follow-along drawer on desktop keeps the prompt and submit above folded op
   await page.screenshot({ path: testInfo.outputPath('record-drawer.png') });
 });
 
-test('wide account has profile and activity panes with a single edit action', async ({ page }, testInfo) => {
+test('wide account keeps a single profile and its menu beside the selected archive', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openWorkspace(page, '/pages/users/me');
-  const me = page.locator('.account-page--split');
+  const frame = page.locator('.split--wide').filter({ has: page.locator('.account-page') });
+  const me = frame.locator('.split__master .account-page');
+  const detail = frame.locator('.split__detail');
+  await expect(me.getByText('视觉巡检员', { exact: true })).toBeInViewport();
+  await expect(detail).toBeInViewport();
   await expect(me.getByRole('button', { name: '编辑资料' })).toHaveCount(1);
   await expect(me.getByRole('heading', { name: '外观与颜色主题' })).toBeInViewport();
   await expect(me.locator('.appearance__swatch')).toHaveCount(7);
   const identity = await me.locator('.account-identity').boundingBox();
   const activity = await me.locator('.account-activity').boundingBox();
-  expect(activity.x).toBeGreaterThanOrEqual(identity.x + identity.width);
+  const right = await detail.boundingBox();
+  expect(activity.y).toBeGreaterThanOrEqual(identity.y + identity.height);
+  expect(activity.x).toBeCloseTo(identity.x, 0);
+  expect(activity.width).toBeCloseTo(identity.width, 0);
+  expect(right.x).toBeGreaterThanOrEqual(identity.x + identity.width);
   await page.screenshot({ path: testInfo.outputPath('member-wide.png') });
   await me.getByRole('button', { name: /^优先展示口音/ }).press('Enter');
   const dialog = page.getByRole('dialog', { name: '优先展示口音' });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
   await expect(dialog).toBeHidden();
+  for (const [name, content] of [
+    ['贡献履历', '补录“落大雨”的本地读音'],
+    ['我的集盒', '雨落故乡'],
+    ['词条收藏', '落大雨'],
+    ['录音草稿', '还没有草稿'],
+  ]) {
+    const menu = me.getByRole('button', { name: `查看${name}`, exact: true });
+    await menu.click();
+    await expect(detail.getByRole('heading', { name, exact: true })).toBeInViewport();
+    await expect(detail.getByText(content, { exact: true })).toBeVisible();
+    await expect(menu).toBeInViewport();
+    await expect(me.getByRole('button', { name: '编辑资料' })).toBeVisible();
+    await expect(page).toHaveURL(/\/pages\/users\/me(?:\?|$)/u);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+  }
+  await page.screenshot({ path: testInfo.outputPath('member-wide-drafts.png') });
   await me.locator('.dialect-badge').press('Enter');
   await expect(page).toHaveURL(/circles\/details\?id=3/);
 });

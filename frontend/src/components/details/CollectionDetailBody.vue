@@ -632,7 +632,7 @@ export default {
     official() { return Boolean(this.topicId || this.preset); },
     viewerId() { return String(readAppSession().id || ''); },
     wideReader() {
-      return layoutState.isSplitView && layoutState.width >= 768 && !this.official
+      return layoutState.isSplitView && !this.official
         && !this.pendingRoute && !this.editing && !this.organizing && !!this.box?.sections?.length;
     },
     boxSummary() {
@@ -1060,6 +1060,11 @@ export default {
   border-radius: var(--radius-lg);
   border: 1px solid var(--border-color);
   background: var(--surface-color);
+}
+/* In a compact detail pane the directory sits above the selected word. */
+@media (max-width: 1299px) {
+  .box-reading--wide { grid-template-columns: minmax(0, 1fr); }
+  .box-reading__directory { position: static; max-height: min(25vh, 14rem); }
 }
 .box-section-panel {
   padding: 0;
