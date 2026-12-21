@@ -10,7 +10,16 @@ if (
 ) {
   guantouH5Routes.push({
     path: '${H5_CATCH_ALL_ROUTE}',
-    redirect: (to) => ({ path: '${H5_NOT_FOUND_ROUTE}', query: { path: to.path } }),
+    redirect: (to) => {
+      const query = { path: to.path };
+      // The retired mobile bookmark only carried a source word id. Never
+      // forward a query bag, ambiguous repeated ids, or login/share parameters.
+      if (to.path === '/pages/words/details' && Object.keys(to.query || {}).length === 1
+        && typeof to.query.id === 'string' && /^[1-9][0-9]{0,18}$/.test(to.query.id)) {
+        query.legacyWord = to.query.id;
+      }
+      return { path: '${H5_NOT_FOUND_ROUTE}', query };
+    },
     meta: { route: 'pages/error/not-found' },
   });
 }
