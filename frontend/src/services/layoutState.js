@@ -1,5 +1,6 @@
 import { reactive, shallowReactive } from 'vue';
 import { PANEL_PATHS } from '@/routers/pages';
+import { notify } from '@/services/feedback';
 
 export { PANEL_PATHS };
 
@@ -120,7 +121,7 @@ function stateForUrl(options = {}) {
 }
 
 export function detailQuery(target) {
-  if (!target) return {};
+  if (!target || target.inlineRecord) return {};
   return {
     detail: target.key,
     ...Object.fromEntries(Object.entries(target.params).map(([key, value]) => [`detail_${key}`, value])),
@@ -176,27 +177,6 @@ function display(activeFrame, target, { push = true } = {}) {
   syncUrl(frame, push);
 }
 
-function handlePop(event) {
-  const frame = latest();
-  if (!frame || !frame.currentUrl || window.location.pathname !== frame.currentUrl
-    || event.state?.boxFrame !== frame.id) return;
-  const level = event.state.boxLevel;
-  if (!Number.isInteger(level) || level < 0 || frame.level === level) return;
-  event.stopImmediatePropagation();
-  if (level < frame.level) {
-    frame.detailTarget = frame.previous[level] || null;
-    frame.previous.splice(level);
-  } else {
-    frame.previous.push(frame.detailTarget);
-    frame.detailTarget = stateForUrl(
-      Object.fromEntries(new URL(window.location.href).searchParams),
-    );
-  }
-  frame.level = level;
-  syncFrame(frame);
-  syncUrl(frame);
-}
-
 export function detailForPage(page = currentPage()) {
   if (!page) return null;
   const frame = [...frames].reverse().find((item) => item.page === page);
@@ -219,11 +199,13 @@ export function returnToMaster() {
   display(frame, null, { push: false });
 }
 
-export function closeDetailPane(activeFrame = latest()) {
+function finishPaneClose(activeFrame) {
   const frame = activeFrame;
-  if (!frame || !frame.detailTarget) return false;
   // #ifdef H5
   if (typeof window !== 'undefined' && frame.level > 0 && window.history?.state?.boxFrame === frame.id) {
+    const target = frame.detailTarget;
+    if (target.inlineRecord && target.paneHistoryClosing) return true;
+    if (target.inlineRecord) target.paneHistoryClosing = true;
     window.history.back();
     return true;
   }
@@ -231,6 +213,63 @@ export function closeDetailPane(activeFrame = latest()) {
   frame.level = Math.max(0, frame.level - 1);
   display(frame, frame.previous.pop() || null, { push: false });
   return true;
+}
+
+export function closeDetailPane(frame = latest()) {
+  const target = frame?.detailTarget;
+  if (!target) return false;
+  if (!target.inlineRecord || target.dismissApproved || !target.beforeDismiss) {
+    if (target.inlineRecord) target.dismissApproved = true;
+    return finishPaneClose(frame);
+  }
+  if (target.dismissPending) return true;
+  target.dismissPending = true;
+  Promise.resolve().then(() => target.beforeDismiss()).then((ready) => {
+    if (!ready || frame.detailTarget !== target || !frames.has(frame)) return;
+    target.dismissApproved = true;
+    finishPaneClose(frame);
+  }).catch(() => {
+    if (frame.detailTarget === target) notify({ title: '草稿暂未保存，请保留本页重试' });
+  })
+    .finally(() => { target.dismissPending = false; });
+  return true;
+}
+
+function handlePop(event) {
+  const frame = latest();
+  if (!frame || !frame.currentUrl || window.location.pathname !== frame.currentUrl
+    || event.state?.boxFrame !== frame.id) return;
+  const level = event.state.boxLevel;
+  if (!Number.isInteger(level) || level < 0) return;
+  const target = frame.detailTarget;
+  if (frame.level === level) {
+    if (target?.restoringInlineRecord) {
+      event.stopImmediatePropagation();
+      target.restoringInlineRecord = false;
+      closeDetailPane(frame);
+    }
+    return;
+  }
+  event.stopImmediatePropagation();
+  if (level < frame.level && target?.inlineRecord && !target.dismissApproved) {
+    // Keep the live editor mounted until it says that recording has stopped
+    // and its changes are recoverable. This also handles the browser Back key.
+    target.restoringInlineRecord = true;
+    window.history.go(frame.level - level);
+    return;
+  }
+  if (level < frame.level) {
+    frame.detailTarget = frame.previous[level] || null;
+    frame.previous.splice(level);
+  } else {
+    frame.previous.push(frame.detailTarget);
+    frame.detailTarget = stateForUrl(
+      Object.fromEntries(new URL(window.location.href).searchParams),
+    );
+  }
+  frame.level = level;
+  syncFrame(frame);
+  syncUrl(frame);
 }
 
 export function registerPaneFrame(axis, params = {}) {
@@ -282,6 +321,13 @@ export function presentDetail(path, params = {}, options = {}) {
   const frame = latest();
   if (options.reset || options.standalone) return false;
   const key = paneKeyFor(path);
+  if (key === 'recording' && options.replace && frame?.detailTarget?.inlineRecord) {
+    // The existing editor requests this replacement after a successful submission.
+    frame.detailTarget.dismissApproved = true;
+    return closeDetailPane(frame);
+  }
+  const inlineRecord = options.inlineRecord === true && frame?.axis === 'listen'
+    && key === 'record' && !frame.detailTarget && typeof window !== 'undefined';
   // Only tool shortcuts from the search page opt in. Other pages can have
   // private exercises or extra parameters which should stay on their route.
   if (['characters', 'sounds', 'accents'].includes(key)
@@ -298,9 +344,13 @@ export function presentDetail(path, params = {}, options = {}) {
     return false;
   }
   if (sibling && frame.detailTarget?.key !== key) return false;
-  if (!layoutState.isSplitView && !frame.detailTarget) {
+  if (!layoutState.isSplitView && !frame.detailTarget && !inlineRecord) {
     regularDetail = { frame, target };
     return false;
+  }
+  if (inlineRecord) {
+    target.inlineRecord = true;
+    target.focusOrigin = window.document.activeElement;
   }
   if (frame.detailTarget?.key === 'record' && key !== 'record') return false;
   if (frame.detailTarget?.key === key

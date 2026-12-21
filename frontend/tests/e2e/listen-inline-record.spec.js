@@ -1,0 +1,170 @@
+import { expect, test } from '@playwright/test';
+import { fixtureWav, installVisualFixture, openVisualRoute } from './helpers/visualReviewFixture';
+
+test.use({
+  permissions: ['microphone'],
+  launchOptions: {
+    ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH
+      ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}),
+    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+  },
+});
+
+const dialect = { id: 3, name: '莆仙方言', qualified_code: '闽.莆仙' };
+const entry = { id: 21, display_writing: '夜雨', status: 'reviewed' };
+const recording = {
+  id: 11,
+  original_writing: '夜雨',
+  original_gloss: '夜间的雨。',
+  original_pronunciation: 'ia7 ho6',
+  audio_url: '/test-audio/fixture.wav',
+  recording_type: 'word',
+  duration_ms: 3200,
+  status: 'published',
+  visibility: true,
+  usage_dialect: dialect,
+  entry_links: [{
+    id: 61, role: 'primary', status: 'accepted', is_current: true, publication_state: 'public', entry,
+  }],
+};
+
+async function openListen(page, options = {}) {
+  const persona = options.persona || 'member';
+  await installVisualFixture(page, { persona, theme: options.theme || 'light', preserveStorage: true });
+  const writes = { uploads: 0, posts: [] };
+  await page.route('**/recordings/**', (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path !== '/recordings/') return route.fallback();
+    if (request.method() === 'POST') {
+      writes.posts.push(request.postDataJSON());
+      return route.fulfill({ status: 201, json: { id: 93, visibility: false, status: 'draft' } });
+    }
+    const row = options.reviewed === false ? {
+      ...recording,
+      entry_links: [{ ...recording.entry_links[0], entry: { ...entry, status: 'draft' } }],
+    } : recording;
+    return route.fulfill({ json: { results: [row], next: null } });
+  });
+  await page.route('**/entries/21/', (route) => route.fulfill({
+    json: { ...entry, visibility: true, usage_dialect: dialect, senses: [], pronunciation_variants: [] },
+  }));
+  await page.route('**/files', (route) => {
+    writes.uploads += 1;
+    if (options.failFirst && writes.uploads === 1) {
+      return route.fulfill({ status: 503, json: { message: '本机夹具：上传暂时失败' } });
+    }
+    return route.fulfill({
+      json: { url: 'http://localhost:8000/files/recording-media/test-fixture/', duration_ms: 800 },
+    });
+  });
+  await openVisualRoute(page, '/', { persona });
+  return writes;
+}
+
+function readDraft(page) {
+  return page.evaluate(() => JSON.parse(uni.getStorageSync('recording_drafts:v2:user:7') || '[]')[0]);
+}
+
+async function readDraftBytes(page, mediaId) {
+  const original = await page.evaluate(async (id) => {
+    const get = (request) => new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const database = await get(indexedDB.open('guantou-recording-drafts-v2', 1));
+    try {
+      const blob = await get(database.transaction('audio').objectStore('audio').get(id));
+      return Array.from(new Uint8Array(await blob.arrayBuffer()));
+    } finally {
+      database.close();
+    }
+  }, mediaId);
+  return Buffer.from(original);
+}
+
+test('the listen sheet keeps the original draft after failure and returns to the feed on submission', async ({ page }, testInfo) => {
+  const writes = await openListen(page, { failFirst: true });
+  const listenUrl = page.url();
+  const trigger = page.getByRole('button', { name: /^录下我这边的说法/ });
+  await trigger.press('Enter');
+  const sheet = page.getByRole('dialog', { name: '录下我这边的说法' });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator('.record-entry-context')).toContainText('夜雨');
+  await expect(sheet.locator('#record-required-dialect')).toContainText('莆仙');
+  await expect(page).toHaveURL(listenUrl);
+  const bounds = await sheet.boundingBox();
+  expect(bounds.height).toBeLessThan(844 * 0.7);
+  expect(bounds.height + bounds.y).toBeCloseTo(844, 0);
+  await page.screenshot({ path: testInfo.outputPath('listen-inline-light-390.png') });
+
+  const chooser = page.waitForEvent('filechooser');
+  await sheet.getByRole('button', { name: '选择本地录音', exact: true }).click();
+  const audio = fixtureWav();
+  await (await chooser).setFiles({ name: 'synthetic.wav', mimeType: 'audio/wav', buffer: audio });
+  const meaning = sheet.getByRole('textbox', { name: '大意', exact: true });
+  await meaning.fill('本机合成音的原始草稿');
+  const submit = sheet.getByRole('button', { name: '同意并提交审核', exact: true });
+  await submit.click();
+  await expect(sheet.getByText('请选择发声人及其同意方式')).toBeVisible();
+  expect(writes.uploads).toBe(0);
+  await sheet.getByRole('button', { name: '本人发声并同意' }).click();
+  await submit.click();
+  await expect(sheet.locator('.record-draft-message')).toContainText('草稿已保存');
+  expect(writes.uploads).toBe(1);
+  expect(writes.posts).toHaveLength(0);
+  const prior = await readDraft(page);
+  expect(String(prior.entryId)).toBe('21');
+  expect(prior.form.usage_dialect_id).toBe(3);
+  expect(await readDraftBytes(page, prior.audio.mediaId)).toEqual(audio);
+
+  await sheet.getByRole('button', { name: '关闭补录' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page).toHaveURL(listenUrl);
+  await expect(trigger).toBeFocused();
+  await trigger.press('Enter');
+  await expect(meaning).toHaveValue('本机合成音的原始草稿');
+  await expect(sheet.getByRole('button', { name: '试听录音', exact: true })).toBeVisible();
+  expect((await readDraft(page)).id).toBe(prior.id);
+  await sheet.getByRole('button', { name: '本人发声并同意' }).click();
+  await submit.click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page).toHaveURL(listenUrl);
+  expect(writes.uploads).toBe(2);
+  expect(writes.posts).toHaveLength(1);
+  expect(String(writes.posts[0].primary_entry_id)).toBe('21');
+  expect(writes.posts[0]).toMatchObject({
+    usage_dialect_id: 3, speaker_consent_source: 'self',
+    publication_consent: 'public-display-v1',
+  });
+  expect(await readDraft(page)).toBeUndefined();
+});
+
+test('an incomplete word uses the existing recording route', async ({ page }) => {
+  await openListen(page, { reviewed: false });
+  await page.getByRole('button', { name: /^录下我这边的说法/ }).click();
+  await expect(page).toHaveURL(/\/pages\/recordings\/create\?entry_id=21$/u);
+  await expect(page.getByRole('dialog', { name: '录下我这边的说法' })).toHaveCount(0);
+});
+
+test('browser Back cannot discard an active microphone capture in the dark sheet', async ({ page, browserName }, testInfo) => {
+  test.skip(browserName !== 'chromium', 'Chromium supplies the synthetic microphone');
+  const writes = await openListen(page, { theme: 'dark' });
+  const listenUrl = page.url();
+  await page.getByRole('button', { name: /^录下我这边的说法/ }).click();
+  const sheet = page.getByRole('dialog', { name: '录下我这边的说法' });
+  await sheet.getByRole('button', { name: '开始录音', exact: true }).click();
+  await expect(sheet.locator('.audio-capture--recording')).toBeVisible();
+  await page.evaluate(() => history.back());
+  await expect(page.getByText('请先结束录音或完成文件选择')).toBeVisible();
+  await expect(sheet.locator('.audio-capture--recording .record-subtitle')).toContainText(/^2(?:\.\d)? 秒/u);
+  await page.screenshot({ path: testInfo.outputPath('listen-inline-dark-mic-390.png') });
+  await sheet.getByRole('button', { name: '完成录音', exact: true }).click();
+  await expect(sheet.getByRole('button', { name: '试听录音', exact: true })).toBeVisible();
+  await page.evaluate(() => history.back());
+  await expect(sheet).toHaveCount(0);
+  await expect(page).toHaveURL(listenUrl);
+  await expect.poll(async () => (await readDraft(page))?.audio?.mediaId).toBeTruthy();
+  expect(writes.uploads).toBe(0);
+  expect(writes.posts).toHaveLength(0);
+});

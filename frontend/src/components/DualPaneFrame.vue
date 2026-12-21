@@ -13,20 +13,24 @@
       class="split__rail"
       :active="active"
       :scope-in-page="scopeInPage"
+      :inert="inlineRecord ? true : undefined"
     />
     <HomeTabBar
       v-else-if="!embedded"
       :active="currentAxis"
+      :inert="inlineRecord ? true : undefined"
     />
     <view
       v-show="!focused && !collectionWorkspace"
       class="split__master"
+      :inert="inlineRecord ? true : undefined"
     >
       <slot />
     </view>
     <view
       v-if="(split && !fullWorkspace) || focused"
       class="split__detail"
+      :inert="inlineRecord ? true : undefined"
     >
       <DetailHost
         v-if="displayed"
@@ -77,12 +81,20 @@
         </view>
       </scroll-view>
       <DetailHost
-        v-if="frame?.detailTarget?.key === 'record'"
+        v-if="frame?.detailTarget?.key === 'record' && !inlineRecord"
         :key="frame.detailTarget.token"
         :target="frame.detailTarget"
         :active="frame.active"
       />
     </view>
+    <!-- #ifdef H5 -->
+    <InlineRecordSheet
+      v-if="inlineRecord"
+      :key="inlineRecord.token"
+      :target="inlineRecord"
+      :active="frame.active"
+    />
+    <!-- #endif -->
   </view>
 </template>
 
@@ -100,11 +112,22 @@ import DailyEntry from './DailyEntry.vue';
 import OfficialShelf from './collections/OfficialShelf.vue';
 import NavigationRail from './NavigationRail.vue';
 import DetailHost from './layout/DetailHost.vue';
+// #ifdef H5
+import InlineRecordSheet from './layout/InlineRecordSheet.vue';
+// #endif
 
 export default {
   name: 'DualPaneFrame',
   components: {
-    BaseButton, DailyEntry, OfficialShelf, NavigationRail, HomeTabBar, DetailHost,
+    BaseButton,
+    DailyEntry,
+    OfficialShelf,
+    NavigationRail,
+    HomeTabBar,
+    DetailHost,
+    // #ifdef H5
+    InlineRecordSheet,
+    // #endif
   },
   props: { active: { type: String, required: true } },
   setup(props) {
@@ -128,7 +151,11 @@ export default {
     collectionWorkspace() {
       return this.split && this.layoutState.width >= 768 && this.displayed?.key === 'collection';
     },
-    focused() { return !this.split && Boolean(this.frame?.detailTarget); },
+    inlineRecord() {
+      const target = this.frame?.detailTarget;
+      return target?.inlineRecord ? target : null;
+    },
+    focused() { return !this.split && !this.inlineRecord && Boolean(this.frame?.detailTarget); },
     currentAxis() {
       return this.focused ? axisForPage(this.frame.detailTarget.path) : this.active;
     },

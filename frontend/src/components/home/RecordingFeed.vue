@@ -45,7 +45,7 @@
           listen-feed
           :community="canContinue(featured)"
           signal-surface="listen"
-          @continue="continueChain"
+          @continue="continueChain($event, featured)"
           @open-entry="goEntryDetail"
           @open-details="rememberList"
         />
@@ -159,7 +159,7 @@
           listen-feed
           :community="canContinue(recording)"
           signal-surface="listen"
-          @continue="continueChain"
+          @continue="continueChain($event, recording)"
           @open-entry="goEntryDetail"
           @open-details="rememberList"
         />
@@ -199,7 +199,11 @@ import { discoverRecording } from '@/services/recordingSocial';
 import { notify } from '@/services/feedback';
 import { CAPABILITIES, isCapabilityEnabled } from '@/services/capabilities';
 import { startRecordingTabs } from '@/services/recordingTabs';
-import { listenDialectParams } from '@/services/listenFeed';
+import { listenDialectParams, listenRecordingTarget } from '@/services/listenFeed';
+import { isH5Runtime } from '@/services/platform';
+import { productProfile } from '@/services/productProfile';
+import { readAppSession } from '@/services/session';
+import { stopAudio } from '@/utils/audio';
 import {
   goArticleDetail, goEntryDetail, goLogin, goRecord,
 } from '@/services/navigation';
@@ -270,10 +274,15 @@ export default {
       return Boolean(link?.entry?.id && link.status === 'accepted' && link.is_current
         && isCapabilityEnabled(CAPABILITIES.RECORDING));
     },
-    continueChain(entryId) {
-      if (requireAuth('record_recording', { page: 'listen', entryId })) {
-        goRecord({ entry_id: entryId });
-      }
+    continueChain(entryId, recording) {
+      if (!requireAuth('record_recording', { page: 'listen', entryId })) return;
+      const station = productProfile.default_dialect;
+      const target = isH5Runtime() && isCapabilityEnabled(CAPABILITIES.RECORDING)
+        && listenRecordingTarget(recording, entryId, readAppSession(), station);
+      if (target) {
+        stopAudio();
+        goRecord(target, { inlineRecord: true });
+      } else goRecord({ entry_id: entryId });
     },
     async discover(kind) {
       if (this.discovering) return;
