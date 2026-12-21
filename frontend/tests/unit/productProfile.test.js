@@ -43,7 +43,7 @@ describe('product profile routing', () => {
   });
 
   it('keeps the registered local brand while the profile API loads or fails', () => {
-    expect(fallbackProductProfile('PXM.TEST.EXAMPLE.INVALID')).toMatchObject({
+    expect(fallbackProductProfile('PXM.TEST.EDIALECT.TOP')).toMatchObject({
       key: pxm.key,
       name: pxm.name,
       credit: '由乡声集盒提供技术支持',
