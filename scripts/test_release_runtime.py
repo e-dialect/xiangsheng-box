@@ -34,7 +34,8 @@ class RuntimeInspectionTests(unittest.TestCase):
 
     def test_only_explicit_missing_container_proves_absence(self):
         docker = RUNTIME.Docker('default')
-        for diagnostic in (b'Error: No such object: synthetic', b'Error: No such container: synthetic'):
+        for diagnostic in (b'Error: No such object: synthetic', b'Error: No such container: synthetic',
+                           b'error: no such object: synthetic\n'):
             with self.subTest(diagnostic=diagnostic), patch.object(
                 docker, 'call', return_value=subprocess.CompletedProcess([], 1, b'', diagnostic)
             ):

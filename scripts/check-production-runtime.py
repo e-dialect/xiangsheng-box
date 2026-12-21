@@ -102,7 +102,8 @@ class Docker:
     def inspect(self, name):
         result = self.call(['inspect', name], check=False)
         if result.returncode:
-            if b'No such object:' in result.stderr or b'No such container:' in result.stderr:
+            missing = rb'(?:error: )?no such (?:object|container): ' + re.escape(name.encode())
+            if re.fullmatch(missing, result.stderr.strip(), re.IGNORECASE):
                 return None
             raise SmokeFailure('Container inspection unavailable; absence is not proven')
         return json.loads(result.stdout)[0]
