@@ -1,0 +1,35 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+{% block extrastyle %}{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin/css/forms.css' %}">
+<link rel="stylesheet" href="{% static 'siteconfig/profile.css' %}">
+{% endblock %}
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">首页</a> ›
+  <a href="{% url 'admin:siteconfig_productprofilerevision_changelist' %}">站点版本</a> › {{ station.key }}
+</div>
+{% endblock %}
+{% block content %}
+<form method="post" class="station-panel">
+  <h2>{{ title }}</h2>
+  {% csrf_token %}
+  <input type="hidden" name="base" value="{{ base }}">
+  <input type="hidden" name="base_version" value="{{ base_version }}">
+  <p>这里填写的内容会对外公开，请勿填写密码或密钥。保存草稿后可以先预览，再发布。</p>
+  {{ form.non_field_errors }}
+  <fieldset class="module aligned">
+    {% for field in form %}
+      <div class="form-row{% if field.errors %} errors{% endif %}">
+        {{ field.errors }}
+        <div class="flex-container">{{ field.label_tag }}{{ field }}</div>
+        {% if field.help_text %}<div class="help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</div>{% endif %}
+      </div>
+    {% endfor %}
+  </fieldset>
+  <div class="submit-row">
+    <input type="submit" class="default" value="保存草稿并预览">
+    <a class="closelink" href="{% url 'admin:siteconfig_productprofilerevision_changelist' %}">取消</a>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,108 @@
+/* SimpleUI uses a light canvas even when the workbench follows a dark OS. */
+body, #container, #container #content {
+  background: var(--workbench-bg) !important;
+  color: var(--workbench-text);
+}
+
+body.change-list #container #content {
+  width: auto;
+  margin: clamp(12px, 2vw, 24px);
+}
+
+#content .station-panel {
+  padding: clamp(16px, 3vw, 28px);
+  border: 1px solid var(--workbench-border);
+  border-radius: 12px;
+  margin: 0 0 18px;
+}
+
+#content .station-panel,
+#content .module,
+#content #changelist,
+#content #changelist :is(.actions, tr, th, td, .paginator),
+#content .submit-row {
+  background: var(--workbench-surface);
+  color: var(--workbench-text);
+  border-color: var(--workbench-border);
+}
+
+#content .station-panel h2 {
+  margin: 0 0 14px;
+  color: var(--workbench-text);
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+#content .station-panel :is(dt, .help, p) {
+  margin: 6px 0;
+  color: var(--workbench-muted);
+  line-height: 1.6;
+}
+
+#content .station-panel dd {
+  margin: 0 0 16px;
+  overflow-wrap: anywhere;
+}
+
+#content .station-panel :is(label, input, textarea) {
+  color: var(--workbench-text);
+  line-height: 1.5;
+}
+
+#content .station-panel :is(input[type=text], textarea) {
+  box-sizing: border-box;
+  width: min(100%, 42rem);
+  padding: 8px;
+  border: 1px solid var(--workbench-border);
+  background: var(--workbench-bg);
+}
+
+#content .station-panel .form-row {
+  border-color: var(--workbench-border);
+  padding: 12px 0;
+}
+
+#content .station-panel label[for] {
+  display: block;
+  float: none;
+  width: auto;
+  padding: 0 0 4px;
+}
+
+#content .station-line,
+#content .station-panel .submit-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+/* Override the bundled SimpleUI link colors in both modes. */
+#content .station-line a,
+#content .station-nav a,
+#content #changelist :is(th, td) a {
+  color: var(--workbench-accent) !important;
+}
+
+#content .station-line :is(.station-action, button),
+#content .station-panel input[type=submit] {
+  padding: 9px 14px;
+  height: auto;
+  border: none;
+  border-radius: 8px;
+  background: var(--workbench-accent);
+  color: var(--workbench-surface) !important;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+#content .station-nav a:is(:hover, [aria-current]) {
+  color: var(--workbench-surface) !important;
+}
+
+#content .station-line button[value=copy],
+#content .station-panel a.closelink {
+  background: var(--workbench-bg);
+  color: var(--workbench-accent) !important;
+}

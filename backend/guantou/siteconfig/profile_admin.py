@@ -2,16 +2,27 @@ from django import forms
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.http import HttpResponseForbidden, HttpResponseNotFound
+from django.http import (
+    HttpResponseBadRequest,
+    HttpResponseForbidden,
+    HttpResponseNotFound,
+)
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
 from localtools.models import MaterialPack
 
 from .models import ProductProfile, ProductProfileRevision
-from .product_profiles import MAX_FEATURED, publish_revision, revision_payload
+from .product_profiles import (
+    MAX_FEATURED,
+    PUBLIC_FIELDS,
+    preview_confirmation,
+    publish_revision,
+    revision_payload,
+)
 from .profile_layout import HOME_SECTION_LABELS
 
 FEATURE_LABELS = {"词条": "entry", "录音": "recording", "集盒": "collection"}
@@ -44,16 +55,7 @@ class ProductProfileRevisionForm(forms.ModelForm):
 
     class Meta:
         model = ProductProfileRevision
-        fields = (
-            "profile",
-            "name",
-            "credit",
-            "default_dialect",
-            "local_tools_dialect",
-            "home_sections",
-            "enabled_tools",
-            "featured",
-        )
+        fields = ("profile", *PUBLIC_FIELDS)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -101,6 +103,13 @@ class ProductProfileRevisionForm(forms.ModelForm):
         return features
 
 
+class StationDraftForm(ProductProfileRevisionForm):
+    """The authorized URL, never the browser form, supplies the station."""
+
+    class Meta(ProductProfileRevisionForm.Meta):
+        fields = PUBLIC_FIELDS
+
+
 @admin.register(ProductProfile)
 class ProductProfileAdmin(admin.ModelAdmin):
     list_display = ("key", "active_revision")
@@ -131,6 +140,7 @@ class ProductProfileRevisionAdmin(admin.ModelAdmin):
     list_display = ("id", "profile", "name", "state", "created_at", "preview_link")
     readonly_fields = ("preview_link",)
     change_form_template = "siteconfig/revision_form.html"
+    change_list_template = "siteconfig/revision_list.html"
 
     def profiles_for_user(self, request):
         profiles = ProductProfile.objects.all()
@@ -204,16 +214,102 @@ class ProductProfileRevisionAdmin(admin.ModelAdmin):
         url = reverse("admin:siteconfig_revision_preview", args=[obj.pk])
         return format_html('<a href="{}">预览和发布</a>', url)
 
+    def changelist_view(self, request, extra_context=None):
+        context = dict(extra_context or {})
+        if self.has_add_permission(request):
+            context["editable_stations"] = (
+                self.profiles_for_user(request)
+                .select_related("active_revision")
+                .order_by("pk")
+            )
+        return super().changelist_view(request, context)
+
     def get_urls(self):
         return [
+            path(
+                "configure/<slug:key>/",
+                self.admin_site.admin_view(
+                    sensitive_post_parameters()(
+                        require_http_methods(["GET", "POST"])(self.configure)
+                    )
+                ),
+                name="siteconfig_station_configure",
+            ),
             path(
                 "<int:revision_id>/preview/",
                 self.admin_site.admin_view(
                     require_http_methods(["GET", "POST"])(self.preview)
                 ),
                 name="siteconfig_revision_preview",
-            )
+            ),
         ] + super().get_urls()
+
+    @transaction.atomic
+    def configure(self, request, key):
+        profiles = self.profiles_for_user(request)
+        if request.method == "POST":
+            profiles = profiles.select_for_update()
+        station = profiles.filter(pk=key).first()
+        if not station:
+            return HttpResponseNotFound()
+        if not self.has_add_permission(request) or not self.has_view_permission(
+            request
+        ):
+            return HttpResponseForbidden()
+
+        current = station.active_revision
+        if current and (current.profile_id != key or not current.first_published_at):
+            return HttpResponseForbidden()
+        fields = StationDraftForm.Meta.fields
+        values = {k: getattr(current, k) for k in fields} if current else {}
+        draft = ProductProfileRevision(
+            profile=station, base_version=station.publication_version, **values
+        )
+        submitted = request.method == "POST"
+        base = str(station.active_revision_id or "")
+        base_version = str(station.publication_version)
+        if submitted:
+            base = request.POST.get("base")
+            # A restored revision has the same ID, but a new publication version.
+            # Preserve the submitted pair even when redisplaying a form with errors.
+            base_version = request.POST.get("base_version", "")
+        if submitted and (
+            base is None
+            or (base and not (base.isascii() and base.isdigit()))
+            or len(request.POST.getlist("base")) != 1
+            or (
+                base_version and not (base_version.isascii() and base_version.isdigit())
+            )
+            or len(request.POST.getlist("base_version")) > 1
+            or request.FILES
+            or set(request.POST)
+            - set(fields)
+            - {"csrfmiddlewaretoken", "base", "base_version"}
+        ):
+            return HttpResponseBadRequest("只接受本站公开展示设置。")
+        form = StationDraftForm(request.POST if submitted else None, instance=draft)
+        if submitted and form.is_valid():
+            if base != str(station.active_revision_id or "") or base_version != str(
+                station.publication_version
+            ):
+                form.add_error(None, "线上版本已更改，请重新打开本站配置后核对。")
+            else:
+                form.save()
+                self.log_addition(request, draft, "从本站配置保存草稿")
+                return redirect("admin:siteconfig_revision_preview", draft.pk)
+        return TemplateResponse(
+            request,
+            "siteconfig/configure.html",
+            {
+                **self.admin_site.each_context(request),
+                "opts": self.model._meta,
+                "title": f"配置本站 · {station.key}",
+                "station": station,
+                "form": form,
+                "base": base,
+                "base_version": base_version,
+            },
+        )
 
     def preview(self, request, revision_id):
         revision = self.get_queryset(request).filter(pk=revision_id).first()
@@ -226,26 +322,33 @@ class ProductProfileRevisionAdmin(admin.ModelAdmin):
         if request.method == "POST":
             action = request.POST.get("action")
             if action == "copy" and can_copy:
-                draft = ProductProfileRevision.objects.create(
+                draft = ProductProfileRevision(
                     profile=revision.profile,
-                    name=revision.name,
-                    credit=revision.credit,
-                    default_dialect=revision.default_dialect,
-                    local_tools_dialect=revision.local_tools_dialect,
-                    home_sections=revision.home_sections,
-                    enabled_tools=revision.enabled_tools,
-                    featured=revision.featured,
+                    **{field: getattr(revision, field) for field in PUBLIC_FIELDS},
                 )
-                self.log_addition(request, draft, f"从版本 {revision.pk} 复制")
+                try:
+                    draft.full_clean()
+                except ValidationError as error:
+                    self.message_user(
+                        request, "。".join(error.messages), level=messages.ERROR
+                    )
+                    return redirect("admin:siteconfig_revision_preview", revision.pk)
+                with transaction.atomic():
+                    draft.save()
+                    self.log_addition(request, draft, f"从版本 {revision.pk} 复制")
                 return redirect(
                     "admin:siteconfig_productprofilerevision_change", draft.pk
                 )
-            if action != "publish" or not can_publish:
+            if action not in ("publish", "restore") or not can_publish:
                 return HttpResponseForbidden()
             try:
-                restoring = bool(revision.first_published_at)
+                restoring = action == "restore"
                 with transaction.atomic():
-                    changed = publish_revision(revision)
+                    changed = publish_revision(
+                        revision,
+                        confirmation=request.POST.get("confirmation", ""),
+                        restore=restoring,
+                    )
                     if changed:
                         label = "恢复" if restoring else "发布"
                         self.log_change(
@@ -264,6 +367,14 @@ class ProductProfileRevisionAdmin(admin.ModelAdmin):
                     request, "；".join(error.messages), level=messages.ERROR
                 )
             return redirect("admin:siteconfig_revision_preview", revision.pk)
+        problems = []
+        try:
+            revision.full_clean()
+        except ValidationError as error:
+            problems = error.messages
+        stale = not revision.first_published_at and (
+            revision.base_version != revision.profile.publication_version
+        )
         profile = revision_payload(revision)
         return TemplateResponse(
             request,
@@ -283,8 +394,13 @@ class ProductProfileRevisionAdmin(admin.ModelAdmin):
                     if key in profile["enabled_tools"]
                 ],
                 "status": self.state(revision),
+                "problems": problems,
+                "stale": stale,
+                "confirmation": preview_confirmation(revision, profile),
                 "can_publish": can_publish
+                and not stale
+                and not problems
                 and revision.pk != revision.profile.active_revision_id,
-                "can_copy": can_copy,
+                "can_copy": can_copy and not problems,
             },
         )
