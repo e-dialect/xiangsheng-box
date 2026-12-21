@@ -45,3 +45,9 @@ yarn build:region --region pxm --platform mp-weixin --env test
 先完成数据库迁移，按[后端资料接入](../../../backend/guantou/PUBLIC_MATERIALS.md)配置外部目录，确认已有方言与行政地点已安装。运行 `python manage.py sync_puxian_profiles_v2 --include-zones` 检查分片变更。确认后在同一命令加 `--apply --confirm <预览摘要>`。再运行 `python manage.py load_putian_place_directory`，核对地名来源及变更量后加 `--apply`。遇到版本或既有代码冲突先核对，不覆盖。再次预览应无新建或更新。站点部署先备份并核对目标环境。
 
 同步时 `sync_puxian_profiles_v2 --include-zones` 同时报告 `circles_created`。确认后只补建缺少的大片圈，保留已有圈子的名称、启停状态和成员。前端的切换按钮使用圈子编号，方言编号仅用于筛选和投稿。
+
+新库和仅同步介绍的库仍可显示旧目录。如果只启用公开分片，先预览 `python manage.py sync_puxian_profiles_v2 --public-directory`，核对 `circles_created` 和 `unmatched_points`，再用同样的参数加 `--apply --confirm <预览摘要>`。该模式只同步仓库公开的层级、名称和已核对旧点对应，新建缺少的大片圈。原库没有对应限定码的旧点不会补建，未来按已核对的地点资料安装后可再次同步。原有口音简介、外部引用、成员、授权和采录地点保持原值。
+
+公开种子保留自历史分片目录提交 `167b6077` 的 5 大片、15 小片、50 微片，以及 68 个旧方言限定码与微片代码的对应。旧行政分支或地名不能代替这份对照。已有获准使用的完整资料时，可以继续使用 `--include-zones` 同步介绍和具体说明，沿用已建分片和圈子编号。
+
+同步后，在本站验证 `GET /circles/` 返回已启用的大片圈，`GET /circles/?station_root=true` 返回“全部”的单独入口。以根圈详情中的 `navigation.divisions` 核对可切换的圈子编号。`GET /dialects/{id}/?expand=children` 返回实际方言树，`children_count` 同时计入保留的旧分支。

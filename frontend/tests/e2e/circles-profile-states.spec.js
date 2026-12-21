@@ -177,3 +177,75 @@ test('public profile moves from recoverable error to an accessible contribution 
   await expect(page.getByText('还没有公开义项', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '先去听乡音' })).toBeVisible();
 });
+
+test('PXM listening directory shares all five circles and keeps the selected circle on reload', async ({ page }) => {
+  await routeBackgroundRequests(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'share', {
+      value: async ({ url }) => { window.sharedCircleUrl = url; },
+    });
+    Object.defineProperty(navigator, 'canShare', { value: () => true });
+  });
+  const divisions = ['洋面', '山海', '仙溪', '北山', '下路'].map((name, index) => ({
+    ...circle,
+    // Different identifiers ensure read navigation never substitutes a dialect ID.
+    id: 100 + index,
+    name: name + '大片',
+    dialect: { id: 200 + index, name: name + '大片', qualified_code: '闽.莆仙.' + name },
+  }));
+  const root = {
+    ...circle,
+    dialect: { ...circle.dialect, qualified_code: '闽.莆仙' },
+  };
+  const navigation = {
+    root_id: root.id,
+    divisions: divisions.map(({ id, name }) => ({ id, name })),
+  };
+  await page.route(/\/site-settings\/product-profile(?:\/pxm)?$/, (route) => route.fulfill({
+    json: {
+      profile: {
+        key: 'pxm', name: '兴化语记', default_dialect: '闽.莆仙', version: 1,
+      },
+    },
+  }));
+  await page.route(/\/circles\/(?:\?.*)?$/, (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const rows = params.get('station_root') === 'true' ? [root] : divisions;
+    return route.fulfill({ json: { count: rows.length, results: rows } });
+  });
+  await page.route(/\/circles\/\d+\/$/, (route) => {
+    const id = Number(new URL(route.request().url()).pathname.split('/').at(-2));
+    const selected = [root, ...divisions].find((item) => item.id === id);
+    return route.fulfill(selected
+      ? { json: { ...selected, navigation } }
+      : { status: 404, json: { detail: '未找到方言圈' } });
+  });
+  await page.route(/\/circles\/\d+\/recordings\/(?:\?.*)?$/, (route) => route.fulfill({
+    json: { count: 1, results: [recording] },
+  }));
+
+  await page.goto('/');
+  await expect(page).toHaveTitle('兴化语记');
+  await page.getByRole('tab', { name: '方言圈' }).click();
+  const cards = page.locator('.stream .circle:visible');
+  await expect(cards).toHaveCount(5);
+  for (const row of divisions) await expect(cards.getByText(row.name)).toBeVisible();
+  await page.getByRole('button', { name: /分享 · 方言圈广场/ }).click();
+  await expect.poll(() => page.evaluate(() => window.sharedCircleUrl)).toContain('/pages/circles/index?view=all');
+
+  const sharedDirectory = await page.evaluate(() => window.sharedCircleUrl);
+  await page.goto(sharedDirectory);
+  const rows = page.locator('[data-circle-state="results"]');
+  for (const row of divisions) await expect(rows.getByText(row.name, { exact: true })).toBeVisible();
+  await rows.getByRole('button', { name: '查看圈子：洋面大片', exact: true }).click();
+  await expect(page).toHaveURL(/\/pages\/circles\/details\?id=100$/);
+  const region = page.getByRole('group', { name: '切换方言圈' });
+  await expect(region.getByRole('button', { name: '全部', exact: true })).toBeVisible();
+  await region.getByRole('button', { name: '北山', exact: true }).click();
+  await expect(page).toHaveURL(/\/pages\/circles\/details\?id=103$/);
+  await page.reload();
+  await expect(region.getByRole('button', { name: '北山', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await region.getByRole('button', { name: '全部', exact: true }).click();
+  await expect(page).toHaveURL(/\/pages\/circles\/details\?id=4$/);
+  await expect(page.getByText('走路', { exact: true })).toBeVisible();
+});
