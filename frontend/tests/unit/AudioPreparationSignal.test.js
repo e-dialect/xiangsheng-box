@@ -12,6 +12,60 @@ function rms(samples) {
 }
 
 describe('local recording preparation', () => {
+  it('uses bounded shared stereo gain on a copy without changing either source', () => {
+    const left = signal(3, (t) => (t > 0.7 && t < 1.9 ? 0.025 * tone(170, t) : 0));
+    const right = left.map((value) => value * -0.3);
+    const originals = [left.slice(), right.slice()];
+    const result = prepareSignal([left, right], rate);
+    expect(result).toMatchObject({ changed: true, normalized: true, emptyVoiceWarning: false });
+    const [l, r] = result.channels;
+    const peak = l.reduce((max, x) => Math.max(max, Math.abs(x)), 0);
+    expect(peak).toBeGreaterThan(0.09);
+    expect(peak).toBeLessThanOrEqual(0.025 * 10 ** (12 / 20) + 1e-6);
+    expect(r.every((value, i) => Math.abs(value + 0.3 * l[i]) < 1e-6)).toBe(true);
+    expect([left, right]).toEqual(originals);
+  });
+
+  it('reserves headroom for transients and does not boost already loud material', () => {
+    const quiet = signal(3, (t) => (t > 0.7 && t < 1.9 ? 0.032 * tone(170, t) : 0));
+    quiet[rate] = -0.3;
+    const boosted = prepareSignal([quiet], rate);
+    expect(boosted.normalized).toBe(true);
+    const peak = boosted.channels[0].reduce((max, x) => Math.max(max, Math.abs(x)), 0);
+    expect(peak).toBeGreaterThan(0.6);
+    expect(peak).toBeLessThan(10 ** (-3 / 20));
+    quiet[rate] = 0.87;
+    expect(prepareSignal([quiet], rate).normalized).toBe(false);
+  });
+
+  it.each([0.18, 0.28, 0.30, 0.42])('counts the voiced frames of a %s-second syllable', (seconds) => {
+    const input = signal(2, (t) => (t > 0.6 && t < 0.6 + seconds ? 0.029 * tone(180, t) : 0));
+    const result = prepareSignal([input, input], rate);
+    expect(result.emptyVoiceWarning).toBe(seconds < 0.3);
+    expect(result.normalized).toBe(seconds >= 0.3);
+    expect(result.changed).toBe(true);
+  });
+
+  it('counts separate syllables but not pauses, clicks or broadband noise', () => {
+    const pair = (width) => signal(3, (t) => (
+      (t > 0.6 && t < 0.6 + width) || (t > 2 && t < 2 + width) ? 0.04 * tone(180, t) : 0
+    ));
+    expect(prepareSignal([pair(0.16)], rate).normalized).toBe(true);
+    expect(prepareSignal([pair(0.10)], rate)).toMatchObject({
+      normalized: false, emptyVoiceWarning: true,
+    });
+    let seed = 10;
+    const noise = signal(3, (t) => {
+      seed = (seed * 1664525 + 1013904223) % (2 ** 32);
+      return t > 0.6 && t < 2.2 ? (seed / 2 ** 32 - 0.5) * 0.075 : 0;
+    });
+    for (const input of [noise, signal(2, (t) => (t === 1 ? 0.25 : 0)), signal(1, () => 0)]) {
+      const result = prepareSignal([input], rate);
+      expect(result.emptyVoiceWarning).toBe(true);
+      expect(result.normalized).not.toBe(true);
+    }
+  });
+
   it.each([[0.65, 0.34], [0.44, 0.2], [4, 0.18]])(
     'keeps protective margins around a %s-second padded single syllable',
     (padding, duration) => {

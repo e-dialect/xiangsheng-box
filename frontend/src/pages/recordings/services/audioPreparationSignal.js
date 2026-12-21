@@ -50,14 +50,16 @@ function periodicFrame(block, lowerLag, upperLag, threshold) {
   return false;
 }
 
-// A brief burst can pass the level gate. For short outputs require a run of
-// voiced frames, in addition to the ordinary onset and tail margins.
-function hasShortVoicing(channels, rate, frame, span, levels, threshold) {
+// A click or background hiss can pass the level gate. Count sustained periodic
+// runs, not padded duration, pauses or duplicate channels. This is only a hint.
+function voicing(channels, rate, frame, span, levels, threshold) {
   const stride = Math.max(1, Math.floor(rate / 4000));
   const lowerLag = Math.ceil(rate / stride / 420);
   const upperLag = Math.floor(rate / stride / 65);
-  return channels.some((samples) => {
+  let sustained = false;
+  const enough = channels.some((samples) => {
     let run = 0;
+    let voiced = 0;
     const block = new Float32Array(Math.floor((2 * frame) / stride));
     for (let i = span[0]; i + 1 < span[1]; i += 1) {
       if (levels[i] <= threshold || levels[i + 1] <= threshold
@@ -72,11 +74,46 @@ function hasShortVoicing(channels, rate, frame, span, levels, threshold) {
         mean /= block.length;
         for (let n = 0; n < block.length; n += 1) block[n] -= mean;
         run = periodicFrame(block, lowerLag, upperLag, threshold) ? run + 1 : 0;
-        if (run >= 3) return true;
+        // Each pair overlaps the preceding one by one frame.
+        if (run >= 3) {
+          sustained = true;
+          voiced += run === 3 ? 4 * frame : frame;
+          if (voiced >= rate * 0.3) return true;
+        }
       }
     }
     return false;
   });
+  return { sustained, enough };
+}
+
+// Keep the original untouched. Use the same gain for both channels so a
+// quiet or silent microphone cannot drive the louder one into clipping.
+function liftQuietVoice(channels, frame, threshold, noise) {
+  const active = measure(channels, frame).filter((level) => level > threshold);
+  if (!active.length) return false;
+  const rms = Math.sqrt(active.reduce((sum, level) => sum + level ** 2, 0) / active.length);
+  if (rms >= 0.09 || rms < Math.max(0.01, noise * 6)) return false;
+
+  let peak = 0;
+  channels.forEach((channel) => {
+    for (let i = 0; i < channel.length; i += 1) peak = Math.max(peak, Math.abs(channel[i]));
+  });
+  const ceiling = 10 ** (-3 / 20);
+  const gain = Math.min(10 ** (12 / 20), ceiling / peak, 0.16 / rms, 0.012 / Math.max(noise, 1e-6));
+  if (!Number.isFinite(gain) || gain < 1.2) return false;
+  const knee = ceiling * 0.85;
+  const headroom = ceiling - knee;
+  for (let c = 0; c < channels.length; c += 1) {
+    const channel = channels[c];
+    for (let i = 0; i < channel.length; i += 1) {
+      const x = channel[i] * gain;
+      const excess = Math.abs(x) - knee;
+      channel[i] = excess <= 0 ? x
+        : Math.sign(x) * (knee + headroom * Math.tanh(excess / headroom));
+    }
+  }
+  return true;
 }
 
 function splitBands(channel, sampleRate, visit) {
@@ -131,7 +168,6 @@ export function prepareSignal(channels, sampleRate) {
     || !length || channels.length > 2 || channels.some((channel) => channel.length !== length)) {
     return { ...original, reason: 'format' };
   }
-  if (length < sampleRate * 0.9) return { ...original, reason: 'short' };
   if (length > sampleRate * MAX_PROCESS_SECONDS) return { ...original, reason: 'long' };
 
   const frame = Math.round(sampleRate * 0.02);
@@ -146,9 +182,17 @@ export function prepareSignal(channels, sampleRate) {
   const threshold = Math.max(0.004, floor * 2.8, core * 0.06);
   const minCore = Math.max(0.012, floor * 4);
   const sparse = core < minCore;
-  const span = activitySpan(levels, sparse ? minCore : threshold);
+  const activityGate = sparse ? minCore : threshold;
+  const span = activitySpan(levels, activityGate);
   const shortInput = length < sampleRate * 1.25;
-  if (!span) return { ...original, reason: shortInput ? 'short' : 'uncertain' };
+  // Without a quiet shoulder the edge estimate may be actual speech. It must
+  // never authorize a gain, but still allow continuous speech to pass the hint.
+  const gate = span ? activityGate : Math.max(0.004, core * 0.06);
+  const voice = voicing(channels, sampleRate, frame, span || [0, levels.length], levels, gate);
+  original.emptyVoiceWarning = !voice.enough;
+  if (length < sampleRate * 0.9 || !span) {
+    return { ...original, reason: shortInput ? 'short' : 'uncertain' };
+  }
 
   const quietHead = stationary(head, threshold, headFloor) && span[0] >= edgeFrames;
   const quietTail = stationary(tail, threshold, tailFloor) && span[1] <= levels.length - edgeFrames;
@@ -165,14 +209,15 @@ export function prepareSignal(channels, sampleRate) {
   if (!safeStart || !safeEnd) return { ...original, reason: 'uncertain' };
   if (shortInput || sparse || trimEnd - trimStart < sampleRate) {
     const shortVoice = quietHead && quietTail && (span[1] - span[0]) * frame < sampleRate
-      && hasShortVoicing(channels, sampleRate, frame, span, levels, sparse ? minCore : threshold);
+      && voice.sustained;
     if (!shortVoice) return { ...original, reason: shortInput ? 'short' : 'uncertain' };
   }
 
   const trimmed = trimStart > 0 || trimEnd < length;
   const denoised = quietHead && quietTail && floor >= 0.002
     && Math.max(headFloor, tailFloor) / floor <= 1.65;
-  if (!trimmed && !denoised) return { ...original, reason: 'unchanged' };
+  const mayLift = voice.enough && quietHead && quietTail;
+  if (!trimmed && !denoised && !mayLift) return { ...original, reason: 'unchanged' };
   if (44 + (trimEnd - trimStart) * channels.length * 2 > MAX_AUDIO_BYTES) {
     return { ...original, reason: 'size' };
   }
@@ -181,11 +226,16 @@ export function prepareSignal(channels, sampleRate) {
   const processed = channels.map((channel) => (denoised
     ? reduceNoise(channel, sampleRate, shoulder, trimStart, trimEnd)
     : channel.slice(trimStart, trimEnd)));
+  const normalized = mayLift
+    && liftQuietVoice(processed, frame, threshold, Math.max(headFloor, tailFloor));
+  if (!trimmed && !denoised && !normalized) return { ...original, reason: 'unchanged' };
   return {
     channels: processed,
     sampleRate,
     changed: true,
     denoised,
+    normalized,
+    emptyVoiceWarning: original.emptyVoiceWarning,
     removedMs: Math.round(((length - trimEnd + trimStart) * 1000) / sampleRate),
   };
 }

@@ -59,6 +59,27 @@ describe('local recording preparation adapters', () => {
   it('returns the duration of a local file even when keeping its original audio', async () => {
     const bytes = encodeWave([new Float32Array(sampleRate / 2)], sampleRate);
     const source = { path: 'blob:untimed', blob: new Blob([bytes]) };
-    expect(await prepareRecordingAudio(source)).toEqual({ reason: 'short', originalDurationMs: 500 });
+    expect(await prepareRecordingAudio(source)).toEqual({
+      reason: 'short', originalDurationMs: 500, emptyVoiceWarning: true,
+    });
+  });
+
+  it('reports a quiet prepared version and an empty take through the WeChat adapter', async () => {
+    const low = encodeWave([pcm.map((value) => value * 0.1)], sampleRate);
+    const silent = encodeWave([new Float32Array(sampleRate)], sampleRate);
+    const fs = {
+      readFile: vi.fn().mockImplementationOnce(({ success }) => success({ data: low }))
+        .mockImplementationOnce(({ success }) => success({ data: silent })),
+      writeFile: vi.fn(({ success }) => success()),
+    };
+    vi.stubGlobal('wx', {
+      getFileSystemManager: () => fs, env: { USER_DATA_PATH: 'wxfile://usr' },
+    });
+    const input = { path: 'wxfile://tmp.wav' };
+    expect(await prepareRecordingAudio(input)).toMatchObject({
+      audio: { normalized: true }, emptyVoiceWarning: false,
+    });
+    expect(await prepareRecordingAudio(input)).toMatchObject({ emptyVoiceWarning: true });
+    expect(fs.writeFile).toHaveBeenCalledTimes(1);
   });
 });
