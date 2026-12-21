@@ -13,7 +13,9 @@ async function fixture(page, theme, enabled) {
     json: { profile: { key: 'general', name: '测试站', enabled_tools: enabled ? ['kinship'] : [] } },
   }));
   await page.route('**/lexicon/capabilities/**', (route) => route.fulfill({
-    json: { hasAtlas: true, hasVoiceLookup: true, hasSelfTest: true, hasCharacterReadings: true },
+    json: {
+      hasAtlas: true, hasVoiceLookup: true, hasSelfTest: true, hasCharacterReadings: true,
+    },
   }));
   await page.route(/\/lexicon\/topics\/\?/, (route) => {
     shelves.push(route.request().url());
@@ -31,8 +33,8 @@ async function fixture(page, theme, enabled) {
   return shelves;
 }
 
-for (const [width, theme] of [[390, 'light'], [840, 'dark'], [1440, 'light']]) {
-  test('search opens the official kinship calculator directly at ' + width, async ({ page }, testInfo) => {
+[[390, 'light'], [840, 'dark'], [1440, 'light']].forEach(([width, theme]) => {
+  test(`search opens the official kinship calculator directly at ${width}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 844 });
     const shelves = await fixture(page, theme, true);
     await page.goto('/pages/search');
@@ -40,18 +42,22 @@ for (const [width, theme] of [[390, 'light'], [840, 'dark'], [1440, 'light']]) {
     const first = grid.getByRole('button').first();
     await expect(first).toHaveText('亲属称谓计算器');
     await expect(first).toBeInViewport();
-    for (const name of ['各地说法', '方言地图', '主题集盒', '听音找字', '方言自测']) {
-      await expect(grid.getByRole('button', { name, exact: true })).toBeVisible();
-    }
+    const card = await grid.locator('.shortcut').first().boundingBox();
+    const action = await first.boundingBox();
+    expect(action.width).toBeGreaterThanOrEqual(card.width - 3);
+    expect(action.height).toBeGreaterThanOrEqual(card.height - 3);
+    await Promise.all(['各地说法', '方言地图', '主题集盒', '听音找字', '方言自测'].map(
+      (name) => expect(grid.getByRole('button', { name, exact: true })).toBeVisible(),
+    ));
     expect(await horizontalOverflow(page)).toBe(0);
     expect(shelves).toHaveLength(1);
-    await page.screenshot({ path: testInfo.outputPath('search-shortcuts-' + width + '.png') });
+    await page.screenshot({ path: testInfo.outputPath(`search-shortcuts-${width}.png`) });
     await first.press('Enter');
     const calculator = page.locator('.kinship');
     await calculator.getByRole('button', { name: '父亲', exact: true }).click();
     await expect(calculator.locator('.kinship-reverse')).toContainText('女儿');
   });
-}
+});
 
 test('a station can withhold the calculator shortcut even with an official collection', async ({ page }) => {
   await fixture(page, 'light', false);

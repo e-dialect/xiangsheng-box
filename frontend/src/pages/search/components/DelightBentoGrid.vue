@@ -10,7 +10,8 @@
     >
       <BaseButton
         block
-        variant="light"
+        variant="text"
+        icon="calculator"
         text="亲属称谓计算器"
         @click="openKinship"
       />
@@ -18,7 +19,8 @@
     <view class="shortcut">
       <BaseButton
         block
-        variant="light"
+        variant="text"
+        icon="chat-double"
         text="各地说法"
         @click="openPage(routes.concepts, { q: keyword.trim() })"
       />
@@ -26,6 +28,7 @@
         v-if="caps.hasAtlas"
         size="small"
         variant="text"
+        icon="location"
         text="方言地图"
         @click="openPage(routes.dialectAtlas)"
       />
@@ -33,7 +36,8 @@
     <view class="shortcut">
       <BaseButton
         block
-        variant="light"
+        variant="text"
+        icon="folder-open"
         text="主题集盒"
         @click="goCollections({ shelf: 'official', dialect })"
       />
@@ -45,14 +49,16 @@
       <BaseButton
         v-if="voice"
         block
-        variant="light"
+        variant="text"
+        icon="earphone"
         text="听音找字"
         @click="openPage(routes.voiceLookup, { dialect })"
       />
       <BaseButton
         v-if="canTest"
         block
-        :variant="voice ? 'text' : 'light'"
+        variant="text"
+        icon="education"
         text="方言自测"
         @click="openPage(routes.exams)"
       />
@@ -114,9 +120,29 @@ export default {
   justify-content: center;
   align-items: stretch;
   min-width: 0;
-  padding: var(--space-2);
   background: var(--surface-color);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
+}
+
+.shortcut :deep(.base-button.base-button--text) {
+  --td-button-primary-text-color: var(--text-color);
+  --td-button-border-radius: var(--radius-md);
+  min-height: 44px;
+  flex: 1 0 auto;
+  width: 100%;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.shortcut :deep(.t-icon) {
+  color: var(--accent-color);
+}
+
+.shortcut :deep(.base-button + .base-button) {
+  border-top: 1px solid var(--border-color);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
 }
 </style>
