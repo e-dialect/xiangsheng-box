@@ -156,7 +156,8 @@ class RuntimeCleanupTests(unittest.TestCase):
         receipt = json.loads(output.getvalue())
         self.assertEqual(receipt['result'], 'FAIL')
         self.assertEqual(receipt['cleanup'], 'FAIL: exact fixture cleanup required')
-        self.assertEqual(len(receipt['cleanupFailures']), 2)
+        self.assertCountEqual([item['service'] for item in receipt['cleanupFailures']],
+                              ['backend', 'frontend', 'frontend-pxm', 'frontend-box'])
         self.assertNotIn('private-value', output.getvalue())
 
 
