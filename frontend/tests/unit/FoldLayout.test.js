@@ -90,6 +90,25 @@ describe('折叠屏阅读布局', () => {
     }
   });
 
+  it.each([
+    ['accents', { tab: 'quiz' }],
+    ['accents', {}], // the quiz may have been started inside the comparison page
+    ['exams', {}],
+    ['synthesizer', {}],
+    ['voiceLookup', {}],
+    ['collection', { preset: 'kinship', mode: 'calculator' }],
+  ])('keeps a running standalone %s tool mounted on unfold', (key, options) => {
+    resizeLayout(390);
+    const current = { route: PANEL_PATHS[key].slice(1), options };
+    globalThis.getCurrentPages = () => [current];
+    uni.redirectTo = vi.fn();
+    uni.navigateBack = vi.fn();
+    resizeLayout(712);
+    expect(layoutState.isSplitView).toBe(true);
+    expect(uni.redirectTo).not.toHaveBeenCalled();
+    expect(uni.navigateBack).not.toHaveBeenCalled();
+  });
+
   it('overrides auto at usable widths without crushing the cover display', () => {
     resizeLayout(620);
     expect(layoutState.isSplitView).toBe(false);

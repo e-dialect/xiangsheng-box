@@ -191,3 +191,19 @@ test('keyboard modifiers can open a public tool separately while an ordinary cli
   await expect(page.locator('.split__detail').getByRole('heading', { name: '查各地说法' })).toBeVisible();
   await expectSideBySide(page, 712);
 });
+
+test('an accent quiz deep link keeps the same tool instance through unfolding', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height });
+  await installVisualFixture(page);
+  await page.goto('/pages/phonology/accents?tab=quiz');
+  const tool = page.locator('.accent-page:visible');
+  await expect(tool).toBeVisible();
+  const original = await tool.elementHandle();
+  await page.setViewportSize({ width: 712, height });
+  await expectNavigation(page, true, '查词条');
+  await expect(page).toHaveURL(/\/pages\/phonology\/accents\?tab=quiz$/u);
+  expect(await original.evaluate((node) => node.isConnected)).toBe(true);
+  await page.setViewportSize({ width: 390, height });
+  await expectNavigation(page, false, '查词条');
+  expect(await original.evaluate((node) => node.isConnected)).toBe(true);
+});

@@ -438,9 +438,9 @@ function liftDetail() {
   const page = currentPage();
   const path = pathOf(page);
   const key = paneKeyFor(path);
-  // Keep a running test, one-shot synthesis input or microphone in its original
-  // page on direct links and resize. A second onLoad would consume it twice.
-  if (!key || ['record', 'exams', 'synthesizer', 'voiceLookup'].includes(key)
+  // Stateful tools may have started from another tab or changed tabs since
+  // onLoad. Recreating them from route params would lose the in-memory session.
+  if (!key || ['record', 'exams', 'accents', 'synthesizer', 'voiceLookup'].includes(key)
     || accountViews.includes(key)) return;
   const pages = getCurrentPages();
   const previous = pages[pages.length - 2];
@@ -450,6 +450,7 @@ function liftDetail() {
     options = { ...Object.fromEntries(new URL(window.location.href).searchParams), ...options };
   }
   // #endif
+  if (key === 'collection' && (options.preset === 'kinship' || options.mode === 'calculator')) return;
   const origin = regularDetail?.frame;
   if (origin && origin.page === previous && regularDetail.target.path === path) {
     const { target } = regularDetail;
