@@ -208,6 +208,7 @@ export default {
         const guide = this.packs.pinyin;
         return guide?.content?.sound_rows?.length ? guide : null;
       }
+      if (this.tool === 'quiz' && !this.packs.quiz?.content?.questions?.length) return null;
       return this.packs[this.tool];
     },
     cityGuide() {
@@ -243,6 +244,7 @@ export default {
     missingTitle() {
       if (!this.dialect) return '先选择一种方言';
       if (this.tool === 'quiz' && this.quizUnavailable) return '分享的这组题暂不可用';
+      if (this.tool === 'quiz' && this.packs.quiz) return '这组题暂时没有可作答的题目';
       if (this.tool === 'sounds') return '当前方言暂无可按声韵调查找的例字';
       const label = this.tool === 'quiz' ? '口音挑战' : '拼音方案';
       return `当前方言暂无发布的${label}`;
