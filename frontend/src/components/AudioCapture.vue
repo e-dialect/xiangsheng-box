@@ -132,6 +132,7 @@ export default {
     maxSeconds: { type: Number, default: 15 },
     ephemeral: { type: Boolean, default: false },
     compact: Boolean,
+    retainOnRerecord: Boolean,
     audio: {
       type: Object,
       default: () => ({}),
@@ -611,7 +612,7 @@ export default {
       }
       this.cancelH5Recording();
       this.stopPlayback();
-      this.$emit('clear');
+      if (!this.retainOnRerecord) this.$emit('clear');
       const request = this.recordingRequest;
       this.$nextTick(() => {
         if (request === this.recordingRequest) this.startRecord();

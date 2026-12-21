@@ -21,6 +21,8 @@ const PLACE = {
     await page.route('**/lexicon/places/', (route) => route.fulfill({ json: { results: [PLACE] } }));
     await openVisualRoute(page, '/pages/recordings/create', { persona: 'member' });
     await expect(page.getByRole('button', { name: '选择方言点' })).toContainText('方言点（口音）');
+    await expect(page.getByRole('button', { name: '选择录制地点', exact: true })).toBeHidden();
+    await page.getByText('补充专业田野备注（选填）', { exact: true }).click();
     await expect(page.getByText('录制地点（选填）', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => window.recordingGeolocationReads)).toBe(0);
     await page.getByRole('button', { name: '选择录制地点', exact: true }).click();

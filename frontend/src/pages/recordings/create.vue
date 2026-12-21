@@ -198,7 +198,8 @@
                 :key="dialectOwnerScope"
                 ref="audioCapture"
                 compact
-                :audio="audio"
+                :audio="previewAudio"
+                retain-on-rerecord
                 :disabled="isSubmissionLocked()"
                 :invalid="Boolean(audio.invalid || (audio.path && fieldErrors.audio_url))"
                 @change="onAudioChange"
@@ -216,52 +217,19 @@
               >
                 {{ preparationNotice }}
               </text>
-              <BaseButton
-                v-if="form.audio_selection && !preparedAudio"
-                size="small"
-                variant="ghost"
-                text="先使用原音"
-                @click="selectPreparation('original')"
-              />
               <view
-                v-if="preparedAudio"
-                class="record-audio-versions__actions"
-                role="group"
-                aria-label="试听并选择投稿版本"
+                v-if="preparedAudio || form.audio_selection"
+                class="record-audio-selection"
               >
+                <text class="record-section__help">
+                  {{ preparedAudio && form.audio_selection ? '当前使用处理版' : '当前试听原音' }}
+                </text>
                 <BaseButton
-                  block
-                  variant="ghost"
+                  variant="text"
                   size="small"
                   :disabled="isSubmissionLocked()"
-                  text="试听原音"
-                  @click="previewPreparation('original')"
-                />
-                <BaseButton
-                  block
-                  variant="ghost"
-                  size="small"
-                  :disabled="isSubmissionLocked()"
-                  text="试听处理版"
-                  @click="previewPreparation('prepared')"
-                />
-                <BaseButton
-                  block
-                  size="small"
-                  :variant="form.audio_selection ? 'ghost' : 'primary'"
-                  :aria-pressed="!form.audio_selection"
-                  :disabled="isSubmissionLocked()"
-                  text="投稿用原音"
-                  @click="selectPreparation('original')"
-                />
-                <BaseButton
-                  block
-                  size="small"
-                  :variant="form.audio_selection ? 'primary' : 'ghost'"
-                  :aria-pressed="Boolean(form.audio_selection)"
-                  :disabled="isSubmissionLocked()"
-                  text="投稿用处理版"
-                  @click="selectPreparation('prepared')"
+                  :text="form.audio_selection ? '切回原音' : '使用处理版'"
+                  @click="selectPreparation(form.audio_selection ? 'original' : 'prepared')"
                 />
               </view>
             </view>
@@ -327,28 +295,6 @@
                 可选择你能确定的上一级方言范围。
               </view>
             </view>
-            <view
-              class="record-section record-type"
-              role="group"
-              aria-label="语料类型"
-            >
-              <text class="record-section__title">
-                语料类型
-              </text>
-              <view class="record-type__options">
-                <BaseButton
-                  v-for="(label, key) in recordingTypes"
-                  :key="key"
-                  :text="label"
-                  size="small"
-                  shape="rectangle"
-                  :variant="form.recording_type === key ? 'primary' : 'text'"
-                  :aria-pressed="String(form.recording_type === key)"
-                  :disabled="isSubmissionLocked() || submitted"
-                  @click="updateFormField('recording_type', key)"
-                />
-              </view>
-            </view>
           </view>
 
           <view
@@ -378,101 +324,6 @@
           </view>
         </view>
 
-        <view
-          v-if="form.recording_type === 'word'"
-          class="record-section"
-        >
-          <RecordingReadingType
-            :model-value="form.reading_type"
-            :disabled="isSubmissionLocked() || submitted"
-            @update:model-value="chooseReadingType"
-          />
-        </view>
-
-        <BaseButton
-          v-if="!showLocation"
-          variant="text"
-          size="small"
-          icon="location"
-          text="录制地点（选填）"
-          @click="locationExpanded = true"
-        />
-        <view
-          v-show="showLocation"
-          class="record-section record-location"
-        >
-          <text class="record-section__title">
-            录制地点（选填）
-          </text>
-          <RecordingPlaceField
-            :place-id="form.recorded_place_id"
-            :disabled="isSubmissionLocked() || submitted"
-            @update:place-id="chooseRecordedPlace"
-            @town="townId = $event"
-          />
-          <PrivatePlacePicker
-            v-if="draftReady && townId && townId === form.recorded_place_id"
-            :key="townId + '-' + submissionViewVersion"
-            :town-id="townId"
-            :value="privatePlace"
-            :disabled="isSubmissionLocked() || submitted"
-            @change="choosePrivatePlace"
-          />
-          <AccentPlaceChoices
-            v-if="recordingAccentPlace"
-            :place="recordingAccentPlace"
-            :dialects="dialects"
-            :value="form.usage_dialect_id"
-            :disabled="isSubmissionLocked() || submitted"
-            recording
-            @select="chooseRecommendedAccent"
-          />
-          <text
-            v-if="recordedPlaceError"
-            class="field-error"
-            role="alert"
-          >
-            {{ recordedPlaceError }}
-          </text>
-          <view
-            v-if="canUsePrivateLocation"
-            class="record-location__private"
-          >
-            <text class="record-section__title">
-              精确位置（选填）
-            </text>
-            <text class="record-section__help">
-              如果这段声音在当前位置录制，可主动授权读取一次设备位置。坐标仅你和获授权管理员可查看，可在录音详情撤销。
-            </text>
-            <view class="record-draft-actions">
-              <BaseButton
-                v-if="!privateLocation"
-                size="small"
-                variant="ghost"
-                :loading="privateLocationLoading"
-                :disabled="!draftReady || isSubmissionLocked() || submitted"
-                text="授权获取一次位置"
-                @click="capturePrivateLocation"
-              />
-              <BaseButton
-                v-if="privateLocation || privateLocationLoading"
-                size="small"
-                variant="ghost"
-                :disabled="isSubmissionLocked()"
-                :text="privateLocationLoading ? '取消获取位置' : '清除精确位置'"
-                @click="clearCoordinates"
-              />
-            </view>
-            <text
-              v-if="privateLocationStatus"
-              class="record-section__help"
-              aria-live="polite"
-            >
-              {{ privateLocationStatus }}
-            </text>
-          </view>
-        </view>
-
         <t-collapse
           v-model:value="optionalSections"
           class="record-optional"
@@ -480,10 +331,117 @@
         >
           <t-collapse-panel
             value="optional"
-            header="补充资料（选填）"
-            header-right-content="写法、读音、已有词条、来源"
+            header="补充专业田野备注（选填）"
+            header-right-content="类型、地点、写法与来源"
           >
             <view class="optional-fields">
+              <view
+                class="record-section record-type"
+                role="group"
+                aria-label="语料类型"
+              >
+                <text class="record-section__title">
+                  语料类型
+                </text>
+                <view class="record-type__options">
+                  <BaseButton
+                    v-for="(label, key) in recordingTypes"
+                    :key="key"
+                    :text="label"
+                    size="small"
+                    shape="rectangle"
+                    :variant="form.recording_type === key ? 'primary' : 'text'"
+                    :aria-pressed="String(form.recording_type === key)"
+                    :disabled="isSubmissionLocked() || submitted"
+                    @click="updateFormField('recording_type', key)"
+                  />
+                </view>
+              </view>
+              <view
+                v-if="form.recording_type === 'word'"
+                class="record-section"
+              >
+                <RecordingReadingType
+                  :model-value="form.reading_type"
+                  :disabled="isSubmissionLocked() || submitted"
+                  @update:model-value="chooseReadingType"
+                />
+              </view>
+
+              <view
+                class="record-section record-location"
+              >
+                <text class="record-section__title">
+                  录制地点（选填）
+                </text>
+                <RecordingPlaceField
+                  :place-id="form.recorded_place_id"
+                  :disabled="isSubmissionLocked() || submitted"
+                  @update:place-id="chooseRecordedPlace"
+                  @town="townId = $event"
+                />
+                <PrivatePlacePicker
+                  v-if="draftReady && townId && townId === form.recorded_place_id"
+                  :key="townId + '-' + submissionViewVersion"
+                  :town-id="townId"
+                  :value="privatePlace"
+                  :disabled="isSubmissionLocked() || submitted"
+                  @change="choosePrivatePlace"
+                />
+                <AccentPlaceChoices
+                  v-if="recordingAccentPlace"
+                  :place="recordingAccentPlace"
+                  :dialects="dialects"
+                  :value="form.usage_dialect_id"
+                  :disabled="isSubmissionLocked() || submitted"
+                  recording
+                  @select="chooseRecommendedAccent"
+                />
+                <text
+                  v-if="recordedPlaceError"
+                  class="field-error"
+                  role="alert"
+                >
+                  {{ recordedPlaceError }}
+                </text>
+                <view
+                  v-if="canUsePrivateLocation"
+                  class="record-location__private"
+                >
+                  <text class="record-section__title">
+                    精确位置（选填）
+                  </text>
+                  <text class="record-section__help">
+                    如果这段声音在当前位置录制，可主动授权读取一次设备位置。坐标仅你和获授权管理员可查看，可在录音详情撤销。
+                  </text>
+                  <view class="record-draft-actions">
+                    <BaseButton
+                      v-if="!privateLocation"
+                      size="small"
+                      variant="ghost"
+                      :loading="privateLocationLoading"
+                      :disabled="!draftReady || isSubmissionLocked() || submitted"
+                      text="授权获取一次位置"
+                      @click="capturePrivateLocation"
+                    />
+                    <BaseButton
+                      v-if="privateLocation || privateLocationLoading"
+                      size="small"
+                      variant="ghost"
+                      :disabled="isSubmissionLocked()"
+                      :text="privateLocationLoading ? '取消获取位置' : '清除精确位置'"
+                      @click="clearCoordinates"
+                    />
+                  </view>
+                  <text
+                    v-if="privateLocationStatus"
+                    class="record-section__help"
+                    aria-live="polite"
+                  >
+                    {{ privateLocationStatus }}
+                  </text>
+                </view>
+              </view>
               <BaseField
                 :model-value="form.original_writing"
                 :disabled="isSubmissionLocked()"
@@ -691,7 +649,6 @@ import { dialectBreadcrumb } from '@/utils/dialectTree';
 import { CAPABILITIES, ensureCapability } from '@/services/capabilities';
 import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
 import { loadAccentCatalog } from '@/services/accentCatalog';
-import { playManaged, stopManagedAudio } from '@/utils/audio';
 import ContributionEditor from './components/ContributionEditor.vue';
 import ExistingEntries from './components/ExistingEntries.vue';
 import PrivatePlacePicker from './components/PrivatePlacePicker.vue';
@@ -756,7 +713,6 @@ export default {
     return {
       editorTab: 'record',
       recordOpened: true,
-      locationExpanded: false,
       recordingTypes: {
         word: '词', phrase: '短语', example: '例句', other: '其他',
       },
@@ -834,9 +790,9 @@ export default {
   },
   computed: {
     isDrawer() { return this.pane?.key === 'record'; },
-    showLocation() {
-      return !this.isDrawer || this.locationExpanded || Boolean(this.recordedPlaceError
-        || this.form.recorded_place_id || this.privateLocation || this.privateLocationLoading);
+    previewAudio() {
+      return this.form.audio_selection === 'prepared' && this.preparedAudio
+        ? { ...this.preparedAudio, origin: this.audio.origin } : this.audio;
     },
     pageTitle() {
       return { write: '写专栏', correct: '补词与纠错', record: '录语料' }[this.editorTab];
@@ -937,6 +893,9 @@ export default {
     form: { deep: true, handler() { this.scheduleDraft(); } },
     audio: { deep: true, handler() { this.scheduleDraft(); } },
     linkedEntryId() { this.scheduleDraft(); },
+    recordedPlaceError(message) {
+      if (message) this.optionalSections = ['optional'];
+    },
     primaryDialect() { if (this.ownerScope) this.applyDefaultDialect(); },
     dialectOwnerScope(id) { this.updateDraftCount(); this.checkEditorOwner(id === 'guest' ? '' : `user:${id}`); },
   },
@@ -979,7 +938,6 @@ export default {
     this.editorActive = false;
     this.disposeAuthEditor?.();
     this.$refs?.audioCapture?.stopActiveSession();
-    this.stopPreparationPreview();
     this.submissionViewVersion += 1;
     this.clearPrivateLocation();
     this.persistDirtyDraft({ canPresent: () => false });
@@ -1015,7 +973,6 @@ export default {
       }
       if (this.editorTab === 'record') {
         this.$refs?.audioCapture?.stopPlayback?.();
-        this.stopPreparationPreview();
         this.clearPrivateLocation();
         this.dialectPickerVisible = false;
         const version = this.submissionViewVersion;
@@ -1269,8 +1226,8 @@ export default {
           this.form.audio_selection = '';
           this.draftMessage = '文字已恢复，音频不可用，请重新选择或录制';
         } else {
-          this.form.audio_selection = this.form.audio_selection === 'prepared' ? 'prepared' : '';
-          this.prepareAudio();
+          this.form.audio_selection = restoredForm.audio_selection === 'prepared' ? 'prepared' : '';
+          this.prepareAudio({ restoring: true });
         }
         this.clearEntry();
         this.form.target_pron_id = draft.form?.target_pron_id || '';
@@ -1284,7 +1241,6 @@ export default {
         return;
       }
       this.$refs?.audioCapture?.stopPlayback?.();
-      this.stopPreparationPreview();
       const version = this.submissionViewVersion;
       await this.persistDirtyDraft();
       if (version === this.submissionViewVersion) goRecordingDrafts();
@@ -1461,7 +1417,7 @@ export default {
       if (this.isSubmissionLocked()) return;
       this.setSpeakerConsent('');
       this.discardPreparation();
-      this.form.audio_selection = '';
+      this.form.audio_selection = audio?.path && !audio.invalid ? 'prepared' : '';
       if (this.audio.path && this.audio.path !== audio?.path) this.clearPrivateLocation();
       this.audio = { ...emptyAudio(), ...audio };
       this.clearFieldError('audio_url');
@@ -1476,8 +1432,8 @@ export default {
       this.audio = emptyAudio();
     },
     discardPreparation() {
+      this.$refs?.audioCapture?.stopPlayback?.();
       this.preparationVersion += 1;
-      this.stopPreparationPreview();
       const audio = this.preparedAudio;
       this.preparedAudio = null;
       this.preparationNotice = '';
@@ -1485,29 +1441,18 @@ export default {
       if (audio.path === this.preparedInUse) this.pendingPreparedRemoval = audio;
       else removePreparedAudio(audio);
     },
-    stopPreparationPreview() {
-      if (this.preparationHandle) stopManagedAudio(this.preparationHandle);
-      this.preparationHandle = null;
-    },
-    previewPreparation(version) {
-      if (this.isSubmissionLocked()) return;
-      const audio = version === 'prepared' ? this.preparedAudio : this.audio;
-      if (!audio?.path) return;
-      this.stopPreparationPreview();
-      this.preparationHandle = playManaged(audio.path, {
-        onError: () => notify({ title: '这版音频暂时无法试听' }),
-      });
-    },
     selectPreparation(version) {
       if (this.isSubmissionLocked()) return;
       if (version === 'original') this.form.audio_selection = '';
       if (version === 'prepared' && this.preparedAudio?.path) this.form.audio_selection = 'prepared';
     },
-    async prepareAudio() {
-      const { preparationVersion, ownerScope, audio } = this;
+    async prepareAudio({ restoring = false } = {}) {
+      const {
+        preparationVersion, submissionViewVersion, ownerScope, audio,
+      } = this;
       const current = () => this.preparationVersion === preparationVersion
         && draftOwner() === ownerScope;
-      this.preparationNotice = this.form.audio_selection === 'prepared'
+      this.preparationNotice = restoring && this.form.audio_selection === 'prepared'
         ? '正在从草稿原音恢复处理版…' : '正在本机检查首尾和背景声…';
       let result;
       try {
@@ -1529,7 +1474,11 @@ export default {
       }
       const warning = result?.emptyVoiceWarning ? '清晰人声可能偏短，建议试听，听不清可重录。' : '';
       if (!result?.audio) {
-        this.form.audio_selection = '';
+        if (!restoring) this.form.audio_selection = '';
+        if (restoring && this.form.audio_selection === 'prepared') {
+          this.preparationNotice = '处理版未能恢复，已保留原音。可以切回原音投稿。';
+          return;
+        }
         const reason = preparationReasons[result?.reason];
         this.preparationNotice = warning ? `${warning}原音保留` : (reason || preparationReasons.unavailable);
         return;
@@ -1543,6 +1492,15 @@ export default {
       const duration = Number.isFinite(length) && length > 0
         ? `处理后 ${(length / 1000).toFixed(1)} 秒` : '';
       this.preparationNotice = warning + [trim, noise, volume, duration, '原音保留'].filter(Boolean).join(' · ');
+      if (!restoring && audio.origin === 'record') {
+        await this.$nextTick();
+        const capture = this.$refs?.audioCapture;
+        if (current() && submissionViewVersion === this.submissionViewVersion && this.editorActive
+          && this.editorTab === 'record' && this.form.audio_selection === 'prepared'
+          && capture?.canPreview && !capture.playing && !this.isSubmissionLocked()) {
+          capture.togglePlayback();
+        }
+      }
     },
     onAudioError(error) {
       notify({ title: error?.message || error?.errMsg || '录音失败，请重试', icon: 'none' });
@@ -1634,12 +1592,16 @@ export default {
     async submit() {
       if (this.editorTab !== 'record' || !this.draftReady || this.submitted || this.submitting || this.savingDraft
         || this.validatingSubmission) return;
+      if (this.captureBusy()) {
+        notify({ title: '请先结束录音或完成文件选择' });
+        return;
+      }
       const prepared = this.form.audio_selection === 'prepared';
       if (prepared && !this.preparedAudio?.path) {
         notify({ title: '请等处理版恢复，或选用原音投稿' });
         return;
       }
-      this.stopPreparationPreview();
+      this.$refs?.audioCapture?.stopPlayback?.();
       // Block repeated taps without suppressing draft persistence while validating.
       this.validatingSubmission = true;
       this.dialectPickerVisible = false;
@@ -1891,9 +1853,10 @@ export default {
   align-items: center;
   border-block: 1px solid var(--border-color);
 }
-.record-audio-versions__actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.record-audio-selection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--space-2);
 }
 .record-section__title,
