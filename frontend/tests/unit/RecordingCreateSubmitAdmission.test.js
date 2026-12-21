@@ -140,7 +140,7 @@ describe('recording submit admission', () => {
     expect(page.audio).toMatchObject({ path: 'blob:saved', durationMs: 1673 });
   });
 
-  it('archives the original and uploads a single processed file only after explicit selection', async () => {
+  it('archives the original and defaults to the processed file only on manual submission', async () => {
     const page = pageContext();
     const original = { path: 'blob:original', durationMs: 3000 };
     const prepared = {
@@ -151,9 +151,8 @@ describe('recording submit admission', () => {
     page.setSpeakerConsent('self');
     page.updateFormField('reading_type', 'colloquial');
     await vi.waitFor(() => expect(page.preparedAudio).toEqual(prepared));
-    expect(page.form.audio_selection).toBe('');
+    expect(page.form.audio_selection).toBe('prepared');
     expect(uploadFile).not.toHaveBeenCalled();
-    page.selectPreparation('prepared');
     await page.submit();
     expect(saveRecordingDraft.mock.calls[0][0]).toMatchObject({
       form: { audio_selection: 'prepared', reading_type: 'colloquial' },
@@ -191,6 +190,34 @@ describe('recording submit admission', () => {
     await vi.waitFor(() => expect(page.preparedAudio).toEqual(prepared));
     await page.submit();
     expect(uploadFile).toHaveBeenCalledWith(prepared.path, expect.any(Object));
+  });
+
+  it('retains a restored treatment choice after processing fails until the speaker switches', async () => {
+    const page = pageContext();
+    const audio = { path: 'blob:restored', durationMs: 3000 };
+    restoreRecordingDraft.mockResolvedValueOnce({
+      id: 'draft-1', form: { audio_selection: 'prepared', usage_dialect_id: 1 }, audio,
+    });
+    await page.restoreDraft('draft-1');
+    await vi.waitFor(() => expect(page.preparationNotice).toContain('处理版未能恢复'));
+    expect(page.form.audio_selection).toBe('prepared');
+    await page.submit();
+    expect(uploadFile).not.toHaveBeenCalled();
+    page.selectPreparation('original');
+    await page.submit();
+    expect(uploadFile).toHaveBeenCalledWith(audio.path, expect.any(Object));
+  });
+
+  it('keeps a switch to original made while new audio is processing', async () => {
+    const page = pageContext();
+    const work = deferred();
+    prepareRecordingAudio.mockReturnValueOnce(work.promise);
+    page.onAudioChange({ path: 'blob:source' });
+    page.selectPreparation('original');
+    work.resolve({ audio: { path: 'blob:processed' } });
+    await vi.waitFor(() => expect(page.preparedAudio?.path).toBe('blob:processed'));
+    expect(page.form.audio_selection).toBe('');
+    expect(page.audio.path).toBe('blob:source');
   });
 
   it('cleans stale outputs after a re-record without changing the new original', async () => {

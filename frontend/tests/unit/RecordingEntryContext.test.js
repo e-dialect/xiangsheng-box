@@ -23,7 +23,14 @@ afterEach(() => {
 });
 
 function mountPage(pane = null) {
-  wrapper = shallowMount(RecordingCreate, {
+  // The unit runtime maps TDesign controls to one stub. Keep separate identities
+  // for the two controls whose slot visibility is part of this test.
+  const page = { ...RecordingCreate, components: {
+    ...RecordingCreate.components,
+    TCollapse: { name: 'TCollapse' },
+    TCollapsePanel: { name: 'TCollapsePanel' },
+  } };
+  wrapper = shallowMount(page, {
     global: {
       provide: { detailPane: pane },
       stubs: {
@@ -72,6 +79,9 @@ describe('linked recording task', () => {
     page.audio = { path: 'blob:kept', durationMs: 900 };
     await page.$nextTick();
     expect(current().text()).toContain('方言点');
+    expect(wrapper.find('.record-type__options').exists()).toBe(false);
+    page.optionalSections = ['optional'];
+    await page.$nextTick();
     const types = wrapper.get('.record-type__options').findAll('button');
     expect(types.map((button) => button.text())).toEqual(['词', '短语', '例句', '其他']);
     await types[2].trigger('click');
@@ -93,9 +103,10 @@ describe('linked recording task', () => {
     await page.$nextTick();
     expect(wrapper.find('.record-page--drawer .record-tools .selected-entry__example').text()).toBe('行路');
     expect(page.form.target_pron_id).toBe('');
-    expect(page.showLocation).toBe(false);
-    page.form.recorded_place_id = 9;
-    expect(page.showLocation).toBe(true);
+    expect(page.optionalSections).toEqual([]);
+    page.fieldErrors.recorded_place_id = '请重新确认地点';
+    await page.$nextTick();
+    expect(page.optionalSections).toEqual(['optional']);
     page.selectedEntry.pronunciation_variants.push({ id: 6, romanization: 'ng2' });
     expect(page.targetGroup).toBeNull();
     page.form.target_pron_id = '5';

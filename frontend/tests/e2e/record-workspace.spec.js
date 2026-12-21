@@ -42,14 +42,13 @@ test('switching contribution modes keeps the recording and both text drafts', as
   await expect(title).toHaveValue('保留文章标题');
 });
 
-test('follow-along drawer on desktop shows the prompt, parallel controls and submit together', async ({ page }, testInfo) => {
+test('follow-along drawer on desktop keeps the prompt and submit above folded optional fields', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await openWorkspace(page, '/pages/search?detail=record&detail_entry_id=21&detail_pron_id=51');
   const drawer = page.locator('.pane-host--drawer .record-page--drawer');
   await expect(drawer.locator('.record-tools .ruby-word')).toBeInViewport();
-  const dialect = await drawer.locator('#record-required-dialect').boundingBox();
-  const type = await drawer.getByRole('group', { name: '语料类型' }).boundingBox();
-  expect(type.x).toBeGreaterThan(dialect.x);
+  await expect(drawer.locator('#record-required-dialect')).toBeVisible();
+  await expect(drawer.getByRole('group', { name: '语料类型' })).toBeHidden();
   const submit = drawer.getByRole('button', { name: '同意并提交审核', exact: true });
   await expect(submit).toHaveAttribute('aria-disabled', 'false');
   await expect(submit).toBeInViewport({ ratio: 1 });
