@@ -126,18 +126,12 @@ export default {
 }
 
 .shortcut :deep(.base-button.base-button--text) {
-  --td-button-primary-text-color: var(--text-color);
-  --td-button-border-radius: var(--radius-md);
   min-height: 44px;
   flex: 1 0 auto;
   width: 100%;
   margin: 0;
   font-size: var(--font-size-sm);
   font-weight: 600;
-}
-
-.shortcut :deep(.t-icon) {
-  color: var(--accent-color);
 }
 
 .shortcut :deep(.base-button + .base-button) {
