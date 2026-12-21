@@ -118,7 +118,7 @@ describe('HomeTabBar routing', () => {
     }));
   });
 
-  it('requires recording auth before opening the V2 create page', async () => {
+  it('requires recording auth before opening the contribution hub', async () => {
     setupUni('');
     const wrapper = mount(HomeTabBar, { props: { active: 'listen' } });
 
@@ -128,15 +128,15 @@ describe('HomeTabBar routing', () => {
       url: '/pages/login/login',
     }));
     expect(uni.navigateTo).not.toHaveBeenCalledWith(expect.objectContaining({
-      url: '/pages/recordings/create',
+      url: '/pages/recordings/index',
     }));
   });
 
-  it('opens the V2 recording page for a signed-in contributor', async () => {
+  it('opens the contribution hub for a signed-in contributor', async () => {
     const wrapper = mount(HomeTabBar, { props: { active: 'listen' } });
 
     await wrapper.find('[aria-label="录语料"]').trigger('tap');
 
-    expect(uni.reLaunch).toHaveBeenCalledWith({ url: '/pages/recordings/create' });
+    expect(uni.reLaunch).toHaveBeenCalledWith({ url: '/pages/recordings/index' });
   });
 });

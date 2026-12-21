@@ -22,7 +22,7 @@ export const MAIN_AXES = Object.freeze([
 // The same destination can be active on an inner page. Pressing its tab
 // there returns to the corresponding root rather than silently doing nothing.
 const paths = () => ({
-  listen: ROUTES.home, search: ROUTES.search, record: ROUTES.record, me: ROUTES.mine,
+  listen: ROUTES.home, search: ROUTES.search, record: ROUTES.contributionHub, me: ROUTES.mine,
 });
 const normalize = (path = '') => `/${String(path).split(/[?#]/, 1)[0].replace(/^\/+/, '')}`;
 const route = (page) => normalize(page?.route || page?.$page?.route);
@@ -31,7 +31,7 @@ const guards = new WeakMap();
 
 export function axisForPage(path = currentRoute()) {
   const value = normalize(path);
-  if ([ROUTES.record, ROUTES.recordingDrafts].includes(value)) return 'record';
+  if ([ROUTES.contributionHub, ROUTES.record, ROUTES.recordingDrafts].includes(value)) return 'record';
   if (/^\/pages\/(?:users|login|mails|curation|incentives|media)\//.test(value)) return 'me';
   if (value === ROUTES.search || /^\/pages\/(?:entries|collections|concepts|phonology)\//.test(value)) {
     return 'search';
@@ -91,8 +91,8 @@ export function switchAxis(axis) {
   let prior = -1;
   for (let i = stack.length - 1; i >= 0; i -= 1) {
     const page = stack[i];
-    if (i < stack.length - 1 && (route(page) === path
-      || (axis === 'record' && detailForPage(page)?.key === 'record'))) {
+    const editor = route(page) === ROUTES.record || detailForPage(page)?.key === 'record';
+    if (i < stack.length - 1 && (route(page) === path || (axis === 'record' && editor))) {
       prior = i;
       break;
     }

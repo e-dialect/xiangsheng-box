@@ -202,6 +202,7 @@
     {
       "root": "pages/recordings",
       "pages": [
+        { "path": "index", "style": {} },
         {
           "path": "create",
           "style": {}

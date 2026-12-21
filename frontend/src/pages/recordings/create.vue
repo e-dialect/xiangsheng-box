@@ -616,7 +616,7 @@
             size="large"
             :loading="submitting || validatingSubmission"
             :disabled="!draftReady || submitted || isSubmissionLocked() || savingDraft"
-            :text="submitted ? '已提交' : '同意并提交审核'"
+            :text="submitLabel"
             @click="submit"
           />
         </view>
@@ -696,6 +696,7 @@ import ContributionEditor from './components/ContributionEditor.vue';
 import ExistingEntries from './components/ExistingEntries.vue';
 import PrivatePlacePicker from './components/PrivatePlacePicker.vue';
 import { prepareRecordingAudio, removePreparedAudio } from './services/audioPreparation';
+import { completePrompt } from './services/promptReceipts';
 
 function emptyAudio() {
   return {
@@ -754,6 +755,7 @@ export default {
   setup() { return { features: useDialectCapabilities() }; },
   data() {
     return {
+      promptEntry: null,
       editorTab: 'record',
       recordOpened: true,
       locationExpanded: false,
@@ -905,6 +907,11 @@ export default {
     requiredProgressLabel() {
       return `必要信息 ${this.completedRequiredSteps}/3`;
     },
+    submitLabel() {
+      if (this.submitted) return '已提交';
+      return this.canContinuePrompt(this.linkedEntryId, this.form.usage_dialect_id)
+        ? '同意并提交，继续下一题' : '同意并提交审核';
+    },
     recordSubmitHint() {
       const remaining = 3 - this.completedRequiredSteps;
       if (remaining) return `还差 ${remaining} 项必要信息`;
@@ -1028,6 +1035,8 @@ export default {
     },
     async startRecording(options = {}) {
       this.recordOpened = true;
+      this.promptEntry = options.prompt === '1' && validEntryId(options.entry_id)
+        ? { entry: String(options.entry_id), dialect: String(options.dialect_id) } : null;
       const context = { page: 'record' };
       if (options.entry_id) context.entryId = options.entry_id;
       if (options.pron_id) context.pronId = options.pron_id;
@@ -1631,6 +1640,10 @@ export default {
       }
       return true;
     },
+    canContinuePrompt(entry, dialect) {
+      return Boolean(this.promptEntry && this.promptEntry.entry === String(entry)
+        && this.promptEntry.dialect === String(dialect));
+    },
     async submit() {
       if (this.editorTab !== 'record' || !this.draftReady || this.submitted || this.submitting || this.savingDraft
         || this.validatingSubmission) return;
@@ -1731,6 +1744,15 @@ export default {
         if (!canPresent()) return;
         if (cleanupFailed) notify({ title: '乡音已提交，请手动清理旧草稿' });
         else notifySuccess(contributionSuccessMessage());
+        if (validEntryId(recording.id)
+          && this.canContinuePrompt(submission.entryId, submission.form.usage_dialect_id)) {
+          completePrompt(submission.entryId, submission.form.usage_dialect_id);
+          const pages = getCurrentPages();
+          const previous = pages[pages.length - 2]?.route;
+          if (previous === ROUTES.contributionHub.slice(1)) uni.navigateBack();
+          else openPage(ROUTES.contributionHub, {}, { replace: true });
+          return;
+        }
         markRecordingSubmitted(recording.id);
         goRecordingDetail(recording.id, { replace: true });
       } catch (error) {
