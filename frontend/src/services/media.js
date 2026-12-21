@@ -51,7 +51,9 @@ export async function downloadMediaPreview(item, { requireLogin = true } = {}) {
   // Public playback must never inherit a same-origin staff session.
   const url = requireLogin ? path : new Request(path, { credentials: 'omit' });
   const response = await fetch(url, { headers: header, cache: 'no-store', redirect: 'error' });
-  if (!response.ok) throw new Error('文件暂时无法预览');
+  if (!response.ok) {
+    throw Object.assign(new Error('文件暂时无法预览'), { statusCode: response.status });
+  }
   const source = URL.createObjectURL(await response.blob());
   preview = { source, release: () => URL.revokeObjectURL(source) };
   // #endif
@@ -62,7 +64,7 @@ export async function downloadMediaPreview(item, { requireLogin = true } = {}) {
     if (result.tempFilePath) {
       uni.getFileSystemManager?.().unlink({ filePath: result.tempFilePath, fail() {} });
     }
-    throw new Error('文件暂时无法预览');
+    throw Object.assign(new Error('文件暂时无法预览'), { statusCode: result.statusCode });
   }
   preview = {
     source: result.tempFilePath,

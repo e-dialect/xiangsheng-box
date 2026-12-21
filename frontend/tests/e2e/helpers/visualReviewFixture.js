@@ -425,9 +425,6 @@ export async function installVisualFixture(page, {
     preserve: preserveStorage,
   });
 
-  await page.route(`**${FIXTURE_AUDIO}`, (route) => route.fulfill({
-    contentType: 'audio/wav', body: fixtureWav(),
-  }));
   await page.route(`${apiOrigin}/**`, async (route) => {
     const request = route.request();
     if (!['xhr', 'fetch'].includes(request.resourceType())) { await route.continue(); return; }
@@ -453,6 +450,10 @@ export async function installVisualFixture(page, {
       }),
     });
   });
+  // Playwright tries the last route first. Keep same-origin audio out of the API catch-all.
+  await page.route(`**${FIXTURE_AUDIO}`, (route) => route.fulfill({
+    contentType: 'audio/wav', body: fixtureWav(),
+  }));
 }
 
 export async function openVisualRoute(page, target, { persona = 'guest' } = {}) {
