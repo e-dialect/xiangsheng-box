@@ -1,5 +1,29 @@
 <template>
-  <PageShell title="整理工作台">
+  <PageShell
+    title="整理工作台"
+    :lower-threshold="300"
+    @scrolltolower="appendPage"
+  >
+    <template #before>
+      <view
+        v-if="pendingDecision"
+        class="undo-bar"
+        role="status"
+        aria-live="polite"
+      >
+        <view class="undo-copy">
+          <view class="undo-title">
+            {{ pendingDecision.title }}
+          </view>
+          {{ pendingDecision.label }} · 3 秒内可取消，提交后不可撤销
+        </view>
+        <BaseButton
+          size="small"
+          text="撤销"
+          @click="undo"
+        />
+      </view>
+    </template>
     <view class="workbench-intro">
       <view class="intro-copy">
         先查看材料，再记录决定和依据。
@@ -41,7 +65,7 @@
 
     <BaseButton
       variant="ghost"
-      :disabled="loading"
+      :disabled="loading || busy"
       :text="recordingsOnly ? '查看全部整理任务' : '仅看录音审核队列'"
       @click="toggleQueue"
     />
@@ -57,7 +81,7 @@
       @action="load"
     />
     <EmptyState
-      v-else-if="!tasks.length"
+      v-else-if="!tasks.length && !nextCursor"
       :title="recordingsOnly ? '暂无录音待审核' : '暂无词条或录音待整理'"
     />
     <view
@@ -74,7 +98,7 @@
           class="queue-count"
           :aria-label="`${tasks.length} 项待办`"
         >
-          {{ tasks.length }} 项
+          已加载 {{ tasks.length }} 项
         </view>
       </view>
 
@@ -110,15 +134,47 @@
         </view>
         <!-- #endif -->
         <BaseButton
+          v-if="reviewableAudio(task)"
+          size="small"
+          :text="playingKey === taskKey(task) ? '停止试听' : '试听录音'"
+          :disabled="busy"
+          @click="listen(task)"
+        />
+        <BaseButton
           v-if="task.target_type === 'entry' || task.target_type === 'recording'"
+          :disabled="busy"
           size="small"
           variant="ghost"
           text="查看材料与详情"
           @click="openMaterial(task)"
         />
 
+        <view
+          v-if="reviewableAudio(task)"
+          class="quick-actions"
+        >
+          <BaseButton
+            v-if="task.actions.includes('published')"
+            size="small"
+            variant="ghost"
+            text="通过并发布"
+            :disabled="busy || !!selectedKey"
+            @click="schedule(task, 'published', '经人工核对，同意公开此录音', '通过并发布')"
+          />
+          <template v-if="task.actions.includes('rejected')">
+            <BaseButton
+              v-for="preset in rejectionReasons"
+              :key="preset.label"
+              size="small"
+              variant="danger-ghost"
+              :text="preset.label"
+              :disabled="busy || !!selectedKey"
+              @click="schedule(task, 'rejected', preset.reason, preset.label)"
+            />
+          </template>
+        </view>
         <view class="decision-label">
-          选择处理结果
+          {{ reviewableAudio(task) ? '如需自填依据' : '选择处理结果' }}
         </view>
         <view class="task-actions">
           <BaseButton
@@ -126,7 +182,7 @@
             :key="action"
             size="small"
             :variant="actionVariant(task, action)"
-            :disabled="submittingKey !== ''"
+            :disabled="busy"
             :aria-label="`${kindLabel(task.kind)}：${actionLabel(action)}`"
             :text="actionLabel(action)"
             @click="choose(task, action)"
@@ -162,7 +218,7 @@
             <BaseButton
               size="small"
               variant="ghost"
-              :disabled="submittingKey !== ''"
+              :disabled="busy"
               text="暂不处理"
               @click="cancel"
             />
@@ -170,13 +226,21 @@
               size="small"
               :variant="selectedAction === 'rejected' ? 'danger' : 'primary'"
               :loading="submittingKey === `${taskKey(task)}-${selectedAction}`"
-              :disabled="submittingKey !== ''"
+              :disabled="busy"
               :text="`确认${actionLabel(selectedAction)}`"
               @click="submit(task)"
             />
           </view>
         </view>
       </view>
+      <BaseButton
+        v-if="nextCursor"
+        block
+        variant="ghost"
+        :loading="appending"
+        :text="pageFailed ? '加载失败，重试下一页' : '加载更多待办'"
+        @click="appendPage"
+      />
     </view>
   </PageShell>
 </template>
@@ -191,6 +255,8 @@ import BaseLoading from '@/components/BaseLoading.vue';
 import DialectLabel from '@/components/DialectLabel.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import PageShell from '@/components/PageShell.vue';
+import { createReviewPlayer, reviewableAudio } from '@/services/curationAudio';
+import { reviewIdentity } from '@/services/curationReview';
 import { CAPABILITIES, ensureCapability } from '@/services/capabilities';
 import {
   createCurationAction,
@@ -222,10 +288,22 @@ export default {
   components: {
     BaseButton, BaseField, BaseLoading, DialectLabel, EmptyState, PageShell,
   },
+  mixins: [reviewIdentity],
   data() {
     return {
       summary: null,
       tasks: [],
+      nextCursor: null,
+      prefetchBuffer: null,
+      appending: false,
+      pageFailed: false,
+      playingKey: '',
+      pendingDecision: null,
+      rejectionReasons: [
+        { label: '退回 · 听不清', reason: '录音不清晰，请重新录制' },
+        { label: '退回 · 地区有误', reason: '地区与录音不符，请核对地区后重新提交' },
+        { label: '退回 · 缺少授权', reason: '请补充发声人的同意来源后重新提交' },
+      ],
       recordingsOnly: false,
       loading: true,
       error: '',
@@ -237,6 +315,7 @@ export default {
     };
   },
   computed: {
+    busy() { return Boolean(this.submittingKey || this.pendingDecision); },
     // #ifdef H5
     adminLinks() {
       const links = this.summary?.admin_links;
@@ -256,13 +335,85 @@ export default {
     },
   },
   onLoad() { this.load(); },
-  // #ifdef H5
-  onUnload() {
-    this.stopWatchingAdmin();
-  },
-  // #endif
-  methods: {
+  onShow() { this.checkSession(); },
+  onHide() { this.pauseReview(); },
+  mounted() {
     // #ifdef H5
+    document.addEventListener('visibilitychange', this.visibilityChanged);
+    // #endif
+  },
+  beforeUnmount() {
+    this.clearReview();
+    // #ifdef H5
+    this.stopWatchingAdmin();
+    document.removeEventListener('visibilitychange', this.visibilityChanged);
+    // #endif
+  },
+  methods: {
+    reviewableAudio,
+    listen(task) {
+      if (this.busy || !this.checkSession()) return;
+      this.player ||= createReviewPlayer(
+        (row) => { this.playingKey = row ? this.taskKey(row) : ''; },
+        (title) => notify({ title }),
+      );
+      const following = this.tasks.slice(this.tasks.indexOf(task) + 1);
+      const upcoming = following.concat(this.prefetchBuffer?.results || []);
+      this.player.toggle(task, upcoming, this.queueValid);
+    },
+    undo() {
+      clearTimeout(this.submitTimer);
+      this.pendingDecision = null;
+    },
+    pauseReview() {
+      this.undo();
+      this.player?.clear();
+    },
+    schedule(task, status, reason, label) {
+      if (this.busy || this.selectedKey || !this.checkSession() || !reviewableAudio(task)
+        || !task.actions.includes(status)) return;
+      this.player?.stop();
+      this.pendingDecision = { title: task.title, label };
+      this.submitTimer = setTimeout(() => {
+        this.pendingDecision = null;
+        if (!this.checkSession()) return;
+        this.choose(task, status);
+        this.reason = reason;
+        this.submit(task);
+      }, 3000);
+    },
+    checkSession() {
+      if (!this.queueValid || this.queueValid()) return true;
+      this.clearReview();
+      this.sessionChanged();
+      return false;
+    },
+    sessionChanged(renewed = false) {
+      if (renewed) {
+        this.load();
+        return;
+      }
+      this.error = '账号已变更，请重新加载';
+      this.loading = false;
+    },
+    resetReview() {
+      this.pauseReview();
+      this.queueValid = null;
+      this.summary = null;
+      this.tasks = [];
+      this.nextCursor = null;
+      this.prefetchBuffer = null;
+      this.prefetchRequest = null;
+      this.resolvedKeys = new Set();
+      this.appending = false;
+      this.pageFailed = false;
+      this.submittingKey = '';
+      this.cancel();
+    },
+    // #ifdef H5
+    visibilityChanged() {
+      if (document.hidden) this.pauseReview();
+    },
     openAdmin(item) {
       if (this.adminLinks.includes(item)) {
         window.addEventListener('focus', this.refreshAdminLinks);
@@ -287,6 +438,7 @@ export default {
     },
     // #endif
     toggleQueue() {
+      if (this.busy) return null;
       this.recordingsOnly = !this.recordingsOnly;
       this.cancel();
       return this.load();
@@ -319,38 +471,94 @@ export default {
       return selected ? 'primary' : 'ghost';
     },
     choose(task, action) {
-      if (this.submittingKey) return;
+      if (this.busy) return;
       this.selectedKey = this.taskKey(task);
       this.selectedAction = action;
       this.reason = '';
       this.reasonError = '';
     },
     cancel() {
-      if (this.submittingKey) return;
+      if (this.busy) return;
       this.selectedKey = '';
       this.selectedAction = '';
       this.reason = '';
       this.reasonError = '';
     },
+    queueParams(cursor) {
+      return {
+        limit: 12,
+        ...(this.recordingsOnly ? { kind: 'recording' } : {}),
+        ...(cursor ? { cursor } : {}),
+      };
+    },
     async load() {
-      this.summary = null;
-      this.tasks = [];
+      this.clearReview();
       if (!ensureCapability(CAPABILITIES.CURATION_WORKBENCH, 'curation')) {
         this.loading = false;
         this.error = '整理工作台正在维护，请稍后再试';
         return;
       }
+      const valid = this.reviewGuard();
+      this.queueValid = valid;
       this.loading = true;
       this.error = '';
       try {
-        const [summary, tasks] = await Promise.all([getCurationSummary(), listCurationTasks(this.recordingsOnly ? { kind: 'recording' } : {})]);
+        const [summary, tasks] = await Promise.all([
+          getCurationSummary(), listCurationTasks(this.queueParams()),
+        ]);
+        if (!valid()) return;
         this.summary = summary;
-        this.tasks = pageResults(tasks);
+        this.tasks = [...pageResults(tasks)];
+        this.nextCursor = tasks.next_cursor || null;
       } catch (error) {
-        this.error = error?.message || '请检查网络和整理权限后重试';
+        if (valid()) this.error = error?.message || '请检查网络和整理权限后重试';
       } finally {
-        this.loading = false;
+        if (valid()) {
+          this.loading = false;
+          this.$nextTick(this.prefetch);
+        }
       }
+    },
+    prefetch() {
+      if (!this.nextCursor || this.prefetchBuffer || !this.checkSession()) return null;
+      if (this.prefetchRequest) return this.prefetchRequest;
+      const valid = this.queueValid;
+      const cursor = this.nextCursor;
+      const request = listCurationTasks(this.queueParams(cursor))
+        .then((page) => {
+          if (valid()) this.prefetchBuffer = page;
+        })
+        .catch((error) => {
+          if (!valid()) return;
+          if ([400, 401, 403].includes(error?.statusCode)) {
+            this.clearReview();
+            this.error = '待办范围已变化，请重新加载';
+          } else this.pageFailed = true;
+        })
+        .finally(() => { if (valid()) this.prefetchRequest = null; });
+      this.prefetchRequest = request;
+      return request;
+    },
+    async appendPage() {
+      if (this.appending || !this.nextCursor || !this.checkSession()) return;
+      const valid = this.queueValid;
+      this.appending = true;
+      this.pageFailed = false;
+      if (!this.prefetchBuffer) await this.prefetch();
+      if (!valid()) return;
+      this.appending = false;
+      const page = this.prefetchBuffer;
+      if (!page) return;
+      this.prefetchBuffer = null;
+      const seen = new Set(this.tasks.map(this.taskKey));
+      pageResults(page).forEach((task) => {
+        const key = this.taskKey(task);
+        if (seen.has(key) || this.resolvedKeys.has(key)) return;
+        seen.add(key);
+        this.tasks.push(task);
+      });
+      this.nextCursor = page.next_cursor !== this.nextCursor ? page.next_cursor || null : null;
+      this.$nextTick(this.prefetch);
     },
     payloadFor(task) {
       if (task.target_type === 'legacy_candidate') {
@@ -374,6 +582,8 @@ export default {
       };
     },
     async submit(task) {
+      if (this.busy || !this.checkSession() || this.selectedKey !== this.taskKey(task)) return;
+      const valid = this.reviewGuard();
       if (this.reason.trim().length < 4) {
         this.reasonError = '请写下至少 4 个字的判断依据';
         return;
@@ -381,6 +591,7 @@ export default {
       this.submittingKey = `${this.taskKey(task)}-${this.selectedAction}`;
       try {
         await createCurationAction(this.payloadFor(task));
+        if (!valid()) return;
         trackProductEvent(PRODUCT_EVENTS.CURATION_TASK_COMPLETE, {
           surface: 'curation',
           result: 'success',
@@ -388,17 +599,33 @@ export default {
         });
         notifySuccess('判断和依据已保存');
         this.submittingKey = '';
+        const resolved = reviewableAudio(task);
         this.cancel();
-        await this.load();
+        if (resolved) {
+          this.resolvedKeys.add(this.taskKey(task));
+          this.player?.stop();
+          this.tasks = this.tasks.filter((item) => this.taskKey(item) !== this.taskKey(task));
+          if (this.tasks.length < 3) this.appendPage();
+        } else await this.load();
       } catch (error) {
+        if (!valid()) return;
         trackProductEvent(PRODUCT_EVENTS.CURATION_TASK_COMPLETE, {
           surface: 'curation',
           result: 'error',
           metadata: { task_kind: task.kind },
         });
+        if ([401, 403].includes(error?.statusCode)) {
+          this.clearReview();
+          this.error = '整理权限已变化，请重新加载';
+        } else if (reviewableAudio(task) && error?.statusCode === 400
+          && error.data?.['changes.revision']) {
+          notify({ title: '录音已更新，正在刷新待办' });
+          await this.load();
+          return;
+        }
         notify({ title: error?.message || '判断保存失败' });
       } finally {
-        this.submittingKey = '';
+        if (valid()) this.submittingKey = '';
       }
     },
   },
@@ -406,6 +633,34 @@ export default {
 </script>
 
 <style scoped>
+.quick-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.undo-bar {
+  position: fixed;
+  z-index: 6;
+  bottom: calc(var(--axis-clearance) + var(--space-2));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(90vw, 420px);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--accent-color);
+  border-radius: var(--radius-md);
+  background: var(--surface-color);
+  font-size: var(--font-size-sm);
+}
+
+.undo-copy { flex: 1; min-width: 0; }
+.undo-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 .workbench-intro {
   margin-bottom: var(--space-3);
   padding: var(--space-4);

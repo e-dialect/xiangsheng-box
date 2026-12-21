@@ -15,6 +15,7 @@
 ## 常见问题
 
 - **亲属计算没有出现。** 从主题的 `presentation` 或 `preset` 查起。确认当前方言能加载[地方资料](../../../../docs/platform/local-tools.md)，再查详情页的 `mode`。不同品牌入口使用同一套展示逻辑。
+- **对方怎么称呼我。** [计算器](../../components/localtools/KinshipCalculator.vue)沿已选人物反向计算，在正向结果下展示互称。起点性别未确定时分别核对各条件，保留能确认的分支。遇到本人、合称、缺少资料或无法唯一确定的人物时省略相应结果。分享仍只携带公开的正向概念，详见[互称用例](../../../tests/unit/KinshipCalculator.test.js)和[网页入口用例](../../../tests/e2e/kinship-reciprocal.spec.js)。
 - **整理后跳到别的词。** 逐词阅读使用的 `section` 是当前集盒的目录项编号。添加时传词条或录音编号，移除和排序时传盒内关系编号。检查[逐词阅读用例](../../../tests/unit/CollectionWordReader.test.js)中的切换、返回和移除场景。
 - **作者和访客看到的内容不同。** 先核对[站点范围](../../../../backend/guantou/siteconfig/README.md)，再查[词条和录音的可见性](../../../../backend/guantou/guantou/v2_views.py)。公开集盒不会让里面的私有资料变成公开资料。分享个人集盒时，[分享服务](../../services/contentShare.js)仅为公开集盒生成详情链接。
 

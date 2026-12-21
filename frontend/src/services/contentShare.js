@@ -13,6 +13,11 @@ import { hanCharacters, schemeSpelling } from '@/utils/pronunciationAlignment';
 import { briefBookGloss } from '@/utils/lexiconPresentation';
 import { BASE_URL } from '@/const/urls';
 
+function positiveId(value) {
+  const id = String(value ?? '');
+  return /^[1-9][0-9]*$/.test(id) && Number.isSafeInteger(Number(id)) ? id : '';
+}
+
 function shareText(value, limit) {
   const text = String(value || '').trim().replace(/\s+/g, ' ');
   const characters = Array.from(text);
@@ -31,12 +36,19 @@ function contentShareMessage(content, route, title, dialect = content.usage_dial
 
 export function recordingShareMessage(recording) {
   // Older public recordings omit status. Once present, only publication permits a card.
-  if (recording?.visibility !== true || !recording.id
+  if (recording?.visibility !== true || recording.is_test || !positiveId(recording.id)
     || (recording.status !== undefined && recording.status !== 'published')) {
     return null;
   }
   const title = shareText(recording.original_gloss, 20) || '一段待整理的乡音';
-  return contentShareMessage(recording, ROUTES.recordingDetail, `乡音｜${title}`);
+  const message = contentShareMessage(recording, ROUTES.recordingDetail, `乡音｜${title}`);
+  // Preserve the original URL for legacy summaries without a publication state.
+  if (!recording.status) return message;
+  return {
+    ...message,
+    path: `${message.path}&share_kind=recording`,
+    query: `${message.query}&share_kind=recording`,
+  };
 }
 
 export function collectionShareMessage(collection) {
@@ -55,10 +67,6 @@ export function defaultContentShareMessage() {
 
 const SEARCH_MODES = new Set(['all', 'literal', 'concept', 'sound', 'example']);
 const STABLE_DIALECT = /^[A-Za-z0-9_\u3400-\u9fff.-]{1,120}$/;
-const positiveId = (value) => {
-  const id = String(value ?? '');
-  return /^[1-9][0-9]*$/.test(id) && Number.isSafeInteger(Number(id)) ? id : '';
-};
 
 function titleFor(title) {
   const value = String(title || '').trim().replace(/\s+/g, ' ');
@@ -381,6 +389,11 @@ export function publicPageShareMessage(route, options = {}, page = {}) {
       || defaultContentShareMessage();
   }
   if (route === ROUTES.recordingDetail) {
+    const id = positiveId(vm.id ?? query.id);
+    if (vm.loading || vm.error || !id || id !== positiveId(vm.recording?.id)
+      || (query.id != null && id !== positiveId(query.id))) {
+      return defaultContentShareMessage();
+    }
     return recordingShareMessage(vm.recording) || defaultContentShareMessage();
   }
   if (route === ROUTES.collectionDetail) {
@@ -488,6 +501,7 @@ export function openQQSharedContent(query) {
     if (sense) params.sense = sense;
     if (String(query.basis) === '1') params.basis = '1';
   }
+  if (kind === 'recording' && query.share_kind === 'recording') params.share_kind = 'recording';
   const sameTarget = current?.route === route.slice(1)
     && Object.entries(params).every(([key, value]) => String(current.options?.[key]) === value);
   if (sameTarget) return;

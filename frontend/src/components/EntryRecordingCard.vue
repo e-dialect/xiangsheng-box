@@ -6,6 +6,7 @@
       'recording-card--linked': detailLink,
       'recording-card--row': circleRow,
       'recording-card--listen': listenFeed,
+      'recording-card--spotlight': spotlight,
       'recording-card--playing': listenFeed && playing,
     }"
     @click="openDetails"
@@ -132,13 +133,6 @@
       {{ readingLabel }}
     </text>
 
-    <RecordingContext
-      v-if="!summarizeRights"
-      :recording="recording"
-      :expanded="!detailLink"
-      :concise="detailLink && (listenFeed || conciseContext || legacyReading)"
-    />
-
     <view
       v-if="listenFeed"
       class="recording-card__console"
@@ -159,11 +153,12 @@
           :label="(title || typeText) + ' · ' + dialectText"
           :recording-id="recording.id"
           :start-at="position"
+          :shared="spotlight"
           @availability="clipAvailable = $event"
           @play="markPlaying"
           @stop="stopClip"
           @progress="displayProgress"
-          @error="playbackFailed = true"
+          @error="clipError"
         />
         <RecordingTimeline
           v-if="clipAvailable"
@@ -196,6 +191,14 @@
         </view><text>/</text>
       </view>
     </view>
+    <RecordingContext
+      v-if="!summarizeRights"
+      :recording="recording"
+      :expanded="!detailLink"
+      :concise="(spotlight && !!rightsStatement)
+        || (detailLink && (listenFeed || conciseContext || legacyReading))"
+    />
+
     <view
       v-if="listenFeed && entry"
       class="recording-card__actions listen-links"
@@ -204,7 +207,7 @@
     >
       <UsageSignalAction
         :target="signal"
-        surface="listen"
+        :surface="spotlight ? 'recording' : 'listen'"
       >
         <view
           v-if="community"
@@ -353,6 +356,7 @@ import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
 import RubyWordBlock from '@/components/lexicon/RubyWordBlock.vue';
 import RecordingTimeline from '@/components/RecordingTimeline.vue';
 import { publicRecordingAvailable } from '@/services/audioPlayer';
+import { recordingShareClosed } from '@/services/sharedRecording';
 import { setClipboard } from '@/utils/clipboard';
 import { formatDialectLabel } from '@/utils/dialectDisplay';
 import { rubyCharacters } from '@/utils/rubyAligner';
@@ -394,6 +398,7 @@ export default {
   props: {
     recording: { type: Object, required: true },
     community: { type: Boolean, default: true },
+    spotlight: { type: Boolean, default: false },
     compact: { type: Boolean, default: false },
     detailLink: { type: Boolean, default: true },
     circleRow: { type: Boolean, default: false },
@@ -403,7 +408,7 @@ export default {
     conciseContext: { type: Boolean, default: false },
     attested: { type: Boolean, default: false },
   },
-  emits: ['attest', 'continue', 'open-entry', 'open-details'],
+  emits: ['attest', 'continue', 'open-entry', 'open-details', 'share-closed'],
   data() {
     return {
       moreOpen: false,
@@ -489,7 +494,7 @@ export default {
       return gloss && gloss !== (this.listenFeed ? this.feedTitle : this.title);
     },
     readingLabel() {
-      const showUnknown = !this.detailLink && !this.legacyReading;
+      const showUnknown = !this.detailLink && !this.legacyReading && !this.spotlight;
       return recordingReadingLabel(this.recording, { showUnknown });
     },
     legacyReading() { return this.recording.pronunciation?.source === 'legacy_recording'; },
@@ -586,6 +591,19 @@ export default {
     },
   },
   mounted() {
+    // #ifdef H5
+    if (this.spotlight) {
+      this.$nextTick(() => {
+        const play = this.$el?.querySelector?.('.phonetic__icon');
+        if (!play?.isConnected) return;
+        play.focus({ preventScroll: true });
+        const rect = play.getBoundingClientRect();
+        if (rect.top < 0 || rect.bottom > window.innerHeight - 80) {
+          play.scrollIntoView({ block: 'center' });
+        }
+      });
+    }
+    // #endif
     this.unsubscribeAudio = onExternalStop((handle) => {
       if (handle !== this.playbackHandle) return;
       this.resetPlayback();
@@ -624,6 +642,10 @@ export default {
       if (Number.isFinite(currentTime)) {
         this.position = Math.min(Math.max(0, currentTime), this.clipDuration);
       }
+    },
+    clipError(error) {
+      this.playbackFailed = true;
+      if (this.spotlight && recordingShareClosed(error)) this.$emit('share-closed');
     },
     stopPlayback() {
       this.$refs.inline?.stopPlayback?.();
@@ -1034,5 +1056,36 @@ export default {
 }
 .recording-card--listen.recording-card--playing {
   box-shadow: inset 3px 0 var(--immersive-accent-color);
+}
+.recording-card--spotlight {
+  --on-immersive-color: var(--text-color);
+  --on-immersive-muted-color: var(--text-secondary-color);
+  --immersive-surface-strong-color: var(--accent-subtle-color);
+  --immersive-accent-color: var(--accent-color);
+  --immersive-bg-color: var(--on-accent-color);
+  --immersive-wave-color: var(--border-color);
+  --immersive-wave-active-color: var(--accent-color);
+  --immersive-border-color: var(--border-color);
+  --voice-diameter: 60px;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: var(--space-2) 0 0;
+}
+.recording-card--spotlight .recording-card__gloss {
+  display: block;
+  overflow: visible;
+}
+.recording-card--spotlight .recording-card__console { flex-wrap: wrap; }
+.recording-card--spotlight .recording-card__ipa { max-width: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .recording-card--spotlight:not(.recording-card--playing) :deep(.phonetic__icon) {
+    animation: invite-listen 1.5s ease-out 2;
+  }
+}
+@keyframes invite-listen {
+  from { box-shadow: 0 0 0 0 var(--accent-color); }
+  to { box-shadow: 0 0 0 9px transparent; }
 }
 </style>

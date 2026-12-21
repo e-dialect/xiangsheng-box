@@ -46,7 +46,15 @@
       @retry-entry="loadEntry(linkedEntryId)"
       @owner-change="resetEntrySelection"
       @busy="editorPosting = $event"
-    />
+    >
+      <template #recording-options="suggestion">
+        <ExistingEntries
+          :owner="suggestion.owner"
+          :writing="suggestion.writing"
+          :body="suggestion.body"
+        />
+      </template>
+    </ContributionEditor>
     <view
       v-if="recordOpened"
       v-show="editorTab === 'record'"
@@ -202,7 +210,10 @@
               v-if="audio.path && !audio.invalid"
               class="record-audio-versions"
             >
-              <text class="record-section__help">
+              <text
+                class="record-section__help"
+                role="status"
+              >
                 {{ preparationNotice }}
               </text>
               <BaseButton
@@ -659,6 +670,7 @@ import RecordingPlaceField from '@/components/RecordingPlaceField.vue';
 import { uploadFile } from '@/services/file';
 import { confirm, notify, notifySuccess } from '@/services/feedback';
 import { contributionSuccessMessage } from '@/services/contributionStatus';
+import { markRecordingSubmitted } from '@/services/recordingSubmissionFeedback';
 import { readAppSession } from '@/services/session';
 import { listAllDialects } from '@/services/guantou';
 import {
@@ -681,6 +693,7 @@ import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
 import { loadAccentCatalog } from '@/services/accentCatalog';
 import { playManaged, stopManagedAudio } from '@/utils/audio';
 import ContributionEditor from './components/ContributionEditor.vue';
+import ExistingEntries from './components/ExistingEntries.vue';
 import PrivatePlacePicker from './components/PrivatePlacePicker.vue';
 import { prepareRecordingAudio, removePreparedAudio } from './services/audioPreparation';
 
@@ -717,6 +730,7 @@ const preparationReasons = {
 export default {
   components: {
     ContributionEditor,
+    ExistingEntries,
     EntryPhoneticGroup,
     RubyWordBlock,
     AccentPlaceChoices,
@@ -1513,20 +1527,22 @@ export default {
       if (Number.isFinite(result?.originalDurationMs) && result.originalDurationMs > 0) {
         this.audio.durationMs = result.originalDurationMs;
       }
+      const warning = result?.emptyVoiceWarning ? '清晰人声可能偏短，建议试听，听不清可重录。' : '';
       if (!result?.audio) {
         this.form.audio_selection = '';
         const reason = preparationReasons[result?.reason];
-        this.preparationNotice = reason || preparationReasons.unavailable;
+        this.preparationNotice = warning ? `${warning}原音保留` : (reason || preparationReasons.unavailable);
         return;
       }
       this.preparedAudio = result.audio;
       const removed = result.audio.removedMs;
       const trim = removed ? `首尾共减少 ${(removed / 1000).toFixed(1)} 秒` : '';
       const noise = result.audio.denoised ? '轻度减弱背景声' : '';
+      const volume = result.audio.normalized ? '已调高音量' : '';
       const length = result.audio.durationMs;
       const duration = Number.isFinite(length) && length > 0
         ? `处理后 ${(length / 1000).toFixed(1)} 秒` : '';
-      this.preparationNotice = [trim, noise, duration, '原音保留'].filter(Boolean).join(' · ');
+      this.preparationNotice = warning + [trim, noise, volume, duration, '原音保留'].filter(Boolean).join(' · ');
     },
     onAudioError(error) {
       notify({ title: error?.message || error?.errMsg || '录音失败，请重试', icon: 'none' });
@@ -1715,6 +1731,7 @@ export default {
         if (!canPresent()) return;
         if (cleanupFailed) notify({ title: '乡音已提交，请手动清理旧草稿' });
         else notifySuccess(contributionSuccessMessage());
+        markRecordingSubmitted(recording.id);
         goRecordingDetail(recording.id, { replace: true });
       } catch (error) {
         if (!hasCurrentOwner()) return;

@@ -21,14 +21,22 @@
 
 按[主题说明](themes/README.md)保持浅色、深色和跟随系统的一致性。外观不会改变资料归属、审核资格和导航含义。新增或替换控件时，在 PR 中关联页面和问题，记录已测平台、尺寸及仍需真机确认的操作。
 
+## 专栏中的有声词卡
+
+在投稿正文末尾输入 `#` 和词面，从站内公开候选中选择词条。读者点 `#样词[entry:21]` 的词面可速览并打开词条，仅有公开可播候选的词条显示试听按钮。首屏按词条编号去重，每批最多 50 项，自动查询前 4 批，其余可打开速览核验。每次试听都会重新确认词条已审、实录公开且仍与该词条关联。保留原有逐字点选查词入口。
+
+独立一行的 `#对比[entry:21, entry:22]` 可展开两至六个公开词条，`#概念:月亮` 打开概念查询。公开文章中，独立一行的规范哔哩哔哩 BV 视频网址可在 H5 上点击加载播放器，小程序可复制链接。其他文本按原文显示。渲染入口见[文章阅读器](../../frontend/src/components/details/ArticleReader.vue)，合成数据验收见[词卡浏览器测试](../../frontend/tests/e2e/article-word-cards.spec.js)。
+
 ## 同一页在不同屏幕上的行为
 
 网页版在[共享详情](../../frontend/src/components/details/DetailAdminLink.vue)和整理工作台显示服务端授权的后台入口。详情只接受当前对象对应的相对路径，拼接运行时后端地址。换账号、打开分享链接或切换对象时不能复用上一份入口。小程序不包含后台跳转。分歧裁决和多表核对统一在 [Django 管理后台](admin.md#signals)完成。
 
+- [整理工作台](../../frontend/src/pages/curation/index.vue)沿用 [#787 的后台入口](https://github.com/e-dialect/xiangsheng-box/pull/787)。首屏渲染后预取一页，距底 300 px 时追加。仅带版本和受保护媒体编号的录音草稿支持快审，点击通过或预设退回原因后有 3 秒可取消，提交后不可撤销。切后台或换账号会取消尚未发送的决定。其他审核员已处理同一版本时，工作台重新读取授权队列；网络失败则保留决定和依据供手动重试。网页版在主动试听后预热后两条音频，再次校验版本和访问权限才播放。小程序仅按需下载试听。参见[合成验收用例](../../frontend/tests/e2e/curation-queue.spec.js)。
 - 布局按当前可用宽度决定，自动分栏和用户选择双栏使用[同一个判定函数](../../frontend/src/services/layoutState.js)。展开或收起折叠屏时重新测量。屏幕不足时保留单栏和页面返回路径。
 - [查词](../../frontend/src/pages/search.vue)只保留一组查词工具。播放按钮只管发音，卡片主体打开内容，释义可以用整行。用户可以留在结果列表旁看详情，切换读音不需要关掉整页。
 - [集盒详情](../../frontend/src/components/details/CollectionDetailBody.vue)可以占满导航以外的可用区域，自带目录的页面不再套一层结果栏。官方主题和自定义内容各自保留编号及可见性。
 - [录语料](../../frontend/src/pages/recordings/README.md)将草稿箱与内容形式分开。进入新编辑页、切换账号和失去定位授权时要分别处理草稿、正在使用的设备和临时位置。
+- [分享卡片](sharing.md)通过公开编号直达录音、选定的读音与词义或概念地图。预览和保存分别核对访客可见内容。见[跨站接收验收](https://github.com/e-dialect/xiangsheng-box/issues/704)。
 - [账户](../../frontend/src/pages/users/me.vue)集中提供外观、常用口音和已关注方言入口。全局页眉不放常驻调色器。
 
 相关改动沿用[录音阅读体验](https://github.com/e-dialect/xiangsheng-box/issues/404)和[中文缩放与可读性](https://github.com/e-dialect/xiangsheng-box/issues/705)的验收场景。

@@ -27,7 +27,15 @@ describe.each([
       title: `乡音｜走路 · 地区待补充 · ${name}`,
       path: '/pages/recordings/details?id=34',
     });
-    expect(recordingShareMessage({ ...legacy, status: 'published' })).toEqual(card);
+    expect(card.query).toBe('id=34');
+    const published = { ...legacy, status: 'published' };
+    expect(recordingShareMessage(published)).toEqual({
+      ...card,
+      path: '/pages/recordings/details?id=34&share_kind=recording',
+      query: 'id=34&share_kind=recording',
+    });
+    expect(recordingShareMessage({ ...published, is_test: true })).toBeNull();
+    expect(recordingShareMessage({ ...published, id: '34&extra=1' })).toBeNull();
     for (const status of ['draft', 'disputed', 'rejected', 'withdrawn', 'unknown', '', null]) {
       const recording = { ...legacy, status };
       expect(recordingShareMessage(recording)).toBeNull();

@@ -67,6 +67,7 @@ import TIcon from '@tdesign/uniapp/icon/icon.vue';
 import voiceGlyph from '@/components/voiceGlyph';
 import { formatIpa } from '@/utils/pronunciationAlignment';
 import audioPlayer, { phoneticSource } from '@/services/audioPlayer';
+import { recordingShareClosed } from '@/services/sharedRecording';
 import VoiceIcon from '@/components/VoiceIcon.vue';
 import { canPlayRecording, canPlaySpeech, forgetUnavailable } from '@/services/playbackAvailability';
 import { notify } from '@/services/feedback';
@@ -91,6 +92,7 @@ export default {
     size: { type: String, default: 'md' },
     compact: Boolean,
     iconOnly: Boolean,
+    shared: Boolean,
     stacked: Boolean,
     allowContributePrompt: { type: Boolean, default: false },
   },
@@ -140,10 +142,16 @@ export default {
       const attempted = verifiedSpeech || source.value;
       cancel = audioPlayer.togglePlay(key.value, attempted, (error) => {
         forgetUnavailable(attempted);
-        available.value = false;
+        // A retry rechecks both public endpoints. Never replay a stale media URL.
+        available.value = Boolean(props.shared && attempted?.recordingId
+          && !recordingShareClosed(error));
         emit('error', error);
         notify({ title: human ? '录音播放中断' : '合成音播放中断' });
-      }, { startAt: props.startAt, onTimeUpdate: (progress) => emit('progress', progress) });
+      }, {
+        ...(props.shared ? { shared: true } : {}),
+        startAt: props.startAt,
+        onTimeUpdate: (progress) => emit('progress', progress),
+      });
     }
     const unsubscribe = audioPlayer.subscribe((state) => {
       const next = state.uid === key.value && source.value ? state.phase : 'idle';
@@ -158,7 +166,7 @@ export default {
     // Rebuilt lists often pass fresh but equivalent objects on every render.
     let generation = 0;
     const signature = () => JSON.stringify([
-      key.value, candidate.value, props.preparedSpeech?.expiresAt,
+      key.value, candidate.value, props.preparedSpeech?.expiresAt, props.shared,
     ]);
     watch(signature, async () => {
       stopPlayback();
@@ -167,7 +175,9 @@ export default {
       const request = generation;
       const input = candidate.value;
       verifiedSpeech = null;
-      available.value = typeof input === 'string';
+      // Shared landings just checked the public row and playable list together.
+      // Tapping repeats these checks instead of trusting a cached player verdict.
+      available.value = typeof input === 'string' || Boolean(input?.recordingId && props.shared);
       checking.value = Boolean(input && !available.value);
       if (!checking.value) return;
       const ok = await (input.recordingId

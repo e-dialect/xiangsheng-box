@@ -78,6 +78,13 @@
             label="方言写法"
             :maxlength="160"
           />
+          <slot
+            v-if="active && tab === 'correct' && !entry && !posting"
+            name="recording-options"
+            :owner="owner"
+            :writing="suggestion.writing"
+            :body="suggestion.body"
+          />
           <BaseField
             v-model="suggestion.body"
             name="body"
@@ -133,6 +140,11 @@
             label="正文"
             :maxlength="50000"
           />
+          <ArticleEntrySuggestions
+            v-if="active && tab === 'write'"
+            :content="draft.content"
+            @insert="draft.content = $event"
+          />
           <BaseButton
             text="提交审核"
             :loading="posting"
@@ -168,6 +180,7 @@ import { goEntryDetail, openPage, ROUTES } from '@/services/navigation';
 import { isH5Runtime, isWechatMiniProgram } from '@/services/platform';
 import { formatDialectLabel } from '@/utils/dialectDisplay';
 import { request } from '@/utils/httpClient';
+import ArticleEntrySuggestions from './ArticleEntrySuggestions.vue';
 
 const empty = () => ({
   draft: { title: '', content: '', description: '' },
@@ -177,7 +190,7 @@ const ownerId = () => String(readAppSession().id || '');
 
 export default {
   components: {
-    BaseButton, BaseForm, BaseField, BaseLoading, EmptyState,
+    ArticleEntrySuggestions, BaseButton, BaseForm, BaseField, BaseLoading, EmptyState,
   },
   props: {
     tab: { type: String, required: true },

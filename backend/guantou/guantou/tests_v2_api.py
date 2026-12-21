@@ -757,6 +757,7 @@ class EntryFirstApiTests(TestCase):
 
     def test_attestation_keeps_selected_parent_scope_and_soft_deactivates(self):
         entry, _ = self.make_entry("害怕", "惊", dialect=None)
+        counts = Entry.objects.count(), PronunciationVariant.objects.count()
         created = self.client.post(
             "/usage-attestations/",
             {"entry_id": entry.id, "dialect_id": self.group.id},
@@ -772,6 +773,9 @@ class EntryFirstApiTests(TestCase):
         self.assertEqual(deleted.status_code, 204)
         attestation.refresh_from_db()
         self.assertFalse(attestation.active)
+        self.assertEqual(
+            counts, (Entry.objects.count(), PronunciationVariant.objects.count())
+        )
 
     def test_private_objects_are_visible_only_to_owner_or_curator(self):
         private, _ = self.make_entry("私有词", "隐", owner=self.owner)

@@ -40,3 +40,26 @@ describe('frontend build warning audit', () => {
     expect(auditBuildOutput(output, 'mp-weixin').violations).toEqual([output]);
   });
 });
+
+describe('compiled WeChat article media boundary', () => {
+  it('checks nested WXML and fails closed when the output is absent', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { auditWechatMarkup } = await import('../../scripts/build-with-warning-audit.mjs');
+    const root = mkdtempSync(join(tmpdir(), 'article-wxml-'));
+    try {
+      expect(() => auditWechatMarkup(root)).toThrow('No compiled WXML');
+      mkdirSync(join(root, 'pages'));
+      const file = join(root, 'pages', 'article.wxml');
+      writeFileSync(file, '<view><!-- <video/> --><video-guidance /></view>');
+      expect(auditWechatMarkup(root)).toBe(1);
+      for (const tag of ['<video/>', '<WEB-VIEW src="x" />']) {
+        writeFileSync(file, tag);
+        expect(() => auditWechatMarkup(root)).toThrow('article.wxml');
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

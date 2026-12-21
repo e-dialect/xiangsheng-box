@@ -18,16 +18,26 @@
       class="concept-detail"
     >
       <view class="concept-panel concept-panel--intro">
-        <view
-          class="concept-title"
-          role="heading"
-          aria-level="1"
-        >
-          <ReaderText
-            :text="concept.label"
-            :headword="concept.label"
-            :tokens="readerHeading?.tokens"
+        <view class="concept-heading">
+          <view
+            class="concept-title"
+            role="heading"
+            aria-level="1"
+          >
+            <ReaderText
+              :text="concept.label"
+              :headword="concept.label"
+              :tokens="readerHeading?.tokens"
+            />
+          </view>
+          <!-- #ifdef H5 -->
+          <LexiconPoster
+            v-if="pageVisible && canMakePoster"
+            :id="concept.id"
+            :key="concept.id"
+            kind="concept"
           />
+          <!-- #endif -->
         </view>
         <ReaderText
           v-if="concept.definition"
@@ -163,6 +173,10 @@ import ConceptComparisonMatrix from '@/components/lexicon/ConceptComparisonMatri
 import RecommendationCards from '@/components/lexicon/RecommendationCards.vue';
 import ReaderText from '@/components/lexicon/ReaderText.vue';
 import RegionCompare from '@/components/lexicon/RegionCompare.vue';
+// #ifdef H5
+import LexiconPoster from '@/components/lexicon/LexiconPoster.vue';
+import { comparisonRows } from '@/services/lexiconPoster';
+// #endif
 import { goCollectionDetail, openPage, ROUTES } from '@/services/navigation';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
 import { refreshReadingAccent } from '@/utils/readingPreference';
@@ -182,6 +196,9 @@ export default {
     ReaderText,
     RecommendationCards,
     RegionCompare,
+    // #ifdef H5
+    LexiconPoster,
+    // #endif
   },
   setup() { return { caps: useDialectCapabilities('all') }; },
   data() {
@@ -190,6 +207,7 @@ export default {
       code: null,
       browseRoute: LEXICON_ROUTE,
       concept: null,
+      pageVisible: false,
       expressions: [],
       readerConceptId: null,
       readerDefinition: null,
@@ -210,12 +228,18 @@ export default {
     };
   },
   computed: {
+    // #ifdef H5
+    canMakePoster() {
+      return comparisonRows(this.expressions).length >= 3;
+    },
+    // #endif
     kinshipTopic() {
       return this.concept?.topics?.find((item) => item.presentation?.kind === 'kinship');
     },
     canBrowseAtlas() { return this.caps.hasAtlas; },
   },
   onShow() {
+    this.pageVisible = true;
     refreshReadingAccent();
     if (isWechatMiniProgram()) showWechatShareMenu();
   },
@@ -235,6 +259,7 @@ export default {
     }
   },
   onHide() {
+    this.pageVisible = false;
     this.$refs.matrix?.stopPlayback();
   },
   onUnload() {
@@ -366,7 +391,14 @@ export default {
   padding: 12px 2px 18px;
   border-bottom: 1px solid var(--border-color);
 }
+.concept-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
 .concept-title {
+  min-width: 0;
   font-family: 'Box Rare Han', 'Songti SC', STSong, SimSun, serif;
   font-size: calc(var(--font-size-xl) * 1.5);
   line-height: 1.25;

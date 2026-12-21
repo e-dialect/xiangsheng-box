@@ -701,6 +701,49 @@ paths:
         schema:
           type: integer
           minimum: 1
+  /entries/dedup-candidates/:
+    get:
+      tags: [Entries]
+      operationId: entryAttachmentCandidates
+      summary: 补词前按已审写法查找可补录的公开词条
+      description: 请求包含词头、浏览范围和可选翻页位置。端侧以读音检索键和确切概念辅助排序，不上传释义草稿，不自动关联。
+      security: []
+      parameters:
+        - name: writing
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 160 }
+        - name: dialect
+          in: query
+          schema: { type: string }
+        - name: after
+          in: query
+          description: 继续相同词头和浏览范围的查询时，使用上一页的 next_cursor。
+          schema: { type: string, pattern: '^[1-9][0-9]{0,18}$' }
+      responses:
+        "200":
+          description: 同形异义保留独立候选。检索键不可作读音展示。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results, next_cursor]
+                properties:
+                  results:
+                    type: array
+                    maxItems: 12
+                    items:
+                      type: object
+                      required: [id, writing, dialect, sounds, concepts]
+                      properties:
+                        id: { type: integer }
+                        writing: { type: string }
+                        dialect: { type: object, nullable: true }
+                        sounds: { type: array, items: { type: string } }
+                        concepts: { type: array, items: { type: string } }
+                  next_cursor: { type: string, nullable: true }
+        "400":
+          description: 词头为空或过长，或翻页位置无效
   /entries/character-readings/:
     get:
       tags: [Entries]
@@ -1014,6 +1057,140 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/EntrySenseV2" } } }
       responses:
         "200": { description: 已更新, content: { application/json: { schema: { $ref: "#/components/schemas/EntrySenseV2" } } } }
+  /heritage/article-words/:
+    get:
+      tags: [Entries]
+      operationId: listArticleWords
+      summary: 查询文章写作候选词
+      description: 仅查询当前站点公开且已审核的词条，按已审的当前主写法做字面检索。登录身份不会扩大结果范围。
+      security: []
+      parameters:
+        - { name: search, in: query, schema: { type: string, maxLength: 40 } }
+        - { name: mode, in: query, schema: { type: string, enum: [literal] } }
+        - { name: status, in: query, schema: { type: string, enum: [reviewed] } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 15 } }
+      responses:
+        "200":
+          description: 公开词条候选
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count: { type: integer }
+                  next: { type: string, nullable: true }
+                  previous: { type: string, nullable: true }
+                  results:
+                    type: array
+                    items: { $ref: "#/components/schemas/ArticleWord" }
+        "403": { description: 本站未开放文章阅读 }
+  /heritage/article-words/playable/:
+    get:
+      tags: [Entries]
+      operationId: listPlayableArticleWordIds
+      summary: 批量核对有公开可播录音的文章词条编号
+      description: 只返回通过站点、来源、审核和录音可用性检查的词条编号。播放仍须重新读取词条和录音的当前主关联。
+      security: []
+      parameters:
+        - name: ids
+          in: query
+          required: true
+          style: form
+          explode: false
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 50
+            items: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: 按请求顺序去重的可试听词条编号
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ids]
+                properties:
+                  ids:
+                    type: array
+                    maxItems: 50
+                    items: { type: integer, minimum: 1 }
+        "400": { description: 词条编号无效或过多 }
+        "403": { description: 本站未开放文章阅读 }
+  /heritage/article-words/{entry_id}/:
+    parameters:
+      - { $ref: "#/components/parameters/EntryId" }
+    get:
+      tags: [Entries]
+      operationId: getArticleWord
+      summary: 读取文章词卡及可试听录音编号
+      description: 仅返回可公开阅读的已审词条。来自未公开独占来源的词条不可见。
+      security: []
+      responses:
+        "200":
+          description: 公开词条速览，录音引用不含音频地址
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ArticleWord"
+                  - type: object
+                    properties:
+                      summary: { type: string }
+                      public_recordings:
+                        type: array
+                        maxItems: 16
+                        items:
+                          type: object
+                          properties:
+                            id: { type: integer }
+                            entry_links:
+                              type: array
+                              items:
+                                allOf:
+                                  - $ref: "#/components/schemas/ArticlePrimaryLink"
+                                  - type: object
+                                    properties:
+                                      entry_id: { type: integer }
+        "403": { description: 本站未开放文章阅读 }
+        "404": { description: 对象不存在或不可见 }
+  /heritage/article-clips/{recording_id}/:
+    parameters:
+      - { $ref: "#/components/parameters/RecordingId" }
+    get:
+      tags: [Recordings]
+      operationId: getArticleClip
+      summary: 重新核对文章词卡的公开录音
+      description: 仅返回已发布且仍有公开主关联的单词录音。客户端需核对关联词条编号与当前词卡一致。
+      security: []
+      responses:
+        "200":
+          description: 返回受控媒体编号或旧录音公开地址
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: integer }
+                  status: { type: string, enum: [published] }
+                  visibility: { type: boolean, enum: [true] }
+                  recording_type: { type: string, enum: [word] }
+                  media_id: { type: string, format: uuid }
+                  audio_url: { type: string, format: uri }
+                  entry_links:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: "#/components/schemas/ArticlePrimaryLink"
+                        - type: object
+                          properties:
+                            entry:
+                              type: object
+                              properties:
+                                id: { type: integer }
+        "403": { description: 本站未开放文章阅读 }
+        "404": { description: 录音或关联当前不可用 }
   /writing-forms/:
     get:
       tags: [Reference]
@@ -1417,9 +1594,28 @@ paths:
       tags: [Curation]
       operationId: listCurationTasks
       summary: 获取整理待办
-      description: 新录音任务返回 revision。审核时需在 changes.revision 原样传回，版本已变化时重新试听。
+      description: |
+        按创建时间、任务类型和编号倒序。count 仅表示本页项数，总数见 /curation/。
+        后续请求保持相同 kind 并回传 next_cursor。账号或有效范围变化后从首页重载。
+        新录音任务返回 revision，审核时需在 changes.revision 原样传回，版本已变化时重新试听。
+        录音草稿的 media_id 用于访问受保护的试听接口，访问时仍需鉴权。
+      parameters:
+        - { name: kind, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 40 } }
+        - { name: cursor, in: query, schema: { type: string } }
       responses:
-        "200": { description: 整理待办, content: { application/json: { schema: { type: object } } } }
+        "200":
+          description: 整理待办
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [count, results, next_cursor]
+                properties:
+                  count: { type: integer }
+                  results: { type: array, items: { type: object } }
+                  next_cursor: { type: string, nullable: true, description: 末页为 null }
+        "400": { description: 无效的游标或分页参数 }
   /contributions/me/:
     get:
       tags: [Curation]
@@ -1941,6 +2137,24 @@ components:
         mine:
           type: array
           items: { $ref: "#/components/schemas/PersonalUsageSignal" }
+    ArticleWord:
+      type: object
+      properties:
+        id: { type: integer }
+        visibility: { type: boolean, enum: [true] }
+        status: { type: string, enum: [reviewed] }
+        display_writing: { type: string }
+        usage_dialect:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/DialectRef"
+    ArticlePrimaryLink:
+      type: object
+      properties:
+        role: { type: string, enum: [primary] }
+        status: { type: string, enum: [accepted] }
+        is_current: { type: boolean, enum: [true] }
     DialectRef:
       type: object
       properties:

@@ -61,6 +61,9 @@
             {{ [article.author, article.published?.slice(0, 10)].filter(Boolean).join(' · ') }}
           </text>
           <ArticleReader
+            :key="article.id"
+            :active="routeActive"
+            :public-article="Boolean(article.visible && article.published)"
             :content="article.content"
             :can-speak="features.hasCityTts"
           />

@@ -1,6 +1,7 @@
 import {
   CITY_DIALECT, CITY_SPEECH_LIMIT, synthesizeAccentSpeech, synthesizeCitySpeech,
 } from '@/services/citySpeech';
+import { publicArticleClip, validEntryId } from '@/services/articleReferences';
 import { getRecording } from '@/services/entryRecording';
 import recordingAudio from '@/services/recordingMedia';
 import { cityPlanIpa } from '@/utils/cityReading';
@@ -8,17 +9,15 @@ import { legacyIpaKey } from '@/utils/pronunciationAlignment';
 import {
   onExternalStop, playManaged, reservePlayback, stopManagedAudio,
 } from '@/utils/audio';
+import { playbackUrl as url, publicRecordingAvailable, sharedRecording } from './sharedRecording';
+
+export { publicRecordingAvailable };
 
 const listeners = new Set();
 let current = null;
 
 function clean(value) {
   return typeof value === 'string' ? value.trim() : '';
-}
-
-function url(value) {
-  const source = clean(value);
-  return /^(?:https?:\/\/|blob:|wxfile:\/\/|file:\/\/|\/(?!\/))\S+$/iu.test(source) ? source : '';
 }
 
 function humanSource({ recordingId, audioUrl }) {
@@ -60,6 +59,19 @@ export function speechSource(payload) {
   };
 }
 
+function publicMedia(row) {
+  if (row.media_id) return recordingAudio(row.media_id, { requireLogin: false });
+  return { source: url(row.audio_url) };
+}
+
+function playableSource(input) {
+  if (typeof input === 'string') return url(input);
+  if (input?.articleEntryId) {
+    return validEntryId(input.articleEntryId) ? { articleEntryId: input.articleEntryId } : null;
+  }
+  return humanSource(input || {}) || (speechSource(input) && input);
+}
+
 export function phoneticSource(props) {
   if (props.sourceType === 'muted') return null;
   const human = humanSource(props);
@@ -92,11 +104,6 @@ export function matchesSpeechPlan(result, {
     && (args.notation === 'text' || result.count === args.text.split(/\s+/u).length));
 }
 
-export function publicRecordingAvailable(row, id) {
-  return String(row?.id) === String(id) && row.visibility === true
-    && row.status === 'published' && Boolean(row.media_id || url(row.audio_url));
-}
-
 async function preview(plan) {
   const { site, args } = plan;
   const result = site
@@ -110,13 +117,19 @@ async function preview(plan) {
 }
 
 async function recording(id, session) {
-  const row = await getRecording(id);
+  const row = await (session.shared ? sharedRecording(id) : getRecording(id));
   if (session !== current) return null;
   if (!publicRecordingAvailable(row, id)) {
-    throw new Error('录音暂未公开');
+    throw Object.assign(new Error('录音暂未公开'), { code: 'NOT_PUBLIC' });
   }
-  if (row.media_id) return recordingAudio(row.media_id, { requireLogin: false });
-  return { source: url(row.audio_url) };
+  return publicMedia(row);
+}
+
+async function articleRecording(entryId, session) {
+  const row = await publicArticleClip(entryId);
+  if (session !== current) return null;
+  if (!publicRecordingAvailable(row, row.id)) throw new Error('录音暂未公开');
+  return publicMedia(row);
 }
 
 function snapshot() {
@@ -191,6 +204,7 @@ async function start(item, options) {
     const { source } = item;
     let media;
     if (typeof source === 'string') media = { source };
+    else if (source.articleEntryId) media = await articleRecording(source.articleEntryId, session);
     else if (source.recordingId) media = await recording(source.recordingId, session);
     else media = await preview(speechSource(source));
     if (current !== session) {
@@ -224,16 +238,17 @@ async function start(item, options) {
   }
 }
 
-function togglePlay(uid, input, onError, { onTimeUpdate, startAt } = {}) {
+function togglePlay(uid, input, onError, { onTimeUpdate, startAt, shared = false } = {}) {
   if (!uid) return null;
   if (current?.uid === uid) {
     stop();
     return null;
   }
-  const source = typeof input === 'string' ? url(input) : humanSource(input || {})
-    || (speechSource(input) && input);
+  const source = playableSource(input);
   if (!source) return null;
-  start({ uid, source }, { onError, onTimeUpdate, startAt });
+  start({ uid, source }, {
+    onError, onTimeUpdate, startAt, shared,
+  });
   return current?.uid === uid ? current.cancel : null;
 }
 

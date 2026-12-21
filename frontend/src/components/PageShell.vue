@@ -92,7 +92,7 @@
     <PlatformScroll
       v-if="scroll"
       variant="page-shell"
-      :lower-threshold="pane ? 80 : 1"
+      :lower-threshold="lowerThreshold ?? (pane ? 80 : 1)"
       :refreshable="refreshable"
       :refreshing="refreshing"
       :scroll-into-view="scrollIntoView"
@@ -157,6 +157,7 @@ export default {
     paneEnd: { from: 'detailPaneEnd', default: null },
   },
   props: {
+    lowerThreshold: { type: Number, default: null },
     refreshable: { type: Boolean, default: false },
     refreshing: { type: Boolean, default: false },
     scrollIntoView: { type: String, default: '' },

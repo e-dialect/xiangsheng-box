@@ -19,22 +19,30 @@
       class="box-stack"
     >
       <RecordingTabs
+        v-if="!fromShare"
         :recording="recording"
         :feed="feed"
         @choose="switchRecording"
+      />
+      <RecordingSubmissionStamp
+        v-if="submissionStamp"
+        :stamp="submissionStamp"
       />
       <view class="box-panel">
         <EntryRecordingCard
           ref="player"
           :detail-link="false"
-          :community="false"
+          :listen-feed="fromShare"
+          :spotlight="fromShare"
+          :community="fromShare && canRecordForTarget"
           signal-surface="recording"
           :recording="recording"
           @open-entry="goEntryDetail"
+          @share-closed="protectShare"
           @continue="recordFor"
         />
         <BaseButton
-          v-if="recording.has_recorded_place === true"
+          v-if="!fromShare && recording.has_recorded_place === true"
           size="small"
           variant="ghost"
           icon="location"
@@ -59,6 +67,7 @@
           class="box-actions"
         >
           <BaseButton
+            v-if="likeKnown"
             :variant="recording.liked ? 'primary' : 'ghost'"
             :icon="recording.liked ? 'thumb-up-filled' : 'thumb-up'"
             :text="String(recording.like_count || 0)"
@@ -76,10 +85,48 @@
             shape="circle"
             :title="shareLabel"
             :aria-label="shareLabel"
+            :disabled="posterBusy"
             @click="share"
           />
+          <!-- #ifdef H5 -->
+          <BaseButton
+            v-if="canMakePoster"
+            variant="ghost"
+            icon="image"
+            shape="circle"
+            title="生成有声卡片"
+            aria-label="生成有声卡片"
+            :loading="posterBusy"
+            @click="makePoster(false)"
+          />
+          <!-- #endif -->
           <RecordingContributorButton :recording="recording" />
         </view>
+        <!-- #ifdef H5 -->
+        <view
+          v-if="poster && canMakePoster"
+          class="voice-poster"
+          @keydown.esc.stop="closePoster"
+        >
+          <img
+            class="voice-poster__image"
+            :src="poster"
+            alt="有声卡片，扫码听这段乡音"
+          >
+          <view class="box-actions">
+            <BaseButton
+              text="保存图片"
+              :loading="posterBusy"
+              @click="makePoster(true)"
+            />
+            <BaseButton
+              variant="ghost"
+              text="收起"
+              @click="closePoster"
+            />
+          </view>
+        </view>
+        <!-- #endif -->
         <CollectionPicker
           v-if="!recording.media_id || recording.visibility"
           :recording="recording"
@@ -184,7 +231,7 @@
         </BaseForm>
       </view>
       <view
-        v-if="additionalLinks.length || recordingTarget"
+        v-if="additionalLinks.length || (canRecordForTarget && !fromShare)"
         class="box-actions"
       >
         <BaseButton
@@ -195,7 +242,7 @@
           @click="goEntryDetail(link.entry.id)"
         />
         <BaseButton
-          v-if="recordingTarget"
+          v-if="canRecordForTarget && !fromShare"
           size="small"
           variant="ghost"
           text="录下我这边的说法"
@@ -217,6 +264,11 @@
   </PageShell>
 </template>
 <script>
+import { CAPABILITIES, isCapabilityEnabled } from '@/services/capabilities';
+import { publicRecordingAvailable, sharedRecording, validRecordingId } from '@/services/sharedRecording';
+// #ifdef H5
+import recordingPoster from '@/utils/recordingPoster';
+// #endif
 import { observeSharedOpen } from '@/services/shareObservation';
 import DiscussionThread from '@/components/DiscussionThread.vue';
 import PageShell from '@/components/PageShell.vue';
@@ -248,7 +300,8 @@ import {
 import { returnFromUnavailable } from '@/services/authJourney';
 import { requireAuth } from '@/services/authGuard';
 import { recordingPlaceLabel } from '@/services/recordingLocation';
-import { resolveSessionUserId } from '@/services/session';
+import { readAppSession, resolveSessionUserId } from '@/services/session';
+import { recordingSubmissionStamp, takeRecordingSubmission } from '@/services/recordingSubmissionFeedback';
 import { chooseAudioFile, uploadFile } from '@/services/file';
 import { confirm, notify } from '@/services/feedback';
 import { stopAudio } from '@/utils/audio';
@@ -265,6 +318,7 @@ import { detailBody } from './detailLifecycle';
 // #ifdef H5
 import DetailAdminLink, { detailAdminViewer, watchDetailLogin } from './DetailAdminLink.vue';
 // #endif
+import RecordingSubmissionStamp from './RecordingSubmissionStamp.vue';
 import RecordingTabs from './RecordingTabs.vue';
 
 export default {
@@ -274,6 +328,7 @@ export default {
     DetailAdminLink,
     // #endif
     UsageSignalPicker,
+    RecordingSubmissionStamp,
     RecordingTabs,
     RecordingSpeakerDeclaration,
     RecordingReadingType,
@@ -298,10 +353,16 @@ export default {
   provide: provideUsagePicker,
   data: () => ({
     id: null,
+    fromShare: false,
+    poster: '',
+    posterBusy: false,
+    likeKnown: true,
+    posterVersion: 0,
     feed: [],
     anchorCommentId: null,
     anchorRootId: null,
     discussionActive: false,
+    justSubmitted: false,
     recording: null,
     // #ifdef H5
     adminViewer: null,
@@ -329,8 +390,13 @@ export default {
 
   }),
   computed: {
+    submissionStamp() {
+      if (!this.justSubmitted || !this.discussionActive) return null;
+      return recordingSubmissionStamp(this.recording, readAppSession().id);
+    },
     showPrivateLocation() {
-      return Boolean(this.discussionActive && this.sessionUserId && this.recording?.recorder?.id
+      return Boolean(!this.fromShare && this.discussionActive && this.sessionUserId
+        && this.recording?.recorder?.id
         && String(this.recording.recorder.id) === String(this.sessionUserId));
     },
     speakerRoleLabel() {
@@ -341,8 +407,14 @@ export default {
     },
     showModeration() {
       const r = this.recording;
-      return r && (r.can_withdraw || r.can_resubmit || r.can_take_down
+      return !this.fromShare && r && (r.can_withdraw || r.can_resubmit || r.can_take_down
         || r.review_reason || r.speaker_consent_source);
+    },
+    canMakePoster() {
+      return this.shareMessage && publicRecordingAvailable(this.recording, this.id);
+    },
+    canRecordForTarget() {
+      return Boolean(this.recordingTarget && isCapabilityEnabled(CAPABILITIES.RECORDING));
     },
     recordingTarget() {
       const { recording } = this;
@@ -354,7 +426,7 @@ export default {
       ));
       if (hasCompetingLink) return null;
       const primary = links.filter((link) => link.role === 'primary'
-        && link.status === 'accepted' && link.entry?.id);
+        && link.status === 'accepted' && link.entry?.id && link.entry.status !== 'redirected');
       return primary.length === 1 ? primary[0].entry : null;
     },
     additionalLinks() {
@@ -371,7 +443,8 @@ export default {
       return `${this.recording.liked ? '取消点赞' : '点赞'}，${this.recording.like_count || 0} 人赞`;
     },
     shareMessage() {
-      if (!hasShareTarget() || this.loading || this.error) return null;
+      if (!hasShareTarget() || this.loading || this.error
+        || String(this.recording?.id) !== String(this.id)) return null;
       return recordingShareMessage(this.recording);
     },
   },
@@ -382,13 +455,15 @@ export default {
   },
   methods: {
     loadDetail(options = {}) {
-      this.id = options.id;
+      this.id = validRecordingId(options.id) ? options.id : '';
+      this.fromShare = options.share_kind === 'recording';
       this.tabState = takeRecordingTabs(this.id);
-      this.anchorCommentId = Number(options.comment) || null;
-      this.anchorRootId = Number(options.root) || this.anchorCommentId;
+      this.anchorCommentId = this.fromShare ? null : Number(options.comment) || null;
+      this.anchorRootId = this.fromShare ? null : Number(options.root) || this.anchorCommentId;
     },
     showDetail() {
       this.discussionActive = true;
+      this.justSubmitted = takeRecordingSubmission(this.id);
       this.sessionUserId = resolveSessionUserId();
       if (this.tabState?.session !== membershipSession()) {
         this.tabState = takeRecordingTabs(this.id);
@@ -398,7 +473,10 @@ export default {
       this.load();
     },
     hideDetail() {
+      this.justSubmitted = false;
       this.discussionActive = false;
+      this.loadVersion += 1;
+      this.closePoster();
       this.recordedPlaceLabel = '';
       this.$refs.player?.stopPlayback?.();
       stopAudio();
@@ -493,7 +571,61 @@ export default {
         if (loadVersion === this.loadVersion) this.placeBusy = false;
       }
     },
+    closePoster() {
+      this.posterVersion += 1;
+      this.posterBusy = false;
+      this.poster = '';
+    },
+    // #ifdef H5 || APP-PLUS
+    async verifiedShare(action) {
+      if (this.posterBusy || !this.shareMessage || !this.discussionActive) return;
+      const { posterVersion, id, sessionToken } = this;
+      const current = () => posterVersion === this.posterVersion && this.discussionActive
+        && id === this.id && sessionToken === uni.getStorageSync('token') && this.shareMessage;
+      this.posterBusy = true;
+      try {
+        const row = await sharedRecording(id);
+        if (!current()) return;
+        if (!row) {
+          this.protectShare();
+          return;
+        }
+        await action(row);
+      } catch (error) {
+        if (!current()) return;
+        this.poster = '';
+        if ([403, 404, 410].includes(error.statusCode)) this.protectShare();
+        else notify({ title: '暂时无法分享，请重试' });
+      } finally {
+        if (posterVersion === this.posterVersion) this.posterBusy = false;
+      }
+    },
+    // #endif
+    // #ifdef H5
+    makePoster(save) {
+      if (!this.canMakePoster) return;
+      this.verifiedShare((row) => {
+        const image = recordingPoster(row, this.$el);
+        this.poster = image;
+        if (save) {
+          const link = document.createElement('a');
+          link.href = image;
+          link.download = '乡音卡.png';
+          link.click();
+        } else {
+          this.$nextTick(() => this.$el?.querySelector?.('.voice-poster')?.scrollIntoView({ block: 'nearest' }));
+        }
+      });
+    },
+    // #endif
+    protectShare() {
+      this.closePoster();
+      this.$refs.player?.stopPlayback?.();
+      this.recording = null;
+      this.error = '这段乡音已停止分享或暂时无法收听';
+    },
     async load() {
+      this.closePoster();
       this.recordedPlaceLabel = '';
       this.placeBusy = false;
       const token = uni.getStorageSync('token');
@@ -507,9 +639,19 @@ export default {
       this.loading = true;
       this.error = '';
       try {
-        const recording = await getRecording(this.id);
+        if (!validRecordingId(this.id)) {
+          this.protectShare();
+          return;
+        }
+        const recording = await (this.fromShare ? sharedRecording(this.id) : getRecording(this.id));
         if (version !== this.loadVersion || token !== uni.getStorageSync('token')) return;
+        if (!recording || String(recording.id) !== String(this.id)) {
+          this.protectShare();
+          return;
+        }
         this.recording = recording;
+        this.likeKnown = !this.fromShare || !token || !this.sessionUserId;
+        if (!this.likeKnown) this.loadViewerLike(version, token);
         this.revision = {
           original_gloss: recording.original_gloss || '',
           speaker_consent_source: recording.speaker_consent_source || '',
@@ -525,12 +667,31 @@ export default {
       } catch (error) {
         if (version !== this.loadVersion) return;
         this.recording = null;
-        if (!returnFromUnavailable(error.statusCode)) this.error = '录音不存在、未公开或暂时无法读取';
+        if (this.fromShare) this.protectShare();
+        else if (!returnFromUnavailable(error.statusCode)) this.error = '录音不存在、未公开或暂时无法读取';
       } finally {
         if (version === this.loadVersion) {
           this.loading = false;
           if (this.recording) this.$nextTick(this.restoreTabDraft);
         }
+      }
+    },
+    // Restore the viewer's own like only after the public landing succeeds.
+    // Never combine owner-only metadata or moderation actions into a shared row.
+    async loadViewerLike(version, token) {
+      const current = () => this.loadVersion === version && this.recording
+        && uni.getStorageSync('token') === token;
+      try {
+        const viewer = await getRecording(this.id);
+        if (!current()) return;
+        if (!publicRecordingAvailable(viewer, this.id)) {
+          this.protectShare();
+          return;
+        }
+        this.recording.liked = viewer.liked === true;
+        this.likeKnown = true;
+      } catch (error) {
+        if (current() && [403, 404, 410].includes(error.statusCode)) this.protectShare();
       }
     },
     chooseDeclaration(value) {
@@ -616,10 +777,25 @@ export default {
     },
     share() {
       // #ifdef H5 || APP-PLUS
-      return sharePage(this.shareMessage, '乡音链接已复制');
+      return this.verifiedShare((row) => sharePage(recordingShareMessage(row), '乡音链接已复制'));
       // #endif
     },
   },
 };
 </script>
 <style src="@/styles/collections.scss" lang="scss"></style>
+<style scoped>
+.voice-poster {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+}
+.voice-poster__image {
+  display: block;
+  width: min(100%, 360px, 52vh);
+  height: auto;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+}
+</style>

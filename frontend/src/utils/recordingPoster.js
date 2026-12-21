@@ -1,0 +1,32 @@
+import { recordingShareMessage } from '@/services/contentShare';
+import { publicRecordingAvailable } from '@/services/sharedRecording';
+import drawPoster, { posterUrl, shorten, wordFields } from './posterCanvas';
+import confirmedHeadword, { recordingAccent } from './recordingPresentation';
+
+// Derive the URL from the vetted object. Never copy the current URL, a media
+// URL, the contributor's identity, or the place where the clip was recorded.
+export function posterFields(row, origin, base = import.meta.env.BASE_URL) {
+  const message = recordingShareMessage(row);
+  if (!message || row.is_test || !publicRecordingAvailable(row, row.id)) return null;
+  const url = posterUrl(message.path, origin, base);
+  if (!url) return null;
+  const word = confirmedHeadword(row)?.entry?.display_writing || row.original_writing;
+  const clip = row.pronunciation;
+  const spelling = clip?.pinyin || clip?.plan_romanization || clip?.base_romanization
+    || (!clip && row.original_pronunciation);
+  const { title, units } = wordFields(word || '一段乡音', word ? spelling : '');
+  const gloss = shorten(row.original_gloss, 32);
+  return {
+    url,
+    title,
+    units,
+    gloss: gloss === title ? '' : gloss,
+    dialect: shorten(recordingAccent(row.usage_dialect, clip), 16),
+  };
+}
+
+export default function recordingPoster(row, element) {
+  const fields = posterFields(row, window.location.origin);
+  if (!fields) throw new Error('录音未公开');
+  return drawPoster(fields, element);
+}
