@@ -36,6 +36,8 @@ Playwright 默认地址见 [playwright.config.js](../../frontend/playwright.conf
 - 有 SQLite 锁日志时，区分锁与当次断言是否关联。同一异常可在一次请求中打印多行，`sqliteLockLogLines` 计的是匹配行数。
 - 截图或导航等待失败时，单独记录对应等待点。可见状态与断言期望不同则保留正常功能回归的证据。
 
+开发栈默认写入 Django 的轮转日志。脚本将应用时间转换成 UTC，按事件类型优先读取应用日志，没有匹配时再读取 Compose 时间戳。若 `sources` 中 HTTP 来源为空，不能据此认定请求成功或断言没有锁。
+
 诊断归档仅含时序元数据。它不复制 URL、请求和响应内容、错误正文、凭据或 Playwright 原始报告。诊断步骤独立于测试结果。评估 [#401](https://github.com/e-dialect/xiangsheng-box/issues/401) 时核对同一主线提交连续三次完整旅程和视觉分片，逐次核查测试结果及后端日志。
 
 ## 容器与发布
