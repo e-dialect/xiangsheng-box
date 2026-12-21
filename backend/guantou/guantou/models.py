@@ -1294,6 +1294,31 @@ class EntryBookmark(models.Model):
         verbose_name_plural = "词条收藏"
 
 
+class EntrySuggestion(models.Model):
+    """Reader submission. Review decisions belong to a separate audit trail."""
+
+    class Field(models.TextChoices):
+        SUMMARY = "summary", "词条大意"
+        WRITING = "writing", "主要写法"
+
+    # Retain the original target without preventing deletion of a draft entry.
+    entry = models.ForeignKey(Entry, null=True, on_delete=models.SET_NULL)
+    original_entry_id = models.PositiveBigIntegerField()
+    contributor = models.ForeignKey(User, null=True, on_delete=models.SET_NULL)
+    dialect = models.ForeignKey(Dialect, on_delete=models.PROTECT)
+    field = models.CharField(max_length=16, choices=Field.choices)
+    entry_version = models.DateTimeField()
+    original_value = models.TextField(blank=True)
+    proposed_value = models.TextField()
+    explanation = models.TextField()
+    source = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "词条修订建议"
+        verbose_name_plural = "词条修订建议"
+
+
 class EntrySense(models.Model):
     """A numbered, related sense inside one Entry."""
 
