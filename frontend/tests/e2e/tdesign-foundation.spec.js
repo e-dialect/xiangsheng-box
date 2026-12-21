@@ -119,8 +119,8 @@ test('component-level theme-dark recomputes TDesign tokens', async ({ page }) =>
     };
   });
 
-  expect(colors.background).toBe('rgb(29, 40, 34)');
-  expect(colors.text).toBe('rgb(237, 244, 239)');
+  expect(colors.background).toBe('rgb(18, 18, 20)');
+  expect(colors.text).toBe('rgb(232, 230, 224)');
 });
 
 test('recording creation uses a BaseField with a non-zero text area', async ({ page }) => {

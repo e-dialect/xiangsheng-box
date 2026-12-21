@@ -39,10 +39,10 @@ THEMES = [
     {
         "theme_id": "default",
         "name": "默认方言主题",
-        "desc": "乡野松绿｜统一导航、按钮和卡片配色",
+        "desc": "日间素笺 · 朱砂，夜间玄墨 · 绛砂",
         "cover_img": "default",
         "style_json": {
-            "accent": "pine",
+            "accent": "vermilion",
             "primaryLook": "fill",
             "ghostLook": "line",
             "effect": "none",

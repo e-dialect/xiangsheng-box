@@ -600,7 +600,8 @@ describe('mine page logout', () => {
       title: '外观设置',
       description: '明暗、配色、字号和主题',
     });
-    expect(wrapper.findAll('.appearance__swatch')).toHaveLength(6);
+    expect(wrapper.findAll('.appearance__swatch')).toHaveLength(7);
+    expect(wrapper.find('[aria-label="配色，朱砂"]').exists()).toBe(true);
     expect(wrapper.find('.appearance__custom').exists()).toBe(false);
     expect(wrapper.findAll('.appearance__segments')).toHaveLength(2);
     uni.navigateTo = vi.fn();

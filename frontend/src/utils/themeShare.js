@@ -107,14 +107,14 @@ function saveH5Poster(kind, item) {
   canvas.height = 1200;
   const ctx = canvas.getContext('2d');
   if (!ctx) return { ok: true };
-  ctx.fillStyle = readToken('--page-color', '#f6f7f3');
+  ctx.fillStyle = readToken('--page-color', '#faf9f6');
   ctx.fillRect(0, 0, 750, 1200);
   ctx.fillStyle = readToken('--surface-color', '#ffffff');
   ctx.fillRect(48, 80, 654, 1040);
   ctx.fillStyle = readToken('--accent-color', '#2f6b4f');
   ctx.font = 'bold 40px sans-serif';
   ctx.fillText(currentProductName(), 80, 160);
-  ctx.fillStyle = readToken('--text-color', '#1d2a24');
+  ctx.fillStyle = readToken('--text-color', '#18181b');
   ctx.font = 'bold 48px sans-serif';
   ctx.fillText(String(item?.name || '').slice(0, 12), 80, 260);
   ctx.font = '28px sans-serif';

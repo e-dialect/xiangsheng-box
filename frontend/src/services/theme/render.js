@@ -4,7 +4,7 @@ import {
   trackThemePerfError,
   trackThemePerfStyle,
 } from '@/services/themeAnalytics';
-import { getAccentChrome, getQuickAccent } from '@/services/theme';
+import { accentPigment, getAccentChrome, getQuickAccent } from '@/services/theme';
 import {
   DEFAULT_FAMILY_STYLE,
   LOCAL_DRESS_GROUPS,
@@ -102,7 +102,7 @@ export function describeSkinTokens(item) {
   return {
     id: item?.id || '',
     name: item?.name || '',
-    primary: chrome.nav,
+    primary: accentPigment(style.accent),
     secondary: chrome.page,
     textColor: style.navColor || style.color || style.profileColor || 'var(--text-color)',
     background: style.pageColor || style.background || style.cardBackground || chrome.page,
@@ -111,8 +111,8 @@ export function describeSkinTokens(item) {
 }
 
 export function themePreviewAccentClass(item) {
-  const accent = String(item?.style_json?.accent || 'pine').toLowerCase();
-  if (!/^[a-z0-9-]+$/.test(accent)) return 'accent-pine';
+  const accent = String(item?.style_json?.accent || 'vermilion').toLowerCase();
+  if (!/^[a-z0-9-]+$/.test(accent)) return 'accent-vermilion';
   return `accent-${accent}`;
 }
 

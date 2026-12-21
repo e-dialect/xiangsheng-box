@@ -5,6 +5,7 @@ import {
   ACCESS_EVENT,
   ACCESS_FREE,
   ACCESS_MEMBER,
+  DEFAULT_ACCENT,
   DEFAULT_THEME_ID,
 } from '@/services/theme/contracts';
 import { themeResourceHealth } from '@/services/themeFault';
@@ -102,7 +103,7 @@ export const THEME_PREVIEW_SAMPLE = {
     { title: '渡口晚风', caption: '示例录音占位' },
   ],
   comments: [
-    { name: '阿茶', text: '这罐乡音听着亲切' },
+    { name: '阿茶', text: '这句乡音听着亲切' },
     { name: '阿宁', text: '方言标签也搭得上' },
   ],
   topics: ['市井烟火', '江南吴语'],
@@ -1063,8 +1064,8 @@ export const GLOBAL_THEMES = [
   {
     id: DEFAULT_THEME_ID,
     name: '默认方言主题',
-    description: '乡野松绿｜统一导航、按钮和卡片配色',
-    blurb: '乡野松绿实心键。会改导航栏、按钮、卡片、背景和文字色彩，带轻微纹理，不改录音播放画面。',
+    description: '日间素笺 · 朱砂，夜间玄墨 · 绛砂',
+    blurb: '可跟随系统切换日夜，也可以在外观设置中固定明暗与配色。',
     category: 'simple',
     preview: 'default',
     available: true,
@@ -1072,7 +1073,7 @@ export const GLOBAL_THEMES = [
     tag: '免费',
     support_terminal: ['h5', 'miniprogram'],
     style_json: {
-      accent: 'pine',
+      accent: DEFAULT_ACCENT,
       primaryLook: 'fill',
       ghostLook: 'line',
       effect: 'none',
@@ -1736,11 +1737,11 @@ function styleFamily(overrides = {}) {
     commentBackground: 'var(--surface-subtle-color)',
     commentBorderColor: 'transparent',
     commentBorderWidth: '0px',
-    navBackground: 'var(--surface-color)',
+    navBackground: 'var(--page-color)',
     navColor: 'var(--text-color)',
     navBorder: 'var(--border-color)',
-    tabBackground: 'var(--surface-color)',
-    tabColor: 'var(--text-secondary-color)',
+    tabBackground: 'var(--page-color)',
+    tabColor: 'var(--muted-color)',
     tabAccent: 'var(--accent-color)',
     tabOnAccent: 'var(--on-accent-color)',
     tabEmphasis: 'var(--text-color)',
@@ -3117,7 +3118,7 @@ const DRESS_GROUP_DEFS = [
     category: 'chrome',
     mpBlocked: false,
     defaultName: '系统默认输入框',
-    defaultHint: '装一罐输入框跟随主题。',
+    defaultHint: '录音输入框跟随主题。',
     upcoming: [
       ['input-compose-lane', '乡刊输入栏', '输入框带乡刊栏线。'],
     ],
@@ -4173,11 +4174,17 @@ export function mergeRemoteCatalog({ themes = [], dresses = [] } = {}) {
     current.removed = Boolean(remote.removed);
     current.eventStatus = remote.eventStatus;
     current.blurb = remote.blurb || current.blurb;
-    current.description = remote.description || current.description;
+    // Only translate the previous built-in seed. Keep custom site catalogs
+    // and the user's local color selection authoritative.
+    const legacySeed = remote.id === DEFAULT_THEME_ID
+      && remote.description === '乡野松绿｜统一导航、按钮和卡片配色'
+      && (!remote.style_json?.accent || remote.style_json.accent === 'pine');
+    if (!legacySeed) current.description = remote.description || current.description;
     if (remote.style_json && Object.keys(remote.style_json).length) {
       current.style_json = cloneSkinStyle({
         ...(current.style_json || {}),
         ...remote.style_json,
+        ...(legacySeed ? { accent: DEFAULT_ACCENT } : {}),
       });
     }
     if ('collect_count' in remote) current.collect_count = Number(remote.collect_count || 0);

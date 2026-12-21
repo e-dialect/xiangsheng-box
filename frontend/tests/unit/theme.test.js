@@ -6,6 +6,9 @@ import {
 
 import {
   ACCENT_STORAGE_KEY,
+  ACCENT_OPTIONS,
+  getAccentChrome,
+  accentPigment,
   colorPalette,
   customColor,
   setCustomColor,
@@ -41,12 +44,12 @@ function appearance(overrides = {}) {
     preference: 'system',
     fontSize: 'standard',
     resolved: 'light',
-    accent: 'pine',
+    accent: 'vermilion',
     buttonStyle: 'fill',
     primaryLook: 'fill',
     ghostLook: 'line',
     effect: 'none',
-    pack: 'pine',
+    pack: 'vermilion',
     ...overrides,
   };
 }
@@ -69,10 +72,11 @@ describe('theme preference', () => {
     vi.clearAllMocks();
   });
 
-  it('offers twelve primary looks, twelve ghost looks and twelve packs', () => {
+  it('offers twelve primary looks, twelve ghost looks and keeps existing style packs', () => {
     expect(PRIMARY_LOOKS).toHaveLength(12);
     expect(GHOST_LOOKS).toHaveLength(12);
-    expect(STYLE_PACKS).toHaveLength(12);
+    expect(STYLE_PACKS[0].value).toBe('vermilion');
+    expect(STYLE_PACKS.map((pack) => pack.value)).toContain('pine');
     expect(PRIMARY_LOOKS.map((item) => item.label)).toEqual(expect.arrayContaining([
       '古风',
       '热烈',
@@ -87,7 +91,7 @@ describe('theme preference', () => {
 
     expect(applyTheme()).toEqual(appearance());
     expect(document.documentElement.dataset.theme).toBe('light');
-    expect(document.documentElement.dataset.accent).toBe('pine');
+    expect(document.documentElement.dataset.accent).toBe('vermilion');
     expect(document.documentElement.dataset.buttonStyle).toBe('fill');
     expect(document.documentElement.dataset.primaryLook).toBe('fill');
     expect(document.documentElement.dataset.ghostLook).toBe('line');
@@ -101,6 +105,8 @@ describe('theme preference', () => {
     expect(result).toEqual(appearance({
       preference: 'dark',
       resolved: 'dark',
+      accent: 'pine',
+      pack: 'pine',
     }));
     expect(uni.setStorageSync).toHaveBeenCalledWith(THEME_STORAGE_KEY, 'dark');
     expect(uni.$emit).toHaveBeenCalledWith('theme-change', result);
@@ -126,7 +132,7 @@ describe('theme preference', () => {
     uni.getStorageSync.mockImplementation((key) => saved.get(key));
     uni.setStorageSync.mockImplementation((key, value) => saved.set(key, value));
     const controls = mount(QuickAppearance);
-    const choices = ['配色，陶土', '明暗，黑夜', '字号，特大'];
+    const choices = ['配色，陶土', '明暗，玄墨 · 绛砂', '字号，特大'];
     await Promise.all(choices.map((label) => controls
       .get(`[aria-label="${label}"]`).trigger('click')));
     expect(document.documentElement.dataset).toMatchObject({
@@ -197,12 +203,28 @@ describe('theme preference', () => {
     });
   });
 
-  it('falls back to pine for an invalid stored accent', () => {
+  it('falls back to vermilion for an invalid stored accent', () => {
     uni.getStorageSync.mockImplementation((key) => {
       if (key === ACCENT_STORAGE_KEY) return 'neon';
       return '';
     });
-    expect(getAccentPreference()).toBe('pine');
+    expect(getAccentPreference()).toBe('vermilion');
+  });
+
+  it('uses neutral windows with every pigment and preserves saved accents on startup', () => {
+    ACCENT_OPTIONS.forEach(({ value }) => {
+      uni.getStorageSync.mockImplementation((key) => (key === ACCENT_STORAGE_KEY ? value : ''));
+      expect(getQuickAccent('default')).toBe(value);
+      expect(getQuickAccent('paper')).toBe('');
+      expect(getAccentChrome()).toMatchObject({
+        page: '#faf9f6', nav: '#faf9f6', pageDark: '#000000', navDark: '#000000', immersive: '#000000',
+      });
+      expect(accentPigment()).not.toBe(getAccentChrome().nav);
+      expect(applyTheme().accent).toBe(value);
+    });
+    const palette = colorPalette('#23ab67', 'dark');
+    expect(palette).not.toHaveProperty('--page-color');
+    expect(palette).not.toHaveProperty('--surface-color');
   });
 
   it('persists a selected accent without changing the appearance mode', () => {
@@ -259,7 +281,7 @@ describe('theme preference', () => {
       const update = uni.onThemeChange.mock.calls[0][0];
       update({ theme: 'dark' });
       expect(uni.setNavigationBarColor).toHaveBeenLastCalledWith(expect.objectContaining({
-        backgroundColor: '#121915', frontColor: '#ffffff',
+        backgroundColor: '#000000', frontColor: '#ffffff',
       }));
       expect(uni.$emit).toHaveBeenLastCalledWith('theme-change', expect.objectContaining({
         preference: 'system', resolved: 'dark',
@@ -281,20 +303,20 @@ describe('theme preference', () => {
     setAccentPreference('tea');
     expect(uni.setNavigationBarColor).toHaveBeenCalledWith(expect.objectContaining({
       frontColor: '#000000',
-      backgroundColor: '#f7f3ee',
+      backgroundColor: '#faf9f6',
     }));
     expect(uni.setBackgroundColor).toHaveBeenCalledWith(expect.objectContaining({
-      backgroundColor: '#f7f3ee',
-      backgroundColorTop: '#f7f3ee',
+      backgroundColor: '#faf9f6',
+      backgroundColorTop: '#faf9f6',
     }));
 
     paintNativeChrome({ accent: 'ink', immersive: true });
     expect(uni.setNavigationBarColor).toHaveBeenLastCalledWith(expect.objectContaining({
       frontColor: '#ffffff',
-      backgroundColor: '#0c1016',
+      backgroundColor: '#000000',
     }));
     expect(uni.setBackgroundColor).toHaveBeenLastCalledWith(expect.objectContaining({
-      backgroundColor: '#0c1016',
+      backgroundColor: '#000000',
     }));
   });
 

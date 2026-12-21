@@ -103,14 +103,14 @@ test('mine page keeps contrast in light and dark themes', async ({ page }) => {
   expect(lightLayout.overflow).toBeLessThanOrEqual(0);
 
   const light = await themeTokens(page);
-  expect(light.page).toBe('#f6f7f3');
-  expect(light.text).toBe('#1d2a24');
+  expect(light.page).toBe('#faf9f6');
+  expect(light.text).toBe('#18181b');
   expect(light.page).not.toBe(light.text);
   await stableScreenshot(page, {
     path: 'test-results/account-me-light.png',
   });
 
-  await tap(page.locator('.filters.appearance').getByText('黑夜', { exact: true }));
+  await tap(page.locator('.filters.appearance').getByText('玄墨 · 绛砂', { exact: true }));
   await expect.poll(async () => (await themeTokens(page)).theme).toBe('dark');
   const darkCatalogReady = waitForThemeCatalog(page);
   await page.reload();
@@ -120,9 +120,9 @@ test('mine page keeps contrast in light and dark themes', async ({ page }) => {
   await expect.poll(async () => (await themeTokens(page)).theme).toBe('dark');
 
   const dark = await themeTokens(page);
-  expect(dark.page).toBe('#121915');
-  expect(dark.text).toBe('#edf4ef');
-  expect(dark.surface).toBe('#1d2822');
+  expect(dark.page).toBe('#000000');
+  expect(dark.text).toBe('#e8e6e0');
+  expect(dark.surface).toBe('#121214');
   expect(dark.page).not.toBe(light.page);
   const darkLayout = await themeCenterLayout(page);
   expect(darkLayout).toEqual(lightLayout);

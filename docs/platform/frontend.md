@@ -19,7 +19,7 @@
 
 [词条页](../../frontend/src/pages/concepts/word.vue)的展开原文、相关概念和口音对比使用 [BaseButton](../../frontend/src/components/BaseButton.vue) 的 `variant="text"`，只有图标的操作使用 `toolbar` 并提供辅助名称。字号、间距和最小高度从[主题变量](../../frontend/src/styles/tokens.scss)读取。页面只负责安排位置，避免用深层选择器改变子组件的按钮。见[词条页样式审查](https://github.com/e-dialect/xiangsheng-box/pull/786#discussion_r4962401303)。
 
-按[主题说明](themes/README.md)保持浅色、深色和跟随系统的一致性。外观不会改变资料归属、审核资格和导航含义。新增或替换控件时，在 PR 中关联页面和问题，记录已测平台、尺寸及仍需真机确认的操作。
+按[主题说明](themes/README.md)保持浅色、深色和跟随系统的一致性。首次访问跟随系统，日间为「素笺 · 朱砂」，夜间为「玄墨 · 绛砂」。已保存的明暗模式和个人配色继续生效。主导航用印线、字重和选中状态标示当前入口，键盘焦点另有描边。参见[四入口导航验收](https://github.com/e-dialect/xiangsheng-box/issues/217)。外观不会改变资料归属、审核资格和导航含义。新增或替换控件时，在 PR 中关联页面和问题，记录已测平台、尺寸及仍需真机确认的操作。
 
 ## 专栏中的有声词卡
 

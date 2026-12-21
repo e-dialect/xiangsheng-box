@@ -591,6 +591,44 @@ describe('themeCenter catalog', () => {
     );
   });
 
+  it('keeps new defaults across an old seed response and respects local and site choices', () => {
+    const store = memoryStore();
+    const theme = getRenderableTheme();
+    const original = { ...theme };
+    try {
+      mergeRemoteCatalog({ themes: [{
+        id: 'default', available: true, description: '乡野松绿｜统一导航、按钮和卡片配色',
+        style_json: { accent: 'pine' },
+      }] });
+      hydrateOutfitStyle();
+      expect(getAccentPreference()).toBe('vermilion');
+      expect(getAppliedOutfitVars()).toMatchObject({
+        '--dress-nav-bar-background': 'var(--page-color)',
+        '--dress-tab-bar-background': 'var(--page-color)',
+      });
+      mergeRemoteCatalog({ themes: [{
+        id: 'default', available: true, description: '本站自定义', style_json: { accent: 'tea' },
+      }] });
+      hydrateOutfitStyle();
+      hydrateOutfitStyle();
+      expect(getAccentPreference()).toBe('tea');
+
+      // A pre-outfit local selection has no binding on its first launch.
+      delete store.ui_quick_accent;
+      store.ui_accent = 'pine';
+      hydrateOutfitStyle();
+      expect(getAccentPreference()).toBe('pine');
+      mergeRemoteCatalog({ themes: [{
+        id: 'default', available: true, description: '本站自定义', style_json: { accent: 'tea' },
+      }] });
+      expect(getRenderableTheme().style_json.accent).toBe('tea');
+      hydrateOutfitStyle();
+      expect(getAccentPreference()).toBe('pine');
+    } finally {
+      Object.assign(theme, original);
+    }
+  });
+
   it('paints the enabled pack and dress after leaving the catalog', async () => {
     memoryStore({ [THEME_OVERLAY_STORAGE_KEY]: '0' });
     uni.setNavigationBarColor = vi.fn();
@@ -601,10 +639,10 @@ describe('themeCenter catalog', () => {
     expect(getPrimaryLookPreference()).toBe('contrast');
     expect(getEffectPreference()).toBe('glow');
     expect(uni.setNavigationBarColor).toHaveBeenCalledWith(expect.objectContaining({
-      backgroundColor: '#f3f5f8',
+      backgroundColor: '#faf9f6',
     }));
     expect(uni.setBackgroundColor).toHaveBeenCalledWith(expect.objectContaining({
-      backgroundColor: '#f3f5f8',
+      backgroundColor: '#faf9f6',
     }));
     expect(getAppliedOutfitVars()).toMatchObject({
       '--dress-card-border-radius': '6px',

@@ -64,17 +64,18 @@ describe('HomeTabBar routing', () => {
     expect(record.classes()).not.toContain('home-tab-bar__item--active');
   });
 
-  it('consumes the complete tab-bar foreground contract with light and dark surface fallbacks', () => {
+  it('uses a paper or ink background and an accent line instead of a solid selected tile', () => {
     [
       '--dress-tab-bar-background',
       '--dress-tab-bar-color',
       '--dress-tab-bar-accent',
-      '--dress-tab-bar-on-accent',
       '--dress-tab-bar-emphasis',
       '--dress-tab-bar-border-color',
     ].forEach((token) => expect(source).toContain(token));
     expect(source).not.toContain('--immersive-');
-    expect(source).toContain('background: var(--surface-color)');
+    expect(source).toContain('background: var(--page-color)');
+    expect(source).toContain('.home-tab-bar__item--active::after');
+    expect(source).toContain('.home-tab-bar__item:focus-visible');
   });
 
   it('routes search and mine to their primary pages', async () => {

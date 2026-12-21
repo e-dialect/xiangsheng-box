@@ -1,4 +1,4 @@
-import { DEFAULT_THEME_ID, THEME_PACK_STORAGE_KEY } from '@/services/theme/contracts';
+import { DEFAULT_ACCENT, DEFAULT_THEME_ID, THEME_PACK_STORAGE_KEY } from '@/services/theme/contracts';
 import { isH5Runtime } from '@/services/platform';
 
 export const THEME_STORAGE_KEY = 'ui_theme';
@@ -12,8 +12,8 @@ export const EFFECT_STORAGE_KEY = 'ui_button_effect';
 
 export const THEME_OPTIONS = [
   { value: 'system', label: '跟随系统' },
-  { value: 'light', label: '白天' },
-  { value: 'dark', label: '黑夜' },
+  { value: 'light', label: '素笺 · 朱砂' },
+  { value: 'dark', label: '玄墨 · 绛砂' },
 ];
 
 export const FONT_SIZE_OPTIONS = [
@@ -23,6 +23,7 @@ export const FONT_SIZE_OPTIONS = [
 ];
 
 export const ACCENT_OPTIONS = [
+  { value: DEFAULT_ACCENT, label: '朱砂' },
   { value: 'pine', label: '松绿' },
   { value: 'tea', label: '茶褐' },
   { value: 'ink', label: '青墨' },
@@ -73,6 +74,14 @@ export const EFFECT_OPTIONS = [
 ];
 
 export const STYLE_PACKS = [
+  {
+    value: DEFAULT_ACCENT,
+    label: '素笺 · 朱砂',
+    accent: DEFAULT_ACCENT,
+    primaryLook: 'fill',
+    ghostLook: 'line',
+    effect: 'none',
+  },
   {
     value: 'pine',
     label: '松绿',
@@ -277,10 +286,6 @@ export function colorPalette(input, resolved, custom = true) {
     '--on-accent-color': onAccent,
     '--td-brand-color-6': accent,
     '--td-primary-color-7': accent,
-    '--page-color': mix(color, dark ? 15 : 250, 0.04),
-    '--surface-color': mix(color, dark ? 26 : 255, 0.025),
-    '--surface-subtle-color': mix(color, dark ? 36 : 244, 0.05),
-    '--border-color': mix(color, dark ? 54 : 230, 0.08),
     '--immersive-accent-color': accent,
     '--immersive-wave-active-color': accent,
   };
@@ -291,7 +296,7 @@ export function activeColors() { return currentColors; }
 
 export function getAccentPreference() {
   const saved = readStorage(ACCENT_STORAGE_KEY);
-  return validAccent(saved) ? saved : 'pine';
+  return validAccent(saved) ? saved : DEFAULT_ACCENT;
 }
 
 // Shells rehydrate the active outfit on every page mount. A quick palette
@@ -300,6 +305,11 @@ export function getQuickAccent(themeId) {
   // Saved custom colors stay on this device across cloud outfit changes.
   if (getAccentPreference() === 'custom') return 'custom';
   const saved = readStorage(QUICK_ACCENT_KEY);
+  // Older devices may only have a local accent, without an outfit binding.
+  if (!saved?.themeId && themeId === DEFAULT_THEME_ID && !readStorage(THEME_PACK_STORAGE_KEY)) {
+    const local = readStorage(ACCENT_STORAGE_KEY);
+    if (ACCENT_VALUES.has(local) && local !== saved?.inherited) return local;
+  }
   return saved?.themeId === themeId && ACCENT_VALUES.has(saved?.accent) ? saved.accent : '';
 }
 
@@ -325,6 +335,15 @@ export function getEffectPreference() {
 export function writeAppearancePreference(appearance = {}) {
   if (appearance.accent && ACCENT_VALUES.has(appearance.accent)
     && getAccentPreference() !== 'custom') {
+    // ui_accent caches the rendered palette as well as old user choices.
+    // Preserve an unbound legacy choice before the first outfit writes its
+    // own accent. A later catalog refresh may replace an inherited color.
+    if (!readStorage(QUICK_ACCENT_KEY)?.themeId) {
+      const legacy = getQuickAccent(DEFAULT_THEME_ID);
+      writeStorage(QUICK_ACCENT_KEY, legacy
+        ? { themeId: DEFAULT_THEME_ID, accent: legacy }
+        : { inherited: appearance.accent });
+    }
     writeStorage(ACCENT_STORAGE_KEY, appearance.accent);
   }
   if (appearance.primaryLook && PRIMARY_LOOK_VALUES.has(appearance.primaryLook)) {
@@ -376,56 +395,37 @@ export function resolveTheme(preference = getThemePreference()) {
   }
 }
 
-export const ACCENT_CHROME = {
-  pine: {
-    page: '#f6f7f3',
-    pageDark: '#121915',
-    nav: '#1f5c43',
-    immersive: '#0a1410',
-  },
-  tea: {
-    page: '#f7f3ee',
-    pageDark: '#191410',
-    nav: '#8b5a2b',
-    immersive: '#140f0c',
-  },
-  ink: {
-    page: '#f3f5f8',
-    pageDark: '#12161c',
-    nav: '#2c4a6e',
-    immersive: '#0c1016',
-  },
-  clay: {
-    page: '#f8f2ed',
-    pageDark: '#1a1411',
-    nav: '#b85c38',
-    immersive: '#140e0c',
-  },
-  mist: {
-    page: '#f3f6f6',
-    pageDark: '#121918',
-    nav: '#4a6b6c',
-    immersive: '#0c1414',
-  },
-  osmanthus: {
-    page: '#f8f5ea',
-    pageDark: '#18160f',
-    nav: '#b8860b',
-    immersive: '#14120a',
-  },
+// Navigation follows the paper/ink surface. Color pickers and reading badges
+// need the pigment itself, independent of the native window background.
+const CHROME = Object.freeze({
+  page: '#faf9f6',
+  nav: '#faf9f6',
+  pageDark: '#000000',
+  navDark: '#000000',
+  immersive: '#000000',
+});
+
+export const ACCENT_CHROME = Object.fromEntries(
+  ACCENT_OPTIONS.map(({ value }) => [value, CHROME]),
+);
+
+const PIGMENTS = {
+  vermilion: '#c43c29',
+  pine: '#1f5c43',
+  tea: '#8b5a2b',
+  ink: '#2c4a6e',
+  clay: '#b85c38',
+  mist: '#4a6b6c',
+  osmanthus: '#b8860b',
 };
 
+export function accentPigment(accent = getAccentPreference()) {
+  if (accent === 'custom' && customColor()) return customColor();
+  return ACCENT_VALUES.has(accent) ? PIGMENTS[accent] : PIGMENTS[DEFAULT_ACCENT];
+}
+
 export function getAccentChrome(accent = getAccentPreference()) {
-  if (accent === 'custom' && customColor()) {
-    const color = rgb(customColor());
-    return {
-      page: mix(color, 250, 0.04),
-      pageDark: mix(color, 15, 0.04),
-      nav: customColor(),
-      immersive: mix(color, 12, 0.04),
-    };
-  }
-  return ACCENT_CHROME[accent] || ACCENT_CHROME.pine;
+  return ACCENT_VALUES.has(accent) ? ACCENT_CHROME[accent] : CHROME;
 }
 
 function callUni(name, payload) {
@@ -444,7 +444,7 @@ function callUni(name, payload) {
 
 export function paintNativeChrome({
   resolved = 'light',
-  accent = 'pine',
+  accent = DEFAULT_ACCENT,
   immersive = false,
 } = {}) {
   if (isH5Runtime()) return;
@@ -467,7 +467,7 @@ export function paintNativeChrome({
 
 function writeDocumentTheme(resolved, appearance) {
   const { accent } = appearance;
-  const nextColors = colorPalette(getAccentChrome(accent).nav, resolved, accent === 'custom');
+  const nextColors = colorPalette(accentPigment(accent), resolved, accent === 'custom');
   // #ifdef H5
   if (typeof document !== 'undefined') {
     const { style } = document.documentElement;
@@ -506,7 +506,7 @@ export function applyTheme(
   effect = getEffectPreference(),
 ) {
   const safePreference = THEME_VALUES.has(preference) ? preference : 'system';
-  const safeAccent = validAccent(accent) ? accent : 'pine';
+  const safeAccent = validAccent(accent) ? accent : DEFAULT_ACCENT;
   const safePrimary = PRIMARY_LOOK_VALUES.has(primaryLook) ? primaryLook : 'fill';
   const safeGhost = GHOST_LOOK_VALUES.has(ghostLook) ? ghostLook : 'line';
   const safeEffect = EFFECT_VALUES.has(effect) ? effect : 'none';
@@ -593,7 +593,7 @@ function storeAccent(accent) {
 }
 
 export function setAccentPreference(accent) {
-  const safeAccent = validAccent(accent) ? accent : 'pine';
+  const safeAccent = validAccent(accent) ? accent : DEFAULT_ACCENT;
   storeAccent(safeAccent);
   return applyTheme(getThemePreference(), safeAccent);
 }

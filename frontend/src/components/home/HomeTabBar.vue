@@ -67,7 +67,7 @@ export default {
   right: 0;
   bottom: 0;
   z-index: 30;
-  background: var(--surface-color);
+  background: var(--page-color);
   border-top: 1px solid var(--dress-tab-bar-border-color, var(--border-color));
   padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
@@ -88,6 +88,7 @@ export default {
 }
 
 .home-tab-bar__item {
+  position: relative;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -95,7 +96,7 @@ export default {
   flex-direction: column;
   gap: 2px;
   cursor: pointer;
-  color: var(--dress-tab-bar-color, var(--text-secondary-color));
+  color: var(--dress-tab-bar-color, var(--muted-color));
 }
 
 .home-tab-bar__glyph {
@@ -104,9 +105,10 @@ export default {
   justify-content: center;
   width: clamp(28px, 7vw, 33px);
   height: clamp(28px, 7vw, 33px);
-  border-radius: 9px;
+  position: relative;
+  font-family: "Songti SC", STSong, SimSun, serif;
   font-size: clamp(17px, 4.5vw, 20px);
-  font-weight: 700;
+  font-weight: 500;
   box-sizing: border-box;
 }
 
@@ -117,30 +119,30 @@ export default {
   font-weight: 550;
 }
 .home-tab-bar__item--active .home-tab-bar__name { font-weight: 740; }
-.home-tab-bar__item--active {
-  color: var(--dress-tab-bar-accent, var(--accent-color));
-}
-
-.home-tab-bar__item--active .home-tab-bar__glyph,
-.home-tab-bar__item--record.home-tab-bar__item--active .home-tab-bar__glyph {
+.home-tab-bar__item--active { color: var(--dress-tab-bar-emphasis, var(--text-color)); }
+.home-tab-bar__item--active .home-tab-bar__glyph { font-weight: 800; }
+.home-tab-bar__item--active::after,
+.home-tab-bar__item--active .home-tab-bar__glyph::after {
+  content: '';
+  position: absolute;
   background: var(--dress-tab-bar-accent, var(--accent-color));
-  color: var(--dress-tab-bar-on-accent, var(--on-accent-color));
-}
-
-.home-tab-bar__item--record .home-tab-bar__glyph {
-  width: clamp(29px, 7.3vw, 34px);
-  height: clamp(29px, 7.3vw, 34px);
   border-radius: var(--radius-pill);
 }
-
-.home-tab-bar__item--record:not(.home-tab-bar__item--active) .home-tab-bar__glyph {
-  border: 1px solid var(--dress-tab-bar-accent, var(--accent-color));
-  background: var(--dress-tab-bar-background, var(--surface-color));
-  color: var(--dress-tab-bar-emphasis, var(--dress-tab-bar-accent, var(--accent-color)));
+.home-tab-bar__item--active::after {
+  width: 24px;
+  height: 2px;
+  bottom: 2px;
+  left: calc(50% - 12px);
+}
+.home-tab-bar__item--active .home-tab-bar__glyph::after {
+  top: 2px;
+  right: -2px;
+  width: 4px;
+  height: 4px;
 }
 
 .home-tab-bar__item:focus-visible {
-  outline: 2px solid currentColor;
+  outline: 2px solid var(--accent-color);
   outline-offset: -3px;
 }
 

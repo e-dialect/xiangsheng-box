@@ -123,8 +123,8 @@ export default {
 }
 .case__tab {
   position: relative; display: inline-flex; align-items: center; gap: 7px; align-self: start;
-  padding: 5px 9px 4px 11px; margin: 0 0 -1px; background: var(--accent-subtle-color);
-  font-size: var(--font-size-xs); line-height: 1.3; color: var(--accent-color);
+  padding: 5px 9px 4px 11px; margin: 0 0 -1px; background: var(--surface-subtle-color);
+  font-size: var(--font-size-xs); line-height: 1.3; color: var(--text-secondary-color);
   border: 1px solid var(--border-color); border-bottom: 0; border-radius: 9px 5px 0 0;
 }
 .case__tab::after {
@@ -186,7 +186,7 @@ export default {
   border-radius: 2px;
   background: var(--border-color);
 }
-.case__slot--covered { background: var(--accent-color); }
+.case__slot--covered { background: var(--gilt-color); }
 .case--kin .case__tab { background: var(--accent-color); color: var(--on-accent-color); }
 .case:active .case__front, .case:focus-visible .case__front, .case--selected .case__front {
   border-color: var(--accent-color);

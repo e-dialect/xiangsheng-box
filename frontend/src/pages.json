@@ -38,10 +38,10 @@
     }
   },
   "globalStyle": {
-    "backgroundColor": "#f6f7f3",
-    "backgroundColorDark": "#121915",
+    "backgroundColor": "#faf9f6",
+    "backgroundColorDark": "#000000",
     "backgroundTextStyle": "dark",
-    "navigationBarBackgroundColor": "#f6f7f3",
+    "navigationBarBackgroundColor": "#faf9f6",
     "navigationBarTextStyle": "black",
     "navigationStyle": "custom",
     "navigationBarTitleText": "乡声集盒"

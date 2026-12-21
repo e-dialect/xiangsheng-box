@@ -3,7 +3,7 @@
     v-if="visible"
     class="pane"
   >
-    <view class="current-card">
+    <view class="current-card current-card--theme">
       <view class="current-copy">
         <view class="kicker">
           当前使用
@@ -13,17 +13,6 @@
         </view>
         <view class="muted">
           全局主题将统一改变导航栏、按钮、卡片、背景、文字色彩。
-        </view>
-        <view class="filters appearance">
-          <view
-            v-for="item in appearanceOptions"
-            :key="item.value"
-            class="chip pressable"
-            :class="{ active: appearance === item.value }"
-            @tap="$emit('appearance', item.value)"
-          >
-            {{ item.label }}
-          </view>
         </view>
       </view>
       <view
@@ -41,6 +30,25 @@
           <view class="shot-avatar" />
           <view class="shot-line" />
           <view class="shot-line short" />
+        </view>
+      </view>
+      <view
+        class="filters appearance"
+        role="group"
+        aria-label="外观模式"
+      >
+        <view
+          v-for="item in appearanceOptions"
+          :key="item.value"
+          class="chip pressable"
+          :class="{ active: appearance === item.value }"
+          role="button"
+          tabindex="0"
+          :aria-pressed="appearance === item.value"
+          @tap="$emit('appearance', item.value)"
+          @keydown.enter.space.stop.prevent="$emit('appearance', item.value)"
+        >
+          {{ item.label }}
         </view>
       </view>
     </view>
