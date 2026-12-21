@@ -8,7 +8,9 @@ import { listRecordings } from '@/services/entryRecording';
 import { canPlayRecording } from '@/services/playbackAvailability';
 import { goRecordingDetail } from '@/services/navigation';
 import { markRecordingSubmitted } from '@/services/recordingSubmissionFeedback';
-import { startRecordingTabs, takeRecordingTabs } from '@/services/recordingTabs';
+import {
+  requestRecordingPoster, startRecordingTabs, takeRecordingPosterRequest, takeRecordingTabs,
+} from '@/services/recordingTabs';
 
 vi.mock('@/services/entryRecording', async (original) => ({
   ...(await original()), listRecordings: vi.fn(),
@@ -133,4 +135,27 @@ it('replaces the active clip, stops the player and scopes drafts to the same cli
   Details.methods.switchRecording.call(page, 2);
   token = 'b';
   expect(takeRecordingTabs(2).drafts.size).toBe(0);
+});
+
+it('carries a poster preview only once for the same recording and session', () => {
+  requestRecordingPoster(7);
+  expect(takeRecordingPosterRequest('7')).toBe(true);
+  expect(takeRecordingPosterRequest('7')).toBe(false);
+  requestRecordingPoster(7);
+  expect(takeRecordingPosterRequest(9)).toBe(false);
+  expect(takeRecordingPosterRequest(7)).toBe(false);
+  requestRecordingPoster(7);
+  token = 'b';
+  expect(takeRecordingPosterRequest(7)).toBe(false);
+});
+
+it('expires a recording poster preview request', () => {
+  vi.useFakeTimers();
+  try {
+    requestRecordingPoster(7);
+    vi.setSystemTime(Date.now() + 6001);
+    expect(takeRecordingPosterRequest(7)).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
 });

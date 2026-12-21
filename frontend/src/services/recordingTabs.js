@@ -51,3 +51,17 @@ export function startRecordingTabs(id, rows) {
     carryRecordingTabs(id, { session: membershipSession(), feed, drafts: new Map() });
   }
 }
+
+// Preview intent travels in memory only, never in a recording URL or a share.
+let requestedPoster;
+
+export function requestRecordingPoster(id) {
+  requestedPoster = { id: String(id), session: membershipSession(), expires: Date.now() + 6000 };
+}
+
+export function takeRecordingPosterRequest(id) {
+  const request = requestedPoster;
+  requestedPoster = null;
+  return Boolean(request?.id === String(id) && request.session === membershipSession()
+    && request.expires > Date.now());
+}

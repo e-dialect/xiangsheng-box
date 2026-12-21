@@ -1,6 +1,16 @@
 <template>
+  <!-- eslint-disable vue/no-multiple-template-root -->
+  <!-- #ifdef MP-WEIXIN -->
+  <canvas
+    v-if="canMakePoster"
+    id="recording-poster-canvas"
+    class="voice-poster__canvas"
+    type="2d"
+  />
+  <!-- #endif -->
   <PageShell
     title="一段乡音"
+    :scroll-into-view="poster ? 'recording-voice-poster' : ''"
     @scrolltolower="onReachBottom"
   >
     <BaseLoading
@@ -88,7 +98,7 @@
             :disabled="posterBusy"
             @click="share"
           />
-          <!-- #ifdef H5 -->
+          <!-- #ifdef H5 || MP-WEIXIN -->
           <BaseButton
             v-if="canMakePoster"
             variant="ghost"
@@ -102,17 +112,28 @@
           <!-- #endif -->
           <RecordingContributorButton :recording="recording" />
         </view>
-        <!-- #ifdef H5 -->
+        <!-- #ifdef H5 || MP-WEIXIN -->
         <view
           v-if="poster && canMakePoster"
+          id="recording-voice-poster"
           class="voice-poster"
           @keydown.esc.stop="closePoster"
         >
+          <!-- #ifdef H5 -->
           <img
             class="voice-poster__image"
             :src="poster"
             alt="有声卡片，扫码听这段乡音"
           >
+          <!-- #endif -->
+          <!-- #ifdef MP-WEIXIN -->
+          <image
+            class="voice-poster__image"
+            :src="poster"
+            mode="widthFix"
+            aria-label="有声卡片，扫码听这段乡音"
+          />
+          <!-- #endif -->
           <view class="box-actions">
             <BaseButton
               text="保存图片"
@@ -269,6 +290,9 @@ import { publicRecordingAvailable, sharedRecording, validRecordingId } from '@/s
 // #ifdef H5
 import recordingPoster from '@/utils/recordingPoster';
 // #endif
+// #ifdef MP-WEIXIN
+import { buildMiniPoster, canMakeMiniPoster, saveMiniPoster } from '@/utils/miniRecordingPoster';
+// #endif
 import { observeSharedOpen } from '@/services/shareObservation';
 import DiscussionThread from '@/components/DiscussionThread.vue';
 import PageShell from '@/components/PageShell.vue';
@@ -312,7 +336,7 @@ import { canUseNativeMiniProgramShare, isQQMiniProgram } from '@/services/platfo
 import {
   canUseSystemShare, hasShareTarget, sharePage, WECHAT_SHARE_IMAGE,
 } from '@/services/pageShare';
-import { carryRecordingTabs, takeRecordingTabs } from '@/services/recordingTabs';
+import { carryRecordingTabs, takeRecordingTabs, takeRecordingPosterRequest } from '@/services/recordingTabs';
 import { membershipSession } from '@/services/circleMembership';
 import { detailBody } from './detailLifecycle';
 // #ifdef H5
@@ -356,6 +380,7 @@ export default {
     fromShare: false,
     poster: '',
     posterBusy: false,
+    requestedPoster: false,
     likeKnown: true,
     posterVersion: 0,
     feed: [],
@@ -411,7 +436,10 @@ export default {
         || r.review_reason || r.speaker_consent_source);
     },
     canMakePoster() {
-      return this.shareMessage && publicRecordingAvailable(this.recording, this.id);
+      // #ifdef MP-WEIXIN
+      if (!canMakeMiniPoster()) return false;
+      // #endif
+      return Boolean(this.shareMessage && publicRecordingAvailable(this.recording, this.id));
     },
     canRecordForTarget() {
       return Boolean(this.recordingTarget && isCapabilityEnabled(CAPABILITIES.RECORDING));
@@ -457,6 +485,7 @@ export default {
     loadDetail(options = {}) {
       this.id = validRecordingId(options.id) ? options.id : '';
       this.fromShare = options.share_kind === 'recording';
+      this.requestedPoster = takeRecordingPosterRequest(this.id) && !this.fromShare;
       this.tabState = takeRecordingTabs(this.id);
       this.anchorCommentId = this.fromShare ? null : Number(options.comment) || null;
       this.anchorRootId = this.fromShare ? null : Number(options.root) || this.anchorCommentId;
@@ -476,6 +505,7 @@ export default {
       this.justSubmitted = false;
       this.discussionActive = false;
       this.loadVersion += 1;
+      this.requestedPoster = false;
       this.closePoster();
       this.recordedPlaceLabel = '';
       this.$refs.player?.stopPlayback?.();
@@ -576,7 +606,7 @@ export default {
       this.posterBusy = false;
       this.poster = '';
     },
-    // #ifdef H5 || APP-PLUS
+    // #ifdef H5 || APP-PLUS || MP-WEIXIN
     async verifiedShare(action) {
       if (this.posterBusy || !this.shareMessage || !this.discussionActive) return;
       const { posterVersion, id, sessionToken } = this;
@@ -590,7 +620,7 @@ export default {
           this.protectShare();
           return;
         }
-        await action(row);
+        await action(row, current);
       } catch (error) {
         if (!current()) return;
         this.poster = '';
@@ -601,10 +631,21 @@ export default {
       }
     },
     // #endif
-    // #ifdef H5
+    // #ifdef H5 || MP-WEIXIN
     makePoster(save) {
       if (!this.canMakePoster) return;
-      this.verifiedShare((row) => {
+      this.verifiedShare(async (row, current) => {
+        // #ifdef MP-WEIXIN
+        const filePath = await buildMiniPoster(row, this);
+        if (!current()) return;
+        this.poster = filePath;
+        if (save) {
+          const saved = await saveMiniPoster(filePath);
+          if (current()) notify({ title: saved ? '图片已保存' : '未保存，请检查微信相册权限后重试' });
+        }
+        // #endif
+        // #ifdef H5
+        if (!current()) return;
         const image = recordingPoster(row, this.$el);
         this.poster = image;
         if (save) {
@@ -612,9 +653,8 @@ export default {
           link.href = image;
           link.download = '乡音卡.png';
           link.click();
-        } else {
-          this.$nextTick(() => this.$el?.querySelector?.('.voice-poster')?.scrollIntoView({ block: 'nearest' }));
         }
+        // #endif
       });
     },
     // #endif
@@ -672,7 +712,17 @@ export default {
       } finally {
         if (version === this.loadVersion) {
           this.loading = false;
-          if (this.recording) this.$nextTick(this.restoreTabDraft);
+          const previewRequested = this.requestedPoster;
+          this.requestedPoster = false;
+          if (this.recording) {
+            this.$nextTick(() => {
+              if (version !== this.loadVersion) return;
+              this.restoreTabDraft();
+              // #ifdef H5 || MP-WEIXIN
+              if (previewRequested) this.makePoster(false);
+              // #endif
+            });
+          }
         }
       }
     },
@@ -790,6 +840,15 @@ export default {
   justify-items: center;
   gap: var(--space-3);
   padding: var(--space-3) 0;
+}
+.voice-poster__canvas {
+  position: fixed;
+  left: -10px;
+  top: -10px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
 }
 .voice-poster__image {
   display: block;
