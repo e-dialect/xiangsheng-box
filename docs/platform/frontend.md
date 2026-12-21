@@ -25,6 +25,7 @@
 
 网页版在[共享详情](../../frontend/src/components/details/DetailAdminLink.vue)和整理工作台显示服务端授权的后台入口。详情只接受当前对象对应的相对路径，拼接运行时后端地址。换账号、打开分享链接或切换对象时不能复用上一份入口。小程序不包含后台跳转。分歧裁决和多表核对统一在 [Django 管理后台](admin.md#signals)完成。
 
+- [整理工作台](../../frontend/src/pages/curation/index.vue)沿用 [#787 的后台入口](https://github.com/e-dialect/xiangsheng-box/pull/787)。首屏渲染后预取一页，距底 300 px 时追加。仅带版本和受保护媒体编号的录音草稿支持快审，点击通过或预设退回原因后有 3 秒可取消，提交后不可撤销。切后台或换账号会取消尚未发送的决定。其他审核员已处理同一版本时，工作台重新读取授权队列；网络失败则保留决定和依据供手动重试。网页版在主动试听后预热后两条音频，再次校验版本和访问权限才播放。小程序仅按需下载试听。参见[合成验收用例](../../frontend/tests/e2e/curation-queue.spec.js)。
 - 布局按当前可用宽度决定，自动分栏和用户选择双栏使用[同一个判定函数](../../frontend/src/services/layoutState.js)。展开或收起折叠屏时重新测量。屏幕不足时保留单栏和页面返回路径。
 - [查词](../../frontend/src/pages/search.vue)只保留一组查词工具。播放按钮只管发音，卡片主体打开内容，释义可以用整行。用户可以留在结果列表旁看详情，切换读音不需要关掉整页。
 - [集盒详情](../../frontend/src/components/details/CollectionDetailBody.vue)可以占满导航以外的可用区域，自带目录的页面不再套一层结果栏。官方主题和自定义内容各自保留编号及可见性。

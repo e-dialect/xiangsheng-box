@@ -50,6 +50,7 @@ from .models import (
     UsageAttestation,
     WritingForm,
 )
+from .curation_page import task_page
 from .entry_search import EntrySearch
 from .circle_scope import CircleDirectory, recording_filter
 from .reading_scope import reading_subtree
@@ -1956,9 +1957,8 @@ class CurationTaskView(APIView):
             dialect=None,
             actions=None,
             revision=None,
+            media_id=None,
         ):
-            if kind_filter and kind_filter != kind:
-                return
             tasks.append(
                 {
                     "kind": kind,
@@ -1968,6 +1968,7 @@ class CurationTaskView(APIView):
                     "target_type": target_type,
                     "dialect": _task_dialect(dialect),
                     "actions": actions or ["reviewed", "disputed"],
+                    **({"media_id": str(media_id)} if media_id else {}),
                     **(
                         {
                             "revision": serializers.DateTimeField().to_representation(
@@ -1982,8 +1983,11 @@ class CurationTaskView(APIView):
 
         lexical, regions = curation_scope(request)
         queues = pending_curation_queues(request, lexical, regions)
-        if lexical:
-            for item in queues["legacy_candidate"][:limit]:
+        rows, next_cursor = task_page(
+            request, queues, lexical, regions, kind_filter, limit
+        )
+        for kind, item in rows:
+            if kind == "legacy_candidate":
                 add(
                     "legacy_candidate",
                     item.id,
@@ -1992,7 +1996,8 @@ class CurationTaskView(APIView):
                     CurationAction.TargetType.LEGACY_CANDIDATE,
                     actions=["accepted", "rejected"],
                 )
-            for entry in queues["entry"][:limit]:
+            elif kind == "entry":
+                entry = item
                 add(
                     "entry",
                     entry.id,
@@ -2001,7 +2006,8 @@ class CurationTaskView(APIView):
                     CurationAction.TargetType.ENTRY,
                     entry.usage_dialect,
                 )
-            for sense in queues["sense"][:limit]:
+            elif kind == "sense":
+                sense = item
                 add(
                     "sense",
                     sense.id,
@@ -2010,8 +2016,8 @@ class CurationTaskView(APIView):
                     CurationAction.TargetType.SENSE,
                     sense.entry.usage_dialect,
                 )
-        if regions is None or regions:
-            for recording in queues["recording"][:limit]:
+            elif kind == "recording":
+                recording = item
                 summary = "核对地区范围、原始大意与授权"
                 if recording.media_id:
                     summary += f" · {recording.get_speaker_consent_source_display() or '同意来源未记录'}"
@@ -2030,8 +2036,14 @@ class CurationTaskView(APIView):
                         else ["published", "disputed", "rejected"]
                     ),
                     revision=recording.updated_at if recording.media_id else None,
+                    media_id=(
+                        recording.media_id
+                        if recording.status == Recording.Status.DRAFT
+                        else None
+                    ),
                 )
-            for variant in queues["pronunciation"][:limit]:
+            elif kind == "pronunciation":
+                variant = item
                 add(
                     "pronunciation",
                     variant.id,
@@ -2041,7 +2053,8 @@ class CurationTaskView(APIView):
                     variant.dialect,
                     ["reviewed", "disputed", "rejected"],
                 )
-            for link in queues["recording_link"][:limit]:
+            elif kind == "recording_link":
+                link = item
                 add(
                     "recording_link",
                     link.id,
@@ -2051,7 +2064,10 @@ class CurationTaskView(APIView):
                     link.recording.usage_dialect,
                     ["accepted", "disputed", "rejected"],
                 )
-        return Response({"count": len(tasks), "results": tasks[:limit]})
+        return Response(
+            {"count": len(tasks), "results": tasks, "next_cursor": next_cursor},
+            headers={"Cache-Control": "private, no-store"},
+        )
 
 
 class MyContributionHistoryView(APIView):

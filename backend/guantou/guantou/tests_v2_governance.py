@@ -333,6 +333,76 @@ class GovernanceApiTests(APITestCase):
             history.data["dialect_footprint"][0]["dialect"]["id"], self.city.id
         )
 
+    def test_task_cursor_survives_review_and_ties_across_tables(self):
+        path = "/curation/tasks/"
+        client = self.client_for(self.staff)
+        moment = timezone.now()
+        entries = [
+            Entry.objects.create(summary=f"词 {i}", usage_dialect=self.city)
+            for i in range(2)
+        ]
+        recordings = [
+            Recording.objects.create(usage_dialect=self.city, original_gloss=f"音 {i}")
+            for i in range(3)
+        ]
+        Entry.objects.filter(pk__in=[row.pk for row in entries]).update(
+            created_at=moment
+        )
+        Recording.objects.filter(pk__in=[row.pk for row in recordings]).update(
+            created_at=moment
+        )
+        first = client.get(path, {"limit": 2})
+        self.assertEqual(first["Cache-Control"], "private, no-store")
+        self.assertEqual(first.data["count"], 2)
+        self.assertEqual(
+            [row["id"] for row in first.data["results"]],
+            [recordings[2].pk, recordings[1].pk],
+        )
+        # The cursor's own row leaves the queue and a newer item arrives.
+        Recording.objects.filter(pk=recordings[1].pk).update(
+            status=Recording.Status.REJECTED
+        )
+        Recording.objects.create(usage_dialect=self.city, original_gloss="新投稿")
+        second = client.get(path, {"limit": 2, "cursor": first.data["next_cursor"]})
+        third = client.get(path, {"limit": 2, "cursor": second.data["next_cursor"]})
+        self.assertEqual(
+            [
+                (row["kind"], row["id"])
+                for row in second.data["results"] + third.data["results"]
+            ],
+            [
+                ("recording", recordings[0].pk),
+                ("entry", entries[1].pk),
+                ("entry", entries[0].pk),
+            ],
+        )
+        self.assertIsNone(third.data["next_cursor"])
+
+    def test_task_cursor_bound_to_actor_filter_and_current_grant(self):
+        path = "/curation/tasks/"
+        client = self.client_for(self.regional)
+        for dialect in (self.city, self.city, self.other):
+            Recording.objects.create(usage_dialect=dialect, original_gloss=dialect.name)
+        params = {"limit": 1, "kind": "recording"}
+        cursor = client.get(path, params).data["next_cursor"]
+        params["cursor"] = cursor
+        page = client.get(path, params)
+        self.assertEqual(page.data["results"][0]["title"], self.city.name)
+        self.assertIsNone(page.data["next_cursor"])
+        self.assertEqual(client.get(path, {"cursor": cursor}).status_code, 400)
+        self.assertEqual(
+            client.get(path, {**params, "cursor": cursor + "x"}).status_code, 400
+        )
+        self.assertEqual(self.client_for(self.staff).get(path, params).status_code, 400)
+        CuratorGrant.objects.filter(pk=self.regional_grant.pk).update(
+            dialect=self.putian
+        )
+        self.assertEqual(client.get(path, params).status_code, 400)
+        CuratorGrant.objects.filter(pk=self.regional_grant.pk).update(
+            revoked_at=timezone.now()
+        )
+        self.assertEqual(client.get(path, params).status_code, 403)
+
     def test_expired_grant_cannot_open_workbench(self):
         expired = User.objects.create_user("expired", password="secret")
         CuratorGrant.objects.create(
@@ -372,6 +442,78 @@ class PrivateSubmissionCurationTests(APITestCase):
             visibility=False,
         )
         self.private_entry = entry
+
+    def test_quick_review_keeps_revision_checks_and_audit_reason(self):
+        recording = self.private_recording
+        client = self.client_for(self.regional)
+        path = "/curation/tasks/"
+        query = {"kind": "recording"}
+        self.assertEqual(
+            self.client_for(self.lexical).get(path, query).data["results"], []
+        )
+        task = client.get(path, query).data["results"][0]
+        self.assertEqual(task["media_id"], str(recording.media_id))
+        self.assertNotIn("audio_url", task)
+        payload = {
+            "action_type": "review",
+            "target_type": "recording",
+            "target_id": task["id"],
+            "reason": "录音不清晰，请重新录制",
+            "changes": {"status": "rejected", "revision": task["revision"]},
+        }
+        recording.save(update_fields=["updated_at"])
+        endpoint = "/curation/actions/"
+        self.assertEqual(client.post(endpoint, payload, format="json").status_code, 400)
+        self.assertFalse(CurationAction.objects.exists())
+        payload["changes"]["revision"] = client.get(path, query).data["results"][0][
+            "revision"
+        ]
+        self.assertEqual(client.post(endpoint, payload, format="json").status_code, 201)
+        action = CurationAction.objects.get()
+        self.assertEqual(action.reason, payload["reason"])
+        self.assertEqual(action.grant_id, self.regional_grant.pk)
+        self.assertEqual(client.get(path, query).data["results"], [])
+
+    def assert_stale_review_rejected(self, first_status, second_status):
+        winner = self.client_for(self.regional)
+        other = self.client_for(self.staff)
+        queue = "/curation/tasks/"
+        query = {"kind": "recording"}
+        first = winner.get(queue, query).data["results"][0]
+        stale = other.get(queue, query).data["results"][0]
+        self.assertEqual(first["revision"], stale["revision"])
+
+        def submit(client, task, status):
+            return client.post(
+                "/curation/actions/",
+                {
+                    "action_type": "review",
+                    "target_type": "recording",
+                    "target_id": task["id"],
+                    "reason": "审核合成测试记录",
+                    "changes": {"status": status, "revision": task["revision"]},
+                },
+                format="json",
+            )
+
+        self.assertEqual(submit(winner, first, first_status).status_code, 201)
+        refused = submit(other, stale, second_status)
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn("changes.revision", refused.data["data"])
+        action = CurationAction.objects.get()
+        self.assertEqual(action.actor_id, self.regional.id)
+        self.private_recording.refresh_from_db()
+        self.assertEqual(self.private_recording.status, first_status)
+        self.assertEqual(self.private_recording.visibility, first_status == "published")
+        self.assertEqual(other.get(queue, query).data["results"], [])
+
+    def test_published_draft_cannot_be_rejected_using_a_prefetched_revision(self):
+        self.private_recording.speaker_consent_source = Recording.SpeakerConsent.SELF
+        self.private_recording.save(update_fields=["speaker_consent_source"])
+        self.assert_stale_review_rejected("published", "rejected")
+
+    def test_returned_draft_cannot_be_approved_using_a_prefetched_revision(self):
+        self.assert_stale_review_rejected("rejected", "published")
 
     def test_private_submission_cannot_be_reviewed_by_lexical_curator(self):
         entry = self.private_entry
