@@ -76,7 +76,7 @@
     "@dcloudio/uni-quickapp-webview": "3.0.0-5030920261208003",
     "@dcloudio/uni-ui": "^1.4.24",
     "@rollup/plugin-alias": "^6.1.0",
-    "@tdesign/uniapp": "^1.0.0",
+    "@tdesign/uniapp": "^1.1.0",
     "marked": "^18.4.1",
     "postcss": "^8.5.35",
     "vue": "3.4.21"

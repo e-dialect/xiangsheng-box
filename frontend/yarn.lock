@@ -2430,10 +2430,10 @@
   resolved "https://registry.npmmirror.com/@standard-schema/spec/-/spec-1.1.0.tgz#a79b55dbaf8604812f52d140b2c9ab41bc150bb8"
   integrity sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==
 
-"@tdesign/uniapp@^1.0.0":
-  version "1.0.0"
-  resolved "https://registry.yarnpkg.com/@tdesign/uniapp/-/uniapp-1.0.0.tgz#4d462aecce78caddc79d8b43182ccbe9ee6953fa"
-  integrity sha512-QWJKTs4LUS1TOyIX6LYm8Ot0EGq2NCp1TjUjS7mBslkfh3PYwco76PI3Z6ueUP6YpPV8pVGWIAoKXiz+bF6sjw==
+"@tdesign/uniapp@^1.1.0":
+  version "1.1.0"
+  resolved "https://registry.yarnpkg.com/@tdesign/uniapp/-/uniapp-1.1.0.tgz#d8007b10096b759f5e4eafe9b5cee79460d5294f"
+  integrity sha512-xgYZaSQd/EDEbhPRnVNFdLwFYdJVV43RgNBo0jX5ihSuFVCh/YyyLGgq6zpdC5KRhPgt7wNcGX/m7Bet5GLs0Q==
 
 "@types/estree@^1.0.0", "@types/estree@^1.0.11":
   version "1.0.11"
