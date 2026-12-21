@@ -105,7 +105,7 @@
     "miniprogram-api-typings": "*",
     "playwright": "^1.63.0",
     "pngjs": "^3.3.3",
-    "rollup": "4.71.0",
+    "rollup": "4.71.1",
     "sass": "^1.109.0",
     "start-server-and-test": "^3.0.13",
     "unplugin-auto-import": "^21.1.0",
@@ -115,7 +115,7 @@
     "wait-on": "^9.5.1"
   },
   "resolutions": {
-    "rollup": "4.71.0",
+    "rollup": "4.71.1",
     "vite": "5.4.21"
   }
 }
