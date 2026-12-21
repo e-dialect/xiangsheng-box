@@ -45,7 +45,7 @@
           listen-feed
           :community="canContinue(featured)"
           signal-surface="listen"
-          @continue="continueChain"
+          @continue="continueChain($event, featured)"
           @open-entry="goEntryDetail"
           @open-details="rememberList"
         />
@@ -159,7 +159,7 @@
           listen-feed
           :community="canContinue(recording)"
           signal-surface="listen"
-          @continue="continueChain"
+          @continue="continueChain($event, recording)"
           @open-entry="goEntryDetail"
           @open-details="rememberList"
         />
@@ -199,9 +199,14 @@ import { discoverRecording } from '@/services/recordingSocial';
 import { notify } from '@/services/feedback';
 import { CAPABILITIES, isCapabilityEnabled } from '@/services/capabilities';
 import { startRecordingTabs } from '@/services/recordingTabs';
-import { listenDialectParams } from '@/services/listenFeed';
+import { listenDialectParams, listenRecordingTarget } from '@/services/listenFeed';
+import { isH5Runtime } from '@/services/platform';
+import { productProfile } from '@/services/productProfile';
+import { captureSessionCheck, readAppSession } from '@/services/session';
+import { sharedRecording } from '@/services/sharedRecording';
+import { stopAudio } from '@/utils/audio';
 import {
-  goArticleDetail, goEntryDetail, goLogin, goRecord,
+  currentRoute, goArticleDetail, goEntryDetail, goLogin, goRecord,
 } from '@/services/navigation';
 import ArticleStream from './ArticleStream.vue';
 import ProductHighlights from './ProductHighlights.vue';
@@ -230,6 +235,7 @@ export default {
       featured: null,
       discovering: false,
       discoveryMessage: '',
+      recordRequest: 0,
       next: null,
       page: 1,
       loading: false,
@@ -270,10 +276,35 @@ export default {
       return Boolean(link?.entry?.id && link.status === 'accepted' && link.is_current
         && isCapabilityEnabled(CAPABILITIES.RECORDING));
     },
-    continueChain(entryId) {
-      if (requireAuth('record_recording', { page: 'listen', entryId })) {
+    async continueChain(entryId, recording) {
+      if (!requireAuth('record_recording', { page: 'listen', entryId })) return;
+      const request = this.recordRequest + 1;
+      this.recordRequest = request;
+      const station = productProfile.default_dialect;
+      const candidate = isH5Runtime() && isCapabilityEnabled(CAPABILITIES.RECORDING)
+        && listenRecordingTarget(recording, entryId, readAppSession(), station);
+      if (!candidate) {
         goRecord({ entry_id: entryId });
+        return;
       }
+
+      const sameSession = captureSessionCheck();
+      const route = currentRoute();
+      // The signed-in feed may contain links that are not visible anonymously.
+      // Recheck only the selected recording before opening an inline editor.
+      const verified = await sharedRecording(recording.id).catch(() => null);
+      if (request !== this.recordRequest || this.disposed || !sameSession()
+        || currentRoute() !== route || this.$el?.getClientRects?.().length === 0) return;
+      const target = listenRecordingTarget(
+        verified,
+        entryId,
+        readAppSession(),
+        productProfile.default_dialect,
+      );
+      if (target && isCapabilityEnabled(CAPABILITIES.RECORDING)) {
+        stopAudio();
+        goRecord(target, { inlineRecord: true });
+      } else goRecord({ entry_id: entryId });
     },
     async discover(kind) {
       if (this.discovering) return;

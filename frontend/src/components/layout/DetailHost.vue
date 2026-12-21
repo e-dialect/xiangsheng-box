@@ -2,7 +2,7 @@
   <view
     ref="viewport"
     class="pane-host"
-    :class="{ 'pane-host--drawer': target.key === 'record' }"
+    :class="{ 'pane-host--drawer': target.key === 'record' && !target.inlineRecord }"
     @scroll="outerScroll"
   >
     <!-- #ifdef H5 -->
@@ -59,8 +59,11 @@
   </view>
 </template>
 <script>
-import { shallowRef, onBeforeUnmount, provide } from 'vue';
+import {
+  shallowRef, onBeforeUnmount, provide, watch,
+} from 'vue';
 import { openPage } from '@/services/navigation';
+import { notify } from '@/services/feedback';
 import { bindPaneShare } from '@/services/layoutState';
 import { publicPageShareMessage } from '@/services/contentShare';
 import BaseLoading from '@/components/BaseLoading.vue';
@@ -90,24 +93,30 @@ const loaders = {
 
 // Subpackage tools on H5 still have route hooks. Adapt those to the pane
 // lifetime, leaving the four shared bodies to their normal component hooks.
-function embedded(definition, params) {
+function embedded(definition, params, inlineActivity) {
+  const activity = inlineActivity;
   const page = Reflect.get(definition, '__vccOpts') || definition;
   const {
     onLoad, onReady, onShow, onHide, onUnload, created, mounted, beforeUnmount, ...body
   } = page;
+  if (activity) {
+    activity.update = (vm, active) => {
+      if (vm) (active ? onShow : onHide)?.call(vm);
+    };
+  }
   return {
     ...body,
     created() {
       created?.call(this);
       onLoad?.call(this, params);
-      onShow?.call(this);
+      if (!activity || activity.active()) onShow?.call(this);
     },
     mounted() {
       mounted?.call(this);
       onReady?.call(this);
     },
     beforeUnmount() {
-      onHide?.call(this);
+      if (!activity || activity.active()) onHide?.call(this);
       onUnload?.call(this);
       beforeUnmount?.call(this);
     },
@@ -158,13 +167,51 @@ export default {
       onBeforeUnmount(release);
     }
     // #ifdef H5
+    const activity = target.inlineRecord ? { active: () => props.active } : null;
+    if (activity) {
+      watch(() => props.active, (value) => activity.update?.(content.value, value));
+      target.beforeDismiss = async () => {
+        const vm = content.value;
+        const blocked = () => {
+          if (vm?.captureBusy?.()) return '请先结束录音或完成文件选择';
+          if (vm?.isSubmissionLocked?.() || vm?.editorPosting) return '正在提交，请稍候';
+          return '';
+        };
+        const reason = blocked();
+        if (reason) {
+          notify({ title: reason });
+          return false;
+        }
+        if (!vm?.ownerScope || vm.submitted) return true;
+        if (!vm.draftReady) {
+          notify({ title: '正在准备草稿，请稍候' });
+          return false;
+        }
+        // The mounted editor owns the draft, its saved fingerprint and any
+        // temporary audio. A failed save leaves that same editor open.
+        await vm.draftSavePromise;
+        await vm.persistDirtyDraft();
+        const pending = blocked();
+        if (pending) {
+          notify({ title: pending });
+          return false;
+        }
+        if (vm.savedDraftSignature === vm.draftSignature()) return true;
+        if (!vm.audio?.path && !vm.draftId && !vm.draftMessage) return true;
+        notify({ title: vm.draftMessage || '草稿暂未保存，请保留本页重试' });
+        return false;
+      };
+      onBeforeUnmount(() => { delete target.beforeDismiss; });
+    }
     native = false;
     let alive = true;
     onBeforeUnmount(() => { alive = false; });
     const loader = loaders[target.key];
     if (loader) {
       loader().then((module) => {
-        if (alive) view.value = shared ? module.default : embedded(module.default, target.params);
+        if (alive) {
+          view.value = shared ? module.default : embedded(module.default, target.params, activity);
+        }
       }).catch(() => { failed.value = true; });
     } else failed.value = true;
     // #endif

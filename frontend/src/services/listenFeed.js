@@ -1,6 +1,6 @@
 import { productProfile } from '@/services/productProfile';
 import { readAppSession } from '@/services/session';
-import { naturalDialectName, readingLocation } from '@/utils/dialectTree';
+import { canonicalDialectCode, naturalDialectName, readingLocation } from '@/utils/dialectTree';
 
 export const LISTEN_FEED_TABS = Object.freeze([
   { key: 'recommended', label: '推荐乡音', shortLabel: '推荐' },
@@ -44,4 +44,26 @@ export function defaultListenName() {
 
 export function listenDialectParams(scope) {
   return scope ? { dialect_id: scope.id, dialect_scope: 'subtree' } : {};
+}
+
+// The feed and anonymous detail can both omit link publication_state.
+// Only the anonymous detail can establish that an otherwise eligible link is public.
+export function listenRecordingTarget(recording, entryId, session, stationCode) {
+  const positiveId = (value) => /^[1-9]\d*$/u.test(value) && Number.isSafeInteger(Number(value));
+  const owner = session?.user;
+  const primary = owner?.primary_dialect;
+  if (!positiveId(entryId) || !positiveId(session?.id) || String(owner?.id) !== String(session.id)
+    || !positiveId(primary?.id) || recording?.visibility !== true
+    || recording.status !== 'published') return null;
+  const station = canonicalDialectCode(stationCode);
+  const code = canonicalDialectCode(primary.qualified_code);
+  if (!code || (station && station !== 'all' && code !== station && !code.startsWith(`${station}.`))) return null;
+  const current = (recording.entry_links || []).filter((link) => (
+    link?.role === 'primary' && link.is_current === true && link.status === 'accepted'
+  ));
+  const [link] = current;
+  if (current.length !== 1 || ![undefined, 'public'].includes(link.publication_state)
+    || link.entry?.status !== 'reviewed' || !link.entry.display_writing?.trim()
+    || String(link.entry.id) !== String(entryId)) return null;
+  return { entry_id: entryId, dialect_id: primary.id };
 }
