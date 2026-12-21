@@ -1257,8 +1257,12 @@ class RecordingViewSet(viewsets.ModelViewSet):
 
         recording = self.get_object()
         data = recording_data(recording, request)
+        owner = (
+            request.user.is_authenticated and recording.recorder_id == request.user.id
+        )
+        if owner and recording.publication_consent in ("", "public-display-v1"):
+            data["publication_consent_version"] = recording.publication_consent or None
         if recording.media_id:
-            owner = recording.recorder_id == request.user.id
             reviewer = is_regional_curator(request.user, recording.usage_dialect)
             data["can_withdraw"] = (
                 owner and recording.status != Recording.Status.WITHDRAWN
