@@ -130,7 +130,7 @@ test('recording from a circle restores that area and the selected entry before s
   await expect(page).toHaveURL(/\/pages\/recordings\/create\?/);
   const params = new URL(page.url()).searchParams;
   expect(Object.fromEntries(params)).toMatchObject({ entry_id: '21', dialect_id: '1', circle_id: '13' });
-  await expect(page.getByText('落大雨', { exact: true })).toBeVisible();
+  await expect(page.getByRole('group', { name: '落大雨 loh dua ho', exact: true })).toBeVisible();
   await expect(page.locator('#record-required-dialect')).toContainText('闽语');
   expect(writes).toHaveLength(0);
 });

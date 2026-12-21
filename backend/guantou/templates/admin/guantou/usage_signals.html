@@ -1,0 +1,45 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<main class="station-workbench">
+  <header class="station-workbench__intro">
+    <h1>乡音反馈分歧</h1>
+    <p>按说话人自选的主口音统计。同人在不同录音中留下不同意见时，只计入异读或异词。处理结果只影响乡亲提示。</p>
+    <nav class="station-nav" aria-label="处理进度">
+      <a href="?{{ target }}"{% if not closed %} aria-current="page"{% endif %}>待核对</a>
+      <a href="?{% if target %}{{ target }}&amp;{% endif %}closed=1"{% if closed %} aria-current="page"{% endif %}>已处理</a>
+      {% if target %}<a href="{% url 'admin:guantou_usagesignalgroup_changelist' %}">查看全部分歧</a>{% endif %}
+    </nav>
+  </header>
+  <section class="station-workbench__section station-queue" aria-label="乡音反馈">
+    {% for row in page %}
+      <article class="station-module" data-review-audio-row>
+        <p class="station-workbench__eyebrow">{{ row.area.name }} · {{ row.get_decision_display }}</p>
+        <h3>{{ row.entry }}</h3>
+        <p>同音 {{ row.agree }} 人 · 异读或异词 {{ row.dissent }} 人</p>
+        {{ row.accents }}
+        {{ row.clips }}
+        <form method="post" class="signal-decisions">
+          {% csrf_token %}
+          <input type="hidden" name="group_id" value="{{ row.pk }}">
+          <input type="hidden" name="revision" value="{{ row.form_revision }}">
+          {% for decision in decisions %}
+            {% if decision.value != row.decision %}
+              <button name="decision" type="submit" value="{{ decision.value }}">{{ decision.label }}</button>
+            {% endif %}
+          {% endfor %}
+          {% if closed %}<button name="decision" type="submit" value="open">撤销处理</button>{% endif %}
+        </form>
+      </article>
+    {% empty %}
+      <p class="station-workbench__empty">当前范围内没有匹配的反馈。</p>
+    {% endfor %}
+  </section>
+  {% if page.has_other_pages %}
+    <nav class="station-nav" aria-label="翻页">
+      {% if page.has_previous %}<a href="?{% if target %}{{ target }}&amp;{% endif %}closed={{ closed|yesno:'1,0' }}&amp;page={{ page.previous_page_number }}">上一页</a>{% endif %}
+      第 {{ page.number }} 页，共 {{ page.paginator.num_pages }} 页
+      {% if page.has_next %}<a href="?{% if target %}{{ target }}&amp;{% endif %}closed={{ closed|yesno:'1,0' }}&amp;page={{ page.next_page_number }}">下一页</a>{% endif %}
+    </nav>
+  {% endif %}
+</main>
+{% endblock %}

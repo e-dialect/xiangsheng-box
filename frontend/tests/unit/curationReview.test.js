@@ -52,6 +52,35 @@ describe('stage two curation loop', () => {
     expect(ctx.adminLinks).toEqual([item]);
   });
 
+  it('refreshes the review count after returning without clearing an unfinished decision', async () => {
+    const path = '/admin/guantou/usagesignalgroup/';
+    const ctx = context(Workbench, {
+      loading: false,
+      summary: { grants: [grant], admin_links: [{ path, label: '乡音反馈分歧 · 待核对 1' }] },
+      reason: '尚在填写的依据',
+    });
+    const reviewed = { path, label: '乡音反馈分歧' };
+    request.get.mockResolvedValueOnce({ admin_links: [reviewed] });
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    const refresh = ctx.refreshAdminLinks.bind(ctx);
+    ctx.refreshAdminLinks = refresh;
+    try {
+      ctx.openAdmin(ctx.adminLinks[0]);
+      expect(open).toHaveBeenCalledOnce();
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+      await vi.waitFor(() => expect(ctx.adminLinks).toEqual([reviewed]));
+      expect(request.get).toHaveBeenCalledTimes(1);
+    } finally {
+      open.mockRestore();
+      ctx.stopWatchingAdmin();
+    }
+    expect(ctx.reason).toBe('尚在填写的依据');
+    request.get.mockRejectedValueOnce(new Error('permission revoked'));
+    await ctx.refreshAdminLinks();
+    expect(ctx.adminLinks).toEqual([]);
+  });
+
   it.each([
     ['review', '审核'],
     ['split_entry', '拆分'],

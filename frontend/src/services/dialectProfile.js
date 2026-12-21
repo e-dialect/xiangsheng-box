@@ -1,4 +1,5 @@
 import rawRequest from '@/utils/rawRequest';
+import { dialectDisplayDetail } from '@/utils/dialectDisplay';
 import { isHinghwaDialect, naturalDialectName } from '@/utils/dialectTree';
 import { isZone, taxonomyFor, zonePath } from '@/utils/puxianTaxonomy';
 import { loadAccentCatalog } from './accentCatalog';
@@ -42,6 +43,7 @@ export function dialectProfile(dialect, catalog) {
   const hints = accent?.is_unsplit || taxonomyFor(dialect) ? [] : lines(accent?.hint);
   return {
     description,
+    display: dialectDisplayDetail(dialect),
     distribution: lines(metadata?.distribution),
     features: features.length ? features : lines(accent?.features),
     notes: hints.filter((line) => !description.includes(line)),
@@ -59,7 +61,8 @@ export async function fetchDialectProfile(dialect, catalog) {
   const detail = await rawRequest.get(`/dialects/${id}/`, { expand: 'children' }, {
     auth: false, visitor: false, loading: false,
   });
-  if (Number(detail?.id) !== id) throw new Error('方言资料不匹配');
+  if (Number(detail?.id) !== id || (dialect.qualified_code && detail.qualified_code
+    && dialect.qualified_code !== detail.qualified_code)) throw new Error('方言资料不匹配');
   let accents = catalog;
   if (!accents && isHinghwaDialect(detail) && detail.qualified_code !== '闽.莆仙' && !isZone(detail)) {
     accents = await loadAccentCatalog().catch(() => null);

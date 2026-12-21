@@ -43,9 +43,8 @@
           :recording="featured"
           concise-context
           listen-feed
-          :community="canAttest(featured)"
-          :attested="attested.has(attestKey(featured))"
-          @attest="attest"
+          :community="canContinue(featured)"
+          signal-surface="listen"
           @continue="continueChain"
           @open-entry="goEntryDetail"
           @open-details="rememberList"
@@ -158,9 +157,8 @@
           :recording="recording"
           concise-context
           listen-feed
-          :community="canAttest(recording)"
-          :attested="attested.has(attestKey(recording))"
-          @attest="attest"
+          :community="canContinue(recording)"
+          signal-surface="listen"
           @continue="continueChain"
           @open-entry="goEntryDetail"
           @open-details="rememberList"
@@ -183,22 +181,23 @@
         已到底
       </view>
     </view>
+    <UsageSignalPicker ref="usagePicker" />
   </PlatformScroll>
 </template>
 
 <script>
 import BaseButton from '@/components/BaseButton.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
+import UsageSignalPicker, { provideUsagePicker } from '@/components/UsageSignalPicker.vue';
 import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
 import PlatformScroll from '@/components/PlatformScroll.vue';
 import { isLoggedIn, requireAuth } from '@/services/authGuard';
 import {
-  createUsageAttestation, listRecordings, pageResults, primaryEntryLink,
+  listRecordings, pageResults, primaryEntryLink,
 } from '@/services/entryRecording';
 import { discoverRecording } from '@/services/recordingSocial';
 import { notify } from '@/services/feedback';
-import { membershipSession } from '@/services/circleMembership';
-import { CAPABILITIES, ensureCapability, isCapabilityEnabled } from '@/services/capabilities';
+import { CAPABILITIES, isCapabilityEnabled } from '@/services/capabilities';
 import { startRecordingTabs } from '@/services/recordingTabs';
 import { listenDialectParams } from '@/services/listenFeed';
 import {
@@ -210,8 +209,15 @@ import ProductHighlights from './ProductHighlights.vue';
 export default {
   name: 'RecordingFeed',
   components: {
-    BaseButton, BaseLoading, EntryRecordingCard, PlatformScroll, ArticleStream, ProductHighlights,
+    UsageSignalPicker,
+    BaseButton,
+    BaseLoading,
+    EntryRecordingCard,
+    PlatformScroll,
+    ArticleStream,
+    ProductHighlights,
   },
+  provide: provideUsagePicker,
   props: {
     tab: { type: String, default: 'recommended' },
     listenScope: { type: Object, default: null },
@@ -221,8 +227,6 @@ export default {
   data() {
     return {
       items: [],
-      attested: new Set(),
-      attesting: new Set(),
       featured: null,
       discovering: false,
       discoveryMessage: '',
@@ -261,34 +265,10 @@ export default {
     rememberList(id) {
       startRecordingTabs(id, [this.featured, ...this.visibleItems]);
     },
-    canAttest(recording) {
+    canContinue(recording) {
       const link = primaryEntryLink(recording);
-      return Boolean(link?.entry?.id && link.status === 'accepted' && recording.usage_dialect?.id
-        && isCapabilityEnabled(CAPABILITIES.USAGE_ATTESTATION));
-    },
-    attestKey(recording) {
-      return `${primaryEntryLink(recording)?.entry?.id}:${recording.usage_dialect?.id}`;
-    },
-    async attest({ entryId, dialectId }) {
-      if (!entryId || !dialectId || !requireAuth('attest_usage', {
-        page: 'listen', entryId, dialectId,
-      }) || !ensureCapability(CAPABILITIES.USAGE_ATTESTATION, 'listen')) return;
-      const key = `${entryId}:${dialectId}`;
-      if (this.attested.has(key) || this.attesting.has(key)) return;
-      const account = membershipSession();
-      const current = () => !this.disposed && account === membershipSession();
-      this.attesting.add(key);
-      try {
-        await createUsageAttestation(entryId, dialectId);
-        if (current()) {
-          this.attested.add(key);
-          notify({ title: '已确认本地使用' });
-        }
-      } catch (error) {
-        if (current()) notify({ title: error?.message || '确认失败，请稍后再试' });
-      } finally {
-        if (current()) this.attesting.delete(key);
-      }
+      return Boolean(link?.entry?.id && link.status === 'accepted' && link.is_current
+        && isCapabilityEnabled(CAPABILITIES.RECORDING));
     },
     continueChain(entryId) {
       if (requireAuth('record_recording', { page: 'listen', entryId })) {

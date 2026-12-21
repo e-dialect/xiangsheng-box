@@ -14,7 +14,10 @@ vi.mock('@/services/entryRecording', () => ({
   primaryEntryLink: vi.fn(() => null),
 }));
 
-vi.mock('@/services/navigation', () => ({ goRecordingDetail: vi.fn() }));
+vi.mock('@/services/navigation', async (importOriginal) => ({
+  ...(await importOriginal()),
+  goRecordingDetail: vi.fn(),
+}));
 vi.mock('@/utils/audio', () => ({
   onExternalStop: vi.fn(() => vi.fn()),
   playManaged: vi.fn(),

@@ -1,7 +1,11 @@
 from django import template
+from django.contrib import admin
 from django.urls import reverse
 
 from guantou.admin_workbench import QUEUE, admin_links, frontend_workbench, queue_access
+from guantou.models import UsageSignalGroup
+from guantou.v2_views import pending_curation_queues
+from lexicon.models import RegisterSuggestion
 
 register = template.Library()
 
@@ -20,9 +24,46 @@ def _section(app, model):
 @register.simple_tag
 def workflow_queues(request, app_label):
     if app_label and app_label != "guantou":
-        return {}
-    kinds, _ = queue_access(request)
-    return kinds
+        return []
+    kinds, regions = queue_access(request)
+    queues = []
+    if kinds:
+        rows = pending_curation_queues(request, "entry" in kinds, regions)
+        for key, label in kinds.items():
+            queues.append(
+                {
+                    "label": f"审核{label}",
+                    "path": f"{reverse(QUEUE)}?kind={key}",
+                    "count": rows[key].count(),
+                }
+            )
+    reviews = admin.site.get_model_admin(UsageSignalGroup)
+    if reviews.has_view_permission(request):
+        queues.append(
+            {
+                "label": "乡音反馈分歧",
+                "path": reverse("admin:guantou_usagesignalgroup_changelist"),
+                "count": reviews.get_queryset(request)
+                .filter(decision=UsageSignalGroup.Decision.OPEN)
+                .count(),
+            }
+        )
+    suggestions = admin.site.get_model_admin(RegisterSuggestion)
+    if "pronunciation" in kinds and suggestions.has_view_permission(request):
+        rows = suggestions.get_queryset(request).filter(
+            status=RegisterSuggestion.Status.PENDING
+        )
+        if regions is not None:
+            rows = rows.filter(variant__dialect_id__in=regions)
+        queues.append(
+            {
+                "label": "审核文白建议",
+                "path": reverse("admin:lexicon_registersuggestion_changelist")
+                + "?status__exact=pending",
+                "count": rows.count(),
+            }
+        )
+    return sorted(queues, key=lambda item: not item["count"])
 
 
 @register.simple_tag

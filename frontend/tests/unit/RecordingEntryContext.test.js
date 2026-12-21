@@ -22,9 +22,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function mountPage() {
+function mountPage(pane = null) {
   wrapper = shallowMount(RecordingCreate, {
     global: {
+      provide: { detailPane: pane },
       stubs: {
         AppShell: { template: '<main><slot /></main>' },
         BaseForm: { template: '<form><slot /></form>' },
@@ -38,6 +39,69 @@ function mountPage() {
 }
 
 describe('linked recording task', () => {
+  it('keeps all edit modes mounted and draft navigation outside the mode switch', async () => {
+    const page = mountPage();
+    page.ownerScope = 'user:1';
+    page.audio = { path: 'blob:kept', durationMs: 900 };
+    page.form.original_gloss = '未完成的录音';
+    const audioControl = page.$refs.audioCapture;
+    expect(audioControl).toBeTruthy();
+    expect(wrapper.get('.record-tabs').text()).not.toContain('草稿箱');
+    expect(wrapper.get('.record-drafts').text()).toContain('草稿箱');
+    await page.switchEditor('correct');
+    await page.$nextTick();
+    const editor = page.$refs.contribution;
+    expect(editor).toBeTruthy();
+    expect(wrapper.get('.record-page').element.style.display).toBe('none');
+    await page.switchEditor('write');
+    await page.switchEditor('record');
+    await page.$nextTick();
+    expect(wrapper.get('.record-page').element.style.display).not.toBe('none');
+    expect(page.$refs.contribution).toBe(editor);
+    expect(page.$refs.audioCapture).toBe(audioControl);
+    expect(page.audio.path).toBe('blob:kept');
+    expect(page.form.original_gloss).toBe('未完成的录音');
+  });
+
+  it('assigns the current step once and distinguishes word and non-word submissions', async () => {
+    const page = mountPage();
+    const current = () => wrapper.get('.record-progress__item--current');
+    expect(current().attributes('aria-current')).toBe('step');
+    expect(current().text()).toContain('录音');
+    expect(wrapper.find('.record-section__index').exists()).toBe(false);
+    page.audio = { path: 'blob:kept', durationMs: 900 };
+    await page.$nextTick();
+    expect(current().text()).toContain('方言点');
+    const types = wrapper.get('.record-type__options').findAll('button');
+    expect(types.map((button) => button.text())).toEqual(['词', '短语', '例句', '其他']);
+    await types[2].trigger('click');
+    expect(page.form.recording_type).toBe('example');
+    expect(types[2].attributes('aria-pressed')).toBe('true');
+    await types[0].trigger('click');
+    expect(page.form.recording_type).toBe('word');
+  });
+
+  it('shows the selected reading and one example in the drawer without guessing an ambiguous reading', async () => {
+    const page = mountPage({ key: 'record' });
+    page.linkedEntryId = 42;
+    page.selectedEntry = {
+      id: 42,
+      display_writing: '行',
+      pronunciation_variants: [{ id: 5, romanization: 'gia2' }],
+      senses: [{ id: 1, gloss: '走', examples: [{ content: '行路' }] }],
+    };
+    await page.$nextTick();
+    expect(wrapper.find('.record-page--drawer .record-tools .selected-entry__example').text()).toBe('行路');
+    expect(page.form.target_pron_id).toBe('');
+    expect(page.showLocation).toBe(false);
+    page.form.recorded_place_id = 9;
+    expect(page.showLocation).toBe(true);
+    page.selectedEntry.pronunciation_variants.push({ id: 6, romanization: 'ng2' });
+    expect(page.targetGroup).toBeNull();
+    page.form.target_pron_id = '5';
+    expect(page.targetGroup.variant.id).toBe(5);
+  });
+
   it('shows retained association and retry when metadata is unavailable', async () => {
     const page = mountPage();
     getEntry.mockRejectedValueOnce(new Error('offline'));

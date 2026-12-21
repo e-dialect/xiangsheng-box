@@ -13,7 +13,7 @@
   </header>
   <section class="station-workbench__section station-queue" aria-label="待办">
     {% for row in rows %}
-      <article class="station-module">
+      <article class="station-module"{% if row.player %} data-review-audio-row{% endif %}>
         <p class="station-workbench__eyebrow">#{{ row.id }} · {{ row.status }}{% if row.dialect %} · {{ row.dialect }}{% endif %}</p>
         <h3>{{ row.title }}</h3>
         {% if row.summary and row.summary != row.title %}<p>{{ row.summary }}</p>{% endif %}

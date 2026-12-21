@@ -120,8 +120,8 @@
           v-for="event in history.recent_activity"
           :key="`${event.kind}-${event.target_id}-${event.created_at}`"
           class="activity-row"
-          :class="{ 'activity-row--linked': event.kind === 'recording' }"
-          @click="event.kind === 'recording' && goRecordingDetail(event.target_id)"
+          :class="{ 'activity-row--linked': linked(event) }"
+          @click="linked(event) && goRecordingDetail(event.target_id)"
         >
           <view
             class="activity-mark"
@@ -142,7 +142,7 @@
               {{ event.label }}
             </view>
             <view
-              v-if="event.kind === 'recording'"
+              v-if="linked(event)"
               @click.stop
             >
               <BaseButton
@@ -168,6 +168,7 @@ import PageShell from '@/components/PageShell.vue';
 import { recordingStatusLabel } from '@/services/contributionStatus';
 import { getMyContributionHistory, listRecordings } from '@/services/entryRecording';
 import { goRecord, goRecordingDetail } from '@/services/navigation';
+import { readAppSession } from '@/services/session';
 
 export default {
   components: {
@@ -186,6 +187,8 @@ export default {
       submissionsLoading: false,
       submissionsPage: 0,
       submissionsVersion: 0,
+      historyVersion: 0,
+      reloadOnShow: false,
       submissionsNext: false,
       submissionsError: '',
     };
@@ -202,7 +205,14 @@ export default {
     },
   },
   onLoad() { this.load(); },
+  onShow() {
+    if (this.reloadOnShow) this.load();
+    this.reloadOnShow = false;
+  },
   onHide() {
+    this.reloadOnShow = true;
+    this.historyVersion += 1;
+    this.history = {};
     this.submissionsVersion += 1;
     this.submissionsLoading = false;
     this.submissions = null;
@@ -230,27 +240,35 @@ export default {
         if (version === this.submissionsVersion) this.submissionsLoading = false;
       }
     },
+    linked(event) {
+      return ['recording', 'usage_signal'].includes(event.kind) && Boolean(event.target_id);
+    },
     kindLabel(kind) {
       return ({
-        recording: '录音', evidence: '补证', revision: '修订', attestation: '地区确认',
+        recording: '录音', evidence: '补证', revision: '修订', attestation: '地区确认', usage_signal: '乡音反馈',
       })[kind] || '贡献';
     },
     kindMark(kind) {
       return ({
-        recording: '音', evidence: '证', revision: '修', attestation: '认',
+        recording: '音', evidence: '证', revision: '修', attestation: '认', usage_signal: '听',
       })[kind] || '记';
     },
     dateLabel(value) { return value ? String(value).slice(0, 10) : '日期待补'; },
     async load() {
+      this.historyVersion += 1;
+      const version = this.historyVersion;
+      const viewer = readAppSession().id;
+      const valid = () => version === this.historyVersion && viewer === readAppSession().id;
       this.loading = true;
       this.error = '';
       this.history = {};
       try {
-        this.history = (await getMyContributionHistory()) || {};
+        const result = await getMyContributionHistory();
+        if (valid()) this.history = result || {};
       } catch (error) {
-        this.error = error?.message || '请检查网络或登录状态后重试';
+        if (valid()) this.error = error?.message || '请检查网络或登录状态后重试';
       } finally {
-        this.loading = false;
+        if (valid()) this.loading = false;
       }
     },
   },

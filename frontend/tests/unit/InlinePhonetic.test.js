@@ -42,7 +42,8 @@ function context(src) {
     pause: vi.fn(),
     destroy: vi.fn(),
     stop: vi.fn(),
-    onTimeUpdate: vi.fn(),
+    seek: vi.fn(),
+    onTimeUpdate(fn) { events.timeupdate = fn; },
     onEnded(fn) { events.ended = fn; },
     onError(fn) { events.error = fn; },
     addEventListener(name, fn) { events[name] = fn; },
@@ -79,42 +80,69 @@ describe.each(['H5', 'MP-WEIXIN'])('%s inline audio', (platform) => {
   });
   it('uses an accessible human action first and stops the context on second tap', async () => {
     const row = capsule({ audioUrl: '/human.wav', ttsPayload, uid: 'a' });
-    expect(row.attributes('role')).toBe('button');
+    expect(row.get('.phonetic__icon').attributes('role')).toBe('button');
     expect(row.text()).not.toContain('合成');
-    await row.trigger('keydown.enter');
+    await row.get('.phonetic__icon').trigger('keydown.enter');
     expect(clips[0].src).toBe('/human.wav');
     expect(row.emitted('play')).toEqual([['a']]);
-    await row.trigger('click');
+    await row.get('.phonetic__icon').trigger('click');
     expect(platform === 'H5' ? clips[0].pause : clips[0].destroy).toHaveBeenCalledOnce();
-    expect(row.attributes('aria-pressed')).toBe('false');
+    expect(row.get('.phonetic__icon').attributes('aria-pressed')).toBe('false');
     expect(rawRequest.post).not.toHaveBeenCalled();
+  });
+  it('separates reading text and IPA from the action and seeks only the current clip', async () => {
+    const row = capsule({ uid: 'a', ipa: 'gua²', audioUrl: '/human.wav', startAt: 0.5 });
+    expect(row.attributes('role')).toBeUndefined();
+    const button = row.get('[role="button"]');
+    expect(button.text()).toBe('');
+    await row.get('.phonetic__text').trigger('click');
+    expect(row.get('.phonetic__ipa').text()).toBe('/gua²/');
+    await row.get('.phonetic__ipa').trigger('click');
+    expect(clips).toHaveLength(0);
+    expect(row.vm.seek(1)).toBe(false);
+    await button.trigger('click');
+    const clip = clips[0];
+    expect(platform === 'H5' ? clip.currentTime : clip.startTime).toBe(0.5);
+    clip.currentTime = 1;
+    clip.duration = 4;
+    const tick = clip.events.timeupdate;
+    tick();
+    expect(row.emitted('progress')).toEqual([[{ currentTime: 1, duration: 4 }]]);
+    expect(row.vm.seek(2)).toBe(true);
+    if (platform === 'H5') expect(clip.currentTime).toBe(2);
+    else expect(clip.seek).toHaveBeenCalledWith(2);
+    audioPlayer.togglePlay('b', '/other.wav');
+    expect(row.vm.seek(1)).toBe(false);
+    tick();
+    expect(row.emitted('progress')).toHaveLength(1);
   });
   it('keeps reading semantics in icon mode and offers only explicitly enabled contribution', async () => {
     const row = capsule({ iconOnly: true, ipa: 'gua²', label: '词头' });
     expect(row.find('.phonetic').exists()).toBe(false);
     await row.setProps({ allowContributePrompt: true });
     expect(row.vm.glyph).toBe('microphone');
-    expect(row.attributes('title')).toBe('补录 词头 gua2 gua²');
-    await row.trigger('click');
+    expect(row.get('.phonetic__icon').attributes('title')).toBe('补录 词头 gua2 gua²');
+    await row.get('.phonetic__icon').trigger('click');
     expect(row.emitted('request-record')).toHaveLength(1);
     expect(clips).toHaveLength(0);
     await row.setProps({ ttsPayload });
     await flushPromises();
     expect(row.vm.glyph).toBe('voice-synthetic');
-    expect(row.text()).toBe('');
+    expect(row.get('.phonetic__icon').text()).toBe('');
+    expect(row.get('.phonetic__badge').text()).toBe('合成');
     await row.setProps({ audioUrl: '/human.wav' });
     expect(row.vm.glyph).toBe('voice-human');
-    expect(row.attributes('aria-label')).toBe('播放真人录音 词头 gua2 gua²');
-    await row.trigger('keydown.enter');
+    expect(row.get('.phonetic__icon').attributes('aria-label')).toBe('播放真人录音 词头 gua2 gua²');
+    await row.get('.phonetic__icon').trigger('keydown.enter');
     expect(row.vm.glyph).toBe('stop-circle');
-    expect(row.attributes('title')).toContain('停止真人录音');
+    expect(row.get('.phonetic__icon').attributes('title')).toContain('停止真人录音');
   });
   it('does not imply a model exists at another accent or expose fake muted buttons', async () => {
     const row = capsule({ ttsPayload: { ...ttsPayload, dialect: '另一口音' }, audioUrl: 'null' });
-    expect(row.attributes('role')).toBeUndefined();
+    expect(row.find('[role="button"]').exists()).toBe(false);
     expect(row.find('.phonetic__icon').exists()).toBe(false);
     await row.setProps({ allowContributePrompt: true });
-    await row.trigger('click');
+    await row.get('.phonetic__icon').trigger('click');
     expect(row.emitted('request-record')).toHaveLength(1);
     expect(clips).toHaveLength(0);
   });
@@ -150,7 +178,7 @@ describe.each(['H5', 'MP-WEIXIN'])('%s inline audio', (platform) => {
       .mockResolvedValueOnce({ ...mapped, city_ipa: 'kue13 nieu13', ipa: 'kue13 nieu13' });
     const row = capsule({ ttsPayload: payload });
     await flushPromises();
-    await row.trigger('click');
+    await row.get('.phonetic__icon').trigger('click');
     await flushPromises();
     expect(clips).toHaveLength(1);
     expect(rawRequest.post.mock.calls[0][1].reference).toEqual({
@@ -159,8 +187,8 @@ describe.each(['H5', 'MP-WEIXIN'])('%s inline audio', (platform) => {
     expect(rawRequest.post.mock.calls[0][1]).toEqual({
       ...rawRequest.post.mock.calls[1][1], include_plan: true,
     });
-    await row.trigger('click');
-    await row.trigger('click');
+    await row.get('.phonetic__icon').trigger('click');
+    await row.get('.phonetic__icon').trigger('click');
     await flushPromises();
     expect(clips).toHaveLength(1);
     expect(row.emitted('error')).toHaveLength(1);
@@ -203,7 +231,7 @@ describe.each(['H5', 'MP-WEIXIN'])('%s inline audio', (platform) => {
       .mockResolvedValueOnce(audio);
     const row = capsule({ ttsPayload: payload });
     await flushPromises();
-    await row.trigger('click');
+    await row.get('.phonetic__icon').trigger('click');
     await flushPromises();
     const [, check, speak] = rawRequest.post.mock.calls;
     expect(check[1]).toEqual({ ...speak[1], include_plan: true });
@@ -217,10 +245,10 @@ describe.each(['H5', 'MP-WEIXIN'])('%s inline audio', (platform) => {
     await flushPromises();
     expect(row.text()).toContain('合成');
     rawRequest.post.mockResolvedValueOnce({ ...preview, ipa: 'wrong' });
-    await row.trigger('click');
+    await row.get('.phonetic__icon').trigger('click');
     await flushPromises();
     expect(row.emitted('error')).toHaveLength(1);
-    expect(row.attributes('role')).toBeUndefined();
+    expect(row.find('[role="button"]').exists()).toBe(false);
     expect(clips).toHaveLength(0);
   });
   it('batches recording checks and never exposes withdrawn or absent media', async () => {
@@ -239,8 +267,8 @@ describe.each(['H5', 'MP-WEIXIN'])('%s inline audio', (platform) => {
     await flushPromises();
     let finish;
     rawRequest.post.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
-    await row.trigger('click');
-    if (action === 'tap') await row.trigger('click');
+    await row.get('.phonetic__icon').trigger('click');
+    if (action === 'tap') await row.get('.phonetic__icon').trigger('click');
     if (action === 'hide') InlinePhonetic.onPageHide.call(row.vm);
     if (action === 'unmount') wrappers.pop().unmount();
     if (action === 'external') api.stopAudio();
@@ -258,13 +286,13 @@ describe.each(['H5', 'MP-WEIXIN'])('%s inline audio', (platform) => {
       });
     let finish;
     recordingAudio.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
-    await row.trigger('click');
+    await row.get('.phonetic__icon').trigger('click');
     await flushPromises();
     expect(recordingAudio).not.toHaveBeenCalled();
-    expect(row.attributes('role')).toBeUndefined();
+    expect(row.find('[role="button"]').exists()).toBe(false);
     const next = capsule({ recordingId: 3 });
     await flushPromises();
-    await next.trigger('click');
+    await next.get('.phonetic__icon').trigger('click');
     await flushPromises();
     expect(recordingAudio).toHaveBeenCalledWith('m', { requireLogin: false });
     const release = vi.fn();
@@ -283,8 +311,8 @@ describe.each(['H5', 'MP-WEIXIN'])('%s inline audio', (platform) => {
     expect(clips[0].src).toBe('/a');
     clips[0].events.ended();
     await flushPromises();
-    expect(row.attributes('aria-pressed')).toBe('true');
-    expect(sibling.attributes('aria-pressed')).toBe('true');
+    expect(row.get('.phonetic__icon').attributes('aria-pressed')).toBe('true');
+    expect(sibling.get('.phonetic__icon').attributes('aria-pressed')).toBe('true');
     expect(clips[1].src).toBe('/b');
     const late = clips[1].events.ended;
     audioPlayer.togglePlay('manual', '/manual');
@@ -311,7 +339,7 @@ describe.each(['H5', 'MP-WEIXIN'])('%s inline audio', (platform) => {
     rawRequest.post.mockResolvedValueOnce({
       ...preview, dialect_code: '山里', site: 'v1', audio_type: 'parametric_approximation',
     });
-    await sheet.get('.phonetic').trigger('click');
+    await sheet.get('.phonetic__icon').trigger('click');
     await flushPromises();
     expect(clips[0].src).toBe(preview.url);
     await sheet.setProps({ visible: false });

@@ -72,7 +72,7 @@
           :group="row.group"
           :context-dialect="contextDialect"
           :tts-payload="preview(row)"
-          :hide-writing="!!title || detailed"
+          :hide-writing="!!title || (detailed && !showWriting)"
           :compact="!detailed"
         />
         <view
@@ -89,7 +89,7 @@
           />
         </view>
         <view
-          v-if="showTargets"
+          v-if="showTargets && !(tabbed && activeGroup?.lead === row.sound)"
           @click.stop
         >
           <BaseButton
@@ -197,11 +197,12 @@ export default {
     tabbed: Boolean,
     reading: { type: [String, Number], default: null },
     detailed: Boolean,
+    showWriting: Boolean,
     showTargets: Boolean,
     relatedEntries: { type: Array, default: () => [] },
     title: { type: String, default: '' },
   },
-  emits: ['open', 'choose'],
+  emits: ['open', 'choose', 'target'],
   setup() { return { caps: useDialectCapabilities() }; },
   data() {
     nextSample += 1;
@@ -279,6 +280,14 @@ export default {
     hasGloss() { return this.visible.some(({ lead }) => lead.meanings.some((item) => item.text)); },
   },
   watch: {
+    // A collection action must target the selected attested source record,
+    // even when the visible spelling was projected for the listener.
+    activeGroup: {
+      immediate: true,
+      handler(group) {
+        if (this.tabbed && this.showTargets) this.$emit('target', group?.lead?.originals?.[0] || null);
+      },
+    },
     reading() {
       this.stopPlayback();
       this.selectedKey = '';

@@ -29,7 +29,7 @@
         </view>
         <view class="app-shell__header-actions">
           <DialectScopeChip
-            v-if="!pane"
+            v-if="!pane && (!layoutState.isSplitView || active === 'search')"
             :label="scopeLabel"
             @open="$emit('scope')"
           />

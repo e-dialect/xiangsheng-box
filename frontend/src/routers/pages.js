@@ -85,6 +85,9 @@ export const ROUTES = Object.freeze({
 });
 
 export const PANEL_PATHS = Object.freeze({
+  characters: ROUTES.characterReadings,
+  sounds: ROUTES.phonologyFilter,
+  accents: ROUTES.accents,
   entry: ROUTES.entryDetail,
   concept: ROUTES.conceptDetail,
   word: ROUTES.writtenForm,

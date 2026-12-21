@@ -3,7 +3,7 @@ import {
   afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import BookmarksPage from '@/pages/users/bookmarks.vue';
-import EntryDetails from '@/pages/entries/details.vue';
+import EntryDetails from '@/components/details/EntryDetailBody.vue';
 import {
   getEntry, listEntryBookmarks, listRecordings, unbookmarkEntry,
 } from '@/services/entryRecording';
@@ -70,7 +70,7 @@ describe('bookmark changes across page navigation', () => {
     const stale = deferred();
     getEntry.mockReturnValueOnce(stale.promise).mockResolvedValueOnce({ ...entry, is_bookmarked: false });
     listRecordings.mockResolvedValue({ results: [] });
-    EntryDetails.onShow.call(next);
+    EntryDetails.methods.showDetail.call(next);
     const reading = next.load();
     removal.resolve({ bookmarked: false });
     await writing;

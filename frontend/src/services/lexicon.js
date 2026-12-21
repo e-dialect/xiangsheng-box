@@ -52,7 +52,7 @@ export const listLexiconSources = (page) => read('/lexicon/sources/', { page });
 export const getLexiconSource = (id, params) => read(`/lexicon/sources/${id}/`, params);
 export const listLexiconTopics = (page, params = {}) => read('/lexicon/topics/', { page, ...params });
 export const getLexiconTopic = (id, page, q = '', dialect = '') => read(`/lexicon/topics/${id}/`, {
-  page, ...(q ? { q } : {}), ...(dialect ? { dialect } : {}),
+  page, ...(page === 1 ? { shelf: 1 } : {}), ...(q ? { q } : {}), ...(dialect ? { dialect } : {}),
 });
 
 export const openConcept = (id, code) => {

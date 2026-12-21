@@ -44,6 +44,9 @@ async function checkLayout(page, { item, theme, wide }) {
         await expect(page.getByRole('group', { name: '查词工具' })).toBeVisible();
       }
       if (item.slug === 'mine') {
+        await expect(page.getByRole('heading', { name: '外观与颜色主题' })).toBeInViewport();
+        await expect(page.getByRole('button', { name: /^优先展示口音/ })).toBeInViewport();
+        await expect(page.getByRole('button', { name: '编辑资料', exact: true })).toHaveCount(1);
         await expect(page.getByRole('button', { name: '查看录音草稿' })).toBeVisible();
         await expect(page.getByRole('button', { name: '查看词条收藏' })).toBeVisible();
       }
@@ -66,6 +69,11 @@ async function checkLayout(page, { item, theme, wide }) {
         await expect(recordings.getByRole('button', humanPlayback)).toBeVisible();
       }
       if (item.slug === 'record') {
+        const modes = page.getByRole('group', { name: '贡献方式' });
+        await expect(modes.getByRole('button', { name: '录乡音' })).toHaveAttribute('aria-pressed', 'true');
+        await expect(modes.getByRole('button', { name: /^草稿箱/ })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: /^草稿箱/ })).toBeInViewport();
+        await expect(page.locator('.record-progress [aria-current="step"]')).toHaveCount(1);
         await expect(page.getByText('说一个日常用的词或短句，最长 15 秒')).toBeVisible();
         const recordButton = await page.locator('.record-primary.t-button').boundingBox();
         expect(recordButton.width).toBeGreaterThanOrEqual(88);
@@ -81,9 +89,11 @@ async function checkLayout(page, { item, theme, wide }) {
       await page.screenshot({ path: testInfo.outputPath(`${item.slug}-${theme}.png`) });
       const resize = async (width, height) => {
         await page.setViewportSize({ width, height });
-        await checkLayout(page, { item, theme, wide: true });
+        await checkLayout(page, { item, theme, wide: width >= 768 });
       };
+      await resize(375, 812);
       await resize(660, 840);
+      await resize(840, 960);
       await resize(844, 390);
       await resize(768, 1024);
       await resize(1440, 900);

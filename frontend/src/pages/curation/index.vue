@@ -58,8 +58,7 @@
     />
     <EmptyState
       v-else-if="!tasks.length"
-      title="当前授权范围内没有待办"
-      description="新的待考写法、地区读音和竞争解释出现后，会按你的授权范围进入这里。"
+      :title="recordingsOnly ? '暂无录音待审核' : '暂无词条或录音待整理'"
     />
     <view
       v-else
@@ -102,6 +101,14 @@
         <view class="task-summary">
           {{ task.summary }}
         </view>
+        <!-- #ifdef MP-WEIXIN || MP-QQ -->
+        <view
+          v-if="task.kind === 'recording_link'"
+          class="task-summary"
+        >
+          涉及多表拆分或分歧仲裁，请在电脑端管理后台处理。
+        </view>
+        <!-- #endif -->
         <BaseButton
           v-if="task.target_type === 'entry' || task.target_type === 'recording'"
           size="small"
@@ -249,11 +256,33 @@ export default {
     },
   },
   onLoad() { this.load(); },
+  // #ifdef H5
+  onUnload() {
+    this.stopWatchingAdmin();
+  },
+  // #endif
   methods: {
     // #ifdef H5
     openAdmin(item) {
       if (this.adminLinks.includes(item)) {
+        window.addEventListener('focus', this.refreshAdminLinks);
+        document.addEventListener('visibilitychange', this.refreshAdminLinks);
         window.open(BASE_URL.replace(/\/$/u, '') + item.path, '_blank', 'noopener,noreferrer');
+      }
+    },
+    stopWatchingAdmin() {
+      window.removeEventListener('focus', this.refreshAdminLinks);
+      document.removeEventListener('visibilitychange', this.refreshAdminLinks);
+    },
+    async refreshAdminLinks() {
+      // Returning from Django must not discard the decision being edited here.
+      if (document.hidden) return;
+      this.stopWatchingAdmin();
+      const current = this.summary;
+      if (!current || this.loading) return;
+      const fresh = await getCurationSummary().catch(() => null);
+      if (this.summary === current) {
+        this.summary = { ...current, admin_links: fresh?.admin_links || [] };
       }
     },
     // #endif
@@ -378,6 +407,7 @@ export default {
 
 <style scoped>
 .workbench-intro {
+  margin-bottom: var(--space-3);
   padding: var(--space-4);
   border: 1px solid var(--accent-color);
   border-radius: var(--radius-md);

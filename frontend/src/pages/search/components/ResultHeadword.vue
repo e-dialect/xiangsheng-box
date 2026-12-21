@@ -15,12 +15,17 @@
         :stratum="group?.stratum"
         :stratum-conflict="group?.stratumConflict"
         :writing="writing"
-        :keep-aligned-row="keepAlignedRow"
         compact
         hide-source
         hide-attribution
       />
     </view>
+    <text
+      v-if="location"
+      class="result-word__location"
+    >
+      {{ location }}
+    </text>
     <view
       v-if="!projection?.inferred && (clip || speech)"
       class="result-word__play"
@@ -53,7 +58,7 @@ export default {
     variant: { type: Object, default: null },
     projection: { type: Object, default: null },
     writing: { type: String, required: true },
-    keepAlignedRow: Boolean,
+    location: { type: String, default: '' },
     allowSpeech: Boolean,
     detailLabel: { type: String, default: '' },
     descriptionId: { type: String, default: '' },
@@ -94,14 +99,26 @@ export default {
 
 <style scoped>
 .result-word {
-  display: inline-flex;
-  flex-wrap: wrap;
+  display: flex;
   vertical-align: middle;
   min-width: 0;
   max-width: 100%;
   align-items: center;
   gap: 4px;
 }
+.result-word__detail { flex: 1; min-width: 0; }
+.result-word__location {
+  max-width: 34%;
+  padding: 3px 7px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary-color);
+  background: var(--page-color);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.result-word__play { flex: none; }
 .result-word__detail:focus-visible {
   outline: 2px solid var(--accent-color);
   border-radius: var(--radius-sm);

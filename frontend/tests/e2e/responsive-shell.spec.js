@@ -15,9 +15,10 @@ const strictConsole = process.env.RESPONSIVE_CONSOLE_STRICT === '1';
 const viewports = [
   { name: 'mobile portrait', width: 390, height: 844 },
   { name: 'mobile landscape', width: 844, height: 390 },
-  { name: 'foldable open', width: 660, height: 840 },
+  { name: 'medium single pane', width: 660, height: 840 },
+  { name: 'foldable open', width: 840, height: 960 },
   {
-    name: 'foldable dark', width: 660, height: 840, theme: 'dark',
+    name: 'foldable dark', width: 840, height: 960, theme: 'dark',
   },
   { name: 'tablet portrait', width: 768, height: 1024 },
   { name: 'desktop', width: 1440, height: 900 },
@@ -71,7 +72,7 @@ async function shellGeometry(page, selector) {
 }
 
 async function checkShell(page, viewport, selector) {
-  const split = viewport.width >= 560;
+  const split = viewport.width >= 768;
   const standalone = selector === '.page-shell';
   const frame = standalone ? '.page-shell' : '.split';
   const nav = page.getByRole('navigation', { name: '主要入口' });
@@ -87,7 +88,9 @@ async function checkShell(page, viewport, selector) {
   expect(Math.abs(geometry.right - viewport.width)).toBeLessThan(2);
   const navigation = await nav.boundingBox();
   if (!split) {
-    expect((await shellGeometry(page, selector)).width).toBeGreaterThanOrEqual(viewport.width - 2);
+    const single = await shellGeometry(page, standalone ? '.shell-content' : selector);
+    expect(Math.abs(single.width - Math.min(viewport.width, 640))).toBeLessThan(2);
+    expect(Math.abs(single.left - (viewport.width - single.width) / 2)).toBeLessThan(2);
     expect(Math.abs(navigation.y + navigation.height - viewport.height)).toBeLessThan(2);
     await expect(page.locator('.split__detail')).toHaveCount(0);
   } else if (standalone) {
@@ -216,7 +219,7 @@ test('landscape keeps the station, phonology tools and listening area reachable 
   }));
 
   const navigation = page.getByRole('navigation', { name: '主要入口' });
-  const tools = page.getByRole('button', { name: '更多查找方式', exact: true });
+  const tools = page.getByRole('group', { name: '查词工具' });
   const station = page.getByRole('button', { name: '切换站点', exact: true });
   const feed = page.locator('.recording-feed');
   await page.goto('/');
@@ -229,13 +232,13 @@ test('landscape keeps the station, phonology tools and listening area reachable 
 
   await page.getByRole('button', { name: '查找词条' }).click();
   await expect(station).toBeVisible();
-  await expect(tools).toHaveAttribute('aria-expanded', 'false');
-  await tools.click();
-  await expect(tools).toHaveAttribute('aria-expanded', 'true');
-  await page.locator('.entry-search__tools').getByRole('button', { name: '按音查字' }).click();
-  await expect(page).toHaveURL((url) => url.pathname === '/pages/phonology/filter'
-    && url.searchParams.get('tool') === 'sounds'
-    && decodeURIComponent(url.searchParams.get('dialect') || '') === '闽.莆仙');
+  await expect(tools).toBeVisible();
+  await tools.getByRole('button', { name: '按声韵调找字' }).click();
+  await expect(page).toHaveURL((url) => url.pathname === '/pages/search'
+    && url.searchParams.get('detail') === 'sounds'
+    && url.searchParams.get('detail_tool') === 'sounds'
+    && url.searchParams.get('detail_dialect') === '闽.莆仙');
+  await expect(page.locator('.split__master .entry-search__bar')).toBeVisible();
   await page.getByRole('button', { name: '拼音方案', exact: true }).click();
   await expect(page.getByRole('heading', { name: '拼音方案' })).toBeVisible();
   await expect(page.getByText('示例拼音指南', { exact: true })).toBeVisible();

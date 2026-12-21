@@ -203,7 +203,14 @@ async function start(item, options) {
     session.unsubscribe = onExternalStop((handle) => {
       if (handle && session.handle === handle) session.cancel();
     });
-    const handle = playManaged(media.source, { onEnded: () => finish(), onError: finish });
+    const handle = playManaged(media.source, {
+      onEnded: () => finish(),
+      onError: finish,
+      startAt: options.startAt,
+      onTimeUpdate: (progress) => {
+        if (session === current) options.onTimeUpdate?.(progress);
+      },
+    });
     if (session !== current) {
       if (handle) stopManagedAudio(handle);
       return;
@@ -217,7 +224,7 @@ async function start(item, options) {
   }
 }
 
-function togglePlay(uid, input, onError) {
+function togglePlay(uid, input, onError, { onTimeUpdate, startAt } = {}) {
   if (!uid) return null;
   if (current?.uid === uid) {
     stop();
@@ -226,8 +233,20 @@ function togglePlay(uid, input, onError) {
   const source = typeof input === 'string' ? url(input) : humanSource(input || {})
     || (speechSource(input) && input);
   if (!source) return null;
-  start({ uid, source }, { onError });
+  start({ uid, source }, { onError, onTimeUpdate, startAt });
   return current?.uid === uid ? current.cancel : null;
+}
+
+// Seeking never starts playback or takes another card's audio channel.
+function seek(uid, seconds) {
+  if (!uid || current?.uid !== uid || current.phase !== 'playing'
+    || !Number.isFinite(seconds) || seconds < 0 || !current.handle?.seek) return false;
+  try {
+    current.handle.seek(seconds);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // Queue entries are public human clips only. A user action or an external
@@ -243,5 +262,5 @@ function playQueue(items, onError) {
 }
 
 export default {
-  togglePlay, playQueue, stop, subscribe,
+  togglePlay, playQueue, stop, subscribe, seek,
 };

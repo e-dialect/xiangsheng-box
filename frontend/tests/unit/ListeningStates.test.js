@@ -14,6 +14,8 @@ import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
 import RecordingFeed from '@/components/home/RecordingFeed.vue';
 import HomePage from '@/pages/index.vue';
 
+vi.mock('@/components/layout/DetailHost.vue', () => ({ default: { template: '<div />' } }));
+
 vi.mock('@/services/entryRecording', () => ({
   createUsageAttestation: vi.fn(),
   listRecordings: vi.fn(),

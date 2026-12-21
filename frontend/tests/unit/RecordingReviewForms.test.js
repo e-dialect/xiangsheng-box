@@ -1,7 +1,7 @@
 import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
-import RecordingDetails from '@/pages/recordings/details.vue';
+import RecordingDetails from '@/components/details/RecordingDetailBody.vue';
 import { createCurationAction, resubmitRecording } from '@/services/entryRecording';
 import { uploadFile } from '@/services/file';
 

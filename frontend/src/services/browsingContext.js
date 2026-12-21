@@ -11,6 +11,10 @@ export const browsingCode = computed(() => (
 
 export function selectBrowsingDialect(dialect) {
   browsing.selected = dialect?.qualified_code ? {
-    id: dialect.id, name: dialect.name, qualified_code: dialect.qualified_code,
+    id: dialect.id,
+    name: dialect.name,
+    qualified_code: dialect.qualified_code,
+    ...(dialect.common_name ? { common_name: dialect.common_name } : {}),
+    ...(Array.isArray(dialect.region_name) ? { region_name: dialect.region_name.slice(0, 2) } : {}),
   } : null;
 }

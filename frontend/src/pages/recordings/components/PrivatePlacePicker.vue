@@ -153,6 +153,6 @@ export default {
 .private-place__actions {
   display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
 }
-.private-place__list { max-height: 360rpx; }
+.private-place__list { max-height: min(12rem, 40vh); }
 .private-place__name { flex: 1; min-width: 0; }
 </style>

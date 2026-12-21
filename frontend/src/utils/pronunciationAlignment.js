@@ -11,6 +11,13 @@ const PLAN_TONED = /[abcdeghiklmnoprstuwyz]+ⁿ?[1-7]/giu;
 
 export const readingText = (value) => (typeof value === 'string' ? value.trim() : '');
 
+// Presentation only. Copy, comparison, playback and evidence use the source value.
+export function formatIpa(value) {
+  const symbols = readingText(value).replace(/^\[([\s\S]*)\]$/u, '$1')
+    .replace(/^\/+|\/+$/gu, '').trim();
+  return symbols ? `/${symbols}/` : '';
+}
+
 export function legacyIpaKey(ipa) {
   if (typeof ipa !== 'string') return '';
   const digits = (tone) => String('⁰¹²³⁴⁵'.indexOf(tone));
@@ -21,7 +28,7 @@ export function legacyIpaKey(ipa) {
     .replace(/^(ts|[ptk])h/u, '$1ʰ');
 }
 
-function isHan(character) {
+export function isHan(character) {
   const point = character.codePointAt(0);
   return point === 0x3007 || (point >= 0x3400 && point <= 0x4dbf)
     || (point >= 0x4e00 && point <= 0x9fff) || (point >= 0xf900 && point <= 0xfaff)
@@ -29,7 +36,7 @@ function isHan(character) {
     || (point >= 0x30000 && point <= 0x323af);
 }
 
-function isVariationSelector(character) {
+export function isVariationSelector(character) {
   const point = character.codePointAt(0);
   return (point >= 0xfe00 && point <= 0xfe0f) || (point >= 0xe0100 && point <= 0xe01ef);
 }
@@ -131,6 +138,12 @@ export function schemeSpelling(value) {
   return { text: '', complete: false };
 }
 
+// Only the display line accepts hyphens. Speech checks and source matching
+// must continue to use the original, strictly parsed plan.
+export function displaySchemeSpelling(value) {
+  return schemeSpelling(readingText(value).replace(/-+/gu, ' ').trim());
+}
+
 function sourceNotation(base, surface, original, paired) {
   return [
     {
@@ -149,7 +162,7 @@ function citationNotation(writing, variant) {
     if (variant.plan_format === 'phrase' && readingText(variant.plan_version)) {
       // A phrase can contain alternatives, white/literary forms and ellipses.
       // Never align a multi-part phrase to a single line of characters.
-      const simple = schemeSpelling(plan);
+      const simple = displaySchemeSpelling(plan);
       if (!simple.text || simple.text.split(' ').length !== hanCharacters(writing).length) {
         const clean = plan.replace(/（[白文]）/gu, '').replace(/\(h\)/giu, 'h')
           .replace(/[()/?.…]/gu, ' ').trim();
@@ -166,7 +179,7 @@ function citationNotation(writing, variant) {
         return { text: '', complete: false };
       }
     }
-    const scheme = schemeSpelling(plan);
+    const scheme = displaySchemeSpelling(plan);
     const characterCount = hanCharacters(writing).length;
     if (characterCount && scheme.text.split(' ').length !== characterCount) {
       return { text: '', complete: false };

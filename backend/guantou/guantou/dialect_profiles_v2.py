@@ -54,3 +54,30 @@ def public_dialect_refs(external_refs):
     if taxonomy:
         result["taxonomy_v2"] = taxonomy
     return result
+
+
+def public_display_names(external_refs):
+    """Optional editorial place labels, never a recording's location or free-form profile."""
+    display = _section(external_refs, "display")
+
+    def short_label(value):
+        if (
+            not _text(value)
+            or len(value) > 24
+            or value.strip().endswith(
+                ("乡", "镇", "街道", "社区", "村", "组", "门牌", "巷", "弄", "号")
+            )
+        ):
+            return False
+        return all(char.isalpha() or char in "· -ʼ" for char in value.strip())
+
+    result = {}
+    common = display.get("common_name")
+    if short_label(common):
+        result["common_name"] = common.strip()
+    names = display.get("region_name")
+    if isinstance(names, str):
+        names = [names]
+    if isinstance(names, list) and 0 < len(names) <= 2 and all(map(short_label, names)):
+        result["region_name"] = [name.strip() for name in names]
+    return result

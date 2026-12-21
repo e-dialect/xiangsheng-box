@@ -6,6 +6,42 @@ from .models import Dialect
 
 
 class FlatDialectDirectoryTests(TestCase):
+    def test_only_public_common_names_are_available_to_cards_and_selectors(self):
+        from .shared_serializers import DialectRefSerializer
+
+        node = Dialect.objects.create(
+            name="示例微片",
+            code="public-name-example",
+            external_refs={
+                "display": {
+                    "common_name": " 示例话 ",
+                    "region_name": ["样市", "样县"],
+                    "street": "内部街巷",
+                },
+                "private_note": "不能公开",
+            },
+        )
+        card = DialectRefSerializer(node).data
+        flat = self.client.get(
+            "/dialects/", {"flat": "true", "search": node.code}
+        ).json()["results"][0]
+        for row in (card, flat):
+            self.assertEqual(row["common_name"], "示例话")
+            self.assertEqual(row["region_name"], ["样市", "样县"])
+            self.assertNotIn("内部街巷", str(row))
+            self.assertNotIn("不能公开", str(row))
+        for invalid in (
+            {"name": "内部"},
+            ["甲", "乙", "丙"],
+            "门牌123号",
+            "甲\n乙",
+            "某村",
+            ["甲市", "乙镇"],
+            "丙社区",
+        ):
+            node.external_refs = {"display": {"region_name": invalid}}
+            self.assertNotIn("region_name", DialectRefSerializer(node).data)
+
     def test_search_and_order_keep_the_station_scope_and_deep_ancestors(self):
         station = Dialect.objects.get(code="莆仙")
         ordinary = Dialect.objects.create(

@@ -7,8 +7,7 @@ test('guest signs in with the visible demo phone code', async ({ page }) => {
   );
   const phoneNumber = `139${String(Date.now()).slice(-8)}`;
   await page.goto('/');
-  /* 新首页：「我的」入口在底部 HomeTabBar（role=button + aria-label） */
-  await page.getByRole('button', { name: '我的' }).click();
+  await page.getByRole('button', { name: '我的账户', exact: true }).click();
   await expect(page.getByText('还没有登录')).toBeVisible();
   await page.locator('.login-button').click();
 

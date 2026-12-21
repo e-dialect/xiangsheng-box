@@ -2,6 +2,7 @@
   <view
     class="audio-capture"
     :class="{
+      'audio-capture--compact': compact,
       'audio-capture--recording': recording,
       'audio-capture--playing': playing,
       'audio-capture--ready': Boolean(audio.path),
@@ -21,6 +22,7 @@
     </view>
 
     <view
+      v-if="!compact || recording || playing"
       class="sound-wave"
       aria-hidden="true"
     >
@@ -52,9 +54,14 @@
         variant="light"
         shape="circle"
         :aria-label="primaryLabel"
+        :title="primaryLabel"
+        :icon="compact ? { name: recording ? 'stop-circle' : 'microphone', size: '36px' } : ''"
         @click="handlePrimaryAction"
       >
-        <view class="record-primary__content">
+        <view
+          v-if="!compact"
+          class="record-primary__content"
+        >
           <text class="record-primary__icon">
             {{ primaryIcon }}
           </text>
@@ -124,6 +131,7 @@ export default {
     disabled: { type: Boolean, default: false },
     maxSeconds: { type: Number, default: 15 },
     ephemeral: { type: Boolean, default: false },
+    compact: Boolean,
     audio: {
       type: Object,
       default: () => ({}),
@@ -199,6 +207,7 @@ export default {
       if (this.invalid) return '录音已失效';
       if (this.audio.path) return this.audio.origin === 'upload' ? '已选录音' : '已录制';
       if (!this.supported) return '当前环境不能直接录音';
+      if (this.compact) return this.primaryLabel;
       return this.ephemeral ? '试读' : '录音';
     },
     subtitleText() {
@@ -646,7 +655,7 @@ export default {
   border-radius: var(--radius-lg);
   background: var(--accent-color);
   color: var(--on-accent-color);
-  box-shadow: 0 12rpx 32rpx var(--border-color);
+  box-shadow: 0 6px 16px var(--border-color);
 }
 
 .record-copy {
@@ -673,23 +682,23 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8rpx;
-  height: 72rpx;
+  gap: 4px;
+  height: 36px;
   margin-top: var(--space-5);
 }
 
 .sound-wave__bar {
-  width: 6rpx;
-  height: 18rpx;
+  width: 3px;
+  height: 9px;
   border-radius: var(--radius-pill);
   background: var(--on-accent-color);
   opacity: 0.35;
   transition: height 160ms ease, opacity 160ms ease;
 }
 
-.sound-wave__bar:nth-child(2n) { height: 34rpx; }
-.sound-wave__bar:nth-child(3n) { height: 50rpx; }
-.sound-wave__bar:nth-child(5n) { height: 64rpx; }
+.sound-wave__bar:nth-child(2n) { height: 17px; }
+.sound-wave__bar:nth-child(3n) { height: 25px; }
+.sound-wave__bar:nth-child(5n) { height: 32px; }
 
 .sound-wave__bar--active {
   opacity: 1;
@@ -712,15 +721,15 @@ export default {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 184rpx;
-  min-width: 184rpx;
-  max-width: 184rpx;
-  height: 184rpx;
-  min-height: 184rpx;
+  width: 92px;
+  min-width: 92px;
+  max-width: 92px;
+  height: 92px;
+  min-height: 92px;
   box-sizing: border-box;
   margin-top: var(--space-3);
   padding: 0;
-  border: 12rpx solid var(--accent-subtle-color);
+  border: 6px solid var(--accent-subtle-color);
   border-radius: 50%;
   background: var(--surface-color);
   color: var(--accent-color);
@@ -742,12 +751,12 @@ export default {
 }
 
 .record-primary__icon {
-  font-size: 46rpx;
+  font-size: 23px;
   font-weight: 700;
 }
 
 .record-primary__label {
-  margin-top: 14rpx;
+  margin-top: 7px;
   font-size: var(--font-size-xs);
   font-weight: 600;
   white-space: nowrap;
@@ -758,7 +767,7 @@ export default {
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  min-height: 64rpx;
+  min-height: 32px;
   margin-top: var(--space-2);
 }
 
@@ -767,7 +776,7 @@ export default {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--space-3);
   width: 100%;
-  max-width: 520rpx;
+  max-width: 260px;
   margin-top: var(--space-4);
 }
 
@@ -835,7 +844,7 @@ export default {
 .audio-capture :deep(.record-action.t-button) {
   white-space: normal;
   height: auto;
-  min-height: 88rpx;
+  min-height: 44px;
 }
 @media screen and (max-width: 360px) {
   .record-controls {
@@ -845,5 +854,47 @@ export default {
     order: 2;
     margin-top: var(--space-2);
   }
+}
+.audio-capture--compact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  grid-template-rows: auto auto;
+  padding: var(--space-2);
+  gap: 0 var(--space-2);
+  box-shadow: none;
+}
+.audio-capture--compact .record-copy {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  align-self: center;
+}
+.audio-capture--compact.audio-capture--recording .record-copy,
+.audio-capture--compact.audio-capture--playing .record-copy { grid-row: 1; align-self: end; }
+.audio-capture--compact .sound-wave {
+  grid-column: 1;
+  align-self: start;
+  margin-top: var(--space-1);
+}
+.audio-capture--compact .record-title { font-size: var(--font-size-md); }
+.audio-capture--compact .record-subtitle { margin-top: var(--space-1); }
+.audio-capture--compact .record-controls {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  display: flex;
+  flex-wrap: wrap-reverse;
+  justify-content: space-around;
+}
+.audio-capture--compact .record-ready-actions {
+  width: auto;
+  margin: 0;
+}
+.audio-capture--compact :deep(.record-primary.t-button) {
+  margin-top: 0;
+}
+@media (max-width: 480px) {
+  .audio-capture--compact { display: flex; }
+  .audio-capture--compact.audio-capture--recording .record-copy,
+  .audio-capture--compact.audio-capture--playing .record-copy { align-self: center; }
+  .audio-capture--compact .sound-wave { align-self: center; }
 }
 </style>

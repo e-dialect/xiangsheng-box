@@ -1,6 +1,7 @@
 from django.contrib import admin, messages
 from django.urls import reverse
 from django.utils.html import format_html
+from utils.admin.audio import audio_player
 
 from .assets import AssetConflict, quarantine_asset, restore_asset
 from .models import MediaAsset, MediaObject, MediaReference, MediaUsageDaily
@@ -91,7 +92,7 @@ class MediaAssetAdmin(ScopedAdmin):
             return format_html(
                 '<img src="{}" alt="图片缩略图" width="64" loading="lazy">', url
             )
-        return format_html('<audio controls preload="none" src="{}"></audio>', url)
+        return audio_player(url, f"试听文件 {asset.pk}")
 
     def apply_action(self, request, queryset, action):
         changed = 0
