@@ -24,6 +24,16 @@ const sharedKeys = {
   record: ['entry_id', 'pron_id', 'sense_id', 'dialect_id', 'circle_id', 'tab'],
 };
 
+const workingTools = new Set([
+  'characters', 'sounds', 'accents', 'conceptsIndex', 'voiceLookup', 'synthesizer', 'exams', 'collections',
+]);
+
+// Tools own editable inputs and loaded results. Public content readers, account
+// pages and the recording editor have their own visibility and refresh rules.
+export function keepsToolState(target) {
+  return !target?.local && workingTools.has(target?.key);
+}
+
 // Account views are opened by a real menu action only. A URL can restore
 // a public shelf, but cannot enter the private shelf or carry a draft ID.
 const accountViews = ['contributions', 'bookmarks', 'drafts'];
@@ -440,8 +450,7 @@ function liftDetail() {
   const key = paneKeyFor(path);
   // Stateful tools may have started from another tab or changed tabs since
   // onLoad. Recreating them from route params would lose the in-memory session.
-  if (!key || ['record', 'exams', 'accents', 'synthesizer', 'voiceLookup'].includes(key)
-    || accountViews.includes(key)) return;
+  if (!key || key === 'record' || keepsToolState({ key }) || accountViews.includes(key)) return;
   const pages = getCurrentPages();
   const previous = pages[pages.length - 2];
   let options = page?.options || page?.$page?.options || {};

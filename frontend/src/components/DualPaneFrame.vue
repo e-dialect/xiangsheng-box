@@ -117,7 +117,9 @@
 <script>
 import { axisForPage } from '@/services/axisNavigation';
 import { inject, onBeforeUnmount } from 'vue';
-import { layoutState, registerPaneFrame, removePaneFrame } from '@/services/layoutState';
+import {
+  keepsToolState, layoutState, registerPaneFrame, removePaneFrame,
+} from '@/services/layoutState';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
 import { goEntryDetail } from '@/services/navigation';
 import { popularEntries } from '@/services/entrySearchAssist';
@@ -184,9 +186,9 @@ export default {
       // Keep the user's working context in its original component while
       // reading a match. Hidden tools receive onHide (stop audio/capture);
       // neither the query nor microphone data goes into history or storage.
-      const tools = ['voiceLookup', 'accents', 'synthesizer', 'exams'];
-      const retained = this.frame.previous.filter((pane) => pane
-        && pane.token !== this.displayed.token && tools.includes(pane.key));
+      const retained = this.frame.previous.filter((pane) => (
+        keepsToolState(pane) && pane.token !== this.displayed.token
+      ));
       return [...retained, this.displayed];
     },
     // #endif

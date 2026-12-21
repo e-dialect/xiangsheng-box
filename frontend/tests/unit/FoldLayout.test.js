@@ -91,6 +91,9 @@ describe('折叠屏阅读布局', () => {
   });
 
   it.each([
+    ['conceptsIndex', {}],
+    ['characters', {}],
+    ['sounds', { tool: 'pinyin' }],
     ['accents', { tab: 'quiz' }],
     ['accents', {}], // the quiz may have been started inside the comparison page
     ['exams', {}],

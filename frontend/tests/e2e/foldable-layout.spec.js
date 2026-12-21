@@ -244,3 +244,27 @@ test('returning from a match keeps the text and remaining matches in the lookup 
   await expect(matches.last()).toBeVisible();
   expect(lookups).toBe(1);
 });
+
+test('各地说法 keeps the current search and matches after reading a concept', async ({ page }) => {
+  await page.setViewportSize({ width: 712, height });
+  await installVisualFixture(page);
+  let searches = 0;
+  await page.route(/\/lexicon\/concepts\/\?/u, (route) => {
+    searches += 1;
+    return route.fulfill({
+      json: { results: [{ id: 1, label: '大雨' }, { id: 2, label: '小雨' }], next: null },
+    });
+  });
+  await page.goto('/pages/search');
+  await page.locator('.split__master').getByRole('button', { name: '各地说法', exact: true }).click();
+  const browser = page.locator('.split__detail .lexicon-browser');
+  const query = browser.getByRole('searchbox', { name: '想查什么说法' });
+  await query.fill('雨');
+  await browser.getByRole('button', { name: '查找', exact: true }).click();
+  await browser.getByRole('button', { name: '大雨', exact: true }).click();
+  await expect(page.locator('.split__detail .concept-title')).toHaveText('大雨');
+  await page.goBack();
+  await expect(query).toHaveValue('雨');
+  await expect(browser.getByRole('button', { name: '小雨', exact: true })).toBeVisible();
+  expect(searches).toBe(1);
+});
