@@ -46,7 +46,15 @@
       @retry-entry="loadEntry(linkedEntryId)"
       @owner-change="resetEntrySelection"
       @busy="editorPosting = $event"
-    />
+    >
+      <template #recording-options="suggestion">
+        <ExistingEntries
+          :owner="suggestion.owner"
+          :writing="suggestion.writing"
+          :body="suggestion.body"
+        />
+      </template>
+    </ContributionEditor>
     <view
       v-if="recordOpened"
       v-show="editorTab === 'record'"
@@ -685,6 +693,7 @@ import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
 import { loadAccentCatalog } from '@/services/accentCatalog';
 import { playManaged, stopManagedAudio } from '@/utils/audio';
 import ContributionEditor from './components/ContributionEditor.vue';
+import ExistingEntries from './components/ExistingEntries.vue';
 import PrivatePlacePicker from './components/PrivatePlacePicker.vue';
 import { prepareRecordingAudio, removePreparedAudio } from './services/audioPreparation';
 
@@ -721,6 +730,7 @@ const preparationReasons = {
 export default {
   components: {
     ContributionEditor,
+    ExistingEntries,
     EntryPhoneticGroup,
     RubyWordBlock,
     AccentPlaceChoices,

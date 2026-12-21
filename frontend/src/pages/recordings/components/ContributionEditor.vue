@@ -78,6 +78,13 @@
             label="方言写法"
             :maxlength="160"
           />
+          <slot
+            v-if="active && tab === 'correct' && !entry && !posting"
+            name="recording-options"
+            :owner="owner"
+            :writing="suggestion.writing"
+            :body="suggestion.body"
+          />
           <BaseField
             v-model="suggestion.body"
             name="body"
