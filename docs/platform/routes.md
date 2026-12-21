@@ -60,6 +60,7 @@
 | [`/pages/concepts/details`](../../frontend/src/pages/concepts/details.vue) | `conceptDetail` | 各地说法 |
 | [`/pages/concepts/word`](../../frontend/src/pages/concepts/word.vue) | `writtenForm` | 词形与读音 |
 | [`/pages/concepts/atlas`](../../frontend/src/pages/concepts/atlas.vue) | `dialectAtlas` | 地区地图 |
+| [`/pages/recordings/index`](../../frontend/src/pages/recordings/index.vue) | `contributionHub` | 题卡快录与同乡核音 |
 | [`/pages/recordings/create`](../../frontend/src/pages/recordings/create.vue) | `record` | 录语料 |
 | [`/pages/recordings/details`](../../frontend/src/pages/recordings/details.vue) | `recordingDetail` | 录音详情 |
 | [`/pages/recordings/drafts`](../../frontend/src/pages/recordings/drafts.vue) | `recordingDrafts` | 草稿 |

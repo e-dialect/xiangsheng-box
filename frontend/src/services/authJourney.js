@@ -108,6 +108,7 @@ export function resolveAuthDestination(intent) {
     return routeDestination(ROUTES.collections, { mine: true });
   }
   if (intent.action === 'record_recording') {
+    if (context.page === 'main_navigation') return routeDestination(ROUTES.contributionHub);
     return routeDestination(ROUTES.record, {
       entry_id: context.entryId || undefined,
       pron_id: validGuestObjectId(context.pronId) ? context.pronId : undefined,

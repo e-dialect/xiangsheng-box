@@ -68,6 +68,7 @@ export const ROUTES = Object.freeze({
   dialectAtlas: '/pages/concepts/atlas',
 
   // pages/recordings
+  contributionHub: '/pages/recordings/index',
   record: '/pages/recordings/create',
   recordingDetail: '/pages/recordings/details',
   recordingDrafts: '/pages/recordings/drafts',

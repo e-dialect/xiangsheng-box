@@ -252,6 +252,8 @@ ROUTE_VISUAL_MATRIX.forEach((entry, index) => {
       issues: entry.issues,
       name: entry.route,
       persona: entry.persona,
+      ready: entry.readySelector
+        ? (targetPage) => expect(targetPage.locator(entry.readySelector)).toBeVisible() : undefined,
       target: entry.target,
     });
 

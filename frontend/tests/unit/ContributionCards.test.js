@@ -1,0 +1,70 @@
+import { describe, expect, it, vi } from 'vitest';
+import { eligibleCard, quickPromptSeed } from '@/pages/recordings/services/contributionCards';
+import { completePrompt, promptCompleted } from '@/pages/recordings/services/promptReceipts';
+import { resolveAuthDestination } from '@/services/authJourney';
+import { ROUTES } from '@/services/navigation';
+
+const peer = {
+  id: 11, status: 'published', visibility: true, audio_url: '/sample.wav',
+  usage_dialect: { id: 3 },
+  entry_links: [{ entry: { id: 21 }, is_current: true, role: 'primary', status: 'accepted' }],
+};
+
+describe('contribution cards', () => {
+  it('keeps the hub and a linked recording distinct after login', () => {
+    expect(resolveAuthDestination({
+      action: 'record_recording', context: { page: 'main_navigation' },
+    }).url).toBe(ROUTES.contributionHub);
+    expect(resolveAuthDestination({
+      action: 'record_recording', context: { page: 'entry', entryId: 21, dialectId: 3 },
+    }).url).toBe(ROUTES.record + '?entry_id=21&dialect_id=3');
+  });
+
+  it('remembers a successful prompt only for the same session and exact region', () => {
+    const values = { token: 'fixture-a', id: '7' };
+    vi.stubGlobal('uni', { getStorageSync: (key) => values[key] });
+    try {
+      completePrompt(21, 3);
+      expect(promptCompleted(21, 3)).toBe(true);
+      expect(promptCompleted(21, 9)).toBe(false);
+      values.token = 'fixture-b';
+      expect(promptCompleted(21, 3)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('uses missing-audio public catalog rows only for the exact requested region', () => {
+    const entry = { id: 21, display_writing: '例', needs_audio: true, recording_count: 0, usage_dialect: { id: 3 } };
+    expect(eligibleCard(entry, 'prompt', 3)).toBe(true);
+    expect(eligibleCard(entry, 'prompt', 2)).toBe(false);
+    expect(eligibleCard({ ...entry, needs_audio: false }, 'prompt', 3)).toBe(false);
+  });
+
+  it('seeds quick recording only from a reviewed prompt with sufficient text in the exact primary dialect', () => {
+    const dialect = { id: 3, qualified_code: '样本.本地' };
+    const entry = {
+      id: 21, display_writing: ' 例词 ', summary: ' 合成释义 ', status: 'reviewed',
+      needs_audio: true, recording_count: 0, usage_dialect: dialect,
+    };
+    expect(quickPromptSeed(entry, dialect)).toEqual({
+      entryId: 21, dialectId: 3, writing: '例词', gloss: '合成释义',
+    });
+    expect(quickPromptSeed(entry, { ...dialect, id: 4 })).toBeNull();
+    expect(quickPromptSeed(entry, { id: 3 })).toBeNull();
+    expect(quickPromptSeed({ ...entry, status: 'draft' }, dialect)).toBeNull();
+    expect(quickPromptSeed({ ...entry, summary: '  ' }, dialect)).toBeNull();
+  });
+
+  it.each([
+    [{}, true],
+    [{ usage_dialect: { id: 2 } }, false],
+    [{ visibility: false }, false],
+    [{ status: 'withdrawn' }, false],
+    [{ is_test: true }, false],
+    [{ entry_links: [] }, false],
+    [{ entry_links: [...peer.entry_links, ...peer.entry_links] }, false],
+  ])('selects only public audio with a single accepted primary link (%j)', (overrides, result) => {
+    expect(eligibleCard({ ...peer, ...overrides }, 'peer', 3)).toBe(result);
+  });
+});

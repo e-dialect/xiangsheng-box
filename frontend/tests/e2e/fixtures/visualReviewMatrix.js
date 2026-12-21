@@ -52,6 +52,10 @@ export const ROUTE_VISUAL_MATRIX = Object.freeze([
     route: '/pages/curation/action-detail', target: '/pages/curation/action-detail?id=91', slug: 'curation-action-detail', issues: [], plan: 'docs/platform/curation.md', persona: 'member',
   },
   {
+    route: '/pages/recordings/index', target: '/pages/recordings/index', slug: 'contribution-hub',
+    issues: [], plan: 'docs/platform/product.md', persona: 'member', readySelector: '.cards__writing',
+  },
+  {
     route: '/pages/recordings/details', target: '/pages/recordings/details?id=11', slug: 'recording-detail', issues: [], plan: 'docs/platform/product.md', persona: 'guest',
   },
   {
