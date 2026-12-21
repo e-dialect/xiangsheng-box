@@ -888,7 +888,7 @@ export default {
         if (request === this.loadRequest) this.loading = false;
       }
     },
-    async mutate(operation) {
+    async mutate(operation, { refreshOnConflict = false } = {}) {
       if (this.busy || !this.box?.editable) return;
       const request = this.loadRequest;
       this.busy = true;
@@ -897,6 +897,7 @@ export default {
         if (request === this.loadRequest) await this.load(true);
       } catch (error) {
         if (request !== this.loadRequest) return;
+        if (refreshOnConflict && error.statusCode === 409) await this.load(true);
         notify({
           title: error.message || '操作失败，请重试',
         });
@@ -982,9 +983,12 @@ export default {
     },
     move(items, index, sectionId) {
       if (index < 1) return;
-      const ids = items.map((item) => item.id);
+      const previousIds = items.map((item) => item.id);
+      const ids = [...previousIds];
       [ids[index - 1], ids[index]] = [ids[index], ids[index - 1]];
-      this.mutate(() => orderCollection(this.id, ids, sectionId));
+      this.mutate(() => orderCollection(this.id, ids, sectionId, previousIds), {
+        refreshOnConflict: true,
+      });
     },
     async chooseRecordings(section, more = false) {
       if (this.picking) return;
