@@ -113,7 +113,8 @@ describe('anonymous H5 shares', () => {
     window.history.replaceState({}, '', livePath);
   }
 
-  it.each([true, false])('observes a cold-start quiz only if its version loads (%s)', async (available) => {
+  it.each(['ready', 'empty', 'withdrawn', 'other-version'])('counts only a playable shared quiz (%s)', async (state) => {
+    const available = state === 'ready';
     const { default: LocalToolsPage } = await import('@/pages/phonology/filter.vue');
     const { default: rawRequest } = await import('@/utils/rawRequest');
     const dialect = 'pxm';
@@ -122,8 +123,15 @@ describe('anonymous H5 shares', () => {
     setLanding(marked, marked);
     rawRequest.get.mockResolvedValue({
       dialect: { qualified_code: dialect },
-      packs: { quiz: { version: available ? version : 'other-version' } },
-      quiz_unavailable: !available,
+      packs: {
+        quiz: {
+          version: state === 'other-version' ? state : version,
+          content: {
+            questions: state === 'empty' ? [] : [{ prompt: '选甲', options: ['甲', '乙'], answer: 0 }],
+          },
+        },
+      },
+      quiz_unavailable: state === 'withdrawn',
     });
     const page = {
       ...LocalToolsPage.data(),
@@ -140,6 +148,7 @@ describe('anonymous H5 shares', () => {
     await LocalToolsPage.methods.refresh.call(page);
     await LocalToolsPage.methods.refresh.call(page);
 
+    expect(Boolean(page.shareMessage)).toBe(available);
     expect(fetchEvents()).toMatchObject(
       available ? [{ event_name: 'share_opened', surface: 'quiz', result: 'success' }] : [],
     );

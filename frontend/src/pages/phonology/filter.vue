@@ -208,7 +208,11 @@ export default {
         const guide = this.packs.pinyin;
         return guide?.content?.sound_rows?.length ? guide : null;
       }
-      if (this.tool === 'quiz' && !this.packs.quiz?.content?.questions?.length) return null;
+      if (this.tool === 'quiz') {
+        const { quiz } = this.packs;
+        if (this.quizUnavailable) return null;
+        if (!Array.isArray(quiz?.content?.questions) || !quiz.content.questions.length) return null;
+      }
       return this.packs[this.tool];
     },
     cityGuide() {
@@ -324,7 +328,8 @@ export default {
         if (request !== this.generation) return;
         this.currentDialect = response.dialect;
         this.packs = response.packs || {};
-        this.quizUnavailable = response.quiz_unavailable;
+        this.quizUnavailable = response.quiz_unavailable
+          || Boolean(this.quizVersion && this.packs.quiz?.version !== this.quizVersion);
         if (this.tool === 'quiz' && this.toolEnabled && this.quizVersion && !this.quizUnavailable
           && this.currentDialect?.qualified_code === this.routeDialect
           && this.packs.quiz?.version === this.quizVersion) {
