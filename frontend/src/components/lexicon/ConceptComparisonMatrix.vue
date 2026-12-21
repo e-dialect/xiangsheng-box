@@ -262,18 +262,6 @@ export default {
   components: {
     BaseButton, ConceptExpressions, LexiconAtlas, InlinePhonetic, ReadingHeadword,
   },
-  props: {
-    conceptId: { type: [String, Number], required: true },
-    expressions: { type: Array, required: true },
-    initialFocus: { type: Object, default: () => ({}) },
-    showAtlas: Boolean,
-    overview: Boolean,
-    conceptLabel: { type: String, default: '' },
-    busy: Boolean,
-    more: Boolean,
-    error: Boolean,
-  },
-  emits: ['selection', 'focus', 'load-entries', 'load-more'],
   provide() {
     // Only the chosen clip can represent a reading. Never select a clip
     // from a different row or put preview intent in the resulting URL.
@@ -288,6 +276,18 @@ export default {
       },
     };
   },
+  props: {
+    conceptId: { type: [String, Number], required: true },
+    expressions: { type: Array, required: true },
+    initialFocus: { type: Object, default: () => ({}) },
+    showAtlas: Boolean,
+    overview: Boolean,
+    conceptLabel: { type: String, default: '' },
+    busy: Boolean,
+    more: Boolean,
+    error: Boolean,
+  },
+  emits: ['selection', 'focus', 'load-entries', 'load-more'],
   data() {
     instance += 1;
     return {
