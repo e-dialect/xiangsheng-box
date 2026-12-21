@@ -1,0 +1,22 @@
+{
+  "revision": 1,
+  "entries": [
+    {"id":"demo-river-cup","headword":"河灯盏","gloss":"夜间传递讯号，也用于照明","visibility":"public","status":"approved","source":"synthetic"},
+    {"id":"demo-star-cup","headword":"星灯盏","gloss":"夜间照明的灯具","visibility":"public","status":"approved","source":"synthetic"},
+    {"id":"demo-lamp-tray","headword":"托灯盘","gloss":"安放灯盏的灯架","visibility":"public","status":"approved","source":"synthetic"},
+    {"id":"demo-tool-box","headword":"拢物盒","gloss":"收纳工具的木盒","visibility":"public","status":"approved","source":"synthetic"},
+    {"id":"demo-morning-bell","headword":"晨铃","gloss":"清晨报时的小铃","visibility":"public","status":"approved","source":"synthetic"},
+    {"id":"demo-private","headword":"私有夹具标记","gloss":"私有行的合成负例","visibility":"private","status":"approved","source":"synthetic"},
+    {"id":"demo-retracted","headword":"撤回夹具标记","gloss":"撤回行的合成负例","visibility":"public","status":"withdrawn","source":"synthetic"},
+    {"id":"demo-pending","headword":"待审夹具标记","gloss":"待审行的合成负例","visibility":"public","status":"pending","source":"synthetic"},
+    {"id":"demo-unknown","headword":"未知来源夹具标记","gloss":"来源未获准的合成负例","visibility":"public","status":"approved","source":"unknown"}
+  ],
+  "relations": [
+    ["demo-star-cup","demo-lamp-tray"],
+    ["demo-lamp-tray","demo-tool-box"],
+    ["demo-star-cup","demo-private"],
+    ["demo-star-cup","demo-retracted"],
+    ["demo-star-cup","demo-pending"],
+    ["demo-star-cup","demo-unknown"]
+  ]
+}
