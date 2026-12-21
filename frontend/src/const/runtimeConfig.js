@@ -7,12 +7,14 @@ function publicConfig() {
 
 export function runtimeApiOrigin() {
   const configured = publicConfig()?.apiOrigin;
-  if (!configured) return '';
+  if (typeof configured !== 'string'
+    || !/^https?:\/\/[a-zA-Z0-9.-]+(?::[0-9]{1,5})?$/.test(configured)
+    || /[\s]/.test(configured)) return '';
   try {
     const url = new URL(configured);
     const local = url.hostname === '127.0.0.1' || url.hostname === 'localhost'
       || url.hostname.endsWith('.localhost');
-    if (url.origin !== configured || (url.protocol !== 'https:' && !(local && url.protocol === 'http:'))) return '';
+    if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) return '';
     return url.origin;
   } catch {
     return '';
