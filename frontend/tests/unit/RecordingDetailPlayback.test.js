@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import {
   afterEach, beforeEach, expect, it, vi,
 } from 'vitest';
-import RecordingDetails from '@/pages/recordings/details.vue';
+import RecordingDetails from '@/components/details/RecordingDetailBody.vue';
 import RecordingContributorButton from '@/components/RecordingContributorButton.vue';
 import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
 import { getRecording } from '@/services/entryRecording';
@@ -73,7 +73,7 @@ async function open(withEntry = false) {
       },
     },
   });
-  RecordingDetails.onLoad.call(wrapper.vm, { id: 1 });
+  RecordingDetails.methods.loadDetail.call(wrapper.vm, { id: 1 });
   await wrapper.vm.load();
   await flushPromises();
   return wrapper.getComponent(EntryRecordingCard);
@@ -96,7 +96,7 @@ it.each([
     expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/entries/details?id=2' });
   }
   // navigateTo retains the detail page and its card in the page stack.
-  RecordingDetails.onHide?.call(wrapper.vm);
+  RecordingDetails.methods.hideDetail?.call(wrapper.vm);
   await flushPromises();
   expect(contexts[0].destroy).toHaveBeenCalledTimes(1);
   expect(wrapper.getComponent(EntryRecordingCard).vm).toBe(card.vm);
@@ -110,7 +110,7 @@ it.each([
   contexts[0].callbacks.ended();
   expect(card.vm.playing).toBe(true);
   expect(card.vm.playbackFailed).toBe(false);
-  RecordingDetails.onHide?.call(wrapper.vm);
+  RecordingDetails.methods.hideDetail?.call(wrapper.vm);
   await flushPromises();
   expect(contexts[1].destroy).toHaveBeenCalledTimes(1);
   expect(card.vm.playing).toBe(false);
@@ -119,7 +119,7 @@ it.each([
 it('stops on unload even without a preceding hide', async () => {
   const card = await open();
   card.vm.toggleAudio();
-  RecordingDetails.onUnload?.call(wrapper.vm);
+  RecordingDetails.methods.disposeDetail?.call(wrapper.vm);
   expect(contexts[0].destroy).toHaveBeenCalledTimes(1);
   expect(card.vm.playing).toBe(false);
 });
@@ -127,9 +127,9 @@ it('stops on unload even without a preceding hide', async () => {
 it('safely cleans up repeated hide and unload events', async () => {
   const card = await open();
   card.vm.toggleAudio();
-  RecordingDetails.onHide?.call(wrapper.vm);
-  RecordingDetails.onHide?.call(wrapper.vm);
-  RecordingDetails.onUnload?.call(wrapper.vm);
+  RecordingDetails.methods.hideDetail?.call(wrapper.vm);
+  RecordingDetails.methods.hideDetail?.call(wrapper.vm);
+  RecordingDetails.methods.disposeDetail?.call(wrapper.vm);
   expect(contexts[0].destroy).toHaveBeenCalledTimes(1);
   expect(card.vm.playbackHandle).toBeNull();
 });

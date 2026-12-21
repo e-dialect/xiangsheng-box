@@ -263,6 +263,15 @@ function successPayload(pathname, method, {
       },
     };
   }
+  if (pathname === '/lexicon/concepts/1/') {
+    return { id: 1, label: '大雨', definition: '雨势很大。', topics: [], aliases: [] };
+  }
+  if (pathname === '/concepts/1/expressions/') {
+    return paged(empty ? [] : [{
+      id: 1, entry_id: ENTRY.id, writing: ENTRY.display_writing, region: ENTRY.usage_dialect,
+      pronunciations: ENTRY.pronunciation_variants,
+    }]);
+  }
   if (pathname === '/dialects/resolve/') return DIALECTS[1];
   if (pathname === '/dialects/') return paged(empty ? [] : DIALECTS);
   if (pathname === '/entries/suggestions/' || pathname === '/entries/popular/') return [ENTRY];

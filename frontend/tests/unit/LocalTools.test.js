@@ -12,7 +12,7 @@ import pinyin from '../../../backend/guantou/localtools/examples/pinyin.json';
 describe('local materials', () => {
   it.each([
     ['pinyin', '地方拼音'],
-    ['sounds', '声韵调查字'],
+    ['sounds', '按声韵调找字'],
     ['quiz', '听辨练习'],
     ['kinship', '亲属称谓'],
   ])('shows the selected %s tool as the page focus', (id, label) => {

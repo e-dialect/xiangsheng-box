@@ -6,10 +6,13 @@ export { PANEL_PATHS };
 // The open pane is scoped to a real page instance. Hidden pages on the Uni
 // stack keep their own scroll, selection and return history.
 const sharedKeys = {
+  characters: ['text', 'dialect'],
+  sounds: ['tool', 'dialect'],
+  accents: ['left', 'right'],
   entry: ['id', 'sense', 'reading', 'basis', 'comment', 'root'],
   concept: ['id', 'code', 'place', 'layer', 'compare', 'view', 'point', 'writing'],
   word: ['writing', 'entry', 'reading', 'concept', 'from_concept', 'point', 'dialect', 'basis'],
-  collection: ['id', 'topic_id', 'preset', 'mode', 'dialect', 'concept'],
+  collection: ['id', 'topic_id', 'preset', 'mode', 'dialect', 'concept', 'section'],
   recording: ['id', 'comment', 'root'],
   article: ['id', 'mode'],
   record: ['entry_id', 'pron_id', 'sense_id', 'dialect_id', 'circle_id', 'tab'],
@@ -73,25 +76,25 @@ function publicParams(key, source) {
   return Object.fromEntries((sharedKeys[key] || []).flatMap((name) => {
     const value = source?.[name];
     if (!['string', 'number'].includes(typeof value) || !String(value) || String(value).length > 160) return [];
-    if (/^(?:id|\w+_id|sense|reading|entry|root|comment|from_concept)$/.test(name) && !/^[1-9]\d{0,18}$/.test(value)) return [];
+    if (/^(?:id|\w+_id|sense|reading|entry|root|comment|section|from_concept)$/.test(name) && !/^[1-9]\d{0,18}$/.test(value)) return [];
     if (name === 'tab' && !['record', 'correct', 'write'].includes(value)) return [];
     return [[name, String(value)]];
   }));
 }
 
-function nativeSupported(key, params = {}) {
+function nativeSupported(key) {
   // #ifdef H5
   if (typeof window !== 'undefined') return true;
   // #endif
-  if (key === 'collection') {
-    return Boolean(params.topic_id || ['kinship', 'daily-expressions'].includes(params.preset));
-  }
-  return ['entry', 'concept', 'word'].includes(key);
+  return ['entry', 'concept', 'word', 'collection', 'recording', 'article'].includes(key);
 }
 
 function targetFor(key, params) {
   const safe = publicParams(key, params);
   const required = {
+    characters: true,
+    sounds: safe.tool === 'sounds',
+    accents: true,
     entry: safe.id,
     recording: safe.id,
     article: safe.id,
@@ -101,7 +104,7 @@ function targetFor(key, params) {
     record: safe.entry_id || safe.tab,
   };
   if (!Object.prototype.hasOwnProperty.call(PANEL_PATHS, key) || !required[key]
-    || !nativeSupported(key, safe)) return null;
+    || !nativeSupported(key)) return null;
   sequence += 1;
   return {
     key, path: PANEL_PATHS[key], params: safe, token: sequence,
@@ -249,6 +252,7 @@ export function registerPaneFrame(axis, params = {}) {
     page,
     currentUrl,
     masterState: reactive({ scrollTop: 0 }),
+    active: true,
     detailTarget: initial,
     previous: [],
     level: 0,
@@ -257,6 +261,12 @@ export function registerPaneFrame(axis, params = {}) {
   syncFrame(frame);
   syncUrl(frame);
   return frame;
+}
+
+export function setPanePageActive(page, active) {
+  frames.forEach((frame) => {
+    if (frame.page === page || frame.page?.$vm === page) Object.assign(frame, { active });
+  });
 }
 
 export function removePaneFrame(frame) {
@@ -271,6 +281,10 @@ export function presentDetail(path, params = {}, options = {}) {
   const frame = latest();
   if (options.reset || options.standalone) return false;
   const key = paneKeyFor(path);
+  // Only tool shortcuts from the search page opt in. Other pages can have
+  // private exercises or extra parameters which should stay on their route.
+  if (['characters', 'sounds', 'accents'].includes(key)
+    && (!options.searchTool || frame?.axis !== 'search')) return false;
   const sibling = options.replace && options.sibling === true && key !== 'record';
   if (!key || (options.replace && !sibling)) return false;
   const target = targetFor(key, params);
@@ -294,6 +308,24 @@ export function presentDetail(path, params = {}, options = {}) {
   const neighbour = options.fromList && key === frame.detailTarget?.key && key !== 'record';
   display(frame, target, { push: !(sibling || neighbour) });
   return true;
+}
+
+// Remember the selected directory row across a nested detail and Back.
+// Keep only the public numeric cursor, never recording URLs or draft content.
+export function rememberCollectionSection(id, section) {
+  const frame = latest();
+  const target = frame?.detailTarget || regularDetail?.target;
+  if (target?.key !== 'collection' || !id || target.params.id !== String(id)) return;
+  target.params = publicParams('collection', { ...target.params, section });
+  if (frame) syncUrl(frame);
+}
+
+export function rememberTopicSelection(id, mode, concept) {
+  const frame = latest();
+  const target = frame?.detailTarget;
+  if (target?.key !== 'collection' || !id || target.params.topic_id !== String(id)) return;
+  target.params = publicParams('collection', { ...target.params, mode, concept });
+  syncUrl(frame);
 }
 
 // A change inside the current reader must survive a new detail, Back and
@@ -363,7 +395,7 @@ function liftDetail() {
 // narrower than a tablet. Don't change modes on pinch zoom or soft keyboard.
 export function shouldSplit(width, mode = 'auto') {
   if (mode === 'single') return false;
-  return width >= (mode === 'split' ? 496 : 560);
+  return width >= (mode === 'split' ? 680 : 768);
 }
 
 export function resizeLayout(width) {

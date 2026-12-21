@@ -1,6 +1,6 @@
 <template>
   <PageShell
-    title="逐字查音"
+    title="多字逐字注音"
     :back-fallback="searchRoute"
   >
     <view class="lookup">
@@ -13,7 +13,7 @@
           v-model="form.text"
           name="text"
           label="要查的汉字"
-          help="最多 32 个字符。逐字查看各地资料，不能据此推断整句自然读法。"
+          help="逐字展示本调，连读时可能变调。"
           placeholder="输入一个字或一串汉字"
           clearable
           @confirm="lookup"
@@ -322,6 +322,7 @@ import SpeechSynthesizerSheet from '@/components/lexicon/SpeechSynthesizerSheet.
 import { citationSpeechPayload, groupEntryPhonetics } from '@/utils/entryPhoneticGrouper';
 import { CITY_DIALECT, getAccentVoices } from '@/services/citySpeech';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
+import { readCharacterBatches, takeAnnotation } from '@/services/characterLookup';
 import { lookupCharacterReadings } from '@/services/entryRecording';
 import { openWrittenForm } from '@/services/lexicon';
 import { alternateSpelling } from '@/services/puxianSpelling';
@@ -366,8 +367,8 @@ export default {
       voices: [],
       rules: {
         text: [{
-          validator: (value) => Boolean(value?.trim()) && Array.from(value).length <= 32,
-          message: '请输入 1 至 32 个字符',
+          validator: (value) => Boolean(value?.trim()) && Array.from(value).length <= 120,
+          message: '请输入 1 至 120 个字符',
         }],
       },
       rows: [],
@@ -475,7 +476,9 @@ export default {
     // #endif
     this.requestedAccent = canonicalDialectCode(dialect.trim());
     this.form.text = text;
-    if (text.length <= 64 && [...text].length <= 32 && hanCharacters(text).join('') === text) {
+    const fromSearch = takeAnnotation(text);
+    if ((fromSearch && Array.from(text).length <= 120)
+      || (text.length <= 64 && [...text].length <= 32 && hanCharacters(text).join('') === text)) {
       this.initialQuery = text;
     }
   },
@@ -488,6 +491,7 @@ export default {
   },
   onShow() { refreshReadingAccent(); },
   onHide() { this.stopReadingPlayback(); },
+  beforeUnmount() { this.version += 1; },
   methods: {
     goRecordingDetail,
     recordCharacter(entryId) { goRecord({ entry_id: entryId }); },
@@ -733,7 +737,8 @@ export default {
       this.rows = [];
       this.openCitations = {};
       try {
-        const rows = await lookupCharacterReadings(text);
+        const current = () => version === this.version;
+        const rows = await readCharacterBatches(text, lookupCharacterReadings, current);
         if (version === this.version) this.rows = rows;
       } catch {
         if (version === this.version) this.error = true;

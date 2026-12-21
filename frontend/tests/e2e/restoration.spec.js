@@ -51,7 +51,7 @@ for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('button', { name: '第 1 个词，面线' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.box-directory', { hasText: '莆田城里' }).getByText('示例 1')).toBeVisible();
     await expect(page.locator('.box-directory', { hasText: '仙游' }).getByText('示例 2')).toBeVisible();
-    await page.getByText('下一个词', { exact: true }).click();
+    await page.getByRole('button', { name: '下一个词', exact: true }).click();
     await expect(page.getByText('第 2 / 2 个词', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '第 2 个词，红团' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByText('本集盒暂未收录这个词的真人录音。')).toBeVisible();

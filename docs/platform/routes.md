@@ -8,7 +8,7 @@
 1. 去掉协议、主机、H5 挂载前缀、查询参数和片段。网页根路径 `/` 对应 [pages.json](../../frontend/src/pages.json) 中的第一个页面。
 2. 对照 `/pages/<路径>` 打开 `frontend/src/pages/<路径>.vue`。微信分包用 `root` 和包内 `path` 拼出相同的路径。下表的 URL 可直接跳到源码。
 3. [命名路径](../../frontend/src/routers/pages.js)提供导航常量和宽屏详情目标。[跳转服务](../../frontend/src/services/navigation.js)负责参数编码与页面栈。[分享](sharing.md)和[登录续接](auth.md)分别过滤允许的参数。
-4. 页面内的选项卡、详情分栏、`components/` 和 `services/` 不增加路由。历史链接未注册时按 404 处理，不按相同数字编号猜测新资源。
+4. 页面内的选项卡、详情分栏、`components/` 和 `services/` 不增加路由。词条、录音、文章和集盒的详情页面转交给[共享正文](../../frontend/src/components/details/README.md)。历史链接未注册时按 404 处理，不按相同数字编号猜测新资源。
 
 | 页面路径与源码 | 导航名 | 页面 |
 | --- | --- | --- |
@@ -80,6 +80,7 @@
 | --- | --- |
 | `/entries/`、`/entry-senses/`、`/writing-forms/`、`/concepts/`、`/pronunciation-variants/` | [guantou/urls/entries.py](../../backend/guantou/guantou/urls/entries.py) |
 | `/recordings/`、`/recording-entry-links/`、`/usage-attestations/`、`/evidence-records/` | [guantou/urls/recordings.py](../../backend/guantou/guantou/urls/recordings.py) |
+| `/usage-signals/` | [主资源注册](../../backend/guantou/guantou/urls/__init__.py) · [个人反馈与公开聚合](../../backend/guantou/guantou/usage_signals.py) |
 | `/curation/`、`/curator-grants/`、`/curator-applications/` | [guantou/urls/curation.py](../../backend/guantou/guantou/urls/curation.py) |
 | `/dialects/`、`/circles/`、`/collections/`、词条与录音评论、`/contributions/me/` | [主资源注册](../../backend/guantou/guantou/urls/__init__.py) |
 | `/lexicon/` 下的查词、口音、地图与能力查询 | [lexicon/urls/lookup.py](../../backend/guantou/lexicon/urls/lookup.py) |

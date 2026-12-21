@@ -5,6 +5,7 @@ import {
 import BaseButton from '@/components/BaseButton.vue';
 import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
 import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
+import RubyWordBlock from '@/components/lexicon/RubyWordBlock.vue';
 import RecordingContext from '@/components/RecordingContext.vue';
 import recordingAudio from '@/services/recordingMedia';
 import { playManaged } from '@/utils/audio';
@@ -193,7 +194,10 @@ it('uses only the verified clip reading and restores the listen control on stop'
     props: { listenFeed: true, conciseContext: true, recording },
   });
   const clip = card.getComponent(InlinePhonetic);
-  expect(clip.props()).toMatchObject({ recordingId: 3, romanization: 'pa', ipa: 'pa⁵' });
+  expect(clip.props()).toMatchObject({ recordingId: 3, iconOnly: true, romanization: '', ipa: '' });
+  expect(card.getComponent(RubyWordBlock).props('spelling')).toBe('pa');
+  expect(card.get('.recording-card__ipa').text()).toBe('/pa⁵/');
+  expect(card.find('.recording-card__pronunciation').exists()).toBe(false);
   clip.vm.$emit('play');
   await card.vm.$nextTick();
   expect(card.classes()).toContain('recording-card--playing');
@@ -237,10 +241,14 @@ it('links the confirmed headword and keeps its local recording labels intact', a
   await title.trigger('click');
   await title.trigger('keydown', { key: 'Enter' });
   expect(card.emitted('open-entry')).toEqual([[23], [23]]);
-  expect(card.text()).toMatch(/逐字拼音.*gia2.*实际 IPA.*kia13/u);
+  expect(card.text()).toMatch(/逐字拼音.*gia2.*\/kia13\//u);
+  expect(card.text()).not.toContain('IPA');
   expect(card.text()).not.toMatch(/待核|别词|未确定|词条音/u);
   await card.setProps({ listenFeed: true });
-  expect(card.getComponent(InlinePhonetic).props()).toMatchObject({ romanization: 'gia2', ipa: 'kia13' });
+  expect(card.getComponent(InlinePhonetic).props()).toMatchObject({ iconOnly: true, ipa: '' });
+  expect(card.getComponent(RubyWordBlock).props('spelling')).toBe('gia2');
+  expect(card.get('.recording-card__ipa').text()).toBe('/kia13/');
+  expect(card.text()).not.toMatch(/逐字拼音|实际 IPA|词条音/u);
   card.unmount();
 });
 
@@ -258,8 +266,8 @@ it('separates entry references from the audio and respects a submitted title', (
       },
     },
   });
-  expect(card.get('.recording-card__title').text()).toBe('投稿原词');
-  expect(card.text()).toMatch(/词条音.*pa1/u);
+  expect(card.getComponent(RubyWordBlock).props()).toMatchObject({ writing: '投稿原词', spelling: 'pa1' });
+  expect(card.text()).not.toContain('词条音');
   expect(card.getComponent(InlinePhonetic).props()).toMatchObject({ romanization: '', iconOnly: true });
   card.unmount();
 });
@@ -283,4 +291,25 @@ it('keeps an unbound headword reading off the recording card', async () => {
   expect(card.get('.recording-card__pronunciation').text()).toBe('bound2');
   await card.setProps({ recording: { ...recording, pronunciation: { pinyin: 'verified3' } } });
   expect(card.get('.recording-card__pronunciation').text()).toBe('verified3');
+});
+
+it.each(['ma˥', '/ma˥/', '[ma˥]'])('renders %s in one slash pair and copies the original', async (ipa) => {
+  const setClipboardData = vi.fn();
+  const navigateTo = vi.fn();
+  vi.stubGlobal('uni', { setClipboardData, navigateTo });
+  const card = shallowMount(EntryRecordingCard, {
+    props: {
+      listenFeed: true,
+      recording: { id: 21, pronunciation: { ipa }, original_writing: '甲' },
+    },
+  });
+  const label = card.get('.recording-card__ipa');
+  expect(label.text()).toBe('/ma˥/');
+  expect(card.text()).not.toContain('IPA');
+  expect(label.attributes('aria-label')).toBe('复制音标 /ma˥/');
+  await label.trigger('click');
+  expect(setClipboardData).toHaveBeenCalledWith(expect.objectContaining({ data: ipa }));
+  expect(navigateTo).not.toHaveBeenCalled();
+  expect(playManaged).not.toHaveBeenCalled();
+  card.unmount();
 });

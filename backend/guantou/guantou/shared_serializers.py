@@ -2,7 +2,11 @@ from django.db import transaction
 from rest_framework import serializers
 from user.public_identity import public_name, public_username
 
-from .dialect_profiles_v2 import public_dialect_refs, public_taxonomy_v2
+from .dialect_profiles_v2 import (
+    public_dialect_refs,
+    public_display_names,
+    public_taxonomy_v2,
+)
 from .models import Dialect
 
 
@@ -39,6 +43,13 @@ class DialectRefSerializer(serializers.ModelSerializer):
             "path_names",
             "sort_order",
         ]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # Some sparse relations deliberately omit external_refs. Do not
+        # trigger a query per sound just to recover optional labels.
+        data.update(public_display_names(instance.__dict__.get("external_refs")))
+        return data
 
     def get_path_names(self, obj):
         names = []

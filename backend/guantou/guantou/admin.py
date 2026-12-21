@@ -16,6 +16,9 @@ from .reading_scheme import plan_values, citation_plan
 from lexicon.models import RegisterSuggestion
 from .register_review import review_suggestion
 from .admin_pronunciation_register import ReadingRegisterForm
+from utils.admin.audio import audio_player
+from utils.admin.review_diff import review_diff
+from . import admin_usage_signals  # noqa: F401
 from .pronunciation_register import (
     reading_register_editor_state,
     store_reading_register,
@@ -180,6 +183,76 @@ class EntryBookmarkAdmin(admin.ModelAdmin):
     raw_id_fields = ("entry", "user")
 
 
+class ReadOnlyEvidenceInline(admin.TabularInline):
+    """An entry should never provide a second edit route into a reviewed row."""
+
+    extra = 0
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+class EntryPronunciationInline(ReadOnlyEvidenceInline):
+    model = PronunciationVariant
+    fields = readonly_fields = (
+        "dialect",
+        "base_romanization",
+        "surface_romanization",
+        "ipa",
+        "reading_type",
+        "status",
+    )
+
+    def has_view_permission(self, request, obj=None):
+        return self.admin_site.get_model_admin(self.model).has_view_permission(request)
+
+    def get_queryset(self, request):
+        rows = self.admin_site.get_model_admin(self.model).get_queryset(request)
+        station = getattr(request, "station_scope_ids", None)
+        return rows if station is None else rows.filter(dialect_id__in=station)
+
+
+class EntryClipInline(ReadOnlyEvidenceInline):
+    model = RecordingEntryLink
+    fk_name = "entry"
+    fields = readonly_fields = ("clip", "role", "status", "listen")
+
+    def has_view_permission(self, request, obj=None):
+        return super().has_view_permission(request, obj) and (
+            self.admin_site.get_model_admin(Recording).has_view_permission(request)
+        )
+
+    def get_queryset(self, request):
+        clips = self.admin_site.get_model_admin(Recording).get_queryset(request)
+        station = getattr(request, "station_scope_ids", None)
+        if station is not None:
+            clips = clips.filter(usage_dialect_id__in=station)
+        return (
+            super()
+            .get_queryset(request)
+            .filter(
+                recording__in=clips.exclude(status=Recording.Status.WITHDRAWN),
+                is_current=True,
+            )
+            .select_related("recording__usage_dialect")
+        )
+
+    @admin.display(description="录音与口音")
+    def clip(self, link):
+        return f"{link.recording_id} · {link.recording.usage_dialect}"
+
+    @admin.display(description="试听")
+    def listen(self, link):
+        return self.admin_site.get_model_admin(Recording).player(link.recording)
+
+
 @admin.register(Entry)
 class EntryAdmin(admin.ModelAdmin):
     list_display = (
@@ -198,7 +271,12 @@ class EntryAdmin(admin.ModelAdmin):
         "entry_writings__writing__text",
     )
     raw_id_fields = ("usage_dialect", "canonical_entry", "created_by")
-    inlines = (EntryWritingInline, EntrySenseInline)
+    inlines = (
+        EntryWritingInline,
+        EntrySenseInline,
+        EntryPronunciationInline,
+        EntryClipInline,
+    )
 
 
 @admin.register(WritingForm)
@@ -662,9 +740,7 @@ class RecordingAdmin(admin.ModelAdmin):
             src = obj.audio_url
         else:
             return "未开放试听"
-        return format_html(
-            '<audio controls preload="none" src="{}">浏览器不支持音频播放</audio>', src
-        )
+        return audio_player(src, f"试听录音 {obj.pk or ''}".strip())
 
     def has_change_permission(self, request, obj=None):
         # Managed audio changes require the audited moderation transitions.
@@ -804,12 +880,19 @@ class CuratorApplicationAdmin(admin.ModelAdmin):
 
 @admin.register(CurationAction)
 class CurationActionAdmin(admin.ModelAdmin):
+    readonly_fields = ("text_changes",)
+
+    @admin.display(description="文字与读音变化")
+    def text_changes(self, obj):
+        return review_diff(obj.before_snapshot, obj.after_snapshot)
+
     list_display = (
         "id",
         "actor",
         "action_type",
         "target_type",
         "target_id",
+        "text_changes",
         "created_at",
     )
     list_filter = ("action_type", "target_type")

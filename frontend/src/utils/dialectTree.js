@@ -1,6 +1,7 @@
 import materials from 'station-materials.json';
 import { productProfile } from '@/services/productProfile';
 import { browsingCode } from '@/services/browsingContext';
+import { mappedDialectLabel } from './dialectPublicNames';
 import {
   isZone, registerPuxianDirectory, taxonomyFor, zonePath,
 } from './puxianTaxonomy';
@@ -169,6 +170,8 @@ export function dialectBreadcrumb(dialect = {}, dialects = dialectCatalog) {
 }
 
 export function dialectCardLabel(dialect = {}, dialects = dialectCatalog) {
+  const mapped = mappedDialectLabel(dialect);
+  if (mapped) return mapped;
   const path = accentPath(dialect, dialects);
   if (!path.length) return '地区待补充';
   // Any ancestor can identify the language or distinguish a locality.
@@ -180,6 +183,10 @@ export function dialectCardLabel(dialect = {}, dialects = dialectCatalog) {
 export function readingLocation(dialect, options = {}) {
   if (!dialect) return '';
   const row = typeof dialect === 'string' ? { name: dialect } : dialect;
+  if (options !== true && !options.detailed) {
+    const mapped = mappedDialectLabel(row, options.scope);
+    if (mapped) return mapped;
+  }
   const code = canonicalDialectCode(row.qualified_code);
   const point = code === row.qualified_code ? row : code;
   const zone = taxonomyFor(point);

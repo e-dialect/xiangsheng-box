@@ -6,8 +6,8 @@ vi.mock('@/services/authGuard', () => ({ requireAuth: vi.fn() }));
 vi.mock('@/services/navigation', async (importOriginal) => ({
   ...await importOriginal(), goRecord: vi.fn(),
 }));
-import RecordingDetail from '@/pages/recordings/details.vue';
-import CollectionDetail from '@/pages/collections/details.vue';
+import RecordingDetail from '@/components/details/RecordingDetailBody.vue';
+import CollectionDetail from '@/components/details/CollectionDetailBody.vue';
 
 const primary = { is_current: true, role: 'primary', status: 'accepted', entry: { id: 8 } };
 const target = (entryLinks, extra = {}) => RecordingDetail.computed.recordingTarget.call({

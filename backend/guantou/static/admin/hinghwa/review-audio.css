@@ -1,0 +1,45 @@
+.review-audio {
+  width: min(100%, 18rem);
+  height: 38px;
+  vertical-align: middle;
+}
+
+#result_list .field-player {
+  min-width: 15rem;
+}
+
+.review-audio-current {
+  outline: 2px solid var(--workbench-accent);
+  outline-offset: -2px;
+  scroll-margin-block: 3rem;
+}
+
+.station-queue .review-audio-current {
+  border-color: var(--workbench-accent);
+}
+
+.review-audio-hint {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
+  margin: 8px 0 8px auto;
+  padding: 5px 10px;
+  border-radius: 8px;
+  color: var(--workbench-muted);
+  background-color: var(--workbench-bg);
+  font-size: .85rem;
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+@media (min-width: 46rem) and (pointer: fine) {
+  .review-audio-hint {
+    position: sticky;
+    top: 6px;
+    z-index: 1;
+  }
+}
+
+@media print, (hover: none) and (pointer: coarse) {
+  .review-audio-hint { display: none; }
+}

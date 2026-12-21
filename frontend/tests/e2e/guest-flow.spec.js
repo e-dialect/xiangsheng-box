@@ -94,7 +94,8 @@ test('guest listens to the Recording stream, opens an Entry, and searches entrie
 
   await page.goto('/');
   await expect(page.getByRole('tab', { name: '推荐乡音', selected: true })).toBeVisible();
-  const title = page.getByRole('link', { name: '查看词条 巴适', exact: true });
+  const title = page.locator('.recording-card__title')
+    .and(page.getByRole('link', { name: '查看词条 巴适', exact: true }));
   await expect(title).toHaveText('巴适');
   await expect(page.getByText('表示安逸、舒服', { exact: true })).toBeVisible();
   const play = page.getByRole('button', { name: '播放真人录音 巴适 · 四川话', exact: true });
@@ -108,7 +109,7 @@ test('guest listens to the Recording stream, opens an Entry, and searches entrie
   await expect(page).toHaveURL(/\/pages\/entries\/details\?id=21/);
   const reading = page.getByRole('group', { name: '巴适读音' });
   await expect(reading.getByText('安逸、舒服', { exact: true })).toBeVisible();
-  await expect(reading.getByText('IPA pa˥ sɿ˥', { exact: true })).toBeVisible();
+  await expect(reading.getByText('/pa˥ sɿ˥/', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: '返回', exact: true }).click();
   await expect(page.getByRole('tab', { name: '推荐乡音', selected: true })).toBeVisible();

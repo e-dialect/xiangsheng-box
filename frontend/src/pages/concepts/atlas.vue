@@ -1,6 +1,7 @@
 <template>
   <PageShell
     title="地区总览"
+    class="atlas-shell"
     :back-fallback="browseRoute"
   >
     <LexiconAtlas
@@ -43,8 +44,14 @@ export default {
 
 <style scoped>
 .atlas-page {
-  max-width: 48rem;
+  --atlas-map-height: max(340px,
+    calc(100vh - var(--app-header-height, 56px) - var(--axis-clearance, 0px) - 144px));
+  width: 100%;
+  min-width: 0;
   margin-inline: auto;
   line-height: 1.55;
+}
+@media (min-width: 960px) {
+  .atlas-shell :deep(.shell-content) { max-width: none; }
 }
 </style>

@@ -5,7 +5,7 @@
     aria-label="主要入口"
   >
     <view class="rail__scope">
-      <DialectScopeChip />
+      <DialectScopeChip v-if="!scopeInPage" />
     </view>
     <view class="rail__items">
       <view
@@ -37,7 +37,10 @@ import DialectScopeChip from './DialectScopeChip.vue';
 
 export default {
   components: { DialectScopeChip },
-  props: { active: { type: String, required: true } },
+  props: {
+    active: { type: String, required: true },
+    scopeInPage: Boolean,
+  },
   data: () => ({
     items: MAIN_AXES,
   }),

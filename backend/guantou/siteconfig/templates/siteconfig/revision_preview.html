@@ -1,4 +1,17 @@
 {% extends "admin/base_site.html" %}
+{% load static %}
+{% block extrastyle %}{{ block.super }}
+<link rel="stylesheet" href="{% static 'siteconfig/profile.css' %}">
+{% endblock %}
+{% block messages %}
+  {% if messages %}
+    <ul class="messagelist">
+      {% for message in messages %}
+        <li class="{{ message.tags }}" role="{% if message.level_tag == 'error' %}alert{% else %}status{% endif %}">{{ message }}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+{% endblock %}
 {% block breadcrumbs %}
 <div class="breadcrumbs">
   <a href="{% url 'admin:index' %}">首页</a> ›
@@ -7,7 +20,12 @@
 </div>
 {% endblock %}
 {% block content %}
-<section class="module">
+<section class="station-panel">
+  {% for problem in problems %}<p role="alert">{{ problem }}</p>{% endfor %}
+  {% if stale %}
+    <p role="alert">草稿的来源版本已过期或无法确认。请先核对线上配置，再复制为新草稿。</p>
+  {% endif %}
+  {% if not problems %}
   <h2>{{ profile.name }}</h2>
   {% if profile.credit %}<p>{{ profile.credit }}</p>{% endif %}
   <dl>
@@ -37,12 +55,16 @@
       </ol>
     </dd>
   </dl>
+  {% else %}
+    <p>此版本暂时无法发布或恢复，请检查本站配置和精选。</p>
+  {% endif %}
 </section>
-<form method="post" class="submit-row">
+<form method="post" class="station-line">
   {% csrf_token %}
   {% if can_copy %}<button type="submit" name="action" value="copy">复制为新草稿</button>{% endif %}
   {% if can_publish %}
-    <button type="submit" name="action" value="publish">
+    <input type="hidden" name="confirmation" value="{{ confirmation }}">
+    <button type="submit" name="action" value="{% if revision.first_published_at %}restore{% else %}publish{% endif %}">
       {% if revision.first_published_at %}恢复此版本{% else %}发布此版本{% endif %}
     </button>
   {% endif %}

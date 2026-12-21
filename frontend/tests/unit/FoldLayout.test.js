@@ -14,19 +14,19 @@ describe('折叠屏阅读布局', () => {
     setLayoutMode('auto');
   });
 
-  it('can unfold under 768 CSS pixels and return to the same selection', () => {
+  it('waits for room for both columns and keeps the reading when refolding', () => {
     layoutState.masterState = { query: '行' };
-    [390, 640, 680, 390].forEach((width) => {
+    [390, 560, 640, 680, 767, 768, 840, 390].forEach((width) => {
       resizeLayout(width);
-      expect(layoutState.isSplitView).toBe(width !== 390);
+      expect(layoutState.isSplitView).toBe(width >= 768);
       expect(layoutState.masterState.query).toBe('行');
     });
-    expect(shouldSplit(560)).toBe(true);
-    expect(shouldSplit(559)).toBe(false);
+    expect(shouldSplit(679, 'split')).toBe(false);
+    expect(shouldSplit(680, 'split')).toBe(true);
   });
 
   it('replaces a sibling inside the detail pane and returns to the prior reading once', () => {
-    resizeLayout(660);
+    resizeLayout(840);
     const frame = registerPaneFrame('search');
     frame.currentUrl = ''; // simulate the synchronous mini-program Back path
     try {
@@ -56,7 +56,7 @@ describe('折叠屏阅读布局', () => {
   });
 
   it('overrides auto at usable widths without crushing the cover display', () => {
-    resizeLayout(518);
+    resizeLayout(680);
     expect(layoutState.isSplitView).toBe(false);
     setLayoutMode('split');
     expect(layoutState.isSplitView).toBe(true);

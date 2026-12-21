@@ -6,6 +6,7 @@ from ..restoration import (
     EntryCommentViewSet,
     RecordingCommentViewSet,
 )
+from ..usage_signals import UsageSignalView
 from ..v2_views import DialectCircleViewSet, DialectViewSet, MyContributionHistoryView
 from . import curation, entries, recordings
 
@@ -24,6 +25,7 @@ recordings.register(router)
 curation.register(router)
 
 urlpatterns = [
+    path("usage-signals/", UsageSignalView.as_view(), name="usage-signals"),
     path("curation/", include(curation.urlpatterns)),
     path(
         "contributions/me/",

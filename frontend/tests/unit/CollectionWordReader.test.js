@@ -1,15 +1,21 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount, shallowMount } from '@vue/test-utils';
 import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
-import CollectionDetails from '@/pages/collections/details.vue';
+import CollectionDetails from '@/components/details/CollectionDetailBody.vue';
 import CollectionRecordingCard from '@/components/collections/CollectionRecordingCard.vue';
 import CollectionBoxCard from '@/components/collections/CollectionBoxCard.vue';
+import CollectionBoxView from '@/components/collections/CollectionBoxView.vue';
 import { publicationLabel } from '@/components/collections/publication';
 import { getCollection } from '@/services/collections';
+import { getLexiconTopic, listExpressions } from '@/services/lexicon';
+import { layoutState } from '@/services/layoutState';
 
 vi.mock('@/services/collections', async (importOriginal) => ({
   ...await importOriginal(), getCollection: vi.fn(),
+}));
+vi.mock('@/services/lexicon', async (importOriginal) => ({
+  ...await importOriginal(), getLexiconTopic: vi.fn(), listExpressions: vi.fn(),
 }));
 
 const stopPlayback = vi.fn();
@@ -43,7 +49,9 @@ function mountPage(sections) {
     },
   });
 }
-const button = (page, label) => page.findAll('button').find((el) => el.text() === label);
+const button = (page, label) => page.findAll('button, [role="button"]').find(
+  (el) => el.text() === label || el.attributes('aria-label') === label,
+);
 
 describe('逐词阅读', () => {
   beforeEach(() => { vi.clearAllMocks(); });
@@ -55,7 +63,7 @@ describe('逐词阅读', () => {
     expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/collections/details?id=9&section=5' });
     expect(page.vm.readingSection).toBeUndefined();
     expect(uni.navigateTo).toHaveBeenCalledTimes(1);
-    await page.findAll('.box-section-panel')[1].get('.box-note').trigger('click');
+    await page.findAll('.box-section-panel')[1].get('.directory-row__word').trigger('click');
     expect(uni.navigateTo).toHaveBeenCalledTimes(2);
     page.unmount();
   });
@@ -152,8 +160,13 @@ describe('集盒内资料的发布状态', () => {
     ['private', '私有'], ['pending', '待审'], ['rejected', '已退回'], ['withdrawn', '已撤回'],
   ])('shows %s once and keeps restricted clips out of URL playback', (state, label) => {
     const recording = {
-      id: 1, media_id: 2, status: 'draft', publication_state: state, visibility: true,
-      audio_url: 'https://example.test/ignored', entry_links: [],
+      id: 1,
+      media_id: 2,
+      status: 'draft',
+      publication_state: state,
+      visibility: true,
+      audio_url: 'https://example.test/ignored',
+      entry_links: [],
     };
     const card = mount(CollectionRecordingCard, {
       props: { item: { recording } }, global: { stubs: { BaseButton: true, AvatarFrame: true } },
@@ -185,15 +198,22 @@ describe('集盒内资料的发布状态', () => {
   });
 
   it('marks each private item once for a read-only viewer and shares only the public box', async () => {
-    const voice = { id: 21, publication_state: 'private', visibility: true, original_gloss: '受限音频' };
+    const voice = {
+      id: 21, publication_state: 'private', visibility: true, original_gloss: '受限音频',
+    };
     const row = section(7, '受限词', [
       { id: 10, recording: voice },
-      { id: 11, recording: { id: 22, publication_state: 'public', visibility: true, original_gloss: '普通音频' } },
+      {
+        id: 11,
+        recording: {
+          id: 22, publication_state: 'public', visibility: true, original_gloss: '普通音频',
+        },
+      },
     ]);
     row.entry.publication_state = 'private';
     const page = mountPage([row, section(8, '普通词')]);
     expect(page.findAll('.box-publication')).toHaveLength(1);
-    expect(button(page, '受限词').attributes('aria-label')).toContain('私有');
+    expect(page.get('.directory-row__open').attributes('aria-label')).toBe('受限词，私有');
     expect(button(page, '整理目录')).toBeUndefined();
     expect(button(page, '编辑盒签')).toBeUndefined();
     await page.vm.readSection(7);
@@ -206,14 +226,14 @@ describe('集盒内资料的发布状态', () => {
     expect(page.vm.shareMessage).toMatchObject({
       path: '/pages/collections/details?id=9', query: 'id=9',
     });
-    const appMessage = CollectionDetails.onShareAppMessage.call(page.vm);
-    const timeline = CollectionDetails.onShareTimeline.call(page.vm);
+    const appMessage = CollectionDetails.methods.shareAppMessage.call(page.vm);
+    const timeline = CollectionDetails.methods.shareTimeline.call(page.vm);
     expect(JSON.stringify([appMessage, timeline])).not.toMatch(/受限|section=|recording=/u);
     await page.vm.readSection(8);
     expect(page.get('.box-reader').find('.box-publication').exists()).toBe(false);
     await page.setData({ box: { ...page.vm.box, is_public: false } });
     expect(page.vm.shareMessage).toBeNull();
-    expect(CollectionDetails.onShareAppMessage.call(page.vm).path).toBe('/pages/index');
+    expect(CollectionDetails.methods.shareAppMessage.call(page.vm).path).toBe('/pages/index');
     page.unmount();
   });
 
@@ -225,7 +245,9 @@ describe('集盒内资料的发布状态', () => {
     const pending = [{
       id: 9,
       recording: {
-        id: 26, publication_state: 'withdrawn', original_gloss: '待归类录音',
+        id: 26,
+        publication_state: 'withdrawn',
+        original_gloss: '待归类录音',
         entry_links: [{ id: 1, publication_state: 'private', entry: { id: 3, display_writing: '目标词' } }],
       },
     }];
@@ -237,11 +259,13 @@ describe('集盒内资料的发布状态', () => {
       pendingOpen: true,
       pickingSection: row,
       candidates: [{ id: 4, publication_state: 'pending', display_writing: '候选词' }],
-      recordings: [{ id: 25, visibility: false, publication_state: 'rejected', original_gloss: '候选录音' }],
+      recordings: [{
+        id: 25, visibility: false, publication_state: 'rejected', original_gloss: '候选录音',
+      }],
     });
     expect(button(page, '移出词条')).toBeDefined();
     expect(button(page, '移出录音')).toBeDefined();
-    expect(button(page, '待归类词').attributes('aria-label')).toContain('私有');
+    expect(page.get('.directory-row__open').attributes('aria-label')).toBe('待归类词，私有');
     const cards = page.findAll('.collection-recording');
     expect(cards).toHaveLength(3);
     expect(cards.map((card) => card.get('.box-publication').text())).toEqual(['私有', '已退回', '已撤回']);
@@ -253,7 +277,9 @@ describe('集盒内资料的发布状态', () => {
     expect(page.text()).not.toContain('候选录音');
     await page.setData({
       box: {
-        ...page.vm.box, is_public: false, pending: [{ id: 10, recording: { id: 27, visibility: true } }],
+        ...page.vm.box,
+        is_public: false,
+        pending: [{ id: 10, recording: { id: 27, visibility: true } }],
       },
     });
     expect(page.get('.box-publication').text()).toBe('私有');
@@ -311,8 +337,11 @@ describe('集盒内资料的发布状态', () => {
     const row = section(7, '受限词', [{ id: 3, publication_state: 'private', recording: clip }]);
     const page = mountPage([row]);
     await page.setData({
-      readingSectionId: 7, form: { title: '上个用户的标题' }, candidates: [row.entry],
-      recordings: [clip], pickingSection: row,
+      readingSectionId: 7,
+      form: { title: '上个用户的标题' },
+      candidates: [row.entry],
+      recordings: [clip],
+      pickingSection: row,
     });
     const player = page.getComponent(CollectionRecordingCard);
     expect(player.vm.recording.visibility).toBe(false);
@@ -340,4 +369,43 @@ describe('集盒内资料的发布状态', () => {
     expect(card.text()).not.toContain('私有');
     card.unmount();
   });
+});
+
+it('ignores an outstanding restoration page after the topic dialect changes', async () => {
+  const previous = { width: layoutState.width, isSplitView: layoutState.isSplitView };
+  Object.assign(layoutState, { width: 840, isSplitView: true });
+  const initial = { id: 1, code: 'initial', label: '甲区首页' };
+  const saved = { id: 2, code: 'saved', label: '甲区原选' };
+  const local = { id: 3, code: 'local', label: '乙区首页' };
+  const topic = { id: 17, title: '示例集盒' };
+  let finish;
+  const oldPage = new Promise((resolve) => { finish = resolve; });
+  getLexiconTopic.mockImplementation((id, page, query, dialect) => {
+    if (dialect === '乙区') return Promise.resolve({ topic, results: [local], next: null });
+    if (page === 2) return oldPage;
+    return Promise.resolve({ topic, results: [initial], next: 2 });
+  });
+  listExpressions.mockResolvedValue({ results: [] });
+  const view = shallowMount(CollectionBoxView, {
+    props: {
+      topicId: 17, mode: 'list', dialect: '甲区', initialConcept: saved.code,
+    },
+    global: { renderStubDefaultSlot: true },
+  });
+  try {
+    await vi.waitFor(() => expect(getLexiconTopic).toHaveBeenCalledWith(17, 2, '', '甲区'));
+    expect(view.vm.current).toBeNull();
+    await view.setProps({ dialect: '乙区' });
+    await flushPromises();
+    expect(view.vm.current).toEqual(local);
+    finish({ topic, results: [saved], next: null });
+    await flushPromises();
+    expect(view.vm.visibleConcepts).toEqual([local]);
+    expect(view.vm.current).toEqual(local);
+    expect(listExpressions).not.toHaveBeenCalledWith(saved.id, 1);
+  } finally {
+    finish({ topic, results: [saved], next: null });
+    view.unmount();
+    Object.assign(layoutState, previous);
+  }
 });

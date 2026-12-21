@@ -136,6 +136,28 @@ export function atlasPlaceLabel(point, layer, full = false) {
   return `口音：${label}${place ? ` · 代表地点：${place}` : ''}`;
 }
 
+// Only the public atlas can establish this status. Never derive it from a
+// contributor's address, an empty recording list, or another entry at the pin.
+export function atlasCommunityHint(point, layer, preview) {
+  if (layer !== 'dialect' || (point?.kind && point.kind !== 'dialect')
+    || !Array.isArray(point?.community_entry_ids) || !Array.isArray(point.entry_ids)
+    || preview?.recordingId || preview?.checking || preview?.disputed) return '';
+  const hasAudio = (row) => row.recording_id || row.recording_ids?.length;
+  const eligible = point.community_entry_ids.some((id) => {
+    if (!Number.isSafeInteger(id) || id < 1 || !point.entry_ids.includes(id)) return false;
+    if (preview && String(preview.entryId) !== String(id)) return false;
+    return !Array.isArray(point.expressions) || !point.expressions.some((row) => (
+      String(row?.entry_id) === String(id) && hasAudio(row)
+    ));
+  });
+  return eligible ? '乡亲同读，待补录' : '';
+}
+
+export function atlasChoiceLabel(point, layer, full, preview) {
+  return [atlasPlaceLabel(point, layer, full), atlasCommunityHint(point, layer, preview)]
+    .filter(Boolean).join(' · ');
+}
+
 const intersects = (first, second) => first.left < second.left + second.width
   && first.left + first.width > second.left
   && first.top < second.top + second.height

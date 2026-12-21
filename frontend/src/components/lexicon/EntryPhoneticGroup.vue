@@ -5,11 +5,7 @@
     role="group"
     :aria-label="sectionLabel"
   >
-    <view
-      class="phonetic-group__header"
-      :class="{ 'phonetic-group__reading--interactive': group.variant && expandable }"
-      @click="toggleEvidence"
-    >
+    <view class="phonetic-group__header">
       <template v-if="group.variant">
         <view
           class="phonetic-group__reading"
@@ -19,45 +15,18 @@
           :aria-expanded="expandable ? String(detailsOpen) : undefined"
           :aria-label="expandable ? readingAction : undefined"
           :title="expandable ? readingAction : undefined"
+          @click="toggleEvidence"
           @keydown.enter.space="toggleEvidence"
         >
           <view class="phonetic-group__head">
-            <text
-              v-if="primary && !alignedPrimary"
-              class="phonetic-group__syllable"
-            >
-              {{ primary.text }}
-            </text>
-            <view
-              v-if="alignedPrimary || marks.length"
-              class="phonetic-group__alignment"
-            >
-              <view
-                v-for="(character, index) in group.layout.characters"
-                :key="index"
-                class="phonetic-group__alignment-pair"
-              >
-                <text
-                  v-if="alignedPrimary"
-                  class="phonetic-group__syllable"
-                >
-                  {{ primary.syllables[index] === '□' ? '—' : primary.syllables[index] }}
-                </text>
-                <text class="phonetic-group__aligned-writing">
-                  {{ character }}
-                </text>
-                <ReadingStratumBadge
-                  v-if="marks[index]"
-                  :stratum="marks[index]"
-                />
-              </view>
-            </view>
-            <text
-              v-else-if="group.writing && (!hideWriting || !primary)"
-              class="phonetic-group__writing"
-            >
-              {{ group.writing }}
-            </text>
+            <RubyWordBlock
+              :writing="group.writing"
+              :spelling="primarySpelling"
+              :unaligned="!!primary?.sentence"
+              :marks="marks"
+              :compact="compact"
+              :hide-unaligned-writing="hideWriting && !!primary"
+            />
             <text
               v-if="primaryIpa && !primary"
               class="phonetic-group__meta"
@@ -128,10 +97,15 @@
       class="phonetic-group__form"
     >
       <text class="phonetic-group__meta">
-        {{ connectedIpa.shortLabel }}
+        实际连读
+      </text>
+      <text class="phonetic-group__ipa">
+        {{ formatIpa(connectedIpa.text) }}
       </text>
       <InlinePhonetic
         ref="connectedPlayer"
+        icon-only
+        :label="group.writing + ' · 实际连读'"
         :ipa="connectedIpa.text"
         :recording-id="recording?.id"
         :recording-count="playableRecordings.length"
@@ -157,10 +131,11 @@
         class="phonetic-group__form"
       >
         <text class="phonetic-group__meta">
-          {{ form.label }}
+          {{ form.id === 'ipa' ? ipaLabel : form.label }}
         </text>
         <InlinePhonetic
-          :romanization="form.text"
+          :romanization="form.id === 'ipa' ? '' : form.text"
+          :ipa="form.id === 'ipa' ? form.text : ''"
           source-type="muted"
           size="sm"
         />
@@ -261,7 +236,9 @@ import { primaryAccent } from '@/utils/readingPreference';
 import {
   isPublicWordRecording, phoneticSenseGloss, sameRecordingDialect,
 } from '@/utils/entryPhoneticGrouper';
-import { readingText } from '@/utils/pronunciationAlignment';
+import { formatIpa, readingText } from '@/utils/pronunciationAlignment';
+import { rubyCharacters } from '@/utils/rubyAligner';
+import RubyWordBlock from './RubyWordBlock.vue';
 import InlinePhonetic from './InlinePhonetic.vue';
 import ReadingStratumBadge from './ReadingStratumBadge.vue';
 
@@ -280,7 +257,9 @@ function exampleItem(value, label) {
 }
 
 export default {
-  components: { InlinePhonetic, ReadingDoubt, ReadingStratumBadge },
+  components: {
+    InlinePhonetic, ReadingDoubt, ReadingStratumBadge, RubyWordBlock,
+  },
   props: {
     contextDialect: { type: Object, default: null },
     group: { type: Object, required: true },
@@ -293,16 +272,17 @@ export default {
   emits: ['request-record', 'error'],
   data() { return { detailsOpen: false }; },
   computed: {
-    register() { return wordRegister(this.group.writing, this.group.variant); },
+    characters() { return rubyCharacters(this.group.writing); },
+    register() { return wordRegister(this.group.writing, this.group.variant, this.characters); },
     marks() {
       const {
         writing, variant, stratum, stratumConflict,
       } = this.group;
-      return readingMarks(writing, variant, stratum, stratumConflict);
+      return readingMarks(writing, variant, stratum, stratumConflict, this.characters);
     },
     readingLabel() {
       const marks = this.marks.map((mark, index) => (
-        mark ? [this.group.layout.characters[index], mark, '读'].join('') : ''
+        mark ? [this.characters[index], mark, '读'].join('') : ''
       ));
       return [this.group.writing, this.primary?.text || this.visibleIpa, ...marks, this.place]
         .filter(Boolean).join('，');
@@ -342,15 +322,17 @@ export default {
     connectedIpa() {
       return this.primary && this.group.variant?.ipa_context === 'connected' ? this.ipaForm : null;
     },
+    ipaLabel() { return this.group.variant?.ipa_context === 'citation' ? '本调' : '原记'; },
     visibleIpa() {
       if (!this.primaryIpa || (this.primary && this.compact)) return '';
-      return `IPA ${this.primaryIpa.text}`;
+      return formatIpa(this.primaryIpa.text);
     },
     primaryIpa() {
       return !this.connectedIpa && this.ipaForm?.text !== this.primary?.text ? this.ipaForm : null;
     },
-    alignedPrimary() {
-      return Boolean(this.primary?.syllables?.length);
+    primarySpelling() {
+      const form = this.primary;
+      return form?.syllables?.length ? form.syllables.join(' ') : form?.text || '';
     },
     details() {
       const seen = new Set([this.primary?.text, this.connectedIpa?.text]);
@@ -390,6 +372,7 @@ export default {
     'group.key': function closeEvidence() { this.detailsOpen = false; },
   },
   methods: {
+    formatIpa,
     toggleEvidence(event) {
       if (!this.group.variant || !this.expandable || event?.repeat) return;
       event?.stopPropagation?.();
@@ -448,11 +431,10 @@ export default {
   transform: rotate(45deg);
 }
 .phonetic-group__chevron--open { transform: rotate(225deg); }
-.phonetic-group__syllable {
-  font-size: var(--font-size-sm);
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  color: var(--accent-color);
+.phonetic-group__ipa {
+  min-width: 0;
+  color: var(--text-secondary-color);
+  font: var(--font-size-sm)/1.4 var(--font-mono, ui-monospace, monospace);
 }
 .phonetic-group__details {
   padding: 8px 12px;
@@ -480,33 +462,13 @@ export default {
 }
 
 .phonetic-group__header,
-.phonetic-group__form,
-.phonetic-group__alignment {
+.phonetic-group__form {
   display: flex;
   flex-wrap: wrap;
   min-width: 0;
   align-items: center;
   gap: var(--space-1) var(--space-2);
 }
-
-.phonetic-group__writing,
-.phonetic-group__aligned-writing {
-  font-family: 'Box Rare Han', 'Songti SC', STSong, SimSun, serif;
-  font-size: var(--font-size-xl);
-  font-weight: 750;
-  line-height: 1.25;
-}
-
-.phonetic-group__alignment-pair {
-  display: grid;
-  min-width: 0;
-  justify-items: center;
-}
-
-.phonetic-group__alignment { align-items: flex-start; gap: 6px 12px; }
-.phonetic-group__alignment-pair { min-width: 1.6em; align-content: start; }
-.phonetic-group__aligned-writing { font-size: 26px; }
-.phonetic-group--compact .phonetic-group__aligned-writing { font-size: var(--font-size-xl); }
 
 .phonetic-group__heading,
 .phonetic-group__gloss {

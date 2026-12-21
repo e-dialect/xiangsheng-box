@@ -6,7 +6,7 @@
 
 ## 目录跟随 URL
 
-以 `/pages/recordings/details?id=<id>` 为例，移除部署前缀、查询和片段后，页面在 [pages/recordings/details.vue](../../frontend/src/pages/recordings/details.vue)。专用切换条放在同目录的 [components](../../frontend/src/pages/recordings/components/)，录音处理在 [services](../../frontend/src/pages/recordings/services/)。两者都不注册为页面。
+以 `/pages/recordings/details?id=<id>` 为例，移除部署前缀、查询和片段后，页面在 [pages/recordings/details.vue](../../frontend/src/pages/recordings/details.vue)。录音详情和切换条由[共享详情组件](../../frontend/src/components/details/README.md)渲染。投稿编辑器属于[录制页面](../../frontend/src/pages/recordings/components/)，录音处理在 [services](../../frontend/src/pages/recordings/services/)。这些组件和服务都不注册为页面。
 
 1. 在 [pages.json](../../frontend/src/pages.json) 登记主包路径或分包的 `root` 与相对路径。分包目录保留在 `pages/<域>/`，避免把该包专用的控件和逻辑放进主包。跨包共用的组件和服务移到 `src/components/<域>/` 和 `src/services/<域>/`。
 2. 在 [routers/pages.js](../../frontend/src/routers/pages.js) 增加命名路径。所有跳转走 [navigation.js](../../frontend/src/services/navigation.js)。宽屏详情从同一份路径表取值，分栏行为在 [layoutState.js](../../frontend/src/services/layoutState.js)。
@@ -20,6 +20,18 @@
 [词条页](../../frontend/src/pages/concepts/word.vue)的展开原文、相关概念和口音对比使用 [BaseButton](../../frontend/src/components/BaseButton.vue) 的 `variant="text"`，只有图标的操作使用 `toolbar` 并提供辅助名称。字号、间距和最小高度从[主题变量](../../frontend/src/styles/tokens.scss)读取。页面只负责安排位置，避免用深层选择器改变子组件的按钮。见[词条页样式审查](https://github.com/e-dialect/xiangsheng-box/pull/786#discussion_r4962401303)。
 
 按[主题说明](themes/README.md)保持浅色、深色和跟随系统的一致性。外观不会改变资料归属、审核资格和导航含义。新增或替换控件时，在 PR 中关联页面和问题，记录已测平台、尺寸及仍需真机确认的操作。
+
+## 同一页在不同屏幕上的行为
+
+网页版在[共享详情](../../frontend/src/components/details/DetailAdminLink.vue)和整理工作台显示服务端授权的后台入口。详情只接受当前对象对应的相对路径，拼接运行时后端地址。换账号、打开分享链接或切换对象时不能复用上一份入口。小程序不包含后台跳转。分歧裁决和多表核对统一在 [Django 管理后台](admin.md#signals)完成。
+
+- 布局按当前可用宽度决定，自动分栏和用户选择双栏使用[同一个判定函数](../../frontend/src/services/layoutState.js)。展开或收起折叠屏时重新测量。屏幕不足时保留单栏和页面返回路径。
+- [查词](../../frontend/src/pages/search.vue)只保留一组查词工具。播放按钮只管发音，卡片主体打开内容，释义可以用整行。用户可以留在结果列表旁看详情，切换读音不需要关掉整页。
+- [集盒详情](../../frontend/src/components/details/CollectionDetailBody.vue)可以占满导航以外的可用区域，自带目录的页面不再套一层结果栏。官方主题和自定义内容各自保留编号及可见性。
+- [录语料](../../frontend/src/pages/recordings/README.md)将草稿箱与内容形式分开。进入新编辑页、切换账号和失去定位授权时要分别处理草稿、正在使用的设备和临时位置。
+- [账户](../../frontend/src/pages/users/me.vue)集中提供外观、常用口音和已关注方言入口。全局页眉不放常驻调色器。
+
+相关改动沿用[录音阅读体验](https://github.com/e-dialect/xiangsheng-box/issues/404)和[中文缩放与可读性](https://github.com/e-dialect/xiangsheng-box/issues/705)的验收场景。
 
 ## 验证
 

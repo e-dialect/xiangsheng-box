@@ -1,27 +1,34 @@
 """Django session entry points into the existing audited curation workflow."""
 
+from hashlib import sha256
 from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.db import transaction
+from django.db import OperationalError, transaction
 from django.db.models import OuterRef, Subquery
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
+from django.utils.crypto import salted_hmac
 from rest_framework import serializers
 
 from config.product_origins import product_profile_origins
 from siteconfig.capabilities import resolved_remote_capabilities
 from siteconfig.models import SiteSettings
 from .models import (
+    Entry,
     EntryWriting,
     PronunciationVariant,
     Recording,
+    RecordingEntryLink,
+    RecordingMedia,
+    UsageSignalGroup,
 )
+from .review_transactions import sqlite_write_conflict
 from .v2_governance import perform_curation_action
 from .v2_serializers import CurationActionRequestSerializer
 
@@ -53,9 +60,11 @@ def queue_access(request):
     return kinds, regions
 
 
-def admin_links(request, available_apps=None):
+def admin_links(request, available_apps=None, *, count_disputes=False):
     """Relative links only, for the current signed-in user, never a public profile."""
-    if not admin.site.has_permission(request):
+    if getattr(
+        request, "station_platform", "h5"
+    ) != "h5" or not admin.site.has_permission(request):
         return []
     kinds, _ = queue_access(request)
     if not kinds:
@@ -68,7 +77,67 @@ def admin_links(request, available_apps=None):
         links.append({"label": "后台整理工作台", "path": reverse(QUEUE)})
     if admin.site.get_model_admin(PronunciationVariant).has_view_permission(request):
         links.append({"label": "本调校订", "path": reverse(TONE)})
+    reviews = admin.site.get_model_admin(UsageSignalGroup)
+    if reviews.has_view_permission(request):
+        label = "乡音反馈分歧"
+        # Only the workbench summary needs a live count, not every admin page.
+        if count_disputes:
+            pending = (
+                reviews.get_queryset(request)
+                .filter(decision=UsageSignalGroup.Decision.OPEN)
+                .count()
+            )
+            if pending:
+                label += f" · 待核对 {pending}"
+        links.append(
+            {
+                "label": label,
+                "path": reverse("admin:guantou_usagesignalgroup_changelist"),
+            }
+        )
     return links
+
+
+def add_review_link(request, obj, response):
+    """Offer only server-authorized, object-specific H5 destinations."""
+    if not request.user.is_authenticated:
+        return response
+    response["Cache-Control"] = "private, no-store"
+    if getattr(
+        request, "station_platform", "h5"
+    ) != "h5" or not admin.site.has_permission(request):
+        return response
+    station = getattr(request, "station_scope_ids", None)
+    if station is not None and obj.usage_dialect_id not in station:
+        return response
+    reviews = admin.site.get_model_admin(UsageSignalGroup)
+    key = "entry_id" if isinstance(obj, Entry) else "recording_id"
+    target = {key: obj.pk}
+    if (
+        reviews.has_view_permission(request)
+        and reviews.target_rows(request, target)
+        .filter(decision=UsageSignalGroup.Decision.OPEN)
+        .exists()
+    ):
+        queue = reverse("admin:guantou_usagesignalgroup_changelist")
+        response.data["admin_url"] = f"{queue}?{urlencode(target)}"
+        return response
+    kinds, regions = queue_access(request)
+    if not kinds or (
+        regions is not None
+        and obj.usage_dialect_id not in regions
+        and not (isinstance(obj, Entry) and "entry" in kinds)
+    ):
+        return response
+    model_admin = admin.site.get_model_admin(type(obj))
+    if (
+        model_admin.has_view_permission(request, obj)
+        and model_admin.get_queryset(request).filter(pk=obj.pk).exists()
+    ):
+        response.data["admin_url"] = reverse(
+            f"admin:guantou_{obj._meta.model_name}_change", args=[obj.pk]
+        )
+    return response
 
 
 def frontend_workbench(request):
@@ -96,6 +165,12 @@ def _tasks(request, kind, kinds, regions):
         .order_by("pk")
         .values("writing__text")[:1]
     )
+    if kind == "recording_link":
+        rows = (
+            rows.select_related("sense", "recording__media__managed_asset__object")
+            .defer("recording__media__content")
+            .prefetch_related("evidence_links")
+        )
     return rows.annotate(headword=Subquery(primary))
 
 
@@ -115,7 +190,85 @@ def _choices(kind, obj):
     return options
 
 
+def _audio_revision(clip):
+    if not clip.media_id:
+        return clip.audio_url
+    media = clip.media
+    asset = getattr(media, "managed_asset", None)
+    if asset:
+        return (
+            media.pk,
+            asset.pk,
+            asset.state,
+            asset.kind,
+            asset.quarantined_at,
+            asset.object.sha256,
+            asset.object.content_type,
+            asset.object.size,
+            asset.object.purged_at,
+            asset.object.purge_pending_at,
+            media.duration_ms,
+        )
+    # Legacy database-backed uploads have no stored content digest. Read only
+    # this item's bytes, without retaining all blobs in the paginated queryset.
+    content = RecordingMedia.objects.values_list("content", flat=True).get(pk=media.pk)
+    return media.pk, media.duration_ms, sha256(content).hexdigest()
+
+
+def _link_revision(link):
+    clip, entry, sense = link.recording, link.entry, link.sense
+    evidence = sorted(
+        (row.pk, row.evidence_id, row.relation_type, row.note)
+        for row in link.evidence_links.all()
+    )
+    state = (
+        link.pk,
+        link.status,
+        link.role,
+        link.is_current,
+        link.supersedes_id,
+        link.review_reason,
+        link.reviewed_by_id,
+        link.reviewed_at,
+        clip.pk,
+        clip.updated_at,
+        clip.original_gloss,
+        clip.status,
+        clip.visibility,
+        clip.usage_dialect_id,
+        str(clip.usage_dialect),
+        clip.speaker_consent_source,
+        clip.publication_consent,
+        _audio_revision(clip),
+        entry.pk,
+        entry.updated_at,
+        link.headword,
+        entry.summary,
+        entry.status,
+        entry.visibility,
+        entry.usage_dialect_id,
+        (
+            (
+                sense.pk,
+                sense.entry_id,
+                sense.updated_at,
+                sense.sense_number,
+                sense.gloss,
+                sense.status,
+            )
+            if sense
+            else None
+        ),
+        evidence,
+    )
+    return salted_hmac(
+        "guantou.workbench-recording-link", repr(state), algorithm="sha256"
+    ).hexdigest()
+
+
 def _revision(obj):
+    if isinstance(obj, RecordingEntryLink):
+        return _link_revision(obj)
     if hasattr(obj, "updated_at"):
         return serializers.DateTimeField().to_representation(obj.updated_at)
     return obj.status
@@ -189,7 +342,9 @@ def _review(request, kind, tasks):
         ).run_validation(request.POST.get("target_id"))
     except serializers.ValidationError:
         raise PermissionDenied
-    obj = tasks.select_related(None).select_for_update().filter(pk=pk).first()
+    if kind != "recording_link":
+        tasks = tasks.select_related(None)
+    obj = tasks.select_for_update(of=("self",)).filter(pk=pk).first()
     if obj is None:
         raise PermissionDenied
     status = request.POST.get("status")
@@ -223,6 +378,10 @@ def workbench(request):
     if request.method == "POST":
         try:
             _review(request, kind, tasks)
+        except OperationalError as exc:
+            if not sqlite_write_conflict(exc):
+                raise
+            messages.warning(request, "材料正被更新，请重新核对。")
         except serializers.ValidationError:
             messages.error(
                 request, "未保存，请核对当前状态、授权与审核理由后重新处理。"
@@ -235,7 +394,6 @@ def workbench(request):
             + urlencode({"kind": kind, "page": request.GET.get("page", 1)})
         )
 
-    page = Paginator(tasks, 20).get_page(request.GET.get("page"))
     context = admin.site.each_context(request)
     models = {
         model["object_name"].lower()
@@ -244,11 +402,15 @@ def workbench(request):
         for model in app["models"]
         if model.get("admin_url")
     }
+    # The displayed rows and their tokens must describe the same read snapshot.
+    with transaction.atomic():
+        page = Paginator(tasks, 20).get_page(request.GET.get("page"))
+        rows = [_row(kind, obj, models) for obj in page]
     context.update(
         title="整理工作台",
         kinds=kinds,
         kind=kind,
         page=page,
-        rows=[_row(kind, obj, models) for obj in page],
+        rows=rows,
     )
     return TemplateResponse(request, "admin/guantou/workbench.html", context)

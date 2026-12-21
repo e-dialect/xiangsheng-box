@@ -3,12 +3,12 @@ import {
   describe, expect, it, vi,
 } from 'vitest';
 import CharacterReadings from '@/pages/phonology/characters.vue';
+import { requestAnnotation } from '@/services/characterLookup';
 import { lookupCharacterReadings } from '@/services/entryRecording';
 import { getAccentVoices } from '@/services/citySpeech';
 import { goRecord, openPage, ROUTES } from '@/services/navigation';
 
 vi.mock('station-materials.json', () => import('../fixtures/stationExample'));
-
 
 vi.mock('@/services/entryRecording', () => ({ lookupCharacterReadings: vi.fn() }));
 vi.mock('@/services/citySpeech', async () => ({
@@ -142,6 +142,23 @@ describe('逐字查音', () => {
     expect(lookupCharacterReadings).toHaveBeenCalledTimes(1);
     expect(lookupCharacterReadings).toHaveBeenCalledWith('猪知');
     expect(wrapper.vm.rows).toHaveLength(2);
+    wrapper.unmount();
+  });
+
+  it('annotates a long search with punctuation once and never splits a supplementary character', async () => {
+    const text = `${'字'.repeat(31)}𠀀，月亮`;
+    const wrapper = page();
+    lookupCharacterReadings.mockClear().mockImplementation(async (chunk) => (
+      Array.from(chunk, (character) => ({ character, entries: [] }))
+    ));
+    requestAnnotation(text);
+    CharacterReadings.onLoad.call(wrapper.vm, { text });
+    await CharacterReadings.onReady.call(wrapper.vm);
+    expect(lookupCharacterReadings.mock.calls).toEqual([[`${'字'.repeat(31)}𠀀`], ['，月亮']]);
+    expect(wrapper.vm.rows.map((row) => row.character).join('')).toBe(text);
+    CharacterReadings.onLoad.call(wrapper.vm, { text });
+    await CharacterReadings.onReady.call(wrapper.vm);
+    expect(lookupCharacterReadings).toHaveBeenCalledTimes(2);
     wrapper.unmount();
   });
 

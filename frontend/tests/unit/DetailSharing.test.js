@@ -3,9 +3,9 @@ import {
 } from 'vitest';
 import { canUseNativeMiniProgramShare, isQQMiniProgram } from '@/services/platform';
 import { ROUTES } from '@/services/navigation';
-import EntryDetails from '@/pages/entries/details.vue';
-import RecordingDetails from '@/pages/recordings/details.vue';
-import CollectionDetails from '@/pages/collections/details.vue';
+import EntryDetails from '@/components/details/EntryDetailBody.vue';
+import RecordingDetails from '@/components/details/RecordingDetailBody.vue';
+import CollectionDetails from '@/components/details/CollectionDetailBody.vue';
 
 vi.mock('@/services/platform', async (importOriginal) => ({
   ...await importOriginal(),
@@ -47,7 +47,7 @@ describe.each(cases)('%s native sharing', (name, page, field, route) => {
       },
       loading: false,
     });
-    expect(page.onShareAppMessage.call({ shareMessage })).toMatchObject({
+    expect(page.methods.shareAppMessage.call({ shareMessage })).toMatchObject({
       path: `${route}?id=42`,
     });
   });
@@ -58,7 +58,7 @@ describe.each(cases)('%s native sharing', (name, page, field, route) => {
       loading: false,
     });
     expect(shareMessage).toBeNull();
-    expect(page.onShareAppMessage.call({ shareMessage })).toMatchObject({ path: ROUTES.home });
+    expect(page.methods.shareAppMessage.call({ shareMessage })).toMatchObject({ path: ROUTES.home });
   });
 
   it('returns the QQ launch query for the public detail', () => {
@@ -69,10 +69,10 @@ describe.each(cases)('%s native sharing', (name, page, field, route) => {
       },
       loading: false,
     });
-    const payload = page.onShareAppMessage.call({ shareMessage });
+    const payload = page.methods.shareAppMessage.call({ shareMessage });
     expect(payload).toMatchObject({ query: `box_share=${name}&id=42` });
     expect(payload).not.toHaveProperty('path');
-    expect(page.onShareAppMessage.call({ shareMessage: null })).not.toHaveProperty('query');
+    expect(page.methods.shareAppMessage.call({ shareMessage: null })).not.toHaveProperty('query');
   });
 });
 
@@ -89,7 +89,7 @@ it('shares the selected reviewed reading and sense only after loading succeeds',
     selectedSense: { id: 6 },
   };
   const shareMessage = detailMessage(EntryDetails, state);
-  expect(EntryDetails.onShareAppMessage.call({ shareMessage })).toMatchObject({
+  expect(EntryDetails.methods.shareAppMessage.call({ shareMessage })).toMatchObject({
     path: `${ROUTES.entryDetail}?id=42&reading=5&sense=6`,
   });
   expect(detailMessage(EntryDetails, { ...state, loading: true })).toBeNull();
