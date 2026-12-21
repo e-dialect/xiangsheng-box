@@ -16,13 +16,12 @@ const link = {
   role: 'primary',
   status: 'accepted',
   is_current: true,
-  publication_state: 'public',
   entry: { id: 21, status: 'reviewed', display_writing: '夜雨' },
 };
 const clip = { visibility: true, status: 'published', entry_links: [link] };
 
 describe('a precise target on the listen feed', () => {
-  it('uses the signed-in speaker’s account accent, with no borrowed pronunciation ID', () => {
+  it('uses the account accent when the public detail omits per-link publication state', () => {
     expect(listenRecordingTarget(clip, 21, member, '闽.莆仙')).toEqual({
       entry_id: 21, dialect_id: 11,
     });

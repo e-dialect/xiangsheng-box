@@ -46,8 +46,8 @@ export function listenDialectParams(scope) {
   return scope ? { dialect_id: scope.id, dialect_scope: 'subtree' } : {};
 }
 
-// A public feed can establish a precise word without choosing a pronunciation
-// from the speaker's accent on behalf of the contributor.
+// The feed and anonymous detail can both omit link publication_state.
+// Only the anonymous detail can establish that an otherwise eligible link is public.
 export function listenRecordingTarget(recording, entryId, session, stationCode) {
   const positiveId = (value) => /^[1-9]\d*$/u.test(value) && Number.isSafeInteger(Number(value));
   const owner = session?.user;
@@ -62,7 +62,7 @@ export function listenRecordingTarget(recording, entryId, session, stationCode) 
     link?.role === 'primary' && link.is_current === true && link.status === 'accepted'
   ));
   const [link] = current;
-  if (current.length !== 1 || link.publication_state !== 'public'
+  if (current.length !== 1 || ![undefined, 'public'].includes(link.publication_state)
     || link.entry?.status !== 'reviewed' || !link.entry.display_writing?.trim()
     || String(link.entry.id) !== String(entryId)) return null;
   return { entry_id: entryId, dialect_id: primary.id };

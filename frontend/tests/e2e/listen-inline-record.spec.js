@@ -24,14 +24,14 @@ const recording = {
   visibility: true,
   usage_dialect: dialect,
   entry_links: [{
-    id: 61, role: 'primary', status: 'accepted', is_current: true, publication_state: 'public', entry,
+    id: 61, role: 'primary', status: 'accepted', is_current: true, entry,
   }],
 };
 
 async function openListen(page, options = {}) {
   const persona = options.persona || 'member';
   await installVisualFixture(page, { persona, theme: options.theme || 'light', preserveStorage: true });
-  const writes = { uploads: 0, posts: [] };
+  const writes = { uploads: 0, posts: [], anonymousChecks: [] };
   await page.route('**/recordings/**', (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -45,6 +45,12 @@ async function openListen(page, options = {}) {
       entry_links: [{ ...recording.entry_links[0], entry: { ...entry, status: 'draft' } }],
     } : recording;
     return route.fulfill({ json: { results: [row], next: null } });
+  });
+  await page.route('**/recordings/11/', async (route) => {
+    const { authorization } = route.request().headers();
+    writes.anonymousChecks.push(!authorization);
+    const response = options.verifyClip ? await options.verifyClip() : { json: recording };
+    await route.fulfill(response);
   });
   await page.route('**/entries/21/', (route) => route.fulfill({
     json: { ...entry, visibility: true, usage_dialect: dialect, senses: [], pronunciation_variants: [] },
@@ -90,6 +96,7 @@ test('the listen sheet keeps the original draft after failure and returns to the
   await trigger.press('Enter');
   const sheet = page.getByRole('dialog', { name: '录下我这边的说法' });
   await expect(sheet).toBeVisible();
+  expect(writes.anonymousChecks).toEqual([true]);
   await expect(sheet.locator('.record-entry-context')).toContainText('夜雨');
   await expect(sheet.locator('#record-required-dialect')).toContainText('莆仙');
   await expect(page).toHaveURL(listenUrl);
@@ -145,6 +152,51 @@ test('an incomplete word uses the existing recording route', async ({ page }) =>
   await page.getByRole('button', { name: /^录下我这边的说法/ }).click();
   await expect(page).toHaveURL(/\/pages\/recordings\/create\?entry_id=21$/u);
   await expect(page.getByRole('dialog', { name: '录下我这边的说法' })).toHaveCount(0);
+});
+
+const downgraded = [
+  ['anonymous word access revoked', {
+    json: { ...recording, entry_links: [] },
+  }],
+  ['an explicit private link', {
+    json: { ...recording, entry_links: [{ ...recording.entry_links[0], publication_state: 'private' }] },
+  }],
+  ['verification service unavailable', {
+    status: 503, json: { message: 'Synthetic verification failure' },
+  }],
+];
+downgraded.forEach(([reason, response]) => {
+  test(`a feed hint with ${reason} keeps the existing recording route`, async ({ page }) => {
+    const writes = await openListen(page, { verifyClip: () => response });
+    await page.getByRole('button', { name: /^录下我这边的说法/ }).click();
+    await expect(page).toHaveURL(/\/pages\/recordings\/create\?entry_id=21$/u);
+    await expect(page.getByRole('dialog', { name: '录下我这边的说法' })).toHaveCount(0);
+    expect(writes.anonymousChecks).toEqual([true]);
+    expect(writes.posts).toHaveLength(0);
+  });
+});
+
+test('a completed anonymous check cannot open an editor after a session change', async ({ page }) => {
+  let releaseCheck;
+  const check = new Promise((resolve) => { releaseCheck = resolve; });
+  const writes = await openListen(page, { verifyClip: () => check });
+  const listenUrl = page.url();
+  const response = page.waitForResponse(/\/recordings\/11\/$/u);
+  try {
+    await page.getByRole('button', { name: /^录下我这边的说法/ }).click();
+    await expect.poll(() => writes.anonymousChecks).toEqual([true]);
+    await page.evaluate(() => {
+      uni.setStorageSync('id', '8');
+      uni.setStorageSync('token', 'synthetic-replacement-token');
+    });
+  } finally {
+    releaseCheck({ json: recording });
+  }
+  await (await response).finished();
+  await page.evaluate(() => new Promise((resolve) => { requestAnimationFrame(resolve); }));
+  await expect(page).toHaveURL(listenUrl);
+  await expect(page.getByRole('dialog', { name: '录下我这边的说法' })).toHaveCount(0);
+  expect(writes.posts).toHaveLength(0);
 });
 
 test('browser Back cannot discard an active microphone capture in the dark sheet', async ({ page, browserName }, testInfo) => {
