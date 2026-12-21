@@ -22,16 +22,16 @@
     "dialect": "闽.莆仙",
     "appid": "wx0000000000000002",
     "api": {
-      "test": "https://api.pxm.test.example.invalid",
+      "test": "https://api.pxm.test.edialect.top",
       "production": "https://api.pxm.example.invalid"
     },
     "h5": {
-      "test": "https://pxm.test.example.invalid/",
+      "test": "https://pxm.test.edialect.top/",
       "production": "https://pxm.example.invalid/"
     },
     "icon": "https://cos.example.invalid/website/默认封面.png",
     "mini_api": {
-      "test": "https://mp-api.pxm.test.example.invalid",
+      "test": "https://mp-api.pxm.test.edialect.top",
       "production": "https://mp-api.pxm.example.invalid"
     }
   }

@@ -171,7 +171,7 @@ describe('entry-first search page orchestration', () => {
       { id: 23, name: '城里', qualified_code: '闽.莆仙.莆田.城里' },
     ];
     listAllDialects.mockResolvedValue(dialects);
-    Object.assign(productProfile, fallbackProductProfile('pxm.test.example.invalid'));
+    Object.assign(productProfile, fallbackProductProfile('pxm.test.edialect.top'));
     try {
       const local = pageContext();
       await local.initializeSiteScope({});
@@ -216,13 +216,13 @@ describe('entry-first search page orchestration', () => {
   it.each(['', '23'])('preserves the source region "%s" when switching to a local site before the catalog loads', async (dialectId) => {
     const source = pageContext();
     Object.assign(source.filters, { keyword: '红团', dialectId, dialectMatch: 'exact' });
-    const target = { key: 'pxm', name: '兴化语记', origin: 'https://pxm.test.example.invalid' };
+    const target = { key: 'pxm', name: '兴化语记', origin: 'https://pxm.test.edialect.top' };
     const params = SearchPage.computed.productSwitchParams.call(source);
     const url = productSwitchUrl(target, { pathname: '/pages/search' }, '/', params);
     const query = Object.fromEntries(new URL(url).searchParams);
     expect(query.keywords).toBe('红团');
     expect(dialectId ? query.dialect_id : query.dialect).toBe(dialectId || 'all');
-    Object.assign(productProfile, fallbackProductProfile('pxm.test.example.invalid'));
+    Object.assign(productProfile, fallbackProductProfile('pxm.test.edialect.top'));
     try {
       listAllDialects.mockResolvedValue([{ id: 20, qualified_code: '闽.莆仙' }]);
       const destination = pageContext();
@@ -435,7 +435,7 @@ describe('entry-first search page orchestration', () => {
 
   it('keeps the shared district in the first query when the local station catalog is offline', async () => {
     const recipient = pageContext();
-    Object.assign(productProfile, fallbackProductProfile('pxm.test.example.invalid'));
+    Object.assign(productProfile, fallbackProductProfile('pxm.test.edialect.top'));
     listAllDialects.mockRejectedValueOnce(new Error('offline'));
     request.get.mockResolvedValue({ results: [] });
     try {
@@ -820,7 +820,7 @@ describe('search controls and reading cards', () => {
     useDialectCapabilities.mockReturnValue({
       hasReadingScheme: true, hasAtlas: true, hasCharacterReadings: true,
     });
-    Object.assign(productProfile, fallbackProductProfile('pxm.test.example.invalid'));
+    Object.assign(productProfile, fallbackProductProfile('pxm.test.edialect.top'));
   });
 
   afterEach(() => {

@@ -10,7 +10,7 @@ import {
 } from '@/services/productProfile';
 
 const box = { key: 'box', name: '乡声集盒', origin: 'https://box.test.example.invalid' };
-const pxm = { key: 'pxm', name: '兴化语记', origin: 'https://pxm.test.example.invalid' };
+const pxm = { key: 'pxm', name: '兴化语记', origin: 'https://pxm.test.edialect.top' };
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -53,7 +53,7 @@ describe('product profile routing', () => {
     expect(fallbackProductProfile('box.test.example.invalid')).toMatchObject({
       key: box.key, name: box.name, default_dialect: '',
     });
-    expect(fallbackProductProfile('pxm.test.example.invalid.example')).toMatchObject({
+    expect(fallbackProductProfile('pxm.test.edialect.top.example')).toMatchObject({
       key: 'general', name: '乡声集盒', credit: '',
     });
   });
@@ -77,7 +77,7 @@ describe('product profile routing', () => {
     expect(productSwitchUrl(pxm, {
       pathname: '/pages/concepts/details',
       search: '?code=hinghwa-moon&token=secret',
-    })).toBe('https://pxm.test.example.invalid/pages/concepts/details?code=hinghwa-moon');
+    })).toBe('https://pxm.test.edialect.top/pages/concepts/details?code=hinghwa-moon');
     expect(productSwitchUrl(box, {
       pathname: '/pages/login/login',
       search: '?code=secret',
@@ -127,7 +127,7 @@ describe('product profile routing', () => {
   });
 
   it('renders no empty feature panel for a station without highlights', () => {
-    Object.assign(productProfile, fallbackProductProfile('pxm.test.example.invalid'), {
+    Object.assign(productProfile, fallbackProductProfile('pxm.test.edialect.top'), {
       home_sections: [],
     });
     const wrapper = mount(ProductHighlights);

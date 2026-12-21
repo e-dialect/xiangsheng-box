@@ -61,7 +61,7 @@ beforeEach(() => {
   storage = {};
   vi.stubGlobal('uni', { navigateTo: vi.fn(), getStorageSync: (key) => storage[key] });
   stationActionEnabled.mockReturnValue(true);
-  Object.assign(productProfile, fallbackProductProfile('pxm.test.example.invalid'));
+  Object.assign(productProfile, fallbackProductProfile('pxm.test.edialect.top'));
 });
 
 afterEach(() => {

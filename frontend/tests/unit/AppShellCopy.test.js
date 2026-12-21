@@ -14,7 +14,7 @@ describe('AppShell brand copy', () => {
     const wrapper = mount(ProductBrand, { global: { stubs: { BaseButton: true } } });
     try {
       expect(wrapper.text()).toBe('乡声集盒');
-      Object.assign(productProfile, fallbackProductProfile('pxm.test.example.invalid'));
+      Object.assign(productProfile, fallbackProductProfile('pxm.test.edialect.top'));
       await wrapper.vm.$nextTick();
       expect(wrapper.get('.product-brand__name').text()).toBe('兴化语记');
       expect(wrapper.find('.product-brand__credit').exists()).toBe(false);

@@ -120,7 +120,7 @@ describe('compiled regional distributions', () => {
     vi.stubEnv('VITE_PRODUCT_NAME', compiledName);
     vi.stubEnv('VITE_PRODUCT_DIALECT', dialect);
     const { fallbackProductProfile } = await import('@/services/productProfile');
-    const profile = fallbackProductProfile(key === 'box' ? 'pxm.test.example.invalid' : 'box.test.example.invalid');
+    const profile = fallbackProductProfile(key === 'box' ? 'pxm.test.edialect.top' : 'box.test.example.invalid');
     expect(profile).toMatchObject({
       key, name, default_dialect: dialect, switchTargets: [],
     });

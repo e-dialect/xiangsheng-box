@@ -13,7 +13,7 @@ import { fallbackProductProfile, productProfile } from '@/services/productProfil
 
 describe.each([
   ['box.test.example.invalid', '乡声集盒'],
-  ['pxm.test.example.invalid', '兴化语记'],
+  ['pxm.test.edialect.top', '兴化语记'],
 ])('recording shares on %s', (host, name) => {
   const original = { key: productProfile.key, name: productProfile.name };
   afterEach(() => Object.assign(productProfile, original));

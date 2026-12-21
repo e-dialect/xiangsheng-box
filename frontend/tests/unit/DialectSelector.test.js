@@ -255,7 +255,7 @@ describe('hierarchical dialect selection and labels', () => {
         id: 7, name: '新县', qualified_code: '闽.莆仙.山里.新县', sort_order: 2,
       },
     ];
-    Object.assign(productProfile, fallbackProductProfile('pxm.test.example.invalid'));
+    Object.assign(productProfile, fallbackProductProfile('pxm.test.edialect.top'));
     const wrapper = mount(DialectSelector, {
       props: { visible: true, dialects: localDialects, value: 5 },
     });

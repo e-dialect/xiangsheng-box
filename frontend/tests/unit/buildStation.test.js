@@ -89,7 +89,11 @@ describe('station build CLI validation', () => {
     const args = ['pxm', 'mp-weixin', '--env', 'test', '--dry-run'];
     const baseline = run(args);
     expect(baseline.status, baseline.stderr).toBe(0);
-    expect(JSON.parse(baseline.stdout).mini_api_origin).toBe('https://mp-api.pxm.test.example.invalid');
+    expect(JSON.parse(baseline.stdout)).toMatchObject({
+      api_origin: 'https://api.pxm.test.edialect.top',
+      mini_api_origin: 'https://mp-api.pxm.test.edialect.top',
+      h5_base: 'https://pxm.test.edialect.top/',
+    });
     const wrongEnvironment = run(args, {
       STATION_PXM_MP_API_URL: 'https://MP-API.PXM.example.invalid.:4443',
     });
@@ -98,7 +102,7 @@ describe('station build CLI validation', () => {
     for (const env of [
       { REGION_BUILD_MP_API_URL: 'https://unregistered.example.org' },
       { STATION_PXM_TEST_API_URL: 'https://unregistered.example.org' },
-      { STATION_PXM_TEST_H5_BASE: 'https://pxm.test.example.invalid/alternate/' },
+      { STATION_PXM_TEST_H5_BASE: 'https://pxm.test.edialect.top/alternate/' },
     ]) {
       const overridden = run(args, env);
       expect(overridden.status).toBe(2);
