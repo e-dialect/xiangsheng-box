@@ -1708,7 +1708,7 @@ export default {
         else notifySuccess(contributionSuccessMessage());
         if (validEntryId(recording.id)
           && this.canContinuePrompt(submission.entryId, submission.form.usage_dialect_id)) {
-          completePrompt(submission.entryId, submission.form.usage_dialect_id);
+          completePrompt(submission.entryId, submission.form.usage_dialect_id, recording.id);
           const pages = getCurrentPages();
           const previous = pages[pages.length - 2]?.route;
           if (previous === ROUTES.contributionHub.slice(1)) uni.navigateBack();
