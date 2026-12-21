@@ -207,3 +207,40 @@ test('an accent quiz deep link keeps the same tool instance through unfolding', 
   await expectNavigation(page, false, '查词条');
   expect(await original.evaluate((node) => node.isConnected)).toBe(true);
 });
+
+test('returning from a match keeps the text and remaining matches in the lookup pane', async ({ page }) => {
+  await page.setViewportSize({ width: 712, height });
+  await installVisualFixture(page);
+  let lookups = 0;
+  await page.route('**/heritage/translate/**', (route) => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: { text_lookup: true } });
+    lookups += 1;
+    const body = route.request().postDataJSON();
+    const segments = [reading, '示例'].map((text, index) => ({
+      text,
+      matches: [{
+        id: 21 + index, kind: 'entry', summary: `匹配${index + 1}`, readings: [], recordings: [],
+      }],
+    }));
+    return route.fulfill({
+      json: {
+        ...body, status: 'exact', segments, transcribed: false,
+      },
+    });
+  });
+  await page.goto('/pages/search?detail=voiceLookup');
+  const lookup = page.locator('.split__detail .translate-page');
+  const input = lookup.getByRole('textbox', { name: '输入汉字' });
+  await input.fill(`${reading}示例`);
+  await lookup.getByRole('button', { name: '查读音', exact: true }).click();
+  const matches = lookup.getByRole('button', { name: '词条详情', exact: true });
+  await expect(matches).toHaveCount(2);
+  await matches.first().click();
+  await expect(page.locator('.split__detail .entry-hero__title')).toHaveText(reading);
+  await expect(lookup).toBeHidden();
+  expect(decodeURIComponent(page.url())).not.toContain(reading);
+  await page.goBack();
+  await expect(input).toHaveValue(`${reading}示例`);
+  await expect(matches.last()).toBeVisible();
+  expect(lookups).toBe(1);
+});

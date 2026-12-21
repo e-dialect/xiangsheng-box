@@ -31,12 +31,24 @@
       class="split__detail"
       :inert="modalRecord ? true : undefined"
     >
-      <DetailHost
-        v-if="displayed"
-        :key="displayed.token"
-        :target="displayed"
-        :active="frame.active"
-      />
+      <template v-if="displayed">
+        <!-- #ifdef H5 -->
+        <DetailHost
+          v-for="pane in readerPanes"
+          v-show="pane.token === displayed.token"
+          :key="pane.token"
+          :target="pane"
+          :active="frame.active && pane.token === frame.detailTarget.token"
+        />
+        <!-- #endif -->
+        <!-- #ifndef H5 -->
+        <DetailHost
+          :key="displayed.token"
+          :target="displayed"
+          :active="frame.active"
+        />
+        <!-- #endif -->
+      </template>
       <slot
         v-else-if="split && hasCompanion"
         name="companion"
@@ -167,6 +179,17 @@ export default {
       if (target?.key !== 'record') return target;
       return this.frame.previous[this.frame.previous.length - 1];
     },
+    // #ifdef H5
+    readerPanes() {
+      // Keep the user's working context in its original component while
+      // reading a match. Hidden tools receive onHide (stop audio/capture);
+      // neither the query nor microphone data goes into history or storage.
+      const tools = ['voiceLookup', 'accents', 'synthesizer', 'exams'];
+      const retained = this.frame.previous.filter((pane) => pane
+        && pane.token !== this.displayed.token && tools.includes(pane.key));
+      return [...retained, this.displayed];
+    },
+    // #endif
     heading() {
       return {
         search: '今天读什么', listen: '从一段乡音，找到一个词', me: '翻翻集盒', record: '挑个词来录',
