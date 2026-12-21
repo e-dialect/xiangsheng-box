@@ -55,6 +55,12 @@
       </view>
 
       <BaseButton
+        v-if="recoveryTool"
+        block
+        :text="recoveryTool === 'pinyin' ? '打开本站拼音方案' : '打开本站地方题集'"
+        @click="openTool"
+      />
+      <BaseButton
         block
         variant="ghost"
         text="查找词条"
@@ -74,10 +80,12 @@
 <script>
 import BaseButton from '@/components/BaseButton.vue';
 import PageShell from '@/components/PageShell.vue';
-import { goHome, goSearch } from '@/services/navigation';
+import { productProfile } from '@/services/productProfile';
+import { goHome, goSearch, openPage } from '@/services/navigation';
 import { ROUTES } from '@/routers/pages';
 
 const NOT_FOUND_ROUTE = ROUTES.notFound;
+const legacyTools = new Map([['/pinyin', 'pinyin'], ['/PuxianExam', 'quiz']]);
 
 function decodePath(value) {
   try {
@@ -100,10 +108,24 @@ export default {
   data() {
     return { requestedPath: '' };
   },
+  computed: {
+    recoveryTool() {
+      if (productProfile.key !== 'pxm' || !productProfile.local_tools_dialect) return '';
+      const tool = legacyTools.get(this.requestedPath);
+      return productProfile.enabled_tools.includes(tool) ? tool : '';
+    },
+  },
   onLoad(query = {}) {
     this.requestedPath = this.resolveRequestedPath(query);
   },
   methods: {
+    openTool() {
+      if (this.recoveryTool) {
+        openPage(ROUTES.phonologyFilter, {
+          dialect: productProfile.local_tools_dialect, tool: this.recoveryTool,
+        }, { replace: true });
+      }
+    },
     search() { goSearch(); },
     resolveRequestedPath(query = {}) {
       const explicitPath = query.path || query.from;

@@ -264,7 +264,7 @@ export default {
     this.tool = ['pinyin', 'sounds', 'quiz'].includes(query.tool)
       ? query.tool : 'sounds';
     this.userId = resolveSessionUserId();
-    const requestedDialect = query.tool === 'pinyin'
+    const requestedDialect = query.tool === 'pinyin' || (this.tool === 'quiz' && query.dialect)
       || (this.tool === 'sounds' && this.routeDialect);
     if (this.userId && !this.quizVersion && !requestedDialect) {
       const cachedUser = getApp().globalData.userInfo;
