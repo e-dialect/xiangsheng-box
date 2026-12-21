@@ -1,3 +1,4 @@
+import { compiledStation } from '@/const/branding';
 import { reactive } from 'vue';
 import { notify } from '@/services/feedback';
 import { isWechatMiniProgram } from '@/services/platform';
@@ -14,7 +15,7 @@ export const CAPABILITIES = Object.freeze({
 });
 
 const CAPABILITY_KEYS = Object.values(CAPABILITIES);
-const stationKey = import.meta.env.VITE_BOX_STATION;
+const stationKey = compiledStation;
 const CACHE_KEY = stationKey ? `product_capabilities_v1_${stationKey}` : 'product_capabilities_v1';
 const WRITE_REQUIRES_READ = Object.freeze({
   article_write: 'article_read',

@@ -1,3 +1,4 @@
+import { compiledStation } from '@/const/branding';
 import { isWechatMiniProgram } from '@/services/platform';
 import { BASE_URL } from '@/const/urls';
 import { currentEditorIntent, saveInterceptIntent } from '@/services/authGuard';
@@ -47,7 +48,7 @@ function visitorHeaders() {
 }
 
 export function stationHeaders() {
-  const key = import.meta.env.VITE_BOX_STATION || import.meta.env.VITE_BOX_PRODUCT_PROFILE;
+  const key = compiledStation || import.meta.env.VITE_BOX_PRODUCT_PROFILE;
   return {
     ...(key ? { 'X-Box-Station': key } : {}),
     ...(isWechatMiniProgram() ? { 'X-Box-Platform': 'mp-weixin' } : {}),

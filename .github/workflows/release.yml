@@ -155,8 +155,8 @@ jobs:
             org.opencontainers.image.version=${{ env.VERSION }}
             org.opencontainers.image.created=${{ env.BUILD_DATE }}
             org.opencontainers.image.source=https://github.com/e-dialect/xiangsheng-box
-          # Compile the production image for the public HTTPS origin. This
-          # avoids rewriting immutable assets on its read-only root filesystem.
+          # The published image defaults to same-origin; a deployment can
+          # supply its public API origin without changing the built assets.
           build-args: |
             VITE_BACKEND_URL=
             VITE_PHONE_CODE_LOGIN_ENABLED=false
