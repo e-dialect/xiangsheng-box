@@ -801,6 +801,7 @@ describe('search controls and reading cards', () => {
             emits: ['click'],
             template: '<button @click="$emit(\'click\')">{{ text }}</button>',
           },
+          DelightBentoGrid: false,
           ConceptPreview: false,
           ReadingIndex: false,
           ReadingStratumBadge: false,
@@ -857,7 +858,7 @@ describe('search controls and reading cards', () => {
     expect(shell.props('scopeLabel')).toBe('莆仙话');
     expect(wrapper.findComponent(SearchPage.components.OfficialShelf).exists()).toBe(true);
     expect(wrapper.findAll('.search-mode').map((row) => row.text())).toEqual(['综合', '字面', '概念', '读音', '例句']);
-    expect(button('多字逐字注音')).toBeDefined();
+    expect(button('多字逐字注音')).toBeUndefined();
     expect(button('合成试读')).toBeUndefined();
     const quickSearch = vi.spyOn(wrapper.vm, 'quickSearch').mockImplementation(() => {});
     await button('月亮').trigger('click');
@@ -866,11 +867,13 @@ describe('search controls and reading cards', () => {
     expect(wrapper.find('#entry-search-filters').exists()).toBe(false);
 
     expect(wrapper.find('[aria-label="更多查找方式"]').exists()).toBe(false);
-    expect(wrapper.get('.search-lenses').text()).toContain('按声韵调找字');
-    expect(wrapper.findAll('.search-lenses')).toHaveLength(1);
+    expect(button('各地说法')).toBeDefined();
+    expect(wrapper.find('.search-lenses').exists()).toBe(false);
     expect(wrapper.get('[aria-label="搜索"]').attributes('title')).toBe('搜索');
 
-    await wrapper.get('[aria-label="筛选"]').trigger('click');
+    await wrapper.get('[aria-label="专业音系与筛选"]').trigger('click');
+    expect(button('按声韵调找字')).toBeDefined();
+    expect(button('多字逐字注音')).toBeDefined();
     expect(wrapper.find('#entry-search-tools').exists()).toBe(false);
     expect(wrapper.find('#entry-search-filters').exists()).toBe(true);
     expect(wrapper.findAll('.search-lenses')).toHaveLength(1);
@@ -884,6 +887,27 @@ describe('search controls and reading cards', () => {
     await button('使用本站默认').trigger('click');
     expect(wrapper.vm.filters.dialectId).toBe(station.id);
     expect(shell.props('scopeLabel')).toBe('莆仙话');
+    wrapper.unmount();
+  });
+
+  it('opens regional calculator materials without requiring a catalog topic or numeric ID', async () => {
+    const navigateTo = vi.fn();
+    vi.stubGlobal('uni', { navigateTo });
+    useDialectCapabilities.mockReturnValue({ hasKinship: true });
+    const wrapper = mountSearch({
+      filters: { ...SearchPage.data().filters, dialectId: city.id },
+      dialects: [city],
+    });
+    const shortcut = () => wrapper.findAll('button').find((row) => row.text() === '亲属称谓计算器');
+    await shortcut().trigger('click');
+    const url = new URL(navigateTo.mock.calls[0][0].url, 'http://localhost');
+    expect(url.pathname).toBe('/pages/collections/details');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      preset: 'kinship', mode: 'calculator', dialect: city.qualified_code,
+    });
+    productProfile.enabled_tools = [];
+    await wrapper.vm.$nextTick();
+    expect(shortcut()).toBeUndefined();
     wrapper.unmount();
   });
 

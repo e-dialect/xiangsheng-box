@@ -37,7 +37,7 @@ import { installVisualFixture } from './helpers/visualReviewFixture';
       await page.goto('/pages/search?key=%E8%90%BD%E5%A4%A7%E9%9B%A8');
       const summary = page.locator('[data-search-state="summary"]');
       await expect(summary).toContainText('找到 1 个结果');
-      const filterButton = page.getByRole('button', { name: '筛选', exact: true });
+      const filterButton = page.getByRole('button', { name: '专业音系与筛选', exact: true });
       await expect(filterButton).toHaveAttribute('aria-expanded', 'false');
       await filterButton.click();
       await expect(filterButton).toHaveAttribute('aria-expanded', 'true');

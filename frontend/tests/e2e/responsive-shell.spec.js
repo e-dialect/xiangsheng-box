@@ -233,7 +233,8 @@ test('landscape keeps the station, phonology tools and listening area reachable 
   await page.getByRole('button', { name: '查找词条' }).click();
   await expect(station).toBeVisible();
   await expect(tools).toBeVisible();
-  await tools.getByRole('button', { name: '按声韵调找字' }).click();
+  await page.getByRole('button', { name: '专业音系与筛选' }).click();
+  await page.getByRole('group', { name: '音系工具' }).getByRole('button', { name: '按声韵调找字' }).click();
   await expect(page).toHaveURL((url) => url.pathname === '/pages/search'
     && url.searchParams.get('detail') === 'sounds'
     && url.searchParams.get('detail_tool') === 'sounds'

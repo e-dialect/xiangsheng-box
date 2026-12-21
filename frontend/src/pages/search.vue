@@ -26,16 +26,6 @@
               @blur="focusSearch = false"
               @confirm="search()"
             />
-            <BaseButton
-              v-if="caps.hasVoiceLookup || caps.hasVoiceModel"
-              variant="ghost"
-              size="small"
-              toolbar
-              icon="microphone"
-              aria-label="听音找字"
-              title="听音找字"
-              @click="openVoice"
-            />
           </view>
           <BaseButton
             block
@@ -78,7 +68,7 @@
           <BaseButton
             :variant="openSections.includes('advanced') ? 'primary' : 'ghost'"
             size="small"
-            toolbar
+            text="专业音系"
             icon="filter"
             :title="advancedHeader"
             :aria-label="advancedHeader"
@@ -162,6 +152,45 @@
         class="filter-stack entry-search__panel"
         aria-label="筛选条件"
       >
+        <view
+          class="search-lenses"
+          role="group"
+          aria-label="音系工具"
+        >
+          <view class="filter-choice">
+            <BaseButton
+              v-if="caps.hasReadingScheme"
+              variant="light"
+              size="small"
+              text="按声韵调找字"
+              @click="openSoundLookup"
+            />
+            <BaseButton
+              v-if="caps.hasCharacterReadings"
+              variant="light"
+              size="small"
+              text="多字逐字注音"
+              @click="openCharacterReadings"
+            />
+            <BaseButton
+              v-if="canChooseAccent"
+              variant="light"
+              size="small"
+              text="两地口音对比"
+              @click="openAccentSettings"
+            />
+            <BaseButton
+              v-if="caps.hasTtsVoices"
+              variant="light"
+              size="small"
+              icon="voice-synthetic"
+              text="合成"
+              title="打开语音合成工具"
+              aria-label="打开语音合成工具"
+              @click="synthesizer"
+            />
+          </view>
+        </view>
         <view
           v-if="activeFilters"
           class="filter-stack__summary"
@@ -455,62 +484,17 @@
         class="search-discover"
         data-search-state="initial"
       >
+        <DelightBentoGrid
+          :caps="caps"
+          :keyword="filters.keyword"
+          :dialect="scopeCode"
+          :kinship-topic="officialKinship?.scope === scopeCode ? officialKinship.topic : null"
+        />
         <OfficialShelf
           compact
           :dialect="scopeCode"
+          @kinship-topic="officialKinship = $event"
         />
-        <view
-          class="search-lenses"
-          role="group"
-          aria-label="查词工具"
-        >
-          <view class="filter-choice">
-            <BaseButton
-              v-if="caps.hasReadingScheme"
-              variant="light"
-              size="small"
-              text="按声韵调找字"
-              @click="openSoundLookup"
-            />
-            <BaseButton
-              v-if="caps.hasCharacterReadings"
-              variant="light"
-              size="small"
-              text="多字逐字注音"
-              @click="openCharacterReadings"
-            />
-            <BaseButton
-              v-if="canChooseAccent"
-              variant="light"
-              size="small"
-              text="两地口音对比"
-              @click="openAccentSettings"
-            />
-            <BaseButton
-              v-if="caps.hasAtlas"
-              variant="light"
-              size="small"
-              text="方言地图"
-              @click="atlas"
-            />
-            <BaseButton
-              v-if="caps.hasTtsVoices"
-              variant="light"
-              size="small"
-              icon="voice-synthetic"
-              text="合成"
-              title="打开语音合成工具"
-              aria-label="打开语音合成工具"
-              @click="synthesizer"
-            />
-            <BaseButton
-              variant="light"
-              size="small"
-              text="各地说法"
-              @click="browseConcepts"
-            />
-          </view>
-        </view>
       </view>
       <view
         v-else-if="entries.length || hasExample || revisedWritings.length || keywordShare"
@@ -846,13 +830,14 @@ import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
 import { preferVariant, selectionPriority } from '@/utils/regionalReadings';
 import { readingFamilies } from '@/utils/readingFamilies';
 import { entryRegisterRows, inheritReadingRegisters } from '@/utils/readingRegisterEvidence';
+import DelightBentoGrid from './search/components/DelightBentoGrid.vue';
 import ReadingIndex from './search/components/ReadingIndex.vue';
 import ResultHeadword from './search/components/ResultHeadword.vue';
 import ConceptPreview from './search/components/ConceptPreview.vue';
 
 const SEARCH_MODES = [
   {
-    id: 'all', short: '综合', label: '综合搜索', hint: '写法、意思或读音', placeholder: '输入写法、意思或读音',
+    id: 'all', short: '综合', label: '综合搜索', hint: '写法、意思或读音', placeholder: '搜汉字、意思（如“外婆”）或无调拼音',
   },
   {
     id: 'literal', short: '字面', label: '按写法找', hint: '写法', placeholder: '输入词的写法',
@@ -955,6 +940,7 @@ export default {
     AppShell,
     CompactReadings,
     OfficialShelf,
+    DelightBentoGrid,
     ConceptPreview,
     ResultHeadword,
     ReadingIndex,
@@ -979,6 +965,7 @@ export default {
       appliedFilters: null,
       requestedFilters: null,
       openSections: [],
+      officialKinship: null,
       showExpertFilters: false,
       entries: [],
       concepts: [],
@@ -1338,7 +1325,7 @@ export default {
     },
     advancedHeader() {
       const count = this.appliedFilterLabels.length;
-      return count ? `筛选（${count}）` : '筛选';
+      return count ? `专业音系与筛选（${count}）` : '专业音系与筛选';
     },
     errorActionText() {
       return this.searchUnavailable ? '返回听乡音' : '重新查询';
@@ -1498,8 +1485,6 @@ export default {
   },
   // #endif
   methods: {
-    openVoice() { openPage(ROUTES.voiceLookup, { dialect: this.scopeCode }); },
-    atlas() { openPage(ROUTES.dialectAtlas); },
     synthesizer() { openPage(ROUTES.synthesizer); },
     openAccentSettings() {
       this.rememberResultPosition();
@@ -1656,9 +1641,6 @@ export default {
       const scoped = this.activeFilters > Number(this.usingSiteDefault);
       if (submit && (this.searched || this.filters.keyword.trim() || scoped)) return this.search();
       return undefined;
-    },
-    browseConcepts() {
-      openPage(ROUTES.concepts, { q: this.filters.keyword.trim() });
     },
     async initializeSiteScope(options) {
       const explicitDialect = typeof options.dialect === 'string';
