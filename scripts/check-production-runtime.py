@@ -224,7 +224,10 @@ def main():
     docker = Docker(args.docker_context)
     nonce = uuid.uuid4().hex
     label = 'edialect.production-runtime-smoke'
-    names = {service: 'ci-production-' + service + '-' + nonce for service in ('backend', 'frontend')}
+    names = {service: 'ci-production-' + service + '-' + nonce
+             for service in ('backend', 'frontend', 'frontend-pxm', 'frontend-box')}
+    regional = {'frontend-pxm': ('pxm', 'https://api.pxm-runtime.example.invalid'),
+                'frontend-box': ('box', 'https://api.box-runtime.example.invalid')}
     receipt = {'fixture': nonce, 'checks': {}, 'network': 'none', 'data': 'synthetic tmpfs only',
                'phase': 'validate-local-context'}
     created = {}
@@ -235,7 +238,7 @@ def main():
             raise SmokeFailure('Only a local Unix Docker socket is permitted')
         receipt['phase'] = 'resolve-image-identities'
         images = {}
-        for service in names:
+        for service in ('backend', 'frontend'):
             reference = getattr(args, service + '_image')
             if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_./:@-]+', reference):
                 raise SmokeFailure('Invalid image reference')
@@ -256,8 +259,10 @@ def main():
                 for key, value in synthetic_environment().items():
                     command += ['--env', key + '=' + value]
             else:
-                command += ['--env', 'VITE_BACKEND_URL=']
-            created[service] = docker.call(command + [images[service]]).stdout.decode().strip()
+                station, origin = regional.get(service, ('', ''))
+                command += ['--env', 'VITE_BACKEND_URL=' + origin, '--env', 'H5_STATION=' + station]
+            image = images['backend' if service == 'backend' else 'frontend']
+            created[service] = docker.call(command + [image]).stdout.decode().strip()
         receipt['phase'] = 'wait-backend'
         wait_for(docker, ['exec', names['backend'], 'python', '-c', BACKEND_READY])
         receipt['phase'] = 'check-backend-contract'
@@ -280,6 +285,19 @@ def main():
         docker.call(['exec', names['frontend'], 'test', '-s', '/tmp/nginx.pid'])
         receipt['checks'].update(frontendHTMLAndJavaScript=True, frontendWithoutRuntimePlaceholder=True,
                                  nginxNonrootPort8080AndTmpPID=True)
+        receipt['phase'] = 'check-frontend-regional-runtime'
+        assert b'<script src="/box-runtime-config.js"></script>' in html
+        for service, (station, origin) in {'frontend': ('', ''), **regional}.items():
+            host = station + '.runtime.example.invalid'
+            command = ['exec', names[service], 'wget', '--header=Host: ' + host]
+            assert wait_for(docker, command + ['-qO-', 'http://127.0.0.1:8080/']) == html
+            assert docker.call(command + ['-qO-', 'http://127.0.0.1:8080' + path]).stdout == javascript
+            config = docker.call(command + ['-SO-', 'http://127.0.0.1:8080/box-runtime-config.js'])
+            assert config.stdout == (f'window.__BOX_PUBLIC_CONFIG__=Object.freeze('
+                                     f'{{apiOrigin:"{origin}",station:"{station}"}});\n').encode()
+            assert b'cache-control: no-store' in config.stderr.lower()
+            assert docker.inspect(names[service])['Image'] == images['frontend']
+        receipt['checks']['sameReadOnlyFrontendImageTwoRuntimeOrigins'] = True
         receipt['containers'] = safe_state(docker, names)
         receipt['phase'] = 'complete'
         success = True

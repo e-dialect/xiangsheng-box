@@ -568,6 +568,7 @@
 </template>
 
 <script>
+import { compiledStation } from '@/const/branding';
 import materials from 'station-materials.json';
 import { observeSharedOpen } from '@/services/shareObservation';
 import { readAppSession } from '@/services/session';
@@ -1461,7 +1462,7 @@ export default {
       if (!explicitDialect) {
         // A region build fixes this default at compile time. Only the
         // shared client can receive its first search scope at runtime.
-        const station = import.meta.env.VITE_BOX_STATION
+        const station = compiledStation
           ? productProfile : await loadProductProfile();
         code = browsingCode.value || station.default_dialect;
       }

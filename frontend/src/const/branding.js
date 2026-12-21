@@ -1,10 +1,12 @@
 /* global __PUBLIC_STATIONS__ */
+import { runtimeStation } from "./runtimeConfig";
 const { stations, roots } = __PUBLIC_STATIONS__;
 const stationKey = /^[a-z][a-z0-9-]{0,39}$/;
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
 
-export const compiledStation = stationKey.test(import.meta.env.VITE_BOX_STATION || '')
-  ? import.meta.env.VITE_BOX_STATION : '';
+const configuredStation = (runtimeStation() || import.meta.env.VITE_BOX_STATION || '');
+export const compiledStation = stationKey.test(configuredStation) && stations.some(({ key }) => key === configuredStation)
+  ? configuredStation : '';
 
 export function registeredStation(key, hostname = '') {
   const host = hostname.toLowerCase();

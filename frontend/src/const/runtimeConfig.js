@@ -1,0 +1,22 @@
+function publicConfig() {
+  return typeof window === 'undefined' ? undefined : window.__BOX_PUBLIC_CONFIG__;
+}
+
+export function runtimeApiOrigin() {
+  const configured = publicConfig()?.apiOrigin;
+  if (!configured) return '';
+  try {
+    const url = new URL(configured);
+    const local = url.hostname === '127.0.0.1' || url.hostname === 'localhost'
+      || url.hostname.endsWith('.localhost');
+    if (url.origin !== configured || (url.protocol !== 'https:' && !(local && url.protocol === 'http:'))) return '';
+    return url.origin;
+  } catch {
+    return '';
+  }
+}
+
+export function runtimeStation() {
+  const configured = publicConfig()?.station;
+  return typeof configured === 'string' ? configured : '';
+}
