@@ -68,10 +68,14 @@ test('peer feedback requires a played public matched clip and a successful serve
   }));
   await page.route('**/recordings/11/', (route) => route.fulfill({ json: clip }));
   let failWrite = true;
+  let failLookup = true;
   let writes = 0;
   const row = { entry_id: entry.id, recording_id: clip.id, mine: null, public_count: 0 };
   await page.route('**/usage-signals/**', (route) => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: { primary_dialect: dialect, results: [row] } });
+    if (route.request().method() === 'GET') {
+      return failLookup ? route.fulfill({ status: 503, json: {} })
+        : route.fulfill({ json: { primary_dialect: dialect, results: [row] } });
+    }
     writes += 1;
     const payload = route.request().postDataJSON();
     expect(payload).toEqual({ entry_id: 21, recording_id: 11, dialect_id: 3, kind: 'same_word_diff_sound' });
@@ -81,6 +85,10 @@ test('peer feedback requires a played public matched clip and a successful serve
   await page.getByRole('button', { name: '同乡核音' }).click();
   const vote = page.getByRole('button', { name: '我的读音略不同' });
   await expect(vote).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByText('暂时无法读取反馈状态，请联网后重试。')).toBeVisible();
+  failLookup = false;
+  await page.getByRole('button', { name: '重新读取反馈状态' }).click();
+  await expect(page.getByText('暂时无法读取反馈状态，请联网后重试。')).toHaveCount(0);
   await page.getByRole('button', { name: '听这段录音' }).click();
   await expect(vote).toHaveAttribute('aria-disabled', 'false');
   await vote.click();
@@ -102,4 +110,112 @@ test('preserves the standalone recorder, article editor and draft box destinatio
   await page.goBack();
   await page.getByRole('button', { name: '草稿箱（0）' }).click();
   await expect(page).toHaveURL(/\/pages\/recordings\/drafts$/);
+});
+
+async function installSyntheticMicrophone(page) {
+  await page.addInitScript((data) => {
+    const metrics = { starts: 0, stops: 0, released: 0 };
+    window.promptMicrophone = metrics;
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: async () => ({ getTracks: () => [{
+        stop: () => { metrics.released += 1; },
+      }] }) },
+    });
+    window.MediaRecorder = class SyntheticRecorder {
+      mimeType = 'audio/wav';
+
+      start() { metrics.starts += 1; }
+
+      stop() {
+        metrics.stops += 1;
+        this.ondataavailable?.({ data: new Blob([new Uint8Array(data)], { type: 'audio/wav' }) });
+        this.onstop?.();
+      }
+    };
+  }, Array.from(fixtureWav()));
+}
+
+test('quick prompt holds a microphone then opens a distinct editable draft without consent', async ({ page }, testInfo) => {
+  await installSyntheticMicrophone(page);
+  await hub(page, () => page.route(/\/entries\/\?/, (route) => (
+    route.fulfill({ json: { results: [entry] } })
+  )));
+  await page.getByRole('button', { name: '录下这个词' }).click();
+  await page.getByRole('textbox', { name: '大意', exact: true }).fill('原手动草稿的释义');
+  await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+  await expect(page.getByRole('button', { name: '草稿箱（1）' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('button', { name: '草稿箱（1）' })).toBeVisible();
+
+  const hold = page.getByRole('button', { name: '本人按住录音' });
+  await hold.focus();
+  await page.keyboard.down('Space');
+  await expect(hold).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => page.evaluate(() => window.promptMicrophone.starts)).toBe(1);
+  await page.keyboard.press('Escape');
+  await page.keyboard.up('Space');
+  await expect.poll(() => page.evaluate(() => window.promptMicrophone.released)).toBe(1);
+  await expect(page).toHaveURL(/\/pages\/recordings\/index$/);
+  await expect(page.getByRole('button', { name: '草稿箱（1）' })).toBeVisible();
+
+  await hold.scrollIntoViewIfNeeded();
+  const bounds = await hold.boundingBox();
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await expect.poll(() => page.evaluate(() => window.promptMicrophone.starts)).toBe(2);
+  await page.mouse.up();
+  await expect(page).toHaveURL(/\/pages\/recordings\/index$/);
+  await expect(page.getByRole('button', { name: '草稿箱（1）' })).toBeVisible();
+
+  await hold.focus();
+  await page.keyboard.down('Space');
+  await expect.poll(() => page.evaluate(() => window.promptMicrophone.starts)).toBe(3);
+  await page.screenshot({ path: testInfo.outputPath('quick-held.png') });
+  await page.waitForTimeout(1100);
+  await page.keyboard.up('Space');
+  await expect(page).toHaveURL(/\/pages\/recordings\/create\?.*draft_id=/);
+  await expect(page.getByRole('textbox', { name: '大意', exact: true })).toHaveValue(entry.summary);
+  await expect(page.getByRole('button', { name: '试听录音', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '本人发声并同意' })).toHaveAttribute('aria-pressed', 'false');
+
+  let uploads = 0;
+  await page.route('**/files', (route) => {
+    uploads += 1;
+    return route.fulfill({ status: 503, json: { message: '合成上传失败' } });
+  });
+  const submit = page.getByRole('button', { name: '同意并提交，继续下一题' });
+  await submit.click();
+  await expect(page.getByText('请选择发声人及其同意方式')).toBeVisible();
+  expect(uploads).toBe(0);
+  await page.getByRole('textbox', { name: '大意', exact: true }).fill('手动改写的合成释义');
+  await page.getByRole('button', { name: '本人发声并同意' }).click();
+  await submit.click();
+  await expect.poll(() => uploads).toBe(1);
+  await expect(page.locator('.record-draft-message')).toContainText('草稿已保存');
+  await expect(page.getByRole('textbox', { name: '大意', exact: true })).toHaveValue('手动改写的合成释义');
+  await page.goBack();
+  await expect(page.getByRole('button', { name: '草稿箱（2）' })).toBeVisible();
+  await page.getByRole('button', { name: '草稿箱（2）' }).click();
+  await expect(page.getByText('原手动草稿的释义')).toBeVisible();
+  await expect(page.getByText('手动改写的合成释义')).toBeVisible();
+});
+
+test('leaving the hub while holding releases the microphone without a draft', async ({ page }) => {
+  await installSyntheticMicrophone(page);
+  await hub(page, () => page.route(/\/entries\/\?/, (route) => (
+    route.fulfill({ json: { results: [entry, { ...entry, id: 22, display_writing: '示例词乙' }] } })
+  )));
+  const hold = page.getByRole('button', { name: '本人按住录音' });
+  await hold.focus();
+  await page.keyboard.down('Space');
+  await expect.poll(() => page.evaluate(() => window.promptMicrophone.starts)).toBe(1);
+  await page.getByRole('navigation', { name: '主要入口' }).getByRole('button', { name: '查词条' }).click();
+  await page.keyboard.up('Space');
+  await expect(page).toHaveURL(/\/pages\/search$/);
+  await expect.poll(() => page.evaluate(() => window.promptMicrophone.released)).toBe(1);
+  await page.getByRole('navigation', { name: '主要入口' }).getByRole('button', { name: '录语料' }).click();
+  await expect(page).toHaveURL(/\/pages\/recordings\/index$/);
+  await expect(page.getByText('示例词甲')).toBeVisible();
+  await expect(page.getByRole('button', { name: '草稿箱（0）' })).toBeVisible();
 });

@@ -27,6 +27,19 @@
         @click="answer('same_word_diff_sound')"
       />
     </view>
+    <BaseButton
+      v-if="lookupFailed"
+      variant="ghost"
+      text="重新读取反馈状态"
+      :loading="checking"
+      @click="loadStatus"
+    />
+    <text
+      v-if="lookupFailed"
+      role="status"
+    >
+      暂时无法读取反馈状态，请联网后重试。
+    </text>
     <text
       v-if="message"
       role="status"
@@ -43,7 +56,7 @@ import audioPlayer from '@/services/audioPlayer';
 import { CAPABILITIES, ensureCapability } from '@/services/capabilities';
 import { sharedRecording } from '@/services/sharedRecording';
 import {
-  currentSignal, observeSignal, releaseSignal, signalTarget, writeSignal,
+  currentSignal, observeSignal, readSignal, releaseSignal, signalTarget, writeSignal,
 } from '@/services/usageSignals';
 
 const props = defineProps({
@@ -61,10 +74,23 @@ const phase = ref('idle');
 const heard = ref(false);
 const busy = ref(false);
 const message = ref('');
+const lookupFailed = ref(false);
+const checking = ref(false);
 let mounted = true;
 const unsubscribe = audioPlayer.subscribe((player) => {
   phase.value = player.uid === uid ? player.phase : 'idle';
 });
+
+async function loadStatus() {
+  if (checking.value || !mounted || !currentSignal(handle)) return;
+  checking.value = true;
+  await readSignal(handle);
+  if (!mounted || !currentSignal(handle)) return;
+  lookupFailed.value = !state.loaded;
+  checking.value = false;
+}
+
+loadStatus();
 
 function play() {
   message.value = '';

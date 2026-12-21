@@ -29,3 +29,5 @@
 - 口音看 `usage_dialect_id`，实际录音地点看 `recorded_place_id`。更细位置沿[地点选择](components/PrivatePlacePicker.vue)和[地点服务](../../services/recordingLocation.js)追到 `private_location`，检查授权和清除逻辑。公开分享不得携带私有位置。
 
 [登录后恢复编辑](../../services/README.md) · [平台声音与地图](../../../../docs/platform/dialects.md)
+
+本人快录只出现在主口音精确匹配、已有正式词面和释义的待录题卡上。按住开始，松手结束，网页可按住空格或回车，也可用 Esc 取消。有效录音以独立草稿打开完整编辑器，预填词面和可修改的释义。发声人授权和明确提交仍在原编辑器完成，也可以继续用「录下这个词」进入原有手动流程。

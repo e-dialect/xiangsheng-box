@@ -289,7 +289,13 @@ function successPayload(pathname, method, {
   if (pathname === '/entries/bookmarks/') return paged(empty ? [] : [ENTRY]);
   if (/^\/entries\/\d+\/bookmark\/$/.test(pathname)) return { bookmarked: method !== 'DELETE' };
   if (/^\/entries\/\d+\/$/.test(pathname)) return ENTRY;
-  if (pathname === '/entries/') return paged(empty ? [] : [ENTRY]);
+  if (pathname === '/entries/') {
+    if (empty) return paged([]);
+    if (searchParams?.get('has_recording') === 'false' && searchParams.get('dialect_scope') === 'exact') {
+      return paged([{ ...ENTRY, recording_count: 0, needs_audio: true }]);
+    }
+    return paged([ENTRY]);
+  }
   if (/^\/recordings\/\d+\/$/.test(pathname)) return { ...RECORDING, visibility: true, liked: false, like_count: 2 };
   if (pathname === '/recordings/') return paged(empty ? [] : [RECORDING]);
   if (/^\/circles\/\d+\/recordings\/$/.test(pathname)) return paged(empty ? [] : [RECORDING]);

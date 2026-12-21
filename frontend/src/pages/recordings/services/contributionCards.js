@@ -13,6 +13,18 @@ export function eligibleCard(row, mode, dialect) {
   return publicRecordingAvailable(row, row.id) && !!signalTarget(row);
 }
 
+export function quickPromptSeed(row, dialect) {
+  const dialectId = Number(dialect?.id);
+  if (!validRecordingId(dialect?.id) || !String(dialect.qualified_code || '').trim()
+    || !eligibleCard(row, 'prompt', dialectId) || row.status !== 'reviewed') return null;
+  const writing = typeof row.display_writing === 'string' ? row.display_writing.trim() : '';
+  const gloss = typeof row.summary === 'string' ? row.summary.trim() : '';
+  if (!writing || writing.length > 100 || !gloss || gloss.length > 300) return null;
+  return {
+    entryId: Number(row.id), dialectId, writing, gloss,
+  };
+}
+
 export async function loadContributionCards(mode, dialect, page) {
   const prompt = mode === 'prompt';
   const response = await rawRequest.get(prompt ? '/entries/' : '/recordings/', {

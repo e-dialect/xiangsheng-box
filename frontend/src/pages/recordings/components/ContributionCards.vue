@@ -10,6 +10,14 @@
       <text v-if="gloss">
         {{ gloss }}
       </text>
+      <!-- #ifdef H5 || MP-WEIXIN -->
+      <PromptQuickRecording
+        v-if="quickSeed"
+        :key="card.id"
+        :seed="quickSeed"
+        :active="active"
+      />
+      <!-- #endif -->
       <BaseButton
         v-if="mode === 'prompt'"
         text="录下这个词"
@@ -52,9 +60,10 @@ import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import { CAPABILITIES, ensureCapability } from '@/services/capabilities';
 import { goRecord } from '@/services/navigation';
-import { loadContributionCards } from '../services/contributionCards';
+import { loadContributionCards, quickPromptSeed } from '../services/contributionCards';
 import { promptCompleted } from '../services/promptReceipts';
 import PeerRecording from './PeerRecording.vue';
+import PromptQuickRecording from './PromptQuickRecording.vue';
 
 const props = defineProps({
   mode: { type: String, required: true },
@@ -68,6 +77,8 @@ const loading = ref(false);
 const responding = ref(false);
 const error = ref('');
 const card = computed(() => queue.value[0]);
+const quickSeed = computed(() => (props.mode === 'prompt'
+  ? quickPromptSeed(card.value, props.dialect) : null));
 const writing = computed(() => (props.mode === 'prompt'
   ? card.value?.display_writing : card.value?.original_writing || card.value?.original_gloss));
 const gloss = computed(() => {

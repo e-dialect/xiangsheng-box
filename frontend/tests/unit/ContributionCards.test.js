@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { eligibleCard } from '@/pages/recordings/services/contributionCards';
+import { eligibleCard, quickPromptSeed } from '@/pages/recordings/services/contributionCards';
 import { completePrompt, promptCompleted } from '@/pages/recordings/services/promptReceipts';
 import { resolveAuthDestination } from '@/services/authJourney';
 import { ROUTES } from '@/services/navigation';
@@ -39,6 +39,21 @@ describe('contribution cards', () => {
     expect(eligibleCard(entry, 'prompt', 3)).toBe(true);
     expect(eligibleCard(entry, 'prompt', 2)).toBe(false);
     expect(eligibleCard({ ...entry, needs_audio: false }, 'prompt', 3)).toBe(false);
+  });
+
+  it('seeds quick recording only from a reviewed prompt with sufficient text in the exact primary dialect', () => {
+    const dialect = { id: 3, qualified_code: '样本.本地' };
+    const entry = {
+      id: 21, display_writing: ' 例词 ', summary: ' 合成释义 ', status: 'reviewed',
+      needs_audio: true, recording_count: 0, usage_dialect: dialect,
+    };
+    expect(quickPromptSeed(entry, dialect)).toEqual({
+      entryId: 21, dialectId: 3, writing: '例词', gloss: '合成释义',
+    });
+    expect(quickPromptSeed(entry, { ...dialect, id: 4 })).toBeNull();
+    expect(quickPromptSeed(entry, { id: 3 })).toBeNull();
+    expect(quickPromptSeed({ ...entry, status: 'draft' }, dialect)).toBeNull();
+    expect(quickPromptSeed({ ...entry, summary: '  ' }, dialect)).toBeNull();
   });
 
   it.each([
