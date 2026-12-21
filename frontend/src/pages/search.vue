@@ -26,16 +26,6 @@
               @blur="focusSearch = false"
               @confirm="search()"
             />
-            <BaseButton
-              v-if="caps.hasVoiceLookup || caps.hasVoiceModel"
-              variant="ghost"
-              size="small"
-              toolbar
-              icon="microphone"
-              aria-label="听音找字"
-              title="听音找字"
-              @click="openVoice"
-            />
           </view>
           <BaseButton
             block
@@ -76,9 +66,10 @@
             </view>
           </scroll-view>
           <BaseButton
+            ref="advancedToggle"
             :variant="openSections.includes('advanced') ? 'primary' : 'ghost'"
             size="small"
-            toolbar
+            text="专业音系"
             icon="filter"
             :title="advancedHeader"
             :aria-label="advancedHeader"
@@ -88,7 +79,7 @@
           />
         </view>
         <view
-          v-if="searchMode === 'sound' || appliedFilterLabels.length"
+          v-if="searchMode === 'sound' || appliedFilterChips.length"
           class="entry-search__active"
         >
           <BaseButton
@@ -99,11 +90,17 @@
             text="只看跨口音"
             @click="toggleSoundScope"
           />
-          <text v-if="appliedFilterLabels.length">
-            已筛选：{{ appliedFilterLabels.join('、') }}
-          </text>
           <BaseButton
-            v-if="appliedFilterLabels.length && !openSections.includes('advanced')"
+            v-for="chip in appliedFilterChips"
+            :key="chip.key"
+            variant="light"
+            size="small"
+            :text="chip.label + ' ×'"
+            :aria-label="'移除筛选：' + chip.label"
+            @click="clearFilterChip(chip.key)"
+          />
+          <BaseButton
+            v-if="appliedFilterChips.length && !openSections.includes('advanced')"
             variant="ghost"
             size="small"
             text="清空筛选"
@@ -136,200 +133,34 @@
         @change="onDialectChange"
       />
 
-      <t-picker
-        :visible="writingPickerVisible"
-        :value="[filters.writingType]"
-        title="选择写法类型"
-        @change="onWritingTypeChange"
-        @close="writingPickerVisible = false"
-      >
-        <t-picker-item :options="writingTypes" />
-      </t-picker>
-
-      <t-picker
-        :visible="sourcePickerVisible"
-        :value="[filters.sourceType]"
-        title="选择证据来源"
-        @change="onSourceTypeChange"
-        @close="sourcePickerVisible = false"
-      >
-        <t-picker-item :options="sourceTypes" />
-      </t-picker>
-
-      <view
+      <ProPhonologyDrawer
         v-if="openSections.includes('advanced')"
-        id="entry-search-filters"
-        class="filter-stack entry-search__panel"
-        aria-label="筛选条件"
-      >
-        <view
-          v-if="activeFilters"
-          class="filter-stack__summary"
-        >
-          <text>已选 {{ activeFilters }} 项条件</text>
-          <BaseButton
-            size="extra-small"
-            variant="ghost"
-            text="清空筛选"
-            @click="resetAdvancedFilters"
-          />
-        </view>
-        <t-cell
-          title="地区范围"
-          role="button"
-          tabindex="0"
-          :aria-label="'地区范围，当前' + selectedDialectLabel"
-          :note="selectedDialectLabel"
-          arrow
-          hover
-          @keydown.enter.space.prevent="openDialectPicker(false)"
-          @click="openDialectPicker(false)"
-        />
-        <BaseLoading
-          v-if="dialectsLoading"
-          text="正在读取地区列表…"
-        />
-        <EmptyState
-          v-else-if="dialectsError"
-          :title="dialectsError"
-          description="仍可先按写法、意思或读音查词；已选的筛选条件会保留。"
-          action-text="重新加载地区"
-          @action="loadDialects"
-        />
-        <view
-          v-if="filters.dialectId || pendingSiteScope || siteDefaultDialect"
-          class="filter-choice"
-        >
-          <BaseButton
-            v-if="filters.dialectId"
-            size="small"
-            :variant="filters.dialectMatch === 'subtree' ? 'primary' : 'ghost'"
-            text="包含下级地区"
-            @click="filters.dialectMatch = 'subtree'"
-          />
-          <BaseButton
-            v-if="filters.dialectId"
-            size="small"
-            :variant="filters.dialectMatch === 'exact' ? 'primary' : 'ghost'"
-            text="仅这个范围"
-            @click="filters.dialectMatch = 'exact'"
-          />
-          <BaseButton
-            v-if="filters.dialectId || pendingSiteScope"
-            size="small"
-            variant="ghost"
-            text="不限地区"
-            @click="clearDialect(false)"
-          />
-          <BaseButton
-            v-if="siteDefaultDialect && !usingSiteDefault"
-            size="small"
-            variant="ghost"
-            text="使用本站默认"
-            @click="selectSiteDefaultDialect"
-          />
-        </view>
-
-        <view class="filter-group">
-          <text class="filter-group__label">
-            录音状态
-          </text>
-          <view class="filter-choice">
-            <BaseButton
-              v-for="item in audioOptions"
-              :key="item.label"
-              size="small"
-              :variant="filters.hasRecording === item.value ? 'primary' : 'ghost'"
-              :text="item.label"
-              @click="filters.hasRecording = item.value"
-            />
-          </view>
-        </view>
-
-        <BaseButton
-          variant="ghost"
-          size="small"
-          text="更多筛选条件"
-          :aria-expanded="showExpertFilters"
-          aria-controls="entry-search-expert-filters"
-          @click="showExpertFilters = !showExpertFilters"
-        />
-        <view
-          v-if="showExpertFilters"
-          id="entry-search-expert-filters"
-          class="filter-stack filter-stack__extra"
-        >
-          <view class="filter-group">
-            <text class="filter-group__label">
-              整理状态
-            </text>
-            <view class="filter-choice">
-              <BaseButton
-                v-for="item in statusOptions"
-                :key="item.value"
-                size="small"
-                :variant="filters.status === item.value ? 'primary' : 'ghost'"
-                :text="item.label"
-                @click="filters.status = item.value"
-              />
-            </view>
-          </view>
-
-          <t-cell
-            title="写法类型"
-            role="button"
-            tabindex="0"
-            :aria-label="'写法类型，当前' + writingTypeLabel"
-            :note="writingTypeLabel"
-            arrow
-            hover
-            @keydown.enter.space.prevent="writingPickerVisible = true"
-            @click="writingPickerVisible = true"
-          />
-          <t-cell
-            title="证据来源"
-            role="button"
-            tabindex="0"
-            :aria-label="'证据来源，当前' + sourceTypeLabel"
-            :note="sourceTypeLabel"
-            arrow
-            hover
-            @keydown.enter.space.prevent="sourcePickerVisible = true"
-            @click="sourcePickerVisible = true"
-          />
-
-          <BaseField
-            v-model="filters.ipa"
-            name="ipa"
-            label="IPA"
-            placeholder="输入完整或部分 IPA"
-          />
-          <BaseField
-            v-model="filters.romanization"
-            name="romanization"
-            label="罗马字"
-            placeholder="输入真实记录的罗马字"
-          />
-          <BaseField
-            v-model="filters.source"
-            name="source"
-            label="来源"
-            placeholder="方言志、田野记录或贡献说明"
-          />
-          <BaseField
-            v-model="filters.concept"
-            name="concept"
-            label="词义索引代码"
-            placeholder="例如 WALK"
-          />
-        </view>
-        <BaseButton
-          block
-          text="应用筛选"
-          :loading="loading"
-          @click="applyAdvancedFilters"
-        />
-      </view>
+        :filters="filters"
+        :caps="caps"
+        :dock-target="drawerDock"
+        :selected-dialect-label="selectedDialectLabel"
+        :dialects-loading="dialectsLoading"
+        :dialects-error="dialectsError"
+        :has-pending-scope="Boolean(pendingSiteScope)"
+        :has-site-default="Boolean(siteDefaultDialect)"
+        :using-site-default="usingSiteDefault"
+        :active-filters="activeFilters"
+        :audio-options="audioOptions"
+        :status-options="statusOptions"
+        :loading="loading"
+        @update-filter="updateFilter"
+        @close="closeAdvanced"
+        @sound="openSoundLookup"
+        @readings="openCharacterReadings"
+        @accent="openAccentSettings"
+        @synth="synthesizer"
+        @reset="resetAdvancedFilters"
+        @region="openDialectPicker(false)"
+        @clear-region="clearDialect(false)"
+        @default-region="selectSiteDefaultDialect"
+        @reload="loadDialects"
+        @apply="applyAdvancedFilters"
+      />
 
       <view
         v-if="canAnnotate"
@@ -455,62 +286,17 @@
         class="search-discover"
         data-search-state="initial"
       >
+        <DelightBentoGrid
+          :caps="caps"
+          :keyword="filters.keyword"
+          :dialect="scopeCode"
+          :kinship-topic="officialKinship?.scope === scopeCode ? officialKinship.topic : null"
+        />
         <OfficialShelf
           compact
           :dialect="scopeCode"
+          @kinship-topic="officialKinship = $event"
         />
-        <view
-          class="search-lenses"
-          role="group"
-          aria-label="查词工具"
-        >
-          <view class="filter-choice">
-            <BaseButton
-              v-if="caps.hasReadingScheme"
-              variant="light"
-              size="small"
-              text="按声韵调找字"
-              @click="openSoundLookup"
-            />
-            <BaseButton
-              v-if="caps.hasCharacterReadings"
-              variant="light"
-              size="small"
-              text="多字逐字注音"
-              @click="openCharacterReadings"
-            />
-            <BaseButton
-              v-if="canChooseAccent"
-              variant="light"
-              size="small"
-              text="两地口音对比"
-              @click="openAccentSettings"
-            />
-            <BaseButton
-              v-if="caps.hasAtlas"
-              variant="light"
-              size="small"
-              text="方言地图"
-              @click="atlas"
-            />
-            <BaseButton
-              v-if="caps.hasTtsVoices"
-              variant="light"
-              size="small"
-              icon="voice-synthetic"
-              text="合成"
-              title="打开语音合成工具"
-              aria-label="打开语音合成工具"
-              @click="synthesizer"
-            />
-            <BaseButton
-              variant="light"
-              size="small"
-              text="各地说法"
-              @click="browseConcepts"
-            />
-          </view>
-        </view>
       </view>
       <view
         v-else-if="entries.length || hasExample || revisedWritings.length || keywordShare"
@@ -788,10 +574,7 @@ import { readAppSession } from '@/services/session';
 import {
   publicSearchShareParams, readPublicSearchFilters, SOURCE_TYPES, WRITING_TYPES,
 } from '@/services/publicSearchFilters';
-import TCell from '@tdesign/uniapp/cell/cell.vue';
-import TPicker from '@tdesign/uniapp/picker/picker.vue';
 import { ref } from 'vue';
-import TPickerItem from '@tdesign/uniapp/picker-item/picker-item.vue';
 import { rememberSearchView, takeSearchViewport } from '@/services/authOrigin';
 import AppShell from '@/components/AppShell.vue';
 import BaseButton from '@/components/BaseButton.vue';
@@ -846,13 +629,15 @@ import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
 import { preferVariant, selectionPriority } from '@/utils/regionalReadings';
 import { readingFamilies } from '@/utils/readingFamilies';
 import { entryRegisterRows, inheritReadingRegisters } from '@/utils/readingRegisterEvidence';
+import DelightBentoGrid from './search/components/DelightBentoGrid.vue';
+import ProPhonologyDrawer from './search/components/ProPhonologyDrawer.vue';
 import ReadingIndex from './search/components/ReadingIndex.vue';
 import ResultHeadword from './search/components/ResultHeadword.vue';
 import ConceptPreview from './search/components/ConceptPreview.vue';
 
 const SEARCH_MODES = [
   {
-    id: 'all', short: '综合', label: '综合搜索', hint: '写法、意思或读音', placeholder: '输入写法、意思或读音',
+    id: 'all', short: '综合', label: '综合搜索', hint: '写法、意思或读音', placeholder: '搜汉字、意思（如“外婆”）或无调拼音',
   },
   {
     id: 'literal', short: '字面', label: '按写法找', hint: '写法', placeholder: '输入词的写法',
@@ -955,9 +740,11 @@ export default {
     AppShell,
     CompactReadings,
     OfficialShelf,
+    DelightBentoGrid,
     ConceptPreview,
     ResultHeadword,
     ReadingIndex,
+    ProPhonologyDrawer,
     BaseButton,
     BaseField,
     BaseLoading,
@@ -965,9 +752,6 @@ export default {
     DialectSelector,
     DailyEntry,
     UsageSignalNote,
-    TCell,
-    TPicker,
-    TPickerItem,
   },
   setup() {
     const capabilityScope = ref('');
@@ -979,7 +763,8 @@ export default {
       appliedFilters: null,
       requestedFilters: null,
       openSections: [],
-      showExpertFilters: false,
+      drawerDock: null,
+      officialKinship: null,
       entries: [],
       concepts: [],
       exampleWriting: '',
@@ -1008,10 +793,6 @@ export default {
       dialectsError: '',
       dialectPickerVisible: false,
       quickDialectPicker: true,
-      writingPickerVisible: false,
-      sourcePickerVisible: false,
-      writingTypes: WRITING_TYPES,
-      sourceTypes: SOURCE_TYPES,
       searchSuggestions: materials.searchSuggestions || [],
       history: [],
       popular: [],
@@ -1035,6 +816,8 @@ export default {
     };
   },
   computed: {
+    splitSearch() { return layoutState.isSplitView; },
+    selectedDetail() { return layoutState.detailTarget; },
     writingGroups() {
       const groups = new Map();
       const seen = new Set();
@@ -1303,16 +1086,10 @@ export default {
       return this.filters.dialectId ? '已指定地区' : '不限地区';
     },
 
-    writingTypeLabel() {
-      return WRITING_TYPES.find((item) => item.value === this.filters.writingType)?.label || '不限';
-    },
-    sourceTypeLabel() {
-      return SOURCE_TYPES.find((item) => item.value === this.filters.sourceType)?.label || '不限';
-    },
     activeFilters() {
       return activeFilterCount(this.filters);
     },
-    appliedFilterLabels() {
+    appliedFilterChips() {
       const filters = this.appliedFilters || this.filters;
       const dialect = this.dialects.find((item) => String(item.id) === String(filters.dialectId));
       const isStationDefault = dialect && String(dialect.id) === String(this.siteDefaultDialect?.id)
@@ -1325,20 +1102,20 @@ export default {
       const writing = WRITING_TYPES.find(({ value }) => value && value === filters.writingType);
       const source = SOURCE_TYPES.find(({ value }) => value && value === filters.sourceType);
       return [
-        filters.dialectId && !isStationDefault && scope,
-        audio?.label,
-        this.statusOptions.find(({ value }) => value && value === filters.status)?.label,
-        writing?.label,
-        source?.label,
-        filters.ipa && `IPA ${filters.ipa}`,
-        filters.romanization && `罗马字 ${filters.romanization}`,
-        filters.source && `来源 ${filters.source}`,
-        filters.concept && `词义索引 ${filters.concept}`,
-      ].filter(Boolean);
+        { key: 'dialectId', label: filters.dialectId && !isStationDefault && scope },
+        { key: 'hasRecording', label: audio?.label },
+        { key: 'status', label: this.statusOptions.find(({ value }) => value && value === filters.status)?.label },
+        { key: 'writingType', label: writing?.label },
+        { key: 'sourceType', label: source?.label },
+        { key: 'ipa', label: filters.ipa && `IPA ${filters.ipa}` },
+        { key: 'romanization', label: filters.romanization && `罗马字 ${filters.romanization}` },
+        { key: 'source', label: filters.source && `来源 ${filters.source}` },
+        { key: 'concept', label: filters.concept && `词义索引 ${filters.concept}` },
+      ].filter(({ label }) => label);
     },
     advancedHeader() {
-      const count = this.appliedFilterLabels.length;
-      return count ? `筛选（${count}）` : '筛选';
+      const count = this.appliedFilterChips.length;
+      return count ? `专业音系与筛选（${count}）` : '专业音系与筛选';
     },
     errorActionText() {
       return this.searchUnavailable ? '返回听乡音' : '重新查询';
@@ -1350,6 +1127,8 @@ export default {
     },
   },
   watch: {
+    splitSearch() { this.openSections = []; },
+    selectedDetail() { this.openSections = []; },
     scopeCode: {
       immediate: true,
       handler(code) { this.capabilityScope = code; },
@@ -1498,8 +1277,6 @@ export default {
   },
   // #endif
   methods: {
-    openVoice() { openPage(ROUTES.voiceLookup, { dialect: this.scopeCode }); },
-    atlas() { openPage(ROUTES.dialectAtlas); },
     synthesizer() { openPage(ROUTES.synthesizer); },
     openAccentSettings() {
       this.rememberResultPosition();
@@ -1517,7 +1294,15 @@ export default {
       return undefined;
     },
     toggleSection(section) {
-      this.openSections = this.openSections.includes(section) ? [] : [section];
+      if (this.openSections.includes(section)) {
+        this.closeAdvanced();
+        return;
+      }
+      // #ifdef H5
+      const frame = this.$refs.advancedToggle?.$el?.closest?.('.split--wide');
+      this.drawerDock = frame?.querySelector(':scope > .split__detail') || null;
+      // #endif
+      this.openSections = [section];
     },
     previewRank(entry) {
       if (entry.reading_match?.variant_id) return Number.MAX_SAFE_INTEGER;
@@ -1657,9 +1442,6 @@ export default {
       if (submit && (this.searched || this.filters.keyword.trim() || scoped)) return this.search();
       return undefined;
     },
-    browseConcepts() {
-      openPage(ROUTES.concepts, { q: this.filters.keyword.trim() });
-    },
     async initializeSiteScope(options) {
       const explicitDialect = typeof options.dialect === 'string';
       Object.entries(SWITCH_FILTERS).forEach(([field, key]) => {
@@ -1773,8 +1555,28 @@ export default {
       this.filters = { ...defaultFilters(), keyword };
       this.search();
     },
-    applyAdvancedFilters() {
+    updateFilter({ key, value }) {
+      this.filters[key] = value;
+    },
+    clearFilterChip(key) {
+      const cleared = { [key]: '' };
+      if (key === 'dialectId') {
+        this.clearDialect(false);
+        cleared.dialectMatch = 'subtree';
+      } else {
+        this.filters[key] = '';
+      }
+      const previous = this.requestedFilters || this.appliedFilters;
+      if (previous) this.search({ filters: { ...previous, ...cleared } });
+    },
+    closeAdvanced() {
       this.openSections = [];
+      // #ifdef H5
+      this.$nextTick?.(() => this.$refs.advancedToggle?.$el?.focus?.());
+      // #endif
+    },
+    applyAdvancedFilters() {
+      this.closeAdvanced();
       return this.search();
     },
     async handleErrorAction() {
@@ -1984,14 +1786,6 @@ export default {
         this.search({ regionOnly: true });
       }
     },
-    onWritingTypeChange(context = {}) {
-      this.filters.writingType = context.value?.[0] || '';
-      this.writingPickerVisible = false;
-    },
-    onSourceTypeChange(context = {}) {
-      this.filters.sourceType = context.value?.[0] || '';
-      this.sourcePickerVisible = false;
-    },
     openCharacterReadings() {
       const text = this.filters.keyword.trim();
       requestAnnotation(text);
@@ -2032,9 +1826,7 @@ export default {
 .entry-search__active,
 .entry-search__example,
 .entry-search__suggestions,
-.entry-search__footer,
-.filter-stack__summary,
-.filter-choice {
+.entry-search__footer {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -2042,14 +1834,11 @@ export default {
 }
 
 .entry-search__active,
-.entry-search__query-note,
-.filter-stack__summary,
-.filter-group__label {
+.entry-search__query-note {
   color: var(--text-secondary-color);
   font-size: var(--font-size-sm);
 }
 
-.entry-search__panel,
 .entry-search__prompt,
 .entry-search__state,
 .entry-results {
@@ -2058,7 +1847,6 @@ export default {
   background: var(--surface-color);
 }
 
-.entry-search__panel,
 .entry-search__prompt {
   display: grid;
   gap: var(--space-3);
@@ -2127,8 +1915,6 @@ export default {
   font-weight: 650;
 }
 
-.filter-stack,
-.filter-group,
 .entry-results,
 .entry-search__related,
 .entry-search__related-list {
@@ -2137,8 +1923,6 @@ export default {
   min-width: 0;
 }
 
-.filter-group,
-.filter-stack__extra,
 .entry-search__related {
   justify-items: start;
   gap: var(--space-2);
@@ -2171,21 +1955,6 @@ export default {
 .entry-search__related-note {
   color: var(--text-secondary-color);
   font-size: var(--font-size-sm);
-}
-
-@media (min-width: 768px) {
-  .filter-stack {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .filter-stack > :not(.base-field),
-  .filter-stack__extra > :not(.base-field) {
-    grid-column: 1 / -1;
-  }
-}
-
-.filter-stack__summary {
-  justify-content: space-between;
 }
 
 .entry-result {
@@ -2330,12 +2099,11 @@ export default {
   font-weight: 650;
 }
 .search-mode:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
-.search-discover, .search-lenses, .character-samples {
+.search-discover, .character-samples {
   display: grid;
   grid-template-columns: minmax(0,1fr);
   gap: var(--space-3);
 }
-.search-lenses { gap: 9px; }
 .character-samples__head {
   display: flex;
   align-items: center;

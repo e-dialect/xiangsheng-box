@@ -90,6 +90,7 @@ export default {
     filter: { type: String, default: '' },
     dialect: { type: String, default: '' },
   },
+  emits: ['kinship-topic'],
   setup(props) {
     return { caps: useDialectCapabilities(() => props.dialect || browsingCode.value) };
   },
@@ -135,6 +136,14 @@ export default {
   },
   watch: {
     scope: { immediate: true, handler() { this.load(); } },
+    visible: {
+      immediate: true,
+      handler(rows) {
+        if (!this.compact) return;
+        const topic = rows.find((row) => row.presentation?.kind === 'kinship');
+        this.$emit('kinship-topic', { topic, scope: this.scope });
+      },
+    },
     phraseScope: {
       immediate: true,
       async handler(code) {

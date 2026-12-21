@@ -115,7 +115,7 @@ test('search moves from one clue to separate same-writing results', async ({ pag
 
   const input = page.getByRole('searchbox', { name: '写法、意思或读音' });
   const initial = page.locator('[data-search-state="initial"]');
-  const filterButton = page.getByRole('button', { name: '筛选', exact: true });
+  const filterButton = page.getByRole('button', { name: '专业音系与筛选', exact: true });
   const filters = page.locator('#entry-search-filters');
   const tools = initial.getByRole('group', { name: '查词工具' });
   await expect(page.getByRole('button', { name: '读音', exact: true })).toBeVisible();

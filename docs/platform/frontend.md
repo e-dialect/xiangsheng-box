@@ -33,7 +33,7 @@
 
 - [整理工作台](../../frontend/src/pages/curation/index.vue)沿用 [#787 的后台入口](https://github.com/e-dialect/xiangsheng-box/pull/787)。首屏渲染后预取一页，距底 300 px 时追加。仅带版本和受保护媒体编号的录音草稿支持快审，点击通过或预设退回原因后有 3 秒可取消，提交后不可撤销。切后台或换账号会取消尚未发送的决定。其他审核员已处理同一版本时，工作台重新读取授权队列；网络失败则保留决定和依据供手动重试。网页版在主动试听后预热后两条音频，再次校验版本和访问权限才播放。小程序仅按需下载试听。参见[合成验收用例](../../frontend/tests/e2e/curation-queue.spec.js)。
 - 布局按当前可用宽度决定，自动分栏和用户选择双栏使用[同一个判定函数](../../frontend/src/services/layoutState.js)。展开或收起折叠屏时重新测量。屏幕不足时保留单栏和页面返回路径。
-- [查词](../../frontend/src/pages/search.vue)只保留一组查词工具。播放按钮只管发音，卡片主体打开内容，释义可以用整行。用户可以留在结果列表旁看详情，切换读音不需要关掉整页。
+- [查词](../../frontend/src/pages/search.vue)在未输入内容时按站点可用能力展示快捷入口，亲属称谓计算器可直接进入官方集盒。声韵调工具与高级筛选收到「专业音系」，见[音系检索](https://github.com/e-dialect/xiangsheng-box/issues/597)。播放按钮只管发音，卡片主体打开内容，释义可以用整行。用户可以留在结果列表旁看详情，切换读音不需要关掉整页。
 - [集盒详情](../../frontend/src/components/details/CollectionDetailBody.vue)可以占满导航以外的可用区域，自带目录的页面不再套一层结果栏。官方主题和自定义内容各自保留编号及可见性。
 - [录语料](../../frontend/src/pages/recordings/README.md)将草稿箱与内容形式分开。进入新编辑页、切换账号和失去定位授权时要分别处理草稿、正在使用的设备和临时位置。
 - [分享卡片](sharing.md)通过公开编号直达录音、选定的读音与词义或概念地图。预览和保存分别核对访客可见内容。见[跨站接收验收](https://github.com/e-dialect/xiangsheng-box/issues/704)。
