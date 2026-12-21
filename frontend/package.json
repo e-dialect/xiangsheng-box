@@ -103,7 +103,7 @@
     "less": "^4.9.1",
     "mini-types": "*",
     "miniprogram-api-typings": "*",
-    "playwright": "^1.63.0",
+    "playwright": "^1.66.1",
     "pngjs": "^3.3.3",
     "rollup": "4.71.0",
     "sass": "^1.109.0",
