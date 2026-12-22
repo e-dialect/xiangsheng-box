@@ -17,6 +17,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal('uni', {
     getSystemInfoSync: () => ({ uniPlatform: 'mp-weixin' }),
+    $emit: vi.fn(),
     getStorageSync: (name) => storage.get(name) || '',
     getStorageInfoSync: () => ({ keys: [...storage.keys()] }),
     setStorageSync: (name, value) => storage.set(name, value),
@@ -47,6 +48,7 @@ it('seals the old guest after one day; refuses even an explicit stale scope', as
 it('refuses stale confirmation on account change and does not revive an id without token', async () => {
   const old = await save();
   endGuestDraftSession();
+  expect(uni.$emit).toHaveBeenCalledWith('guest-visit-ended');
   const plan = await planDraftCleanup(draftOwner());
   storage.set('id', 7);
   expect(draftOwner()).toMatch(/^guest:/);

@@ -6,6 +6,7 @@ export const GUEST_OWNER = /^guest:session_(\d{13})_[a-z0-9-]+$/u;
 
 export function endGuestDraftSession() {
   uni.removeStorageSync(GUEST_SESSION_KEY);
+  uni.$emit?.('guest-visit-ended');
 }
 
 export function draftOwner() {
