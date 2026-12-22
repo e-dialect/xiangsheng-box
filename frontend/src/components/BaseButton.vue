@@ -5,6 +5,7 @@
     role="button"
     :tabindex="disabled ? -1 : 0"
     :aria-disabled="disabled || loading ? 'true' : 'false'"
+    :aria-expanded="expanded === undefined ? undefined : String(expanded)"
     :theme="tdTheme"
     :variant="tdVariant"
     :size="size"
@@ -57,6 +58,7 @@ export default {
     text: { type: String, default: '' },
     icon: { type: [String, Object], default: '' },
     ariaLabel: { type: String, default: '' },
+    expanded: { type: Boolean, default: undefined },
     toolbar: Boolean,
     block: { type: Boolean, default: false },
     disabled: { type: Boolean, default: false },
@@ -123,7 +125,11 @@ export default {
         `base-button--${this.size}`,
         this.activeLook ? `base-button--look-${this.activeLook}` : '',
         this.effectClass,
-        { 'base-button--block': this.block, 'base-button--toolbar': this.toolbar },
+        {
+          'base-button--block': this.block,
+          'base-button--toolbar': this.toolbar,
+          'base-button--expanded': this.expanded,
+        },
       ];
     },
     resolvedAriaLabel() {
@@ -219,6 +225,11 @@ export default {
 .base-button--ghost {
   --td-button-default-outline-active-bg-color: var(--surface-subtle-color);
   --td-button-default-outline-active-border-color: var(--border-color);
+}
+
+.base-button--ghost.base-button--expanded {
+  --td-button-default-outline-border-color: var(--accent-color);
+  --td-button-default-outline-active-border-color: var(--accent-color);
 }
 
 .base-button--ghost.t-button--outline.t-button--default.t-button--hover {

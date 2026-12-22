@@ -69,8 +69,7 @@
         variant="ghost"
         shape="rectangle"
         aria-label="生成分享图片"
-        :aria-expanded="posterOpen ? 'true' : 'false'"
-        :class="{ 'share-row--preview': posterOpen }"
+        :expanded="posterOpen"
         block
         @click="posterOpen = true"
       >
@@ -262,11 +261,6 @@ export default {
 
 .share-row {
   margin-top: var(--space-2);
-}
-
-.share-row.share-row--preview {
-  --td-button-default-outline-border-color: var(--accent-color);
-  --td-button-default-outline-active-border-color: var(--accent-color);
 }
 
 .poster {
