@@ -999,9 +999,9 @@ class EntryViewSet(viewsets.ModelViewSet):
             target_model=Entry._meta.label,
         ).values_list("target_id", flat=True)
         entry = get_object_or_404(
-            scoped(Entry.objects.filter(visibility=True, pk__in=target)).exclude(
-                status=Entry.Status.REDIRECTED
-            )
+            visible_entries_for_user(None)
+            .filter(pk__in=target)
+            .exclude(status=Entry.Status.REDIRECTED)
         )
         return Response({"id": entry.pk})
 
