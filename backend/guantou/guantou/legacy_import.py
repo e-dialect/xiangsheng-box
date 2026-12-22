@@ -19,6 +19,7 @@ from user.models import UserInfo
 from user.verification import normalize_email, normalize_phone
 
 from .dialect_codes import resolve_dialect
+from .orthography import neutral_type
 from .models import (
     Can,
     Entry,
@@ -1337,7 +1338,7 @@ class HinghwaImporter:
                     writing = WritingForm.objects.create(
                         text=writing_text,
                         normalized_text=writing_text,
-                        form_type=WritingForm.FormType.UNCERTAIN,
+                        form_type=neutral_type(writing_text),
                         metadata={
                             "legacy": {
                                 "system": SOURCE_SYSTEM,

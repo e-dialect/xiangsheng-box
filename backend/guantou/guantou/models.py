@@ -1399,6 +1399,9 @@ class WritingForm(models.Model):
     """A searchable written form; sharing it never merges Entries."""
 
     class FormType(models.TextChoices):
+        UNCLASSIFIED = "unclassified", "未定性写法"
+        MISSING_GLYPH = "missing_glyph", "缺字记音"
+        SEMANTIC_LOAN = "semantic_loan", "训读字"
         ORTHOGRAPHIC = "orthographic", "汉字正字"
         POPULAR = "popular", "俗写"
         LOAN = "loan", "借字"
@@ -1413,10 +1416,13 @@ class WritingForm(models.Model):
     form_type = models.CharField(
         max_length=20,
         choices=FormType.choices,
-        default=FormType.UNCERTAIN,
+        default=FormType.UNCLASSIFIED,
         verbose_name="写法类型",
     )
     language_tag = models.CharField(max_length=40, blank=True, verbose_name="语言标签")
+    shared = models.BooleanField(
+        default=False, editable=False, verbose_name="无来源附注的共用字面"
+    )
     metadata = models.JSONField(default=dict, blank=True, verbose_name="扩展信息")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="更新时间")
@@ -1426,6 +1432,13 @@ class WritingForm(models.Model):
 
     class Meta:
         ordering = ["text", "form_type", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["text", "form_type", "language_tag"],
+                condition=models.Q(shared=True),
+                name="unique_shared_writing_form",
+            ),
+        ]
         indexes = [
             models.Index(fields=["text", "form_type"], name="writing_text_type_idx"),
             models.Index(fields=["normalized_text"], name="writing_normalized_idx"),
@@ -1435,6 +1448,47 @@ class WritingForm(models.Model):
 
 
 class EntryWriting(models.Model):
+    # A reading of this form in this lexeme only. Never inherit another
+    # lexeme's etymology or promote a legacy spelling category to a decision.
+    class VerifiedType(models.TextChoices):
+        ORTHOGRAPHIC = "orthographic", "本字"
+        PROPOSED = "proposed", "拟测本字·存疑"
+        SEMANTIC_LOAN = "semantic_loan", "训读字"
+        LOAN = "loan", "同音借字"
+        POPULAR = "popular", "方言俗字"
+        PHONETIC = "phonetic", "拟音"
+        ROMANIZATION = "romanization", "罗马字"
+        MISSING_GLYPH = "missing_glyph", "缺字记音"
+
+    verified_form_type = models.CharField(
+        max_length=20,
+        choices=VerifiedType.choices,
+        blank=True,
+        default="",
+        verbose_name="人工核验性质",
+        help_text="留空即未定性。拟测本字仅表示核实了该说法的出处。",
+    )
+    type_note = models.CharField(
+        max_length=300,
+        blank=True,
+        default="",
+        verbose_name="公开考证依据",
+    )
+
+    def clean(self):
+        super().clean()
+        if self.verified_form_type:
+            if not self.type_note.strip():
+                raise ValidationError({"type_note": "请填写可公开的审定依据或引文出处"})
+            if (
+                self.writing_id
+                and "□" in self.writing.text
+                and self.verified_form_type != self.VerifiedType.MISSING_GLYPH
+            ):
+                raise ValidationError(
+                    {"verified_form_type": "含缺字框的整词不能据此认定字源"}
+                )
+
     class RelationType(models.TextChoices):
         PRIMARY = "primary", "主写法"
         ALTERNATE = "alternate", "其他写法"
