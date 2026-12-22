@@ -129,6 +129,8 @@ import MaterialSource from '@/components/localtools/MaterialSource.vue';
 import PinyinGuide from '@/components/localtools/PinyinGuide.vue';
 import SoundLookup from '@/components/localtools/SoundLookup.vue';
 import PageShell from '@/components/PageShell.vue';
+import { pinyinAudioBase } from '@/const/runtimeConfig';
+import { CITY_DIALECT } from '@/utils/cityReading';
 import { listAllDialects } from '@/services/guantou';
 import {
   loadLocalMaterials, quizShareMessage, readLocalParam, resolveLocalDialect,
@@ -141,8 +143,6 @@ import { publicPageShareMessage } from '@/services/contentShare';
 import { isWechatMiniProgram } from '@/services/platform';
 import { browsingCode } from '@/services/dialectCapabilities';
 import { isHinghwaDialect } from '@/utils/dialectTree';
-import { CITY_DIALECT } from '@/utils/cityReading';
-import { pinyinAudioBase } from '@/const/runtimeConfig';
 import { productProfile } from '@/services/productProfile';
 import { resolveSessionUserId } from '@/services/session';
 import { observeSharedOpen } from '@/services/shareObservation';
