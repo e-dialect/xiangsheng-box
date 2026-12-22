@@ -36,11 +36,11 @@ const localH5Styles = {
     }
     if (!file.endsWith('/@tdesign/uniapp/dist/icon/icon.css')) return;
 
-    // Keep the glyphs paired with TDesign's pinned 0.4.5 icon stylesheet.
+    // Keep the glyphs paired with TDesign's pinned 0.4.6 icon stylesheet.
     // Vite emits the local font under the configured H5 asset base.
     return source.replace(
-      /src:\s*url\(['"]https:\/\/tdesign\.gtimg\.com\/icon\/0\.4\.5\/fonts\/t\.eot['"]\)[^;]*;/,
-      "src: url('/src/assets/fonts/tdesign-icons-0.4.5.woff') format('woff');",
+      /src:\s*url\(['"]https:\/\/tdesign\.gtimg\.com\/icon\/0\.4\.6\/fonts\/t\.eot['"]\)[^;]*;/,
+      "src: url('/src/assets/fonts/tdesign-icons-0.4.6.woff') format('woff');",
     );
   },
 };
