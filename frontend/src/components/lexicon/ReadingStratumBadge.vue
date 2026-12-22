@@ -2,6 +2,7 @@
   <view
     v-if="labels.length"
     class="reading-labels"
+    :class="{ 'reading-labels--micro': variant === 'micro-seal' }"
     role="group"
     :aria-label="description"
   >
@@ -38,14 +39,20 @@ const DESCRIPTIONS = {
 };
 
 export default {
-  props: { stratum: { type: String, default: '' }, inferred: Boolean },
+  props: {
+    stratum: { type: String, default: '' },
+    variant: { type: String, default: '' },
+    inferred: Boolean,
+  },
   computed: {
     labels() {
       const label = LABELS.get(this.stratum);
       const tags = label ? [label] : [];
       if (this.inferred && label !== '推') tags.push('推');
       return tags.map((item) => ({
-        label: item, kind: KINDS[item] || 'other', description: DESCRIPTIONS[item] || item,
+        label: this.variant === 'micro-seal' && item === '训读' ? '训' : item,
+        kind: KINDS[item] || 'other',
+        description: DESCRIPTIONS[item] || item,
       }));
     },
     description() { return this.labels.map((item) => item.description).join('，'); },
@@ -99,4 +106,18 @@ export default {
   color: var(--reading-inferred-color, var(--text-color));
   background: var(--reading-inferred-bg, var(--surface-color));
 }
+.reading-labels--micro { min-height: 13px; }
+.reading-labels--micro .reading-stratum {
+  min-width: 13px;
+  height: 13px;
+  padding: 0;
+  margin: 0;
+  font-size: 11px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  color: var(--text-secondary-color);
+  background: transparent;
+}
+.reading-labels--micro .reading-stratum--literary { color: var(--gilt-color, var(--accent-color)); }
+.reading-labels--micro .reading-stratum--other { border-style: dashed; border-radius: 50%; }
 </style>
