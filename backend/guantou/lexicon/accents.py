@@ -8,7 +8,7 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_safe
 
 from config.public_materials import read_material
-from guantou.dialect_profiles_v2 import public_taxonomy_v2
+from guantou.dialect_profiles_v2 import MACRO_ZONES, public_taxonomy_v2
 from guantou.hinghwa_accents import accent_catalog, ROOT
 from guantou.models import Dialect
 from heritage.models import Reading
@@ -19,30 +19,94 @@ _MATERIAL = read_material("character-sites.json", {})
 CHARACTER_SITES = _MATERIAL.get("CHARACTER_SITES", {})
 
 
-def visible_points(scope):
-    nodes = Dialect.objects.filter(code="莆仙", parent__code="闽", parent__parent=None)
-    root_id = nodes.values_list("pk", flat=True).first()
+def point_paths():
+    """Map material addresses to (current physical path, ID), before scope filtering."""
+    root = Dialect.objects.filter(code="莆仙", parent__code="闽", parent__parent=None)
+    root_id = root.values_list("pk", flat=True).first()
     if not root_id:
         return {}
-    points = Dialect.objects.filter(
-        Q(parent__parent_id=root_id) | Q(parent__parent__parent_id=root_id)
-    )
-    if scope is not None:
-        points = points.filter(pk__in=scope)
-    # These points are exactly two or three levels below the two-part root.
-    # Project the path instead of materializing up to five full Dialect rows
-    # (including aliases and external references) for every point.
-    paths = points.values_list(
+    # Old points were two or three levels down. A converted site lives
+    # *under* a microzone, even when it shares a name with the zone.
+    paths = Dialect.objects.filter(
+        Q(parent__parent_id=root_id)
+        | Q(parent__parent__parent_id=root_id)
+        | Q(
+            parent__parent__parent__parent_id=root_id,
+            parent__external_refs__taxonomy_v2__level="micro",
+        )
+    ).values_list(
         "pk",
+        "aliases",
+        "parent__parent__parent__parent__parent__code",
         "parent__parent__parent__parent__code",
         "parent__parent__parent__code",
         "parent__parent__code",
         "parent__code",
         "code",
     )
+    physical = {}
+    historical = {}
+    for pk, aliases, *path in paths:
+        actual = ".".join(part for part in path if part is not None)
+        physical[actual] = (actual, pk)
+        if path[0] is None or not isinstance(aliases, list):
+            continue
+        for alias in aliases:
+            if not isinstance(alias, str) or not alias.startswith(ROOT + "."):
+                continue
+            # An ambiguous alias must not become unique by hiding one of the sites.
+            if alias in historical and historical[alias] != (actual, pk):
+                historical[alias] = None
+            else:
+                historical[alias] = (actual, pk)
+    return {key: row for key, row in historical.items() if row} | physical
+
+
+def visible_points(scope):
     return {
-        ".".join(part for part in path if part is not None): pk for pk, *path in paths
+        code: pk
+        for code, (_, pk) in point_paths().items()
+        if scope is None or pk in scope
     }
+
+
+def zone_directory(rows):
+    """Build only the visible paths. A zone is never a default survey site."""
+    groups = {}
+    branches = []
+    for row in rows:
+        path = row["code"].split(".")
+        if len(path) != 6:
+            continue
+        parent = ROOT
+        ref = [ROOT]
+        labels = []
+        children = branches
+        for name, suffix in zip(path[2:5], ("大片", "小片", "微片"), strict=True):
+            parent += "." + name
+            ref.append(parent)
+            labels.append(name + suffix)
+            if parent not in groups:
+                group = {
+                    "key": parent,
+                    "label": labels[-1],
+                    "dialect_code": parent,
+                    "default_dialect": None,
+                    "features": [],
+                    "hint": "",
+                    "children": [],
+                }
+                groups[parent] = group
+                children.append(group)
+            children = groups[parent]["children"]
+        row["dialect_slice"] = " › ".join(labels)
+        row["fallback_codes"] = ref[::-1]
+        row["reference_path"] = [row["code"], *ref[::-1]]
+    order = [short + "大片" for short, _ in MACRO_ZONES.values()]
+    return sorted(
+        branches,
+        key=lambda b: order.index(b["label"]) if b["label"] in order else len(order),
+    )
 
 
 def restrict_groups(groups, points, slices):
@@ -118,7 +182,7 @@ def phonology_in_scope(points):
 @require_safe
 def accents(request):
     scope = station_scope(request)
-    installed = visible_points(None)
+    installed = point_paths()
     catalog = accent_catalog()
     points = {}
     for row in catalog["dialects"]:
@@ -129,9 +193,9 @@ def accents(request):
             else [alias for alias in row["aliases"] if alias in installed]
         )
         if len(codes) == 1:
-            actual = codes[0]
-            if scope is None or installed[actual] in scope:
-                points[canonical] = (actual, installed[actual])
+            actual, pk = installed[codes[0]]
+            if scope is None or pk in scope:
+                points[canonical] = (actual, pk)
     # Reuse the public counts query. Only media IDs are surfaced, and only
     # from the exact language point, independent of the collection location.
     audio = {
@@ -178,14 +242,27 @@ def accents(request):
                 **({"taxonomy_v2": taxonomy[pk]} if taxonomy.get(pk) else {}),
             }
         )
+    branches = zone_directory(rows)
+    places = available_places(catalog, points, scope) if points else []
+    if branches:
+        labels = {
+            row["code"]: row["dialect_slice"]
+            for row in rows
+            if row.get("dialect_slice")
+        }
+        for place in places:
+            for area in place["sub_areas"]:
+                if area["dialect_leaf"] in labels:
+                    area["dialect_slice"] = labels[area["dialect_leaf"]]
     return JsonResponse(
         {
             "root": ROOT,
-            "branches": restrict_groups(
+            "branches": branches
+            or restrict_groups(
                 catalog["branches"], points, {row["slice_key"] for row in rows}
             ),
             "dialects": rows,
-            "places": available_places(catalog, points, scope) if points else [],
+            "places": places,
             "phonology": phonology_in_scope(points),
         },
         json_dumps_params={"ensure_ascii": False, "separators": (",", ":")},
