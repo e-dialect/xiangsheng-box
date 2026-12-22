@@ -158,16 +158,25 @@ class LocalMaterialTests(TestCase):
             parent_pinyin_for(city, {self.dialect.pk, zone.pk, city.pk}),
             (guide, original),
         )
+
+        def has_guide(code):
+            return self.client.get("/lexicon/capabilities/", {"dialect": code}).json()[
+                "hasReadingScheme"
+            ]
+
         for code in (original, current):
+            self.assertTrue(has_guide(code))
             payload = self.load(dialect=code)
             self.assertEqual(payload["dialect"]["id"], city.pk)
             self.assertEqual(payload["dialect"]["qualified_code"], current)
             self.assertEqual(payload["packs"]["pinyin"]["reference_for"], original)
+        self.assertFalse(has_guide(zone.qualified_code))
         self.assertEqual(self.load(dialect=zone.qualified_code)["packs"], {})
         other = Dialect.objects.create(parent=zone, code="旁站", name=city.name)
         self.assertEqual(self.load(dialect=other.qualified_code)["packs"], {})
         other.aliases = [original]
         other.save()
+        self.assertFalse(has_guide(current))
         self.assertEqual(self.load(dialect=current)["packs"], {})
         other.aliases = []
         other.save()
@@ -177,6 +186,7 @@ class LocalMaterialTests(TestCase):
         self.assertEqual(self.load(dialect=current)["packs"], {})
         self.assertIn("pinyin", self.load(dialect=replacement.qualified_code)["packs"])
         guide.withdraw()
+        self.assertFalse(has_guide(replacement.qualified_code))
         self.assertEqual(self.load(dialect=replacement.qualified_code)["packs"], {})
 
     def test_city_specific_guide_precedes_explicitly_shared_guide(self):

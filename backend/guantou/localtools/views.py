@@ -7,6 +7,7 @@ from rest_framework.views import APIView
 from guantou.legacy_import import resolve_dialect
 
 from .models import MaterialPack, MaterialRevision
+from .pinyin_coverage import shared_pinyin_code
 from .public import public_material
 
 
@@ -30,20 +31,12 @@ def ancestor_materials(dialect, kind):
 
 def parent_pinyin_for(dialect, scope):
     """Match the approved point, including its unambiguous pre-move code."""
-    code = dialect.qualified_code
     for revision in ancestor_materials(dialect, MaterialPack.Kind.PINYIN):
-        if scope is not None and revision.pack.dialect_id not in scope:
-            continue
-        coverage = revision.payload.get("also_for")
-        if not isinstance(coverage, list):
-            continue
-        if code in coverage:
-            return revision, code
-        # An alias may have been reassigned or may also name a physical path.
-        # Neither a common parent nor an identical point name implies coverage.
-        for alias in coverage:
-            if alias in dialect.aliases and resolve_dialect(alias) == dialect:
-                return revision, alias
+        matched = shared_pinyin_code(
+            dialect, revision.payload.get("also_for"), revision.pack.dialect_id, scope
+        )
+        if matched is not None:
+            return revision, matched
     return None
 
 
