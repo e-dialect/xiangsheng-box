@@ -169,7 +169,14 @@ async function persistSavedFile(audio, mediaId) {
   });
 }
 
-export async function persistDraftAudio(audio, mediaId) {
+export async function persistDraftAudio(audio, mediaId, copyAudio = false) {
+  if (copyAudio) {
+    // Read the immutable Blob before publishing a new, independently owned key.
+    // If cleanup won the race, recover from the live preview or fail the save.
+    const blob = await useObjectStore('readonly', (store) => store.get(audio.mediaId))
+      || await blobForAudio(audio);
+    return persistWebAudio({ ...audio, blob, persisted: false }, mediaId);
+  }
   if (!audio) return null;
   // A failed preview still refers to saved audio. Text-only edits must not
   // replace that reference with null and delete its Blob. Explicit removal

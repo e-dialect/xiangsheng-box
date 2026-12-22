@@ -80,12 +80,18 @@ export async function saveRecordingDraft({
   const old = current.find((item) => item.id === draftId);
   if (!old && current.length >= MAX_RECORDING_DRAFTS) throw draftLimitError();
   const revision = createRecordingDraftId();
+  // Only the existing draft can safely keep its key. An unindexed Blob
+  // may already be queued for deletion by another tab.
+  const copyAudio = audio?.persisted && audio.storage === 'indexeddb' && audio.mediaId
+    && (old?.audio?.storage !== 'indexeddb' || old.audio.mediaId !== audio.mediaId);
   let storedAudio = null;
   let audioError = false;
   try {
-    storedAudio = await persistDraftAudio(audio, `${owner}:${draftId}:${revision}:${Date.now()}`);
+    const mediaId = `${owner}:${draftId}:${revision}:${Date.now()}`;
+    storedAudio = await persistDraftAudio(audio, mediaId, Boolean(copyAudio));
   } catch (error) {
     if (error.persistedAudio) throw error;
+    if (copyAudio && !old?.audio) throw new Error('音频保存失败，请保留本页重试');
     if (old?.audio) throw new Error('音频保存失败，原草稿已保留，请保留本页重试');
     audioError = true;
   }
