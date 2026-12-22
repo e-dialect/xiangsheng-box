@@ -1,6 +1,8 @@
+import { runtimeApiOrigin } from './runtimeConfig';
+
 export const COS_URL = import.meta.env.VITE_MEDIA_BASE || '';
 
-export const BASE_URL = import.meta.env.VITE_BACKEND_URL
+export const BASE_URL = runtimeApiOrigin() || import.meta.env.VITE_BACKEND_URL
   || (import.meta.env.MODE === 'production'
     ? ''
     : 'http://localhost:8000');

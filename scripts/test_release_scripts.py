@@ -75,7 +75,7 @@ class AuthorizationTests(unittest.TestCase):
             self.assertNotIn('env', build)
             ignored = (ROOT / context / '.dockerignore').read_text().splitlines()
             self.assertIn('.env*', ignored)
-        self.assertIn('VITE_BACKEND_URL_RUNTIME_REPLACEMENT', (ROOT / 'frontend/Dockerfile').read_text())
+        self.assertIn('box-runtime-config.js', (ROOT / 'frontend/Dockerfile').read_text())
         self.assertIn('ARG VITE_PHONE_CODE_LOGIN_ENABLED=false', (ROOT / 'frontend/Dockerfile').read_text())
         cos_original = subprocess.check_output(['git', 'show', SHA + ':.github/workflows/deploy-cos.yml'], cwd=ROOT)
         self.assertEqual((ROOT / '.github/workflows/deploy-cos.yml').read_bytes(), cos_original)

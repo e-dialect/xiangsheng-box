@@ -20,6 +20,7 @@ from guantou.models import Dialect, DialectCircle
 TAXONOMY_MATERIAL = "puxian-taxonomy-v2.json"
 PROFILE_MATERIAL = "puxian-profiles-v2.json"
 ZONE_KEY = "puxian_v2_zone"
+PUBLIC_DIRECTORY = Path(__file__).resolve().parents[2] / "puxian_public_directory.json"
 BRANCHES = {ROOT, *(f"{ROOT}.{s}" for s in ("莆田", "仙游", "山里", "莆田.界外"))}
 
 
@@ -28,7 +29,7 @@ def require(ok, message):
         raise CommandError(message)
 
 
-def zone_catalog(atlas):
+def zone_catalog(atlas, *, directory_only=False):
     """Build real paths from the authoritative hierarchy, never from anchor names."""
     zones = {}
     by_code = {}
@@ -65,6 +66,13 @@ def zone_catalog(atlas):
                     f"{level}_4char": row["name_4char"],
                 }
             )
+            zones[path] = dict(
+                name=short + suffix,
+                sort_order=100 + position,
+                taxonomy_v2=tax,
+            )
+            if directory_only:
+                continue
             if level == "micro":
                 description = row["name_4char"]
                 profile = {"distribution": row["scope"], "features": [row["feature"]]}
@@ -76,13 +84,7 @@ def zone_catalog(atlas):
                 else:
                     description = row["mother_lineage"]
                     tax.update(generation=row["generation"], mother_lineage=description)
-            zones[path] = dict(
-                name=short + suffix,
-                sort_order=100 + position,
-                description=description,
-                taxonomy_v2=tax,
-                profile=profile,
-            )
+            zones[path].update(description=description, profile=profile)
     return zones, by_code
 
 
@@ -140,6 +142,26 @@ def catalog(taxonomy, seed, include_zones):
     return atlas["version"], plans
 
 
+def public_directory(path):
+    atlas = json.loads(path.read_text(encoding="utf-8"))
+    plans, codes = zone_catalog(atlas, directory_only=True)
+    points = atlas["points"]
+    require(
+        len(points) == 68 and len(set(points.values())) == 34, "旧点对应微片数量不符"
+    )
+    for point, code in points.items():
+        require(
+            point.startswith(ROOT + ".")
+            and point not in plans
+            and point not in BRANCHES,
+            "旧点限定码无效",
+        )
+        tag = plans[codes[code]]["taxonomy_v2"].copy()
+        require(tag.pop("level") == "micro", "旧点必须对应微片")
+        plans[point] = {"taxonomy_v2": tag}
+    return atlas["version"], plans
+
+
 def existing_nodes(plans, apply):
     query = Dialect.objects.order_by("pk")
     if apply:
@@ -180,8 +202,19 @@ def merge_profiles(path, old, plan):
     return refs
 
 
+def merge_directory_tags(path, old, tag):
+    require(isinstance(old, dict), f"{path} 外部引用格式错误")
+    saved = old.get("taxonomy_v2", {})
+    require(isinstance(saved, dict), f"{path} taxonomy_v2 格式错误")
+    require(
+        all(key not in saved or saved[key] == value for key, value in tag.items()),
+        f"{path} 已登记不同的分片资料，请先核对",
+    )
+    return {**old, "taxonomy_v2": {**saved, **tag}}
+
+
 @transaction.atomic
-def synchronize(version, plans, include_zones, apply, confirm):
+def synchronize(version, plans, include_zones, apply, confirm, *, directory_only=False):
     nodes = existing_nodes(plans, apply)
     owned = {
         path: row["taxonomy_v2"][row["taxonomy_v2"]["level"] + "_code"]
@@ -202,16 +235,23 @@ def synchronize(version, plans, include_zones, apply, confirm):
                     f"{path} 分片码或路径冲突",
                 )
 
-    snapshot, changes, additions = {}, [], []
+    snapshot, changes, additions, unmatched = {}, [], [], []
     for path, plan in sorted(plans.items()):
         node = nodes.get(path)
         if not node:
-            require(path in owned, f"缺少旧节点 {path}，请先核对方言目录")
             snapshot[path] = None
+            if directory_only and path not in owned:
+                unmatched.append(path)
+                continue
+            require(path in owned, f"缺少旧节点 {path}，请先核对方言目录")
             additions.append(path)
             continue
         old = node.external_refs
-        refs = merge_profiles(path, old, plan)
+        refs = (
+            merge_directory_tags(path, old, plan["taxonomy_v2"])
+            if directory_only
+            else merge_profiles(path, old, plan)
+        )
         if path in owned:
             require(
                 old.get(ZONE_KEY) == owned[path] and node.name == plan["name"],
@@ -225,8 +265,9 @@ def synchronize(version, plans, include_zones, apply, confirm):
             node.description,
             old,
         ]
-        if node.description != plan["description"] or old != refs:
-            node.description, node.external_refs = plan["description"], refs
+        description = plan.get("description", node.description)
+        if node.description != description or old != refs:
+            node.description, node.external_refs = description, refs
             changes.append(node)
     # Only macros get public circles. Do not create circles for every child,
     # overwrite curated copy, re-enable disabled circles or move memberships.
@@ -254,9 +295,12 @@ def synchronize(version, plans, include_zones, apply, confirm):
         for path, plan in macros.items()
         if path not in nodes or nodes[path].pk not in circles
     }
+    digest_input = [version, include_zones, plans, snapshot, circles, missing]
+    if directory_only:
+        digest_input.append("public-directory")
     digest = hashlib.sha256(
         json.dumps(
-            [version, include_zones, plans, snapshot, circles, missing],
+            digest_input,
             ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),
@@ -273,12 +317,19 @@ def synchronize(version, plans, include_zones, apply, confirm):
                 code=code,
                 name=plan["name"],
                 sort_order=plan["sort_order"],
-                description=plan["description"],
-                external_refs={ZONE_KEY: owned[path], **merge_profiles(path, {}, plan)},
+                description=plan.get("description", ""),
+                external_refs={
+                    ZONE_KEY: owned[path],
+                    **(
+                        merge_directory_tags(path, {}, plan["taxonomy_v2"])
+                        if directory_only
+                        else merge_profiles(path, {}, plan)
+                    ),
+                },
             )
         for path, fields in missing.items():
             DialectCircle.objects.create(dialect=nodes[path], **fields)
-    return dict(
+    result = dict(
         circles_created=len(missing),
         version=version,
         applied=apply,
@@ -286,11 +337,21 @@ def synchronize(version, plans, include_zones, apply, confirm):
         total=len(plans),
         updated=len(changes),
         created=len(additions),
-        unchanged=len(plans) - len(changes) - len(additions),
-        assigned_points=68,
+        unchanged=len(plans) - len(changes) - len(additions) - len(unmatched),
+        assigned_points=68 - len(unmatched),
         assigned_micros=34,
         digest=digest,
     )
+    if directory_only:
+        result["unmatched_points"] = unmatched
+        result["assigned_micros"] = len(
+            {
+                plan["taxonomy_v2"]["micro_code"]
+                for path, plan in plans.items()
+                if path not in owned and path in nodes
+            }
+        )
+    return result
 
 
 class Command(BaseCommand):
@@ -299,13 +360,38 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--taxonomy", type=Path, help="公开分片层级 JSON")
         parser.add_argument("--seed", type=Path, help="公开方言介绍 JSON")
-        parser.add_argument(
+        mode = parser.add_mutually_exclusive_group()
+        mode.add_argument(
             "--include-zones", action="store_true", help="另建 5 大片、15 小片、50 微片"
+        )
+        mode.add_argument(
+            "--public-directory",
+            action="store_true",
+            help="只同步内置的公开分片和已核对的旧点对应，不导入口音介绍",
         )
         parser.add_argument("--apply", action="store_true")
         parser.add_argument("--confirm", help="同参数预览返回的 digest")
 
     def handle(self, *args, **options):
+        if options["public_directory"]:
+            require(
+                not (options["taxonomy"] or options["seed"]),
+                "公开目录模式不读取外部资料",
+            )
+            try:
+                version, plans = public_directory(PUBLIC_DIRECTORY)
+            except (KeyError, ValueError, TypeError, OSError, AttributeError) as exc:
+                raise CommandError("内置公开分片目录格式错误") from exc
+            result = synchronize(
+                version,
+                plans,
+                True,
+                options["apply"],
+                options["confirm"],
+                directory_only=True,
+            )
+            self.stdout.write(json.dumps(result, ensure_ascii=False))
+            return
         include_zones = options["include_zones"]
         taxonomy = options["taxonomy"] or material_path(TAXONOMY_MATERIAL)
         seed = options["seed"] or material_path(PROFILE_MATERIAL)
