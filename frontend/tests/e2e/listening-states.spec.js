@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { installVisualFixture } from './helpers/visualReviewFixture';
+import { fixtureWav, installVisualFixture } from './helpers/visualReviewFixture';
 
 const enabledCapabilities = {
   listen_feed: true,
@@ -57,11 +57,11 @@ async function routeCapabilities(page, overrides = {}, theme = 'light', persona 
   });
 }
 
-async function routeRecordings(page, response) {
+async function routeRecordings(page, response, detail = recording) {
   await page.route('**/recordings/**', async (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname === '/recordings/11/') {
-      await route.fulfill({ json: recording });
+      await route.fulfill({ json: detail });
       return;
     }
     if (pathname === '/recordings/playable/') {
@@ -71,6 +71,34 @@ async function routeRecordings(page, response) {
     await route.fulfill(response);
   });
 }
+
+test('the active card draws peaks decoded from the public clip and clears them on stop', async ({ page }) => {
+  await routeCapabilities(page);
+  const clip = { ...recording, audio_url: '', media_id: '12345678-1234-4123-8123-123456789012' };
+  await routeRecordings(page, { json: { count: 1, next: null, results: [clip] } }, clip);
+  const wav = fixtureWav();
+  for (let i = 44; i < wav.length; i += 2) {
+    const amplitude = i < wav.length / 2 ? 1000 : 4000;
+    wav.writeInt16LE(Math.round(amplitude * Math.sin(i * Math.PI / 40)), i);
+  }
+  let downloads = 0;
+  await page.route(`**/files/recording-media/${clip.media_id}/`, (route) => {
+    downloads += 1;
+    return route.fulfill({ contentType: 'audio/wav', body: wav });
+  });
+  await page.goto('/');
+  const controls = page.locator('[data-feed-state="normal"] .recording-card__console');
+  const bars = controls.locator('.recording-timeline__bar');
+  await expect(controls.getByRole('button', { name: /^播放真人录音/ })).toBeVisible();
+  await expect(bars).toHaveCount(0);
+  await controls.getByRole('button', { name: /^播放真人录音/ }).click();
+  await expect(bars).toHaveCount(48);
+  const heights = await bars.evaluateAll((nodes) => nodes.map((node) => parseFloat(node.style.height)));
+  expect(heights[36]).toBeGreaterThan(heights[12] * 2);
+  await controls.getByRole('button', { name: /^停止真人录音/ }).click();
+  await expect(bars).toHaveCount(0);
+  expect(downloads).toBe(1);
+});
 
 test('shows the reading, context and rights above a separate playable console', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 375, height: 812 });
