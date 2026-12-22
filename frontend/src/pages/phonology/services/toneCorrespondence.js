@@ -51,11 +51,11 @@ export function toneFlows(rows, left, right) {
   rows.forEach((row) => {
     const char = readingText(row?.character);
     if ([...char].length !== 1 || !isHan(char) || seen.has(char)) return;
-    seen.add(char);
     const points = [left, right];
     const readings = points.map((point) => citation(row.character_readings || [], point));
     const [a, b] = readings;
     if (!a || !b || a.register !== b.register) return;
+    seen.add(char);
     const key = `${a.tone}-${b.tone}`;
     if (!groups.has(key)) {
       groups.set(key, {

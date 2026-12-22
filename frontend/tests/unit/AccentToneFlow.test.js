@@ -69,6 +69,12 @@ it('keeps the exact survey denominator independent from characters being compare
   expect(toneFlows([example()], right, left)[0].label).toEqual('3 → 2');
 });
 
+it('counts a character once when an incomplete row precedes a valid pair', () => {
+  const valid = example();
+  const partial = { ...valid, character_readings: valid.character_readings.slice(0, 1) };
+  expect(toneFlows([partial, valid, valid], left, right)).toEqual(toneFlows([valid], left, right));
+});
+
 it('does not infer scheme numbers from an IPA, a neighboring site or an ambiguous reading', () => {
   const sample = example();
   const [a, b] = sample.character_readings;
