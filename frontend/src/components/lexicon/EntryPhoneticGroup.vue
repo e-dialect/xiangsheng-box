@@ -59,6 +59,7 @@
           :allow-contribute-prompt="allowContributePrompt && !connectedIpa"
           :size="compact ? 'sm' : 'md'"
           icon-only
+          @availability="reportAvailability($event, false)"
           @request-record="$emit('request-record', group.variant)"
           @error="$emit('error', $event)"
         />
@@ -111,6 +112,7 @@
         :recording-count="playableRecordings.length"
         :allow-contribute-prompt="allowContributePrompt"
         size="sm"
+        @availability="reportAvailability($event, true)"
         @request-record="$emit('request-record', group.variant)"
         @error="$emit('error', $event)"
       />
@@ -265,11 +267,12 @@ export default {
     group: { type: Object, required: true },
     compact: Boolean,
     hideWriting: Boolean,
+    readingOnly: Boolean,
     hasEvidence: Boolean,
     allowContributePrompt: Boolean,
     ttsPayload: { type: Object, default: null },
   },
-  emits: ['request-record', 'error'],
+  emits: ['request-record', 'error', 'availability'],
   data() { return { detailsOpen: false }; },
   computed: {
     characters() { return rubyCharacters(this.group.writing); },
@@ -352,7 +355,10 @@ export default {
       ].map(readingText).filter(Boolean))];
     },
     hasDetails() { return this.details.length > 0 || this.notes.length > 0; },
-    shownSenses() { return this.compact ? this.group.senses.slice(0, 1) : this.group.senses; },
+    shownSenses() {
+      if (this.readingOnly) return [];
+      return this.compact ? this.group.senses.slice(0, 1) : this.group.senses;
+    },
     playableRecordings() {
       const {
         variant, stratumConflict, inferred, selection,
@@ -378,6 +384,15 @@ export default {
       event?.stopPropagation?.();
       event?.preventDefault?.();
       this.detailsOpen = !this.detailsOpen;
+    },
+    reportAvailability(value, connected) {
+      if (!this.readingOnly || connected !== Boolean(this.connectedIpa)) return;
+      const available = this.recording?.id ? value : false;
+      this.$emit('availability', { key: this.group.key, available });
+    },
+    playHuman() {
+      const player = this.connectedIpa ? this.$refs.connectedPlayer : this.$refs.mainPlayer;
+      if (player?.kind === 'human' && player.playable) player.activate();
     },
     stopPlayback() {
       this.$refs.mainPlayer?.stopPlayback?.();

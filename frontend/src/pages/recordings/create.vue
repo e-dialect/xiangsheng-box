@@ -41,6 +41,7 @@
       :active="editorActive && editorTab !== 'record'"
       :entry="linkedEntryId"
       :entry-record="selectedEntry"
+      :sense-id="correctionSenseId"
       :entry-loading="entryLoading"
       :features="features"
       @retry-entry="loadEntry(linkedEntryId)"
@@ -762,6 +763,7 @@ export default {
       entrySearching: false,
       selectedEntry: null,
       linkedEntryId: null,
+      correctionSenseId: null,
       circleId: null,
       entryLoading: false,
       entryLoadVersion: 0,
@@ -920,7 +922,12 @@ export default {
         openPage(ROUTES.notFound, {}, { replace: true });
         return;
       }
-      if (!requireAuth('resume_page', { section: options.tab, entryId })) return;
+      const context = { section: options.tab, entryId };
+      if (entryId && validEntryId(options.sense_id)) {
+        this.correctionSenseId = String(options.sense_id);
+        context.senseId = this.correctionSenseId;
+      }
+      if (!requireAuth('resume_page', context)) return;
       this.openedEditor = true;
       if (entryId) this.loadEntry(entryId);
       return;
@@ -1559,6 +1566,7 @@ export default {
       this.resetEntrySelection();
     },
     resetEntrySelection() {
+      this.correctionSenseId = null;
       this.entryLoadVersion += 1;
       this.entryLoading = false;
       this.entrySearching = false;

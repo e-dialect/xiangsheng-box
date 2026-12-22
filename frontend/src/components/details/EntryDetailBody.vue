@@ -2,6 +2,7 @@
   <PageShell
     :title="detailTitle"
     :scroll-into-view="senseAnchor"
+    @scroll="onEntryScroll"
     @scrolltolower="onReachBottom"
   >
     <BaseLoading
@@ -17,27 +18,58 @@
     />
     <view
       v-else-if="entry"
+      id="entry-heading"
       class="entry-detail"
       :class="{ 'entry-detail--regional': regionalReading }"
     >
-      <view
-        id="entry-heading"
+      <EntryStickyStage
+        :key="entry.id"
         class="entry-hero"
-        data-detail-section="meaning"
+        data-scroll-offset="true"
+        :compact="stageCompact"
+        :title="entryTitle(entry)"
+        :sound="stageSound"
+        :region="activeTab?.region"
+        :playable="humanAvailable"
+        @play="playCurrent"
+        @restore="expandStage"
+        @regions="changeSheet('regions')"
       >
-        <view
-          v-if="entry.status !== 'reviewed'"
-          class="entry-hero__eyebrow"
-        >
-          {{ statusLabel(entry.status) }}
-        </view>
-        <DialectLabel
-          v-if="!regionalReading"
-          :dialect="entry.usage_dialect"
-          mode="detail"
-        />
-        <view class="entry-hero__heading">
+        <view data-detail-section="meaning">
+          <view class="entry-hero__heading">
+            <text
+              v-if="entry.status !== 'reviewed'"
+              class="entry-hero__eyebrow"
+            >
+              {{ statusLabel(entry.status) }}
+            </text>
+            <ReadingTabs
+              v-if="readingTabs.length > 1"
+              :rows="readingTabs"
+              :active-key="activeReadingGroup?.key"
+              id-prefix="entry-reading"
+              label="词条读音"
+              panel-id="entry-reading-panel"
+              @choose="selectAndPlay"
+            />
+            <DialectLabel
+              v-else-if="!regionalReading && !activeReadingGroup"
+              :dialect="entry.usage_dialect"
+              mode="detail"
+            />
+            <!-- #ifdef H5 -->
+            <LexiconPoster
+              v-if="canMakePoster"
+              :id="entry.id"
+              :key="[entry.id, shareReadingId, selectedSense?.id].join('-')"
+              kind="entry"
+              :reading="shareReadingId"
+              :sense="selectedSense?.id"
+            />
+          <!-- #endif -->
+          </view>
           <ReaderText
+            v-if="!activeReadingGroup"
             class="entry-hero__title"
             :text="entryTitle(entry)"
             :headword="entry.display_writing"
@@ -45,33 +77,76 @@
             :entry-id="entry.id"
             @lookup="rememberReaderPlace"
           />
-          <!-- #ifdef H5 -->
-          <LexiconPoster
-            v-if="canMakePoster"
-            :id="entry.id"
-            :key="[entry.id, shareReadingId, selectedSense?.id].join('-')"
-            kind="entry"
-            :reading="shareReadingId"
-            :sense="selectedSense?.id"
+          <ReadingHeadword
+            v-if="projection?.inferred"
+            :writing="entryTitle(entry)"
+            :entry="entry"
+            :projection="projection"
+            compact
+            hide-source
           />
-          <!-- #endif -->
+          <text
+            v-else-if="missingAccent"
+            class="entry-hero__source-line"
+          >
+            {{ missingAccentNotice }}
+          </text>
         </view>
-        <ReadingHeadword
-          v-if="projection?.inferred"
-          :writing="entryTitle(entry)"
-          :entry="entry"
-          :projection="projection"
-          compact
-          hide-source
-        />
-        <text
-          v-else-if="missingAccent"
-          class="entry-hero__source-line"
-        >
-          {{ missingAccentNotice }}
-        </text>
         <view
-          v-if="!phoneticGroups.length && entry.summary"
+          id="entry-reading-panel"
+          class="entry-reading-panel"
+          data-detail-section="pronunciation"
+          :role="readingTabs.length > 1 ? 'tabpanel' : undefined"
+          :aria-labelledby="activeReadingTab"
+        >
+          <EntryPhoneticGroup
+            v-if="activeReadingGroup"
+            ref="phoneticPlayers"
+            :key="activeReadingGroup.key"
+            class="entry-hero__title"
+            :group="activeReadingGroup"
+            :context-dialect="readingAccent || entry.usage_dialect"
+            :tts-payload="readingSpeech(activeReadingGroup)"
+            :allow-contribute-prompt="!!activeReadingGroup.variant"
+            reading-only
+            @availability="onReadingAvailability"
+            @request-record="recordReading"
+          />
+        </view>
+        <template #tabs>
+          <EntryScrollSheet
+            :current="sheet"
+            :meanings="visibleSenses.length"
+            :readings="readingTabs.length"
+            @change="changeSheet"
+          />
+        </template>
+      </EntryStickyStage>
+      <view
+        v-show="sheet === 'senses'"
+        class="entry-sheet"
+      >
+        <EntrySenseList
+          v-if="visibleSenses.length"
+          ref="meaningList"
+          :key="entry.id"
+          :entry="entry"
+          :rows="senseRows"
+          :anchor="anchorSenseId"
+          :evidence-id="evidenceId"
+          :selected="selectedSense?.id"
+          :reading-key="activeReadingGroup?.key"
+          :can-pick="Boolean(canPickSense)"
+          :can-correct="canCorrect"
+          :reader-sources="readerSources"
+          @evidence="toggleEvidence"
+          @lookup="rememberReaderPlace"
+          @pick="pickSense"
+          @reading="selectAndPlay"
+          @correct="correctSense"
+        />
+        <view
+          v-else-if="entry.summary"
           class="entry-hero__gloss"
         >
           <ReaderText
@@ -82,6 +157,12 @@
             @lookup="rememberReaderPlace"
           />
         </view>
+        <text
+          v-else
+          class="entry-hero__source-line"
+        >
+          仅收字音
+        </text>
         <UsageSignalNote
           v-if="routeActive && entry.id"
           :entry-id="entry.id"
@@ -105,118 +186,46 @@
         />
         <!-- #endif -->
       </view>
-
       <view
-        v-if="phoneticGroups.length || canCompareAccents"
-        class="entry-detail__readings"
-        data-detail-section="pronunciation"
+        v-if="sheet === 'regions'"
+        class="entry-sheet detail-section"
       >
-        <view class="detail-section__heading">
-          <view class="detail-section__title">
-            {{ pronunciationHeading }}
-          </view>
-          <BaseButton
-            v-if="canCompareAccents"
-            size="small"
-            variant="ghost"
-            text="比较地区口音"
-            @click="openAccents"
-          />
-        </view>
         <ReadingPointTabs
+          v-if="readingTabs.length > 1"
           :rows="readingTabs"
           :active-key="activeReadingGroup?.key"
-          id-prefix="entry-reading"
-          label="词条读音"
+          id-prefix="region-reading"
           panel-id="entry-reading-panel"
-          @choose="chooseReading"
+          label="各地读音"
+          @choose="selectAndPlay"
         />
-        <text
-          v-if="canPickSense"
-          class="sense-pick-note"
-        >
-          {{ selectedSense ? '再点已选序号可取消' : '点序号选择分享的词义' }}
+        <text v-else>
+          {{ activeTab?.label || '暂无地区读音' }}
         </text>
-        <view
-          id="entry-reading-panel"
-          class="entry-reading-panel"
-          :role="readingTabs.length > 1 ? 'tabpanel' : undefined"
-          :aria-labelledby="activeReadingTab"
-        >
-          <EntryPhoneticGroup
-            v-for="group in visiblePhoneticGroups"
-            ref="phoneticPlayers"
-            :key="group.key"
-            :group="group"
-            :context-dialect="readingAccent || entry.usage_dialect"
-            :tts-payload="readingSpeech(group)"
-            :allow-contribute-prompt="Boolean(group.variant)"
-            hide-writing
-            @request-record="recordReading"
-          >
-            <template #sense="{ sense, displayGloss }">
-              <view
-                :id="`entry-sense-${sense.id}`"
-                class="sense-row"
-                :class="{
-                  'sense-row--highlight': sense.id === anchorSenseId,
-                  'sense-row--single': singleRegionalSense,
-                }"
-              >
-                <BaseButton
-                  v-if="canPickSense && sense.status === 'reviewed'"
-                  class="sense-row__choice"
-                  shape="circle"
-                  size="small"
-                  :variant="sense.id === selectedSense?.id ? 'primary' : 'ghost'"
-                  :aria-pressed="sense.id === selectedSense?.id ? 'true' : 'false'"
-                  :aria-label="`选择第 ${sense.sense_number} 条释义用于分享`"
-                  :text="String(sense.sense_number)"
-                  @click="pickSense(sense.id)"
-                />
-                <text
-                  v-else-if="!singleRegionalSense"
-                  class="sense-row__number"
-                >
-                  {{ sense.sense_number }}
-                </text>
-                <view>
-                  <view class="sense-row__definition">
-                    <ReaderText
-                      v-if="displayedSenseGloss(sense, displayGloss)"
-                      class="sense-row__gloss"
-                      :text="senseText(sense, displayGloss)"
-                      :tokens="senseTokens(sense, displayGloss)"
-                      :headword="entry.display_writing"
-                      :entry-id="entry.id"
-                      @lookup="rememberReaderPlace"
-                    />
-                    <ReadingDoubt v-if="sense.readingUncertain" />
-                  </view>
-                  <view
-                    v-if="sense.usage_note"
-                    class="sense-row__note"
-                  >
-                    {{ sense.usage_note }}
-                  </view>
-                  <SenseExamples
-                    :examples="readerExamples(sense)"
-                    :compounds="sense.compounds"
-                    :compact="canFoldExampleSources(sense)"
-                    :headword="entry.display_writing || ''"
-                    :entry-id="entry.id"
-                    @lookup="rememberReaderPlace"
-                  />
-                  <SenseConcepts
-                    v-if="!regionalReading || (sense.concepts?.length && !heroConcept)"
-                    :concepts="senseConcepts(sense.concepts, entry.book_sources)"
-                    @lookup="rememberReaderPlace"
-                  />
-                </view>
-              </view>
-            </template>
-          </EntryPhoneticGroup>
-        </view>
+        <BaseButton
+          v-if="canCompareAccents"
+          size="small"
+          variant="ghost"
+          text="比较地区口音"
+          @click="openAccents"
+        />
+      </view>
+      <view
+        v-show="sheet === 'family' || bookSourcesOpen"
+        class="entry-sheet"
+      >
+        <EntryLexicon
+          :key="`lexicon-${entry.id}`"
+          :entry-id="entry.id"
+          :reader-sources="readerSources"
+          :sense-count="entry.senses?.length || 0"
+          :shown-senses="regionalReading && !heroConcept ? visibleSenses : []"
+          :hero-concept="heroConcept"
+          :hero-sense-number="heroConcept ? entry.senses[0].sense_number : null"
+          :shown-source-ids="shownSourceIds"
+          :show-sources="bookSourcesOpen"
+          @lookup="rememberReaderPlace"
+        />
       </view>
 
       <view
@@ -389,19 +398,6 @@
           />
         </view>
       </view>
-      <EntryLexicon
-        :key="`lexicon-${entry.id}`"
-        :entry-id="entry.id"
-        :reader-sources="readerSources"
-        :sense-count="entry.senses?.length || 0"
-        :shown-senses="regionalReading && !heroConcept ? visibleSenses : []"
-        :hero-concept="heroConcept"
-        :hero-sense-number="heroConcept ? entry.senses[0].sense_number : null"
-        :shown-source-ids="shownSourceIds"
-        :show-sources="bookSourcesOpen"
-        @lookup="rememberReaderPlace"
-      />
-
       <DiscussionThread
         ref="discussion"
         :key="entry.id"
@@ -481,7 +477,8 @@ import { useDialectCapabilities } from '@/services/dialectCapabilities';
 import { CITY_DIALECT } from '@/services/citySpeech';
 import { observeSharedOpen } from '@/services/shareObservation';
 import ReadingHeadword from '@/components/lexicon/ReadingHeadword.vue';
-import ReadingDoubt from '@/components/lexicon/ReadingDoubt.vue';
+import ReadingTabs from '@/components/lexicon/ReadingTabs.vue';
+import { stationActionEnabled } from '@/services/capabilities';
 import ReadingPointTabs from '@/components/lexicon/ReadingPointTabs.vue';
 import readingTab from '@/components/lexicon/readingTab';
 import replaceReadingLink from '@/services/readingSelectionLink';
@@ -497,11 +494,9 @@ import {
 import {
   citationSpeechPayload, distributeUnassignedSenses, groupEntryPhonetics,
 } from '@/utils/entryPhoneticGrouper';
-import { isHinghwaDialect, readingLocation } from '@/utils/dialectTree';
+import { isHinghwaDialect } from '@/utils/dialectTree';
 import { readingPlace } from '@/utils/readingContext';
 import { bookSourceLine, briefBookGloss, publicConceptNote } from '@/utils/lexiconPresentation';
-import SenseConcepts from '@/components/SenseConcepts.vue';
-import SenseExamples from '@/components/SenseExamples.vue';
 import EntryLexicon from '@/components/lexicon/EntryLexicon.vue';
 // #ifdef H5
 import LexiconPoster from '@/components/lexicon/LexiconPoster.vue';
@@ -539,6 +534,9 @@ import {
 } from '@/services/contentShare';
 import { canUseNativeMiniProgramShare, isQQMiniProgram } from '@/services/platform';
 import { hasShareTarget, WECHAT_SHARE_IMAGE } from '@/services/pageShare';
+import EntrySenseList from './EntrySenseList.vue';
+import EntryScrollSheet from './EntryScrollSheet.vue';
+import EntryStickyStage from './EntryStickyStage.vue';
 // #ifdef H5
 import DetailAdminLink, { detailAdminViewer, watchDetailLogin } from './DetailAdminLink.vue';
 // #endif
@@ -563,13 +561,14 @@ export default {
     LexiconPoster,
     // #endif
     ReadingHeadword,
-    ReadingDoubt,
+    ReadingTabs,
+    EntryStickyStage,
+    EntryScrollSheet,
+    EntrySenseList,
     ReadingPointTabs,
-    SenseExamples,
     EntryLexicon,
     ReaderText,
     SourceCitations,
-    SenseConcepts,
     DiscussionThread,
     CollectionPicker,
     BaseButton,
@@ -599,6 +598,11 @@ export default {
     return {
       id: null,
       selectedReading: 0,
+      sheet: 'senses',
+      evidenceId: null,
+      stageCompact: false,
+      humanAvailable: false,
+      pendingPlay: null,
       anchorCommentId: null,
       anchorRootId: null,
       anchorSenseId: null,
@@ -662,13 +666,6 @@ export default {
         : `${this.readingAccentLabel}暂无读音资料。`;
     },
     heroReading() { return this.orderedVariants[0]; },
-    pronunciationHeading() {
-      if (!this.orderedVariants.length) return '词义与用法';
-      const regions = new Set(this.orderedVariants.map(({ dialect }) => (
-        readingLocation(dialect || this.entry.usage_dialect, true)
-      )).filter(Boolean));
-      return regions.size > 1 ? '各地读音' : '读音';
-    },
     phoneticGroups() {
       if (!this.entry) return [];
       const recordings = this.candidateRecordings;
@@ -696,16 +693,32 @@ export default {
       }
       return groups[0];
     },
-    visiblePhoneticGroups() {
-      const activeKey = this.activeReadingGroup?.key;
-      const order = new Map(this.visibleSenses.map(({ id }, index) => [id, index]));
-      return this.displayPhoneticGroups.filter((group) => !group.variant || group.key === activeKey)
-        .map((group) => {
-          if (!group.uncertainSenses?.length) return group;
-          const senses = [...group.senses, ...group.uncertainSenses]
-            .sort((a, b) => order.get(a.id) - order.get(b.id));
-          return { ...group, senses };
-        });
+    activeTab() {
+      return this.readingTabs.find(({ key }) => key === this.activeReadingGroup?.key);
+    },
+    stageSound() {
+      return this.activeTab?.units.map(({ text }) => text).filter(Boolean).join(' ') || '';
+    },
+    senseRows() {
+      const byReading = new Map(this.readingTabs.map((tab) => [tab.value.variant.id, tab]));
+      const uncertain = new Set(this.displayPhoneticGroups.flatMap((group) => (
+        group.uncertainSenses.map(({ id }) => id)
+      )));
+      return this.visibleSenses.map((source) => {
+        const sense = uncertain.has(source.id) ? { ...source, readingUncertain: true } : source;
+        const binding = byReading.get(sense.bound_pronunciation_id);
+        return {
+          sense,
+          binding,
+          text: this.readerSenses[sense.id]?.gloss?.text ?? sense.gloss,
+          tokens: this.readerSenses[sense.id]?.gloss?.tokens,
+          sources: this.senseSources(sense),
+          examples: this.readerExamples(sense),
+          compact: this.canFoldExampleSources(sense),
+          concepts: !this.regionalReading || (sense.concepts?.length && !this.heroConcept)
+            ? senseConcepts(sense.concepts, this.entry.book_sources) : null,
+        };
+      });
     },
     readingTabs() {
       const byVariant = new Map(this.displayPhoneticGroups.filter(({ variant }) => variant)
@@ -803,7 +816,7 @@ export default {
         || only?.text !== this.entry?.display_writing || only?.form_type !== 'uncertain');
     },
     canCorrect() {
-      return Boolean(this.caps.hasCorrections);
+      return Boolean(this.caps.hasCorrections && stationActionEnabled('correction'));
     },
     pinyinToolEnabled() {
       return Boolean(this.caps.hasReadingScheme);
@@ -861,6 +874,12 @@ export default {
   beforeUnmount() { this.unsubscribeBookmarks?.(); },
   methods: {
     loadDetail(options = {}) {
+      this.sheet = ['regions', 'family'].includes(options.sheet) ? options.sheet : 'senses';
+      this.evidenceId = Number(options.proof_id) || null;
+      this.stageCompact = false;
+      this.selectedReading = 0;
+      this.anchorSenseId = null;
+      this.senseAnchor = '';
       this.id = Number(options.id) || null;
       this.basisRequested = options.basis === '1';
       this.bookSourcesOpen = this.basisRequested;
@@ -931,12 +950,67 @@ export default {
       const shown = this.missingAccent ? this.readingAccent : this.heroReading?.dialect;
       openPage(ROUTES.accents, { left: shown?.qualified_code });
     },
+    onEntryScroll({ scrollTop }) {
+      if (scrollTop > 120) this.stageCompact = true;
+      if (scrollTop < 36) this.stageCompact = false;
+    },
+    async expandStage() {
+      this.stageCompact = false;
+      this.senseAnchor = '';
+      await this.$nextTick();
+      this.senseAnchor = 'entry-heading';
+    },
+    changeSheet(next) {
+      this.stopRecordingPlayback();
+      this.sheet = next;
+      this.rememberSheet();
+      this.expandStage();
+    },
+    toggleEvidence(id) {
+      this.evidenceId = id;
+      this.rememberSheet();
+    },
+    rememberSheet() {
+      // This cursor belongs to the open reader, not the generated share card.
+      if (!this.shareMessage || this.entry?.status !== 'reviewed') return;
+      const query = [this.sheet !== 'senses' && `sheet=${this.sheet}`];
+      const active = this.visibleSenses.find((item) => item.id === this.evidenceId);
+      if (active?.status === 'reviewed') query.push(`proof_id=${active.id}`);
+      const path = `${ROUTES.entryDetail}?id=${this.entry.id}&${query.filter(Boolean).join('&')}`;
+      replaceReadingLink({ path }, ['sheet', 'proof_id']);
+    },
+    playCurrent() {
+      if (this.routeActive) this.$refs.phoneticPlayers?.playHuman?.();
+    },
+    onReadingAvailability({ key, available }) {
+      if (this.activeReadingGroup?.key !== key) return;
+      this.humanAvailable = available === true;
+      if (available !== null && this.pendingPlay === key) {
+        this.pendingPlay = null;
+        if (available) {
+          this.$nextTick(() => {
+            if (this.activeReadingGroup?.key === key) this.playCurrent();
+          });
+        }
+      }
+    },
+    selectAndPlay(group) {
+      if (!group?.variant) return;
+      const same = this.activeReadingGroup?.key === group.key;
+      this.chooseReading(group);
+      if (same) this.playCurrent();
+      else {
+        this.humanAvailable = false;
+        this.pendingPlay = group.key;
+      }
+    },
     chooseReading(group) {
       this.stopRecordingPlayback();
       this.selectedReading = group.variant.id;
       this.senseAnchor = '';
       const senses = [...group.senses, ...(group.uncertainSenses || [])];
-      if (this.selectedSense && !senses.some(({ id }) => id === this.selectedSense.id)) {
+      if (this.selectedSense && this.selectedSense.bound_pronunciation_id !== null
+        && !senses.some(({ id }) => id === this.selectedSense.id)) {
         this.anchorSenseId = null;
       }
       replaceReadingLink(this.selectedEntryShare, ['reading', 'sense']);
@@ -945,34 +1019,27 @@ export default {
       if (this.recordingsOpen) this.stopRecordingPlayback();
       this.recordingsOpen = !this.recordingsOpen;
     },
-    senseConcepts,
     readingSpeech(group) {
       return this.caps.hasCityTts && group.dialect?.qualified_code === CITY_DIALECT
         ? citationSpeechPayload(group.variant, group.writing, CITY_DIALECT) : null;
     },
     recordReading(variant) { this.continueChain(variant?.dialect?.id, variant?.id); },
-    displayedSenseGloss(sense, displayGloss) {
-      return sense.readingUncertain ? sense.gloss : displayGloss;
-    },
-    senseText(sense, displayGloss) {
-      const gloss = this.displayedSenseGloss(sense, displayGloss);
-      if (gloss !== sense.gloss) return gloss;
-      return this.readerSenses[sense.id]?.gloss?.text ?? gloss;
-    },
-    senseTokens(sense, displayGloss) {
-      const gloss = this.displayedSenseGloss(sense, displayGloss);
-      return gloss === sense.gloss ? this.readerSenses[sense.id]?.gloss?.tokens : [];
-    },
     compareConcept() {
       if (!this.heroConcept) return;
       this.rememberReaderPlace();
       openConcept(this.heroConcept.id, this.heroConcept.code);
     },
+    correctSense(id) {
+      if (this.canCorrect) {
+        openPage(ROUTES.record, { entry_id: this.entry.id, sense_id: id, tab: 'correct' });
+      }
+    },
     correctEntry() {
       openPage(ROUTES.record, { entry_id: this.entry.id, tab: 'correct' });
     },
     stopRecordingPlayback() {
-      [this.$refs.phoneticPlayers, this.$refs.recordingCards]
+      this.pendingPlay = null;
+      [this.$refs.phoneticPlayers, this.$refs.recordingCards, this.$refs.meaningList]
         .flat().forEach((player) => {
           player?.stopPlayback?.();
         });
@@ -997,7 +1064,7 @@ export default {
     rememberReaderPlace() {
       this.readerLookupPending = true;
     },
-    async loadReader(entryId, page = 1) {
+    async loadReader(entryId, page = 1, version = this.loadVersion) {
       if (page === 1) {
         if (this.readerEntryId === entryId) return;
         this.readerEntryId = entryId;
@@ -1008,7 +1075,8 @@ export default {
       }
       try {
         const reader = await getLexiconReader({ entry_id: entryId, page });
-        if (this.readerEntryId !== entryId || this.id !== entryId) return;
+        if (this.loadVersion !== version || this.readerEntryId !== entryId
+          || this.id !== entryId) return;
         if (page === 1) {
           this.readerHeading = reader.heading;
           this.readerDefinition = reader.definition;
@@ -1017,11 +1085,18 @@ export default {
         this.readerSources = { ...this.readerSources, ...indexReaderItems(reader.sources) };
         if (reader.next) this.loadReader(entryId, page + 1);
       } catch {
-        if (page === 1 && this.readerEntryId === entryId) this.readerEntryId = null;
+        if (this.loadVersion === version && page === 1 && this.readerEntryId === entryId) {
+          this.readerEntryId = null;
+        }
       }
     },
     pickSense(id) {
       this.anchorSenseId = this.anchorSenseId === id ? null : id;
+      const match = this.senseRows.find((row) => row.sense.id === this.anchorSenseId)?.binding;
+      if (match && this.activeReadingGroup?.key !== match.key) {
+        this.chooseReading(match.value);
+        return;
+      }
       replaceReadingLink(this.selectedEntryShare, ['reading', 'sense']);
     },
     previewCard() {
@@ -1052,6 +1127,13 @@ export default {
       const version = this.loadVersion;
       this.loading = true;
       this.errorMessage = '';
+      this.stopRecordingPlayback();
+      this.humanAvailable = false;
+      this.readerEntryId = null;
+      this.readerSenses = {};
+      this.readerHeading = null;
+      this.readerDefinition = null;
+      this.readerSources = {};
       this.recordings = [];
       this.accentRecordingLoad = null;
       this.recordingPage = 0;
@@ -1248,21 +1330,17 @@ export default {
 .entry-detail--regional {
   gap: var(--space-3);
 }
-.entry-detail--regional .entry-hero {
-  padding: var(--space-4);
-  border-inline-start: 4px solid var(--accent-color);
-}
+.entry-sheet { min-width: 0; display: grid; gap: var(--space-3); }
+.entry-detail { overflow-anchor: none; }
+.entry-hero__heading:empty { display: none; }
+.entry-hero__heading :deep(.reading-tabs) { min-width: 0; flex: 1; }
+.entry-reading-panel :deep(.phonetic-group__header) { justify-content: center; }
+.entry-hero__title.phonetic-group { font: inherit; }
 .entry-hero__gloss {
   color: var(--text-color);
   font-size: var(--font-size-lg);
   font-weight: 700;
   line-height: 1.5;
-}
-.sense-row--single :deep(.sense-examples) {
-  margin-top: 0;
-}
-.sense-row--single :deep(.sense-examples__item) {
-  border-inline-start-color: var(--accent-color);
 }
 .entry-hero__source-line {
   padding: var(--space-2);
@@ -1274,11 +1352,6 @@ export default {
 }
 .entry-detail--regional .entry-hero__share { margin-top: 0; }
 .entry-reading-panel { display: grid; gap: var(--space-2); min-width: 0; }
-.entry-detail__readings {
-  display: grid;
-  gap: var(--space-2);
-  min-width: 0;
-}
 /* #ifdef H5 */
 .recording-list {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
@@ -1292,7 +1365,6 @@ export default {
   gap: var(--space-2);
 }
 .entry-hero__heading > :first-child { min-width: 0; }
-.entry-hero,
 .detail-section,
 .detail-actions {
   padding: 28rpx;
@@ -1301,24 +1373,11 @@ export default {
   border: 1rpx solid var(--border-color);
 }
 
-.entry-hero {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-2);
-  background: var(--surface-color);
-  border-inline-start: 4px solid var(--accent-color);
-}
-
 .detail-section__heading {
   display: flex;
   justify-content: space-between;
   gap: 16rpx;
   flex-wrap: wrap;
-}
-
-.sense-row__note {
-  color: var(--muted-color);
-  font-size: 22rpx;
 }
 
 .entry-hero__eyebrow,
@@ -1345,50 +1404,6 @@ export default {
 
 .detail-section__heading {
   align-items: flex-start;
-}
-
-.sense-row {
-  display: flex;
-  gap: 18rpx;
-}
-
-.sense-pick-note {
-  margin-inline-start: var(--space-2);
-  color: var(--text-secondary-color);
-  font-size: var(--font-size-sm);
-  font-weight: 400;
-}
-.sense-row__choice {
-  flex: 0 0 auto;
-  margin: 0;
-  align-self: flex-start;
-}
-.sense-row__number {
-  flex: 0 0 auto;
-  color: var(--accent-color);
-  font-weight: 900;
-}
-
-.sense-row--highlight {
-  padding: 16rpx;
-  border: 1rpx solid var(--accent-color);
-  border-radius: var(--radius-md);
-  background: var(--accent-subtle-color);
-}
-
-.sense-row__definition {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-.sense-row__gloss {
-  min-width: 0;
-  font-weight: 700;
-}
-
-.sense-row__note {
-  margin-top: 8rpx;
-  line-height: 1.5;
 }
 
 .chip-list {
@@ -1451,7 +1466,6 @@ export default {
   gap: 14rpx;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
 }
-.sense-row > view { min-width: 0; }
 .reading-actions {
   display: flex;
   align-items: center;
