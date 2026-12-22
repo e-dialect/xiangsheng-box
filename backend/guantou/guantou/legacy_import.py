@@ -19,6 +19,7 @@ from user.models import UserInfo
 from user.verification import normalize_email, normalize_phone
 
 from .dialect_codes import resolve_dialect
+from .hinghwa_usage import is_xianyou_usage, xianyou_usage_area
 from .models import (
     Can,
     Entry,
@@ -1065,7 +1066,11 @@ class HinghwaImporter:
                     standard_pronunciation = Pronunciation.objects.create(
                         flavor=flavor,
                         package=package,
-                        dialect=city_dialect,
+                        dialect=(
+                            xianyou_usage_area()
+                            if is_xianyou_usage(row["annotation"])
+                            else city_dialect
+                        ),
                         ipa=str(row["standard_ipa"]).strip(),
                         surface_romanization=str(row["standard_pinyin"] or "").strip(),
                         usage_note=str(row["annotation"] or "").strip(),
@@ -1303,6 +1308,7 @@ class HinghwaImporter:
             writing_text = original_writing.strip()
             definition = str(row["definition"] or "")
             annotation = str(row["annotation"] or "")
+            usage_area = xianyou_usage_area() if is_xianyou_usage(annotation) else None
             original_standard_ipa = str(row["standard_ipa"] or "")
             original_standard_romanization = str(row["standard_pinyin"] or "")
             standard_ipa = original_standard_ipa.strip()
@@ -1311,7 +1317,7 @@ class HinghwaImporter:
                 entry = Entry.objects.create(
                     summary=definition,
                     identity_note=annotation[:240],
-                    usage_dialect=broad_dialect,
+                    usage_dialect=usage_area or broad_dialect,
                     status=Entry.Status.DRAFT,
                     created_by=creator,
                     visibility=bool(row["visibility"]),
@@ -1359,7 +1365,7 @@ class HinghwaImporter:
                 if standard_ipa or standard_romanization:
                     standard_variant = PronunciationVariant.objects.create(
                         entry=entry,
-                        dialect=city_dialect,
+                        dialect=usage_area or city_dialect,
                         ipa=standard_ipa,
                         **(
                             jmch_fields(standard_ipa, standard_romanization)

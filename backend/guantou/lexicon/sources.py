@@ -8,6 +8,8 @@ from pathlib import Path
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
+from guantou.hinghwa_usage import is_xianyou_usage
+
 DICTIONARY = "puxian-dictionary"
 LITERARY = "puxian-literary"
 JMCH = "jmch"
@@ -26,6 +28,16 @@ PUBLIC_TITLES = {
     "莆仙方言文读字汇（双源校对版）": SOURCES[LITERARY],
     "jmch 原始词表": SOURCES[JMCH],
 }
+
+
+def xianyou_annotation(source, raw):
+    """Only dedicated annotations on a source row can scope its main reading."""
+    fields = {
+        LEGACY: ("annotation",),
+        JMCH: ("annotation", "备注", "地域"),
+        LITERARY: ("校对备注", "备注", "地域"),
+    }
+    return any(is_xianyou_usage(raw.get(key)) for key in fields.get(source, ()))
 
 
 def public_title(source, title, *, scope_id=None):
@@ -263,12 +275,15 @@ def xlsx_rows(path):
 def read_jmch(path):
     rows = xlsx_rows(path)
     expected = dict(zip("ABCDE", ("id", "zi", "py", "ipa", "zou")))
-    if next(rows, None) != expected:
+    header = next(rows, None)
+    if header == {**expected, "F": "annotation"}:
+        expected["F"] = "annotation"
+    if header != expected:
         raise ValueError("jmch.xlsx 的第一张词表与预期的字段不符")
     for cells in rows:
         row = {field: cells.get(column, "") for column, field in expected.items()}
         identifier, word, romanization, ipa, definition = (
-            row[key] for key in expected.values()
+            row[key] for key in ("id", "zi", "py", "ipa", "zou")
         )
         if not any(row.values()):
             continue
@@ -285,6 +300,7 @@ def read_jmch(path):
                 if ipa.strip() or romanization.strip()
                 else ()
             ),
+            note=row.get("annotation", ""),
         )
 
 
