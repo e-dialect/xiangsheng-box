@@ -59,7 +59,9 @@ it('aligns both grids, distinguishes the two readings and exposes details by key
   expect(row.get('.ruby-grid').attributes('style')).toBe(row.get('.pitch-grid').attributes('style'));
   expect(row.get('.ruby-top').text()).toBe('ga2');
   expect(row.findAll('.ruby-arc')).toHaveLength(1);
-  expect(row.findAll('.reading-labels--micro')).toHaveLength(2);
+  const marks = row.findAll('.reading-stratum');
+  expect(marks.map((mark) => mark.text())).toEqual(['白', '文']);
+  expect(marks.map((mark) => mark.attributes('aria-label'))).toEqual(['白读', '文读']);
   expect(row.findAll('.pitch-before')).toHaveLength(1);
   expect(row.findAll('.pitch-after')[1].attributes('d')).toMatch(/54 30$/);
   expect(row.find('.pitch-dot').exists()).toBe(true);
@@ -81,7 +83,7 @@ it('does not invent pitch or word audio from scheme numbers, ambiguous metadata 
   const row = render({ reading, marks: ['白', '白'] });
   expect(row.find('.pitch').exists()).toBe(false);
   expect(row.find('.practice').exists()).toBe(false);
-  expect(row.find('.reading-labels--micro').exists()).toBe(false);
+  expect(row.find('.reading-stratum').exists()).toBe(false);
   expect(rubyColumns({ ...props, inferred: true })).toEqual([]);
   expect(rubyColumns({ ...props, unaligned: true })).toEqual([]);
   expect(rubyColumns({ ...props, reading: { ipa: 'ka²⁴ i⁵³' } })[0].surfaceTone).toEqual([]);

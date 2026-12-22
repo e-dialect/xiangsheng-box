@@ -108,7 +108,9 @@ test('guest listens to the Recording stream, opens an Entry, and searches entrie
   await title.click();
   await expect(page).toHaveURL(/\/pages\/entries\/details\?id=21/);
   const reading = page.getByRole('group', { name: '巴适读音' });
-  await expect(reading.getByText('安逸、舒服', { exact: true })).toBeVisible();
+  const sense = page.locator('#entry-sense-41');
+  await expect(sense.getByText('安逸、舒服', { exact: true })).toBeVisible();
+  await expect(reading.getByText('安逸、舒服', { exact: true })).toHaveCount(0);
   await expect(reading.getByText('/pa˥ sɿ˥/', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: '返回', exact: true }).click();

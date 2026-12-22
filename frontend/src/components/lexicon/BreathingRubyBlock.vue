@@ -55,7 +55,6 @@
         </text>
         <ReadingStratumBadge
           v-if="column.seal"
-          variant="micro-seal"
           :stratum="column.seal"
         />
         <template v-if="scholar">
