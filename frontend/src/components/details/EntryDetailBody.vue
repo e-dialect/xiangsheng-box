@@ -1039,6 +1039,7 @@ export default {
     },
     stopRecordingPlayback() {
       this.pendingPlay = null;
+      if (!this.$refs) return;
       [this.$refs.phoneticPlayers, this.$refs.recordingCards, this.$refs.meaningList]
         .flat().forEach((player) => {
           player?.stopPlayback?.();
