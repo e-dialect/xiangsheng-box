@@ -15,6 +15,7 @@ import {
   refreshStationActions,
   refreshStationActionOnDenial,
   hydrateCapabilities,
+  supportsReviewedWritingTypes,
   resetCapabilitiesForTests,
 } from '@/services/capabilities';
 import { request } from '@/utils/httpClient';
@@ -80,6 +81,28 @@ describe('capability matrix', () => {
       enabled: false,
       reason: 'not_compiled',
     });
+  });
+
+  it('requires live, explicit site support for reviewed writing filters', async () => {
+    const supported = computed(supportsReviewedWritingTypes);
+    globalThis.uni.getStorageSync.mockReturnValue({
+      saved_at: Date.now(), capabilities: { supports_reviewed_writing_types: true },
+    });
+    expect(supported.value).toBe(false);
+    request.mockResolvedValueOnce({ supports_reviewed_writing_types: true });
+    await hydrateCapabilities(7);
+    expect(supported.value).toBe(false);
+    for (const value of [undefined, false, 'true', 1, true]) {
+      request.mockResolvedValueOnce({ supports_reviewed_writing_types: value });
+      await hydrateCapabilities();
+      expect(supported.value).toBe(value === true);
+    }
+    request.mockResolvedValueOnce({});
+    await hydrateCapabilities(7);
+    expect(supported.value).toBe(true);
+    request.mockRejectedValueOnce(new Error('offline'));
+    await hydrateCapabilities();
+    expect(supported.value).toBe(false);
   });
 
   it('uses a fresh cached kill switch when the network is unavailable', async () => {

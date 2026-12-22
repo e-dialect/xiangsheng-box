@@ -1,16 +1,30 @@
-export const WRITING_TYPES = [
-  { label: '不限', value: '' },
-  { label: '未定性写法', value: 'unclassified' },
-  { label: '缺字记音', value: 'missing_glyph' },
-  { label: '本字', value: 'orthographic' },
-  { label: '训读字', value: 'semantic_loan' },
-  { label: '拟测本字·存疑', value: 'proposed' },
+const commonWritingTypes = [
   { label: '俗写', value: 'popular' },
   { label: '借字', value: 'loan' },
   { label: '拟音', value: 'phonetic' },
   { label: '罗马字', value: 'romanization' },
   { label: '待考写法', value: 'uncertain' },
 ];
+
+const legacyWritingTypes = [
+  { label: '不限', value: '' },
+  { label: '汉字正字', value: 'orthographic' },
+  ...commonWritingTypes,
+];
+
+const reviewedWritingTypes = [
+  { label: '不限', value: '' },
+  { label: '未定性写法', value: 'unclassified' },
+  { label: '缺字记音', value: 'missing_glyph' },
+  { label: '本字', value: 'orthographic' },
+  { label: '训读字', value: 'semantic_loan' },
+  { label: '拟测本字·存疑', value: 'proposed' },
+  ...commonWritingTypes,
+];
+
+export function writingTypeOptions(supported = false) {
+  return supported === true ? reviewedWritingTypes : legacyWritingTypes;
+}
 
 export const SOURCE_TYPES = [
   { label: '不限', value: '' },
@@ -32,7 +46,8 @@ export function publicSearchFilters(filters) {
     result.dialectId = String(filters.dialectId);
     if (filters.dialectMatch === 'exact') result.dialectMatch = 'exact';
   }
-  if (WRITING_TYPES.some(({ value }) => value && value === filters.writingType)) {
+  // Keep known values during route decoding until the server capability arrives.
+  if (reviewedWritingTypes.some(({ value }) => value && value === filters.writingType)) {
     result.writingType = filters.writingType;
   }
   if (SOURCE_TYPES.some(({ value }) => value && value === filters.sourceType)) {

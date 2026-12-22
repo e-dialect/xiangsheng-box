@@ -263,7 +263,7 @@ import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
-import { SOURCE_TYPES, WRITING_TYPES } from '@/services/publicSearchFilters';
+import { SOURCE_TYPES } from '@/services/publicSearchFilters';
 
 export default {
   components: {
@@ -271,6 +271,7 @@ export default {
   },
   props: {
     filters: { type: Object, required: true },
+    writingTypes: { type: Array, required: true },
     caps: { type: Object, required: true },
     dockTarget: { type: Object, default: null },
     selectedDialectLabel: { type: String, required: true },
@@ -290,7 +291,6 @@ export default {
   ],
   data() {
     return {
-      writingTypes: WRITING_TYPES,
       sourceTypes: SOURCE_TYPES,
       writingPickerVisible: false,
       sourcePickerVisible: false,
@@ -299,7 +299,7 @@ export default {
   },
   computed: {
     writingTypeLabel() {
-      return WRITING_TYPES.find((item) => item.value === this.filters.writingType)?.label || '不限';
+      return this.writingTypes.find((item) => item.value === this.filters.writingType)?.label || '不限';
     },
     sourceTypeLabel() {
       return SOURCE_TYPES.find((item) => item.value === this.filters.sourceType)?.label || '不限';

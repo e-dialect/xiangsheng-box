@@ -37,6 +37,37 @@ async function mockEntry(page, theme) {
   });
 }
 
+for (const supported of [false, true]) {
+  test(`search links and the writing picker respect reviewed-type support (${supported})`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mockEntry(page, supported ? 'dark' : 'light');
+    if (supported) {
+      await page.route('**/site-settings/capabilities', (route) => route.fulfill({
+        json: { version: 1, capabilities: {}, supports_reviewed_writing_types: true },
+      }));
+    }
+    const nextSearch = () => page.waitForRequest((req) => new URL(req.url()).pathname === '/entries/');
+    const first = nextSearch();
+    await page.goto(`/pages/search?key=${encodeURIComponent(forms[3])}&writing_type=unclassified`);
+    expect(new URL((await first).url()).searchParams.get('writing_type')).toBe(supported ? 'unclassified' : null);
+    await page.getByRole('button', { name: /^专业音系与筛选/u }).click();
+    await page.getByRole('button', { name: '更多筛选条件' }).click();
+    await page.locator('[aria-label^="写法类型，当前"]').click();
+    const options = page.locator('.t-picker-item__item-label:visible');
+    const common = ['俗写', '借字', '拟音', '罗马字', '待考写法'];
+    await expect(options).toHaveText(supported
+      ? ['不限', '未定性写法', '缺字记音', '本字', '训读字', '拟测本字·存疑', ...common]
+      : ['不限', '汉字正字', ...common]);
+    const label = supported ? '缺字记音' : '汉字正字';
+    await options.filter({ hasText: label }).click();
+    await page.getByText('确认', { exact: true }).first().click();
+    await expect(page.locator(`[aria-label="写法类型，当前${label}"]`)).toBeVisible();
+    const applied = nextSearch();
+    await page.getByRole('button', { name: '应用筛选' }).click();
+    expect(new URL((await applied).url()).searchParams.get('writing_type')).toBe(supported ? 'missing_glyph' : 'orthographic');
+  });
+}
+
 for (const theme of ['light', 'dark']) {
   for (const width of [390, 1440]) {
     test(`alternate search, preview and original citations at ${width} in ${theme}`, async ({ page }, info) => {

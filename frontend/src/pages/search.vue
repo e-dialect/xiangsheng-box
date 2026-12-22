@@ -140,6 +140,7 @@
       <ProPhonologyDrawer
         v-if="openSections.includes('advanced')"
         :filters="filters"
+        :writing-types="writingTypes"
         :caps="caps"
         :dock-target="drawerDock"
         :selected-dialect-label="selectedDialectLabel"
@@ -590,7 +591,7 @@ import materials from 'station-materials.json';
 import { observeSharedOpen } from '@/services/shareObservation';
 import { captureSessionCheck, readAppSession } from '@/services/session';
 import {
-  publicSearchShareParams, readPublicSearchFilters, SOURCE_TYPES, WRITING_TYPES,
+  publicSearchShareParams, readPublicSearchFilters, SOURCE_TYPES, writingTypeOptions,
 } from '@/services/publicSearchFilters';
 import { ref } from 'vue';
 import { rememberSearchView, takeSearchViewport } from '@/services/authOrigin';
@@ -644,7 +645,11 @@ import { belongsToReadingBranch, findDialectByCode, readingLocation } from '@/ut
 import { matchesDialect } from '@/utils/dialectTreeAggregation';
 import useSmoothList from '@/composables/useSmoothList';
 import { briefBookGloss } from '@/utils/lexiconPresentation';
-import { CAPABILITIES, ensureCapability, isCapabilityEnabled } from '@/services/capabilities';
+import {
+  CAPABILITIES, ensureCapability, isCapabilityEnabled, pendingSiteCapabilities,
+  supportsReviewedWritingTypes,
+} from '@/services/capabilities';
+import { notify } from '@/services/feedback';
 import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
 import { preferVariant, selectionPriority } from '@/utils/regionalReadings';
 import { readingFamilies } from '@/utils/readingFamilies';
@@ -677,6 +682,14 @@ function shareMode(mode, scope) {
   const value = entrySearchMode(mode);
   if (value === 'sound' && scope === 'cross_accent') return { mode: value, sound_scope: scope };
   return value === 'all' ? {} : { mode: value };
+}
+
+function writingTypes() {
+  return writingTypeOptions(supportsReviewedWritingTypes());
+}
+
+function writingTypeAvailable(type, options = writingTypes()) {
+  return !type || options.some(({ value }) => value === type);
 }
 
 const SWITCH_FILTERS = {
@@ -842,6 +855,7 @@ export default {
     };
   },
   computed: {
+    writingTypes,
     splitSearch() { return layoutState.isSplitView; },
     compactSearch() { return this.splitSearch && layoutState.width < 900; },
     selectedDetail() { return layoutState.detailTarget; },
@@ -1152,7 +1166,7 @@ export default {
       const audio = this.audioOptions.find(({ value }) => (
         value !== '' && value === filters.hasRecording
       ));
-      const writing = WRITING_TYPES.find(({ value }) => value && value === filters.writingType);
+      const writing = this.writingTypes.find(({ value }) => value && value === filters.writingType);
       const source = SOURCE_TYPES.find(({ value }) => value && value === filters.sourceType);
       return [
         { key: 'dialectId', label: filters.dialectId && !isStationDefault && scope },
@@ -1208,19 +1222,7 @@ export default {
         audioPlayer.stop();
         this.searchRequestId += 1;
         this.resetSearchPaging();
-        this.searched = false;
-        this.loading = false;
-        this.errorMessage = '';
-        this.entries = [];
-        this.concepts = [];
-        this.exampleWriting = '';
-        this.revisedWritings = [];
-        this.characterPreview = null;
-        this.next = null;
-        this.submittedKeyword = '';
-        this.appliedFilters = null;
-        this.requestedFilters = null;
-        rememberSearchQuery();
+        this.clearSearchResults();
       }
       this.suggestSequence += 1;
       const sequence = this.suggestSequence;
@@ -1719,6 +1721,21 @@ export default {
         // The matching search cards remain usable without the optional index.
       }
     },
+    clearSearchResults() {
+      this.searched = false;
+      this.loading = false;
+      this.errorMessage = '';
+      this.entries = [];
+      this.concepts = [];
+      this.exampleWriting = '';
+      this.revisedWritings = [];
+      this.characterPreview = null;
+      this.total = 0;
+      this.submittedKeyword = '';
+      this.appliedFilters = null;
+      this.requestedFilters = null;
+      rememberSearchQuery();
+    },
     resetSearchPaging() {
       this.smoothPages.invalidate();
       this.next = null;
@@ -1763,7 +1780,20 @@ export default {
       request.searchMode = entrySearchMode(request.searchMode || this.searchMode);
       this.requestedFilters = request;
       if (this.siteScopeReady) await this.siteScopeReady;
+      // A shared link can arrive while App.onLaunch is still loading capabilities.
+      if (!writingTypeAvailable(request.writingType, writingTypeOptions())) {
+        await pendingSiteCapabilities();
+      }
       if (!this.isCurrentSearch(requestId)) return;
+      if (!writingTypeAvailable(request.writingType)) {
+        if (this.filters.writingType === request.writingType) this.filters.writingType = '';
+        request.writingType = '';
+        notify({ title: '当前服务暂不支持此写法筛选，已移除该条件' });
+        if (!request.keyword?.trim() && !activeFilterCount(request) && !this.pendingSiteScope) {
+          this.clearSearchResults();
+          return;
+        }
+      }
       this.resolveSiteScope();
       if (this.pendingSiteScope) {
         this.searched = true;
@@ -1831,7 +1861,8 @@ export default {
           this.smoothPages.prefetch(
             2,
             () => listEntries(this.requestParams(2, filters)),
-            () => requestId === this.searchRequestId && this.searchSession(),
+            () => requestId === this.searchRequestId && this.searchSession()
+              && writingTypeAvailable(filters.writingType),
           );
         }
         this.revisedWritings = revisionLinks(response?.revised_writings, filters);
@@ -1882,6 +1913,11 @@ export default {
       if (!this.isCurrentSearch(requestId)) return;
       const page = this.page + 1;
       const filters = this.appliedFilters;
+      // Never append an unfiltered page to results from a newer backend.
+      if (!writingTypeAvailable(filters.writingType)) {
+        await this.search({ filters });
+        return;
+      }
       this.loadingMore = true;
       this.pageFailed = false;
       try {
