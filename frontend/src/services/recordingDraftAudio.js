@@ -154,6 +154,11 @@ export async function persistDraftAudio(audio, mediaId) {
   if (!audio.path && audio.persisted && audio.storage === 'indexeddb' && audio.mediaId) {
     return audioMetadata(audio, { available: false });
   }
+  // The editor must not preview a failed native read. Keep the saved path
+  // separately until a later restore can check it again.
+  if (!audio.path && audio.persisted && audio.storage === 'saved-file' && audio.unavailablePath) {
+    return audioMetadata(audio, { path: audio.unavailablePath, available: false });
+  }
   if (!audio.path) return null;
   if (isWebPlatform()) return persistWebAudio(audio, mediaId);
   return persistSavedFile(audio, mediaId);
@@ -162,6 +167,7 @@ export async function persistDraftAudio(audio, mediaId) {
 export async function restoreDraftAudio(audio) {
   if (!audio) return null;
   const unavailable = () => audioMetadata(audio, {
+    ...(audio.storage === 'saved-file' ? { unavailablePath: audio.path } : {}),
     path: '',
     persisted: Boolean(audio.persisted),
     available: false,
