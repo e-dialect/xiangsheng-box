@@ -360,7 +360,7 @@ export function groupEntryPhonetics(entry, options = {}) {
   if (!entry) return [];
   const { characterRegister, recordings = entry.recordings } = options;
   const entryId = keyOf(entry.id);
-  const writing = clean(entry.display_writing || entry.writing);
+  const writing = readingText(entry.display_writing || entry.writing);
   const base = {
     writing, entryId: entry.id, stratum: '', stratumSource: '', stratumEvidence: '', stratumConflict: false,
   };

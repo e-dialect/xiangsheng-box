@@ -115,6 +115,10 @@
                     hide-source
                     hide-attribution
                   />
+                  <WritingHint
+                    :entry="row"
+                    regional
+                  />
                   <text
                     v-if="ipaLabel(row)"
                     class="matrix__ipa"
@@ -261,6 +265,8 @@ import { requestRecordingPoster } from '@/services/recordingTabs';
 import { canMakeMiniPoster } from '@/utils/miniRecordingPoster';
 // #endif
 import { rubyColumns } from '@/utils/rubyTone';
+import { writingHint } from '@/utils/orthography';
+import WritingHint from './WritingHint.vue';
 import UniversalLexiconRow from './UniversalLexiconRow.vue';
 import PitchKaraokeTrack from './PitchKaraokeTrack.vue';
 import { comparisonRows } from './conceptExpressionGroups';
@@ -274,6 +280,7 @@ let instance = 0;
 export default {
   components: {
     DialectTreeFilterBar,
+    WritingHint,
     UniversalLexiconRow,
     BaseButton,
     DialectMap,
@@ -367,7 +374,7 @@ export default {
         complete: !this.busy && !this.more && !this.error,
         getDialect: (row) => row.variant.dialect,
         getPronunciation: (row) => ({
-          verified: row.comparable,
+          verified: row.comparable && !row.alternateWritings.length,
           disputed: row.disputed,
           spelling: row.writing,
           ipa: row.ipa,
@@ -408,7 +415,10 @@ export default {
     },
     topologyLabels() {
       return Object.fromEntries(this.visibleRows.map((row) => [row.uid, {
-        writing: row.writing, silent: !row.recordingId && !row.checking, color: row.color,
+        writing: row.writing,
+        writingHint: writingHint(row, true),
+        silent: !row.recordingId && !row.checking,
+        color: row.color,
       }]));
     },
     activeCaption() {
@@ -436,6 +446,7 @@ export default {
         id, {
           ...row,
           accentTitle: this.pointLabel(row),
+          writingHint: writingHint(row, true),
           writings: [...forms.get(id)].sort((a, b) => b.length - a.length),
         },
       ]));

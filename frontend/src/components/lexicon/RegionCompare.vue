@@ -74,7 +74,11 @@
               v-if="reading.writings.length"
               class="region-compare__writing"
             >
-              {{ reading.writings.join('、') }}
+              {{ reading.writing || reading.writings[0] }}
+              <WritingHint
+                :entry="reading"
+                regional
+              />
             </text>
             <PronunciationForms
               :variant="reading"
@@ -100,13 +104,13 @@ import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import PronunciationForms from '@/components/PronunciationForms.vue';
 import { compareConceptRegions } from '@/services/lexicon';
-import { soundKey } from './conceptExpressionGroups';
+import WritingHint from './WritingHint.vue';
 
 const validId = (value) => /^[1-9][0-9]*$/.test(String(value || ''));
 
 export default {
   components: {
-    BaseButton, BaseLoading, EmptyState, PronunciationForms,
+    WritingHint, BaseButton, BaseLoading, EmptyState, PronunciationForms,
   },
   props: {
     initiallyExpanded: { type: Boolean, default: false },
@@ -169,17 +173,9 @@ export default {
       try {
         const result = await compareConceptRegions(this.conceptId, region);
         if (requestId !== this.requestId) return;
-        this.dialects = (result.dialects || []).map((group) => {
-          const seen = new Set();
-          const readings = group.readings.filter((row, index) => {
-            const writing = row.writings.join('、');
-            const key = soundKey(writing, group.dialect, row, index);
-            if (seen.has(key)) return false;
-            seen.add(key);
-            return true;
-          });
-          return { ...group, readings };
-        });
+        // The cross-station projection deliberately withholds entry IDs.
+        // Neither equal spelling nor equal pronunciation can identify aliases.
+        this.dialects = result.dialects || [];
       } catch {
         if (requestId === this.requestId) this.readingError = true;
       } finally {

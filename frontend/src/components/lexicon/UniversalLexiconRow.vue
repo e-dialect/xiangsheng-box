@@ -19,7 +19,7 @@
             {{ formatIpa(ipa) }}
           </text>
           <ReadingStratumBadge
-            v-if="stratum"
+            v-if="stratum && !['loan', '训读', '训'].includes(stratum)"
             :stratum="stratum"
           />
         </slot>

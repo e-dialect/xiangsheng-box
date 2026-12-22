@@ -19,7 +19,7 @@
         v-for="(unit, index) in layout.units"
         :key="index"
         class="headword__pair"
-        :class="{ 'headword__pair--punct': unit.isPunct }"
+        :class="{ 'headword__pair--punct': unit.isPunct, 'headword__missing': unit.char === '□' }"
       >
         <text
           v-if="layout.aligned"
@@ -37,6 +37,10 @@
         <text class="headword__writing">
           {{ unit.char }}
         </text>
+        <ReadingStratumBadge
+          v-if="semanticLoan"
+          stratum="训读"
+        />
         <ReadingStratumBadge
           v-if="unit.index >= 0 && (unit.stratumMark || inferred)"
           :stratum="unit.stratumMark"
@@ -68,6 +72,7 @@ export default {
   name: 'RubyWordBlock',
   components: { ReadingStratumBadge },
   props: {
+    semanticLoan: Boolean,
     writing: { type: String, required: true },
     spelling: { type: String, default: '' },
     marks: { type: Array, default: () => [] },
@@ -88,9 +93,10 @@ export default {
         && this.layout.units.every((unit) => unit.index >= 0 && unit.char !== '□');
     },
     showPairs() {
-      return this.layout.aligned || this.layout.units.some((unit) => (
-        unit.stratumMark || (this.inferred && unit.index >= 0)
-      ));
+      return this.layout.aligned || this.semanticLoan || this.writing.includes('□')
+        || this.layout.units.some((unit) => (
+          unit.stratumMark || (this.inferred && unit.index >= 0)
+        ));
     },
     accessibleReading() {
       const register = this.layout.units.filter((unit) => unit.stratumMark)
@@ -155,6 +161,13 @@ export default {
   line-height: 1.2;
   color: var(--ruby-muted-color, var(--muted-color));
   font-variant-numeric: tabular-nums;
+}
+.headword__missing .headword__writing {
+  width: 0.8em;
+  height: 0.8em;
+  margin: 0.2em 0.1em;
+  color: transparent;
+  border: 1px dashed var(--text-secondary-color);
 }
 .headword__unaligned { display: block; margin-bottom: 0.12em; }
 </style>

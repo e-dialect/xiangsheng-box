@@ -42,6 +42,9 @@
               · {{ claim.contributor_label }}
             </text>
           </view>
+          <view v-if="claim.original_writing">
+            原写「{{ claim.original_writing }}」
+          </view>
           <text v-if="claim.original_text">
             {{ claim.original_text }}
           </text>
@@ -126,7 +129,7 @@ export default {
   padding-inline-start: var(--space-3);
   line-height: 1.65;
 }
-.proof__claim { margin-block: var(--space-2); white-space: pre-wrap; }
+.proof__claim { overflow-wrap: anywhere; margin-block: var(--space-2); white-space: pre-wrap; }
 .proof__byline { color: var(--text-secondary-color); font-size: var(--font-size-sm); }
 .proof__differences {
   padding: var(--space-2) var(--space-3);

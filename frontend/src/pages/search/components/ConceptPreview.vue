@@ -71,6 +71,10 @@
               inferred
             />
           </view>
+          <WritingHint
+            :entry="row"
+            regional
+          />
         </view>
         <view
           v-if="!row.inferred && row.recording_id"
@@ -97,6 +101,8 @@
 </template>
 <script>
 import { computed, shallowRef, watch } from 'vue';
+import WritingHint from '@/components/lexicon/WritingHint.vue';
+import { rubyCharacters } from '@/utils/rubyAligner';
 import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
 import { readingMarks } from '@/utils/wordRegister';
 import { alternateSpelling } from '@/services/puxianSpelling';
@@ -137,6 +143,7 @@ function previewRows(points, local, forms, conceptId) {
     const row = {
       key: point.id || point.code || place,
       writing: item.writing,
+      writings: item.writings,
       dialect: item.dialect,
       place,
       pinyin: alternative?.text || spelling || '',
@@ -217,8 +224,8 @@ function previewRows(points, local, forms, conceptId) {
   }
   return picked.map((row) => {
     const samples = row.syllables || alignedSyllables(row.writing, row.pinyin);
-    const chars = Array.from(row.writing);
-    const pairs = samples.length === chars.length
+    const chars = rubyCharacters(row.writing);
+    const pairs = samples.length === chars.length && chars.join('') === row.writing
       ? chars.map((han, i) => ({ han, spelling: samples[i] })) : [];
     const label = [row.place, row.writing, row.inferred ? '推读' : '', row.pinyin]
       .filter(Boolean).join(' ');
@@ -227,7 +234,7 @@ function previewRows(points, local, forms, conceptId) {
 }
 
 export default {
-  components: { InlinePhonetic, ReadingStratumBadge },
+  components: { InlinePhonetic, ReadingStratumBadge, WritingHint },
   props: {
     concept: { type: Object, required: true },
     map: Boolean,
@@ -293,7 +300,7 @@ export default {
   text-align: center;
   min-width: 0;
 }
-.meaning__label { display: flex; flex-direction: column; gap: 3px; cursor: pointer; }
+.meaning__label { min-width: 0; display: flex; flex-direction: column; gap: 3px; cursor: pointer; }
 .meaning__region, .meaning__example {
   font-size: var(--font-size-xs);
   color: var(--text-secondary-color);

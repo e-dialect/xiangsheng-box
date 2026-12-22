@@ -63,7 +63,7 @@
         读音标注待补充
       </text>
       <ReadingStratumBadge
-        v-if="remainingStratum === 'sandhi' || remainingStratum === 'loan'"
+        v-if="remainingStratum === 'sandhi'"
         :stratum="remainingStratum"
       />
       <text

@@ -6,6 +6,7 @@
     :marks="marks"
     :unaligned="unaligned"
     :inferred="inferred"
+    :semantic-loan="semanticLoan"
   />
   <view
     v-else
@@ -56,6 +57,10 @@
         <ReadingStratumBadge
           v-if="column.seal"
           :stratum="column.seal"
+        />
+        <ReadingStratumBadge
+          v-if="semanticLoan"
+          stratum="训读"
         />
         <template v-if="scholar">
           <text class="ruby-full">
@@ -155,6 +160,7 @@ export default {
     pageActive: { type: Boolean, default: true },
     unaligned: Boolean,
     inferred: Boolean,
+    semanticLoan: Boolean,
     alternate: Boolean,
     allowContributePrompt: Boolean,
   },

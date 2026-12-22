@@ -28,7 +28,8 @@
         class="entry-hero"
         data-scroll-offset="true"
         :compact="stageCompact"
-        :title="entryTitle(entry)"
+        :expanded="orthographyOpen"
+        :title="activeDisplayWriting"
         :sound="stageSound"
         :region="activeTab?.region"
         :playable="humanAvailable"
@@ -67,20 +68,43 @@
               :reading="shareReadingId"
               :sense="selectedSense?.id"
             />
-          <!-- #endif -->
+            <!-- #endif -->
+            <BaseButton
+              v-if="forms.length > 1"
+              class="entry-orthography"
+              :class="{ 'entry-orthography--many': forms.length > 2 }"
+              variant="ghost"
+              size="small"
+              :aria-expanded="String(orthographyOpen)"
+              :aria-label="'异写对照，共 ' + forms.length + ' 写'"
+              @click="orthographyOpen = !orthographyOpen"
+            >
+              <text class="entry-orthography__label">
+                又作 {{ otherForms.slice(0, 2).join(' · ') }}
+              </text>
+              <text v-if="forms.length > 2">
+                <text class="entry-orthography__count">
+                  等 {{ forms.length }} 写
+                </text>
+                <text class="entry-orthography__short">
+                  异写 · {{ forms.length }}
+                </text>
+              </text>
+              {{ orthographyOpen ? '▴' : '▾' }}
+            </BaseButton>
           </view>
           <ReaderText
             v-if="!activeReadingGroup"
             class="entry-hero__title"
-            :text="entryTitle(entry)"
+            :text="activeDisplayWriting"
             :headword="entry.display_writing"
-            :tokens="readerHeading?.tokens"
+            :tokens="previewWriting ? [] : readerHeading?.tokens"
             :entry-id="entry.id"
             @lookup="rememberReaderPlace"
           />
           <ReadingHeadword
             v-if="projection?.inferred"
-            :writing="entryTitle(entry)"
+            :writing="activeDisplayWriting"
             :entry="entry"
             :projection="projection"
             compact
@@ -106,6 +130,7 @@
             :key="entry.id"
             class="entry-hero__title"
             :group="activeReadingGroup"
+            :display-writing="activeDisplayWriting"
             :entry="entry"
             :page-active="routeActive && !stageCompact"
             :context-dialect="readingAccent || entry.usage_dialect"
@@ -116,6 +141,19 @@
             @request-record="recordReading"
           />
         </view>
+        <text
+          v-if="activeForm?.label === '缺字记音'"
+          class="entry-hero__source-line"
+        >
+          缺字记音 {{ activeForm.note }}
+        </text>
+        <OrthographyClusterSheet
+          v-if="orthographyOpen"
+          :forms="forms"
+          :active="activeDisplayWriting"
+          :spelling="projection?.inferred ? '' : stageSound"
+          @choose="chooseWriting"
+        />
         <template #tabs>
           <EntryScrollSheet
             :current="sheet"
@@ -353,28 +391,6 @@
         />
       </view>
 
-      <view
-        v-if="showWritings"
-        class="detail-section"
-      >
-        <view
-          class="writing-block"
-        >
-          <view class="detail-section__label">
-            收录写法
-          </view>
-          <view class="chip-list">
-            <view
-              v-for="writing in entry.writings"
-              :key="writing.id"
-              class="detail-chip"
-            >
-              {{ writing.writing.text }} · {{ writingTypeLabel(writing.writing.form_type) }}
-            </view>
-          </view>
-        </view>
-      </view>
-
       <view class="detail-section">
         <view
           id="entry-evidence"
@@ -543,6 +559,7 @@ import EntryLexicon from '@/components/lexicon/EntryLexicon.vue';
 import LexiconPoster from '@/components/lexicon/LexiconPoster.vue';
 import { eligibleEntry } from '@/services/lexiconPoster';
 // #endif
+import { displayWritings } from '@/utils/orthography';
 import ReaderText from '@/components/lexicon/ReaderText.vue';
 import DiscussionThread from '@/components/DiscussionThread.vue';
 import CollectionPicker from '@/components/CollectionPicker.vue';
@@ -575,6 +592,7 @@ import {
 } from '@/services/contentShare';
 import { canUseNativeMiniProgramShare, isQQMiniProgram } from '@/services/platform';
 import { hasShareTarget, WECHAT_SHARE_IMAGE } from '@/services/pageShare';
+import OrthographyClusterSheet from './OrthographyClusterSheet.vue';
 import EntrySenseList from './EntrySenseList.vue';
 import EntryScrollSheet from './EntryScrollSheet.vue';
 import EntryStickyStage from './EntryStickyStage.vue';
@@ -611,6 +629,7 @@ export default {
     DialectTreeFilterBar,
     EntryLexicon,
     ReaderText,
+    OrthographyClusterSheet,
     SourceCitations,
     DiscussionThread,
     CollectionPicker,
@@ -640,6 +659,8 @@ export default {
   data() {
     return {
       id: null,
+      orthographyOpen: false,
+      previewWriting: '',
       selectedReading: 0,
       activePrefix: '',
       sheet: 'senses',
@@ -740,6 +761,13 @@ export default {
     },
     activeTab() {
       return this.readingTabs.find(({ key }) => key === this.activeReadingGroup?.key);
+    },
+    forms() { return displayWritings(this.entry); },
+    activeDisplayWriting() { return this.previewWriting || entryTitle(this.entry); },
+    activeForm() { return this.forms.find(({ text }) => text === this.activeDisplayWriting); },
+    otherForms() {
+      return this.forms.map(({ text }) => text)
+        .filter((text) => text !== this.activeDisplayWriting);
     },
     stageSound() {
       return this.activeTab?.units.map(({ text }) => text).filter(Boolean).join(' ') || '';
@@ -888,12 +916,6 @@ export default {
     },
     visibleSenses() { return this.entry?.senses || []; },
     bookSourcesLine() { return bookSourceLine(this.entry?.book_sources); },
-    showWritings() {
-      const forms = this.entry?.writings || [];
-      const only = forms[0]?.writing;
-      return forms.length && (!this.regionalReading || forms.length > 1
-        || only?.text !== this.entry?.display_writing || only?.form_type !== 'uncertain');
-    },
     canCorrect() {
       return Boolean(this.caps.hasCorrections && stationActionEnabled('correction'));
     },
@@ -1234,17 +1256,13 @@ export default {
       openPage(ROUTES.entryReview, { entry_id: this.id });
     },
     statusLabel: entryStatusLabel,
-    writingTypeLabel(type) {
-      return {
-        orthographic: '汉字正字',
-        popular: '俗写',
-        loan: '借字',
-        phonetic: '拟音',
-        romanization: '罗马字',
-        uncertain: '待考写法',
-      }[type] || '其他写法';
+    chooseWriting(text) {
+      this.previewWriting = text === this.entry.display_writing ? '' : text;
+      this.orthographyOpen = false;
     },
     async load() {
+      this.previewWriting = '';
+      this.orthographyOpen = false;
       if (!this.id) {
         this.loading = false;
         this.errorMessage = '缺少词条编号';
@@ -1463,6 +1481,27 @@ export default {
 }
 .entry-sheet { min-width: 0; display: grid; gap: var(--space-3); }
 .entry-detail { overflow-anchor: none; }
+.entry-orthography {
+  max-width: 54%;
+  min-width: 0;
+  margin: 0 0 0 auto;
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+}
+.entry-orthography__label {
+  display: inline-block;
+  max-width: 10em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+.entry-orthography__short { display: none; }
+@media (max-width: 620px) {
+  .entry-orthography--many .entry-orthography__label,
+  .entry-orthography__count { display: none; }
+  .entry-orthography__short { display: inline; }
+  .entry-orthography__label { max-width: 7em; }
+}
 .entry-hero__heading:empty { display: none; }
 .entry-hero__heading :deep(.reading-tabs) { min-width: 0; flex: 1; }
 .entry-reading-panel :deep(.phonetic-group__header) { justify-content: center; }
@@ -1549,21 +1588,6 @@ export default {
 
 .detail-section__heading {
   align-items: flex-start;
-}
-
-.chip-list {
-  display: flex;
-  gap: 12rpx;
-  flex-wrap: wrap;
-  margin-top: 18rpx;
-}
-
-.detail-chip {
-  padding: 10rpx 16rpx;
-  border-radius: var(--radius-pill);
-  background: var(--surface-subtle-color);
-  color: var(--text-secondary-color);
-  font-size: 22rpx;
 }
 
 .detail-section__pending {

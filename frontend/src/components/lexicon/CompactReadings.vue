@@ -14,6 +14,10 @@
       @keydown.enter.space.stop.prevent="openRow()"
     >
       <text>{{ title }}</text>
+      <WritingHint
+        v-if="relatedEntries.length <= 1"
+        :entry="entry"
+      />
       <text class="reading-sample__link">
         ›
       </text>
@@ -142,6 +146,7 @@ import { primaryAccent } from '@/utils/readingPreference';
 import { readingRoot } from '@/utils/regionalReadings';
 import readingLabels from '@/utils/readingLabels';
 import { readingPlace } from '@/utils/readingContext';
+import WritingHint from './WritingHint.vue';
 import ReadingLanguages from './ReadingLanguages.vue';
 import ReadingTabs from './ReadingTabs.vue';
 import readingTab from './readingTab';
@@ -191,6 +196,7 @@ export default {
     ReadingHeadword,
     ReadingLanguages,
     ReadingTabs,
+    WritingHint,
     ReadingDoubt,
   },
   props: {

@@ -16,6 +16,7 @@
         <text class="directory-row__word">
           {{ title }}
         </text>
+        <WritingHint :entry="section.entry" />
         <CollectionPublicationTag :label="publicationLabel(section)" />
         <text
           v-if="section.recording_count"
@@ -47,13 +48,14 @@
   </view>
 </template>
 <script>
+import WritingHint from '@/components/lexicon/WritingHint.vue';
 import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
 import { entryTitle } from '@/services/entryRecording';
 import CollectionPublicationTag from './CollectionPublicationTag.vue';
 import { publicationLabel, publicationState } from './publication';
 
 export default {
-  components: { CollectionPublicationTag, InlinePhonetic },
+  components: { CollectionPublicationTag, InlinePhonetic, WritingHint },
   props: {
     section: { type: Object, required: true },
     label: { type: String, required: true },

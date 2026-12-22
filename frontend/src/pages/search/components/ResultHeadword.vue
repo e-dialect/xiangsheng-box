@@ -8,17 +8,20 @@
       :aria-describedby="descriptionId || undefined"
       @keydown.enter.space="openFromKeyboard"
     >
-      <ReadingHeadword
-        :entry="presentation"
-        :variant="variant"
-        :projection="projection"
-        :stratum="group?.stratum"
-        :stratum-conflict="group?.stratumConflict"
-        :writing="writing"
-        compact
-        hide-source
-        hide-attribution
-      />
+      <view class="result-word__heading">
+        <ReadingHeadword
+          :entry="presentation"
+          :variant="variant"
+          :projection="projection"
+          :stratum="group?.stratum"
+          :stratum-conflict="group?.stratumConflict"
+          :writing="writing"
+          compact
+          hide-source
+          hide-attribution
+        />
+        <WritingHint :entry="entry" />
+      </view>
       <text
         v-if="attestedIpa"
         class="result-word__ipa"
@@ -54,6 +57,7 @@
 </template>
 
 <script>
+import WritingHint from '@/components/lexicon/WritingHint.vue';
 import UniversalLexiconRow from '@/components/lexicon/UniversalLexiconRow.vue';
 import { formatIpa } from '@/utils/phoneticFormat';
 import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
@@ -63,7 +67,7 @@ import { CITY_DIALECT } from '@/services/citySpeech';
 
 export default {
   components: {
-    UniversalLexiconRow, InlinePhonetic, ReadingHeadword,
+    UniversalLexiconRow, InlinePhonetic, ReadingHeadword, WritingHint,
   },
   props: {
     entry: { type: Object, required: true },
@@ -135,6 +139,14 @@ export default {
   flex: 1 1 6rem;
   min-width: 0;
 }
+.result-word__heading {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+.result-word__heading :deep(.headword) { flex-shrink: 0; }
 .result-word__ipa {
   font: 400 13px/1.5 var(--font-mono, monospace);
   color: var(--text-secondary-color);

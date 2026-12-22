@@ -867,7 +867,9 @@ export default {
         if (seen.has(id)) return;
         seen.add(id);
         const writing = String(entry.display_writing || '').trim();
-        const key = writing && entry.in_writing_index === true
+        // A matched alternate belongs to one identified entry, even when
+        // an unrelated homograph also appears in the writing index.
+        const key = writing && entry.in_writing_index === true && !entry.matched_writing
           ? `writing:${writing}` : `entry:${entry.id}`;
         const rank = this.previewRank(entry);
         if (!groups.has(key)) {
@@ -1409,6 +1411,10 @@ export default {
       });
     },
     openResult(group) {
+      if (group.entry.matched_writing || (group.entries.length === 1
+        && group.entry.display_writings?.length > 1)) {
+        return this.goEntryDetail(group.entry.id, group.entry);
+      }
       if (group.revision) return this.openRevision(group.revision);
       const { entry } = group;
       if (entry.in_writing_index !== true) return this.goEntryDetail(entry.id, entry);

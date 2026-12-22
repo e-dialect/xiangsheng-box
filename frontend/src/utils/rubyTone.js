@@ -16,8 +16,8 @@ function contour(value, ipa) {
 }
 
 const strata = new Map([
-  ['colloquial', '白'], ['literary', '文'], ['loan', '训读'],
-  ['文', '文'], ['白', '白'], ['训读', '训读'], ['文白', '文白'],
+  ['colloquial', '白'], ['literary', '文'],
+  ['文', '文'], ['白', '白'], ['文白', '文白'],
 ]);
 
 function alternativeMarks(entry, writing, reading) {
@@ -60,7 +60,7 @@ export function rubyColumns({
     const surfaceIpa = formatIpa(row.surface_ipa).slice(1, -1)
       || (reading.ipa_context === 'connected' && ipa[i]) || '';
     const mark = registers[i];
-    const seal = mark === '训读' || mixed || alternatives.some((other) => (
+    const seal = mixed || alternatives.some((other) => (
       ['白', '文'].includes(other[i]) && other[i] !== mark
     ));
     const toneClass = readingText(row.tone_class);
@@ -73,7 +73,7 @@ export function rubyColumns({
       surfaceTone: contour(row.surface_tone, surfaceIpa),
       checked: /入声|入$/u.test(toneClass) || /[ptkʔ]([¹²³⁴⁵˥˦˧˨˩0-9]+)?$/u.test(surfaceIpa),
       mark,
-      seal: seal && ['白', '文', '训读'].includes(mark) ? mark : '',
+      seal: seal && ['白', '文'].includes(mark) ? mark : '',
       toneClass,
       liaison: row.liaison_with_next === true && i < characters.length - 1,
       note: readingText(row.sandhi_note),

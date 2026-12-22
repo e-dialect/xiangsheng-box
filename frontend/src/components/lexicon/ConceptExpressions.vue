@@ -41,6 +41,10 @@
             </view>
           </view>
           <view class="expression-writing__definition">
+            <WritingHint
+              :entry="word.primary"
+              regional
+            />
             <view
               v-if="word.location"
               class="expression-writing__region"
@@ -88,13 +92,14 @@ import { goEntryDetail } from '@/services/navigation';
 import { openWrittenForm } from '@/services/lexicon';
 import readingLabels from '@/utils/readingLabels';
 import { primaryAccent } from '@/utils/readingPreference';
+import WritingHint from './WritingHint.vue';
 import InlinePhonetic from './InlinePhonetic.vue';
 import ReadingHeadword from './ReadingHeadword.vue';
 import { groupExpressions, groupByWriting } from './conceptExpressionGroups';
 
 export default {
   components: {
-    InlinePhonetic, BaseButton, CitySpeechExample, ReadingHeadword,
+    WritingHint, InlinePhonetic, BaseButton, CitySpeechExample, ReadingHeadword,
   },
   props: {
     inlineListening: { type: Boolean, default: false },

@@ -10,9 +10,10 @@
         <BreathingRubyBlock
           v-if="stageReady"
           ref="breathing"
-          :writing="group.writing"
+          :writing="shownWriting"
+          :semantic-loan="verifiedLoan"
           :spelling="primarySpelling"
-          :marks="marks"
+          :marks="shownWriting === group.writing ? marks : []"
           :unaligned="!!primary?.sentence"
           :reading="group.variant"
           :entry="entry"
@@ -41,10 +42,11 @@
         >
           <view class="phonetic-group__head">
             <RubyWordBlock
-              :writing="group.writing"
+              :writing="shownWriting"
+              :semantic-loan="verifiedLoan"
               :spelling="primarySpelling"
               :unaligned="!!primary?.sentence"
-              :marks="marks"
+              :marks="shownWriting === group.writing ? marks : []"
               :compact="compact"
               :hide-unaligned-writing="hideWriting && !!primary"
             />
@@ -104,7 +106,7 @@
           @error="$emit('error', $event)"
         />
         <ReadingStratumBadge
-          v-if="['sandhi', 'loan'].includes(group.stratum)"
+          v-if="group.stratum === 'sandhi'"
           :stratum="group.stratum"
         />
         <text
@@ -272,6 +274,7 @@
 </template>
 
 <script>
+import { semanticLoan } from '@/utils/orthography';
 import BaseButton from '@/components/BaseButton.vue';
 import ReadingDoubt from '@/components/lexicon/ReadingDoubt.vue';
 import { alternateSpelling } from '@/services/puxianSpelling';
@@ -315,6 +318,7 @@ export default {
   },
   props: {
     entry: { type: Object, default: null },
+    displayWriting: { type: String, default: '' },
     pageActive: { type: Boolean, default: true },
     contextDialect: { type: Object, default: null },
     comparisonLabel: { type: String, default: '' },
@@ -329,6 +333,8 @@ export default {
   emits: ['request-record', 'error', 'availability'],
   data() { return { detailsOpen: false, verified: false, progress: null }; },
   computed: {
+    shownWriting() { return this.displayWriting || this.group.writing; },
+    verifiedLoan() { return semanticLoan(this.entry, this.shownWriting); },
     stageReady() {
       const item = this.group.variant;
       return this.readingOnly && item?.status === 'reviewed' && !item.questionable
@@ -343,10 +349,11 @@ export default {
       return readingMarks(writing, variant, stratum, stratumConflict, this.characters);
     },
     readingLabel() {
-      const marks = this.marks.map((mark, index) => (
+      const marks = this.shownWriting === this.group.writing ? this.marks.map((mark, index) => (
         mark ? [this.characters[index], mark, '读'].join('') : ''
-      ));
-      return [this.group.writing, this.primary?.text || this.visibleIpa, ...marks, this.place]
+      )) : [];
+      if (this.verifiedLoan) marks.push('训读');
+      return [this.shownWriting, this.primary?.text || this.visibleIpa, ...marks, this.place]
         .filter(Boolean).join('，');
     },
     expandable() {
@@ -355,7 +362,7 @@ export default {
     readingAction() {
       return [this.readingLabel, this.detailsOpen ? '收起标音与来源' : '展开标音与来源'].join('，');
     },
-    sectionLabel() { return this.group.variant ? `${this.group.writing}读音` : '未注明对应读音的词义'; },
+    sectionLabel() { return this.group.variant ? `${this.shownWriting}读音` : '未注明对应读音的词义'; },
     point() {
       const { dialect, variant } = this.group;
       return dialect || variant?.dialect || variant?.region;

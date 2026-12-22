@@ -22,7 +22,11 @@ function visibleRow(item, sense, variant, indexed) {
   const readingOnly = Boolean(sense.reading_only);
   const scope = [readingOnly, glossKey(sense.usage_note), sense.revision];
   const entry = {
-    id: item.id, display_writing: item.writing, usage_dialect: item.region, planView: item.planView,
+    writings: item.writings,
+    id: item.id,
+    display_writing: item.writing,
+    usage_dialect: item.region,
+    planView: item.planView,
   };
   const reading = item.planView
     ? schemeSpelling(variant?.plan_romanization).text
@@ -131,6 +135,8 @@ function displaySound(sound, place) {
   const records = points.map(({ entry, variant }) => ({
     id: entry.id,
     reading: variant?.id,
+    writing: entry.display_writing,
+    writings: entry.writings,
     key: [entry.id, variant?.id].join('-'),
     variant,
     title: sourceLine(sound.rows.filter((row) => row.entry.id === entry.id

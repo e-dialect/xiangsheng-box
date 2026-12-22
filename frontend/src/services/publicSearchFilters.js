@@ -1,6 +1,10 @@
 export const WRITING_TYPES = [
   { label: '不限', value: '' },
-  { label: '汉字正字', value: 'orthographic' },
+  { label: '未定性写法', value: 'unclassified' },
+  { label: '缺字记音', value: 'missing_glyph' },
+  { label: '本字', value: 'orthographic' },
+  { label: '训读字', value: 'semantic_loan' },
+  { label: '拟测本字·存疑', value: 'proposed' },
   { label: '俗写', value: 'popular' },
   { label: '借字', value: 'loan' },
   { label: '拟音', value: 'phonetic' },

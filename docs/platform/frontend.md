@@ -31,6 +31,10 @@
 
 [词条详情](../../frontend/src/components/details/EntryDetailBody.vue)的读音和释义独立切换。上方按当前口音呈现词形与读音，下方按已整理的义项编号排列。只有明确限定的义项才显示读音入口。点开出处可分别看原文与用法差异，切换口音保留展开位置。读者可按站点能力带着当前义项进入纠错，修改后自行送审。参考[词条读音与证据](https://github.com/e-dialect/xiangsheng-box/issues/403)及[浏览器验收](../../frontend/tests/e2e/entry-sense-stage.spec.js)。
 
+在[查词](../../frontend/src/pages/search.vue)中，命中异写的结果保留主写、命中项及写法总数。点开该结果可直接查看对应词条。在[读音与释义](../../frontend/src/pages/concepts/word.vue)中，可从当前记录的异写提示进入同一详情。[异写对照](../../frontend/src/components/details/OrthographyClusterSheet.vue)只展示服务端收录的整词，三种以上等长写法与音节能逐位对齐时才补充逐字对照。选择「以此显示」只改变本页词头。收藏、分享、出处和实录仍指向原记录。详情的「依据」保留各书原写及分歧。
+
+主写用于展示。只有明确审定的写法才显示字源标签，拟测本字保留存疑标记和各自附注。单字「训」要求当前写法的 `semantic_loan` 已审定。缺字框 `□` 和实际的 `〇` 分别显示，保留异体选择符。各地点的异写合并要求同一词条或已确认的规范词条、同一方言点和相同读音证据。跨站对比没有公开编号时保留分行。见[读音与证据](https://github.com/e-dialect/xiangsheng-box/issues/403)、[归组测试](../../frontend/tests/unit/orthography.test.js)和[浏览器旅程](../../frontend/tests/e2e/orthography.spec.js)。
+
 [五度跟读](../../frontend/src/components/lexicon/BreathingRubyBlock.vue)与词头按同一音节网格排版。点字看本音和词内实读，选择「学者全标」可保留显示偏好。拼音调号不能当作五度调值。只有已对齐的本调、实读资料才出曲线，缺少时间标注时按字均分并标示。浏览器跟读经用户启动后临时计算相对音高，离开时释放设备。每次跟读独立居中，缺少说话人音域标定与音节边界，曲线仅供观察，不据此判断高低或声调正误。正式投稿需另行录制并确认。小程序保留调值文字。参考[读音与录音](https://github.com/e-dialect/xiangsheng-box/issues/403)。
 
 在[各地读音](../../frontend/src/components/lexicon/ReadingFamilyAtlas.vue)里切换口音时，词头和可用的五度曲线同步更新。地图只使用口音代表点。缺坐标时以示意图排列，避免误认成实际录音地点。巡音逐段匿名核对公开资格。切到「字族与星盘」可试听相关说法，切换中心继续查词。详见[读音与证据](https://github.com/e-dialect/xiangsheng-box/issues/403)和[概念地图验收](../../frontend/tests/e2e/concept-listening.spec.js)。

@@ -37,6 +37,15 @@
             :headword="writing"
             :entry-id="primaryRecord?.id"
           />
+          <BaseButton
+            v-if="writingLabel"
+            class="word-orthography"
+            size="small"
+            variant="ghost"
+            :text="writingLabel"
+            :aria-label="'查看' + primaryRecord.writing + '的异写对照'"
+            @click="openOriginal(primaryRecord)"
+          />
           <view class="word-place">
             <BaseButton
               v-if="showSynthesizer && speechAvailable"
@@ -319,6 +328,7 @@
 </template>
 
 <script>
+import { writingHint } from '@/utils/orthography';
 import ReadingDoubt from '@/components/lexicon/ReadingDoubt.vue';
 import { ref } from 'vue';
 import BaseButton from '@/components/BaseButton.vue';
@@ -524,6 +534,7 @@ export default {
     },
     preferredPlace() { return readingPlace(this.readingAccent); },
     wordCard() { return writtenFormShare(this)?.imageUrl || ''; },
+    writingLabel() { return writingHint(this.primaryRecord); },
     primaryRecord() {
       const { entry, reading } = this.preferred;
       return this.active?.originals.find((row) => (
@@ -801,6 +812,7 @@ export default {
   font-weight: 800;
   line-height: 1.22;
 }
+.word-orthography { max-width: 48%; margin: 0; white-space: nowrap; overflow: hidden; }
 .word-place {
   color: var(--accent-color);
   font-weight: 700;
