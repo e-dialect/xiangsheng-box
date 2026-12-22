@@ -26,7 +26,7 @@ audioop-lts; python_version >= "3.13"
 
 # Cloud Storage
 cos-python-sdk-v5
-pycryptodome>=3.23,<5
+pycryptodome>=4.8.0,<5
 
 # Development Tools
 setuptools>=84.2.1,<85

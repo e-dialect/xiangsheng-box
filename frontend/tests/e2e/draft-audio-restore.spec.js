@@ -59,3 +59,24 @@ import { installVisualFixture, observeRuntime, openVisualRoute } from './helpers
     expect(runtime).toEqual([]);
   });
 });
+
+test('the editor keeps an unreadable index intact and retries after recovery', async ({ page }) => {
+  const runtime = observeRuntime(page);
+  await installVisualFixture(page, { persona: 'member', preserveStorage: true });
+  await openVisualRoute(page, '/', { persona: 'member' });
+  const key = 'recording_drafts:v2:user:7';
+  await page.evaluate(() => uni.navigateTo({ url: '/pages/recordings/create' }));
+  const gloss = page.locator('textarea:visible').first();
+  await expect(gloss).toBeVisible();
+  await page.evaluate((name) => uni.setStorageSync(name, 'unreadable'), key);
+  await gloss.fill('等草稿箱恢复后再保存');
+  await expect(page.getByText('暂时读不到草稿，请保留本页并重试').first()).toBeVisible();
+  expect(await page.evaluate((name) => uni.getStorageSync(name), key)).toBe('unreadable');
+  await page.evaluate((name) => uni.setStorageSync(name, JSON.stringify([{
+    id: 'existing', owner: 'user:7', form: { original_gloss: '已有草稿' },
+  }])), key);
+  await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+  await expect.poll(() => page.evaluate((name) => JSON.parse(uni.getStorageSync(name))
+    .map(({ form }) => form.original_gloss), key)).toEqual(['等草稿箱恢复后再保存', '已有草稿']);
+  expect(runtime).toEqual([]);
+});

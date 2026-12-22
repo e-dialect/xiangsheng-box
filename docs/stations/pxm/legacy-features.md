@@ -6,6 +6,10 @@
 
 网页与小程序沿用平台的[页面路径](../../platform/routes.md#pages)。分站控制品牌和默认范围，读写还受[客户端开关与地区权限](../../../backend/guantou/siteconfig/stations.py)约束。下列路径均是新入口。未注册的旧路径可返回 404。
 
+兴化语记 H5 的旧书签 `/pinyin` 和 `/PuxianExam` 仍先到找不到页面提示。本站启用相应工具且配置了资料方言时，读者可从提示页前往当前拼音方案或地方题集。入口只使用本站配置，不继承书签参数。工具下线后提示页仍可查词、回首页。两条对应关系沿用 [#724 的旧工具映射](https://github.com/e-dialect/xiangsheng-box/pull/724)；历史词条、录音编号和微信启动路径另见 [#671](https://github.com/e-dialect/xiangsheng-box/issues/671)。
+
+旧词条书签 `/words/:id` 和只带一个 `id` 的移动网页 `/pages/words/details` 可在提示页选择「查找对应的公开词条」。只用旧编号向既有 `/entries/from-hinghwa/{legacy_id}/` 接口匿名查询。台账须将 `hinghwa-dict-backend` 的 `word_word` 唯一映射到本站可公开的现行词条。没有可用结果时保留查词和返回首页，用户已离开时忽略迟到的结果。旧文章、音乐只说明当前可用性。微信原生书签和实际迁入台账仍需单独确认。
+
 ## 从用户入口找实现
 
 | 旧功能与用户任务 | 当前页面与调用 | 还需确认 |

@@ -16,9 +16,10 @@ export const addCollectionRecording = (id, recordingId, entryId = null) => reque
   entry_id: entryId,
 });
 export const removeCollectionItem = (id, kind, itemId) => request.del(`/collections/${id}/${kind}/${itemId}/`);
-export const orderCollection = (id, ids, sectionId) => request.post(`/collections/${id}/order/`, {
+export const orderCollection = (id, ids, sectionId, previousIds) => request.post(`/collections/${id}/order/`, {
   ids,
+  ...(previousIds ? { previous_ids: previousIds } : {}),
   ...(sectionId !== undefined ? {
     section_id: sectionId,
   } : {}),
-});
+}, false, { silent: true });

@@ -1001,9 +1001,9 @@ class EntryViewSet(viewsets.ModelViewSet):
             target_model=Entry._meta.label,
         ).values_list("target_id", flat=True)
         entry = get_object_or_404(
-            scoped(Entry.objects.filter(visibility=True, pk__in=target)).exclude(
-                status=Entry.Status.REDIRECTED
-            )
+            visible_entries_for_user(None)
+            .filter(pk__in=target)
+            .exclude(status=Entry.Status.REDIRECTED)
         )
         return Response({"id": entry.pk})
 
@@ -1259,8 +1259,12 @@ class RecordingViewSet(viewsets.ModelViewSet):
 
         recording = self.get_object()
         data = recording_data(recording, request)
+        owner = (
+            request.user.is_authenticated and recording.recorder_id == request.user.id
+        )
+        if owner and recording.publication_consent in ("", "public-display-v1"):
+            data["publication_consent_version"] = recording.publication_consent or None
         if recording.media_id:
-            owner = recording.recorder_id == request.user.id
             reviewer = is_regional_curator(request.user, recording.usage_dialect)
             data["can_withdraw"] = (
                 owner and recording.status != Recording.Status.WITHDRAWN

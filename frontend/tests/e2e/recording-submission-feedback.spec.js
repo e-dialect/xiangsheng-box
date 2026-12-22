@@ -244,6 +244,19 @@ async function originalAudio(page, mediaId) {
     }));
     await openVisualRoute(page, '/pages/recordings/create', { persona: 'member' });
     await page.locator('textarea:visible').first().fill('长辈讲的问候语');
+    await page.getByRole('button', { name: '帮长辈代录', exact: true }).click();
+    await expect(page.getByRole('button', { name: '本人发声并同意' })).toHaveCount(0);
+    const region = page.locator('#record-required-dialect');
+    await expect(region).toContainText('请确认长辈的口音');
+    await expect(region.getByText(/使用我的口音/)).toHaveCount(0);
+    await region.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`elder-${theme}.png`) });
+    await page.getByRole('button', { name: '选择方言点', exact: true }).click();
+    const dialect = page.getByRole('dialog', { name: '选择方言点' });
+    await dialect.getByRole('textbox').fill('莆仙');
+    await expect(dialect.getByText('莆仙话', { exact: true })).toBeVisible();
+    await dialect.getByRole('button', { name: '就选这里', exact: true }).click();
+    await expect(region).toContainText('莆仙');
     const chooser = page.waitForEvent('filechooser');
     await page.getByText('选择本地录音', { exact: true }).click();
     await (await chooser).setFiles({ name: 'elder.wav', mimeType: 'audio/wav', buffer: shortWav() });
@@ -259,6 +272,7 @@ async function originalAudio(page, mediaId) {
       publication_consent: 'public-display-v1',
     });
     expect(submitted).not.toHaveProperty('recorder');
+    expect(submitted).not.toHaveProperty('record_for_elder');
     const stamp = page.locator('.recording-submission-stamp');
     await expect(stamp).toContainText('合成方言');
     await expect(stamp).toContainText('提交日期 2026-12-19');

@@ -21,8 +21,11 @@
         </view>
       </view>
 
-      <view class="description">
-        链接可能已过期。试试查词，或回到首页听乡音。
+      <view
+        class="description"
+        role="status"
+      >
+        {{ recoveryMessage || '链接可能已过期。试试查词，或回到首页听乡音。' }}
       </view>
 
       <view
@@ -55,6 +58,19 @@
       </view>
 
       <BaseButton
+        v-if="legacyWord"
+        block
+        :loading="locating"
+        text="查找对应的公开词条"
+        @click="findWord"
+      />
+      <BaseButton
+        v-if="recoveryTool"
+        block
+        :text="recoveryTool === 'pinyin' ? '打开本站拼音方案' : '打开本站地方题集'"
+        @click="openTool"
+      />
+      <BaseButton
         block
         variant="ghost"
         text="查找词条"
@@ -74,10 +90,15 @@
 <script>
 import BaseButton from '@/components/BaseButton.vue';
 import PageShell from '@/components/PageShell.vue';
-import { goHome, goSearch } from '@/services/navigation';
+import { productProfile } from '@/services/productProfile';
+import {
+  goEntryDetail, goHome, goSearch, openPage,
+} from '@/services/navigation';
 import { ROUTES } from '@/routers/pages';
+import rawRequest from '@/utils/rawRequest';
 
 const NOT_FOUND_ROUTE = ROUTES.notFound;
+const legacyTools = new Map([['/pinyin', 'pinyin'], ['/PuxianExam', 'quiz']]);
 
 function decodePath(value) {
   try {
@@ -98,12 +119,74 @@ export default {
   name: 'NotFoundPage',
   components: { BaseButton, PageShell },
   data() {
-    return { requestedPath: '' };
+    return {
+      requestedPath: '', mobileWord: '', locating: false, lookupNotice: '', generation: 0,
+    };
+  },
+  computed: {
+    legacyWord() {
+      if (productProfile.key !== 'pxm') return '';
+      if (this.requestedPath === '/pages/words/details') return this.mobileWord;
+      return /^\/words\/([1-9][0-9]{0,18})\/?$/u.exec(this.requestedPath)?.[1] || '';
+    },
+    recoveryMessage() {
+      if (productProfile.key !== 'pxm') return '';
+      if (this.legacyWord) return this.lookupNotice || '这是旧版词条链接，可以查找它在本站的公开词条。';
+      if (/^\/(?:pages\/)?articles(?:\/|$)/u.test(this.requestedPath)) return '旧版文章链接暂未接入。';
+      if (['/music', '/pages/music'].includes(this.requestedPath)) return '本站已停止提供旧版音乐。';
+      return '';
+    },
+    recoveryTool() {
+      if (productProfile.key !== 'pxm' || !productProfile.local_tools_dialect) return '';
+      const tool = legacyTools.get(this.requestedPath);
+      return productProfile.enabled_tools.includes(tool) ? tool : '';
+    },
   },
   onLoad(query = {}) {
     this.requestedPath = this.resolveRequestedPath(query);
+    this.mobileWord = typeof query.legacyWord === 'string' && /^[1-9][0-9]{0,18}$/u.test(query.legacyWord)
+      ? query.legacyWord : '';
+  },
+  onHide() {
+    this.cancelLookup();
+  },
+  onUnload() {
+    this.cancelLookup();
   },
   methods: {
+    cancelLookup() {
+      this.generation += 1;
+      this.locating = false;
+    },
+    async findWord() {
+      const source = this.legacyWord;
+      if (!source || this.locating) return;
+      this.locating = true;
+      this.lookupNotice = '';
+      const { generation } = this;
+      try {
+        const result = await rawRequest.get(`/entries/from-hinghwa/${source}/`, null, {
+          auth: false, visitor: false, loading: false,
+        });
+        if (generation !== this.generation || source !== this.legacyWord) return;
+        if (Number.isSafeInteger(result?.id) && result.id > 0) {
+          goEntryDetail(result.id, { replace: true, standalone: true });
+          return;
+        }
+      } catch (error) {
+        if (generation !== this.generation || source !== this.legacyWord) return;
+      } finally {
+        if (generation === this.generation) this.locating = false;
+      }
+      this.lookupNotice = '暂时找不到对应的公开词条。可以重试或按词面查找。';
+    },
+    openTool() {
+      if (this.recoveryTool) {
+        openPage(ROUTES.phonologyFilter, {
+          dialect: productProfile.local_tools_dialect, tool: this.recoveryTool,
+        }, { replace: true });
+      }
+    },
     search() { goSearch(); },
     resolveRequestedPath(query = {}) {
       const explicitPath = query.path || query.from;

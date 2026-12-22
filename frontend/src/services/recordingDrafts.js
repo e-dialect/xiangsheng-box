@@ -50,10 +50,17 @@ export function draftOwner() {
   return `guest:${sessionId}`;
 }
 
+function isRecord(value) {
+  return value && typeof value === 'object' && !Array.isArray(value);
+}
+
 function parseItems(owner, { strict = false } = {}) {
   try {
     const items = JSON.parse(uni.getStorageSync(key(owner)) || '[]');
     if (!Array.isArray(items)) throw new Error('草稿列表格式异常');
+    if (strict && items.some((item) => !isRecord(item) || item.owner !== owner)) {
+      throw new Error('草稿归属异常');
+    }
     return items
       .filter((item) => item && typeof item === 'object' && item.owner === owner)
       .map((item) => ({
@@ -64,7 +71,7 @@ function parseItems(owner, { strict = false } = {}) {
         recordingType: item.recordingType || item.form?.recording_type || 'word',
       }));
   } catch (error) {
-    if (strict) throw error;
+    if (strict) throw new Error('暂时读不到草稿，请保留本页并重试');
     return [];
   }
 }
@@ -88,7 +95,7 @@ export async function saveRecordingDraft({
   recordingType,
 }, owner = draftOwner()) {
   const draftId = id || createRecordingDraftId();
-  const current = listRecordingDrafts(owner);
+  const current = parseItems(owner, { strict: true });
   const old = current.find((item) => item.id === draftId);
   if (!old && current.length >= MAX_RECORDING_DRAFTS) throw draftLimitError();
   let storedAudio = null;
@@ -117,28 +124,19 @@ export async function saveRecordingDraft({
   };
 
   // Re-read after async audio persistence so another draft's save is not overwritten.
-  const existing = listRecordingDrafts(owner).filter((draft) => draft.id !== draftId);
-  if (!old && existing.length >= MAX_RECORDING_DRAFTS) {
-    if (storedAudio?.storage === 'saved-file') {
-      const error = draftLimitError();
-      error.persistedAudio = storedAudio;
-      throw error;
-    }
-    await removeDraftAudio(storedAudio);
-    throw draftLimitError();
-  }
-  const next = [item, ...existing];
   try {
-    uni.setStorageSync(key(owner), JSON.stringify(next));
+    const existing = parseItems(owner, { strict: true }).filter((draft) => draft.id !== draftId);
+    if (existing.length >= MAX_RECORDING_DRAFTS) throw draftLimitError();
+    try {
+      uni.setStorageSync(key(owner), JSON.stringify([item, ...existing]));
+    } catch (error) {
+      throw new Error('草稿空间不足，请保留本页并重试');
+    }
   } catch (error) {
     // saveFile moves the temporary file. Keep its new path available for retry.
-    if (storedAudio?.storage === 'saved-file') {
-      const failure = new Error('草稿空间不足，请保留本页并重试');
-      failure.persistedAudio = storedAudio;
-      throw failure;
-    }
-    if (!sameAudio(storedAudio, old?.audio)) await removeDraftAudio(storedAudio);
-    throw new Error('草稿空间不足，请保留本页并重试');
+    if (storedAudio?.storage === 'saved-file') error.persistedAudio = storedAudio;
+    else if (!sameAudio(storedAudio, old?.audio)) await removeDraftAudio(storedAudio);
+    throw error;
   }
   if (old?.audio && !sameAudio(old.audio, storedAudio)) await removeDraftAudio(old.audio);
   return item;
@@ -178,7 +176,7 @@ export async function restoreRecordingDraft(id, owner = draftOwner()) {
 }
 
 export async function deleteRecordingDraft(id, owner = draftOwner()) {
-  const items = listRecordingDrafts(owner);
+  const items = parseItems(owner, { strict: true });
   const item = items.find((draft) => draft.id === id);
   uni.setStorageSync(key(owner), JSON.stringify(items.filter((draft) => draft.id !== id)));
   await removeDraftAudio(item?.audio);
@@ -197,7 +195,7 @@ export async function listRecordingDraftsWithAudioStatus(owner = draftOwner()) {
 
 /** Remove broken audio references while deliberately retaining the text draft. */
 export async function clearInvalidRecordingDraftAudio(owner = draftOwner()) {
-  const items = listRecordingDrafts(owner);
+  const items = parseItems(owner, { strict: true });
   const availability = await Promise.all(items.map((item) => (
     item.audio ? isDraftAudioAvailable(item.audio) : true
   )));
@@ -209,7 +207,7 @@ export async function clearInvalidRecordingDraftAudio(owner = draftOwner()) {
   const invalidAudio = new Map(invalid.map((item) => [item.id, item.audio]));
   const cleared = [];
   const updatedAt = Date.now();
-  const next = listRecordingDrafts(owner).map((item) => {
+  const next = parseItems(owner, { strict: true }).map((item) => {
     if (!sameAudio(item.audio, invalidAudio.get(item.id))) return item;
     cleared.push(item.audio);
     return {
@@ -264,10 +262,6 @@ export function listLegacyRecordingDrafts() {
         : null,
     }))
   ));
-}
-
-function isRecord(value) {
-  return value && typeof value === 'object' && !Array.isArray(value);
 }
 
 function hasOnlyKeys(value, keys) {
