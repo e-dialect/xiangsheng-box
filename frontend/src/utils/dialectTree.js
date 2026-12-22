@@ -143,15 +143,15 @@ function pathFromNames(dialect = {}) {
 
 function pathFromCatalog(dialect = {}, dialects = dialectCatalog) {
   if (!dialects.length) return [];
-  const tree = buildDialectTree(dialects);
-  const exact = findDialectPath(tree, dialect.id);
-  if (exact.length) return exact.map((item) => naturalDialectName(item.name));
-  const codeMatch = dialects.find((item) => (
-    item.qualified_code && item.qualified_code === dialect.qualified_code
-  ));
-  return codeMatch
-    ? findDialectPath(tree, codeMatch.id).map((item) => naturalDialectName(item.name))
-    : [];
+  // The home feed can load its directory after the recording. Never replace
+  // a supplied code or a legacy name just because a numeric ID also matches.
+  const match = dialect.qualified_code
+    ? dialects.find((item) => item.qualified_code === dialect.qualified_code)
+    : dialects.find((item) => dialect.id != null && item.id === dialect.id
+      && (!dialect.name || naturalDialectName(item.name) === naturalDialectName(dialect.name)));
+  if (!match) return [];
+  return findDialectPath(buildDialectTree(dialects), match.id)
+    .map((item) => naturalDialectName(item.name));
 }
 
 function pathFromQualifiedCode(dialect = {}) {
