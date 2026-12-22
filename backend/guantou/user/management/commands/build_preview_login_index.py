@@ -49,7 +49,7 @@ def build_index(raw):
             metadata__app_id=settings.APP_ID,
             action__in=("created_locked", "created", "activated", "password_verified"),
         )
-        .exclude(source_id__in=[str(key) for key in archive_source_ids()])
+        .exclude(source_id=str(archive_source_ids()[0]))
     )
     links = links.filter(
         target_id__in=UserInfo.objects.filter(
