@@ -1,5 +1,5 @@
 import { reactive, shallowReactive } from 'vue';
-import { PANEL_PATHS } from '@/routers/pages';
+import { PANEL_PATHS, ROUTES } from '@/routers/pages';
 import { notify } from '@/services/feedback';
 
 export { PANEL_PATHS };
@@ -9,7 +9,12 @@ export { PANEL_PATHS };
 const sharedKeys = {
   characters: ['text', 'dialect'],
   sounds: ['tool', 'dialect'],
-  accents: ['left', 'right'],
+  accents: ['left', 'right', 'tab'],
+  conceptsIndex: ['q', 'mode', 'source_id'],
+  voiceLookup: ['mode', 'accent'],
+  synthesizer: ['accent'],
+  exams: [],
+  collections: ['shelf', 'dialect', 'search'],
   entry: ['id', 'sense', 'reading', 'basis', 'comment', 'root'],
   concept: ['id', 'code', 'place', 'layer', 'compare', 'view', 'point', 'writing'],
   word: ['writing', 'entry', 'reading', 'concept', 'from_concept', 'point', 'dialect', 'basis'],
@@ -18,6 +23,22 @@ const sharedKeys = {
   article: ['id', 'mode'],
   record: ['entry_id', 'pron_id', 'sense_id', 'dialect_id', 'circle_id', 'tab'],
 };
+
+const workingTools = new Set([
+  'characters', 'sounds', 'accents', 'conceptsIndex', 'voiceLookup', 'synthesizer', 'exams', 'collections',
+]);
+
+// Tools own editable inputs and loaded results. Public content readers, account
+// pages and the recording editor have their own visibility and refresh rules.
+export function keepsToolState(target) {
+  return !target?.local && workingTools.has(target?.key);
+}
+
+// Account views are opened by a real menu action only. A URL can restore
+// a public shelf, but cannot enter the private shelf or carry a draft ID.
+const accountViews = ['contributions', 'bookmarks', 'drafts'];
+export const AUTO_SPLIT_MIN_WIDTH = 640;
+export const FORCED_SPLIT_MIN_WIDTH = 600;
 
 const LAYOUT_KEY = 'ui_reading_layout';
 export const LAYOUT_CHOICES = Object.freeze([
@@ -38,6 +59,7 @@ const frames = new Set();
 let installed = false;
 let sequence = 0;
 let regularDetail = null;
+let modifiedClick = null;
 const currentPage = () => {
   const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
   return pages[pages.length - 1];
@@ -79,7 +101,7 @@ function publicParams(key, source) {
     if (!['string', 'number'].includes(typeof value) || !String(value) || String(value).length > 160) return [];
     if (/^(?:id|\w+_id|sense|reading|entry|root|comment|section|from_concept)$/.test(name) && !/^[1-9]\d{0,18}$/.test(value)) return [];
     if (name === 'share_kind' && value !== 'recording') return [];
-    if (name === 'tab' && !['record', 'correct', 'write'].includes(value)) return [];
+    if (name === 'tab' && key === 'record' && !['record', 'correct', 'write'].includes(value)) return [];
     return [[name, String(value)]];
   }));
 }
@@ -91,11 +113,23 @@ function nativeSupported(key) {
   return ['entry', 'concept', 'word', 'collection', 'recording', 'article'].includes(key);
 }
 
-function targetFor(key, params) {
-  const safe = publicParams(key, params);
+function targetFor(key, params, { fromMenu = false } = {}) {
+  if (!Object.prototype.hasOwnProperty.call(PANEL_PATHS, key) || !nativeSupported(key)) return null;
+  const mine = key === 'collections' && [true, 'true'].includes(params.mine);
+  const local = accountViews.includes(key) || mine;
+  if (local && !fromMenu) return null;
+  const safe = mine ? { mine: 'true' } : publicParams(key, params);
   const required = {
     characters: true,
-    sounds: safe.tool === 'sounds',
+    sounds: ['sounds', 'pinyin'].includes(safe.tool),
+    conceptsIndex: true,
+    voiceLookup: true,
+    synthesizer: true,
+    exams: true,
+    contributions: true,
+    bookmarks: true,
+    drafts: true,
+    collections: !params.mode,
     accents: true,
     entry: safe.id,
     recording: safe.id,
@@ -105,23 +139,22 @@ function targetFor(key, params) {
     collection: safe.id || safe.topic_id || ['kinship', 'daily-expressions'].includes(safe.preset),
     record: safe.entry_id || safe.tab,
   };
-  if (!Object.prototype.hasOwnProperty.call(PANEL_PATHS, key) || !required[key]
-    || !nativeSupported(key)) return null;
+  if (!required[key]) return null;
   sequence += 1;
   return {
-    key, path: PANEL_PATHS[key], params: safe, token: sequence,
+    key, path: PANEL_PATHS[key], params: safe, token: sequence, local,
   };
 }
 
 function stateForUrl(options = {}) {
   const key = options.detail;
-  if (!Object.prototype.hasOwnProperty.call(PANEL_PATHS, key)) return null;
+  if (!Object.prototype.hasOwnProperty.call(sharedKeys, key)) return null;
   const params = Object.fromEntries(sharedKeys[key].map((name) => [name, options[`detail_${name}`]]));
   return targetFor(key, params);
 }
 
 export function detailQuery(target) {
-  if (!target || target.inlineRecord) return {};
+  if (!target || target.inlineRecord || target.local) return {};
   return {
     detail: target.key,
     ...Object.fromEntries(Object.entries(target.params).map(([key, value]) => [`detail_${key}`, value])),
@@ -328,14 +361,23 @@ export function presentDetail(path, params = {}, options = {}) {
   }
   const inlineRecord = options.inlineRecord === true && frame?.axis === 'listen'
     && key === 'record' && !frame.detailTarget && typeof window !== 'undefined';
-  // Only tool shortcuts from the search page opt in. Other pages can have
-  // private exercises or extra parameters which should stay on their route.
-  if (['characters', 'sounds', 'accents'].includes(key)
-    && (!options.searchTool || frame?.axis !== 'search')) return false;
+  // Local editors and assignments carry context omitted from public URLs.
+  // Their own route owns the draft and determines who may resume it.
+  if (key === 'record' && (params.draft_id || params.prompt)) return false;
   const sibling = options.replace && options.sibling === true && key !== 'record';
   if (!key || (options.replace && !sibling)) return false;
-  const target = targetFor(key, params);
+  const target = targetFor(key, params, { fromMenu: true });
   if (!target) return false;
+  // #ifdef H5
+  // Only open public, allow-listed parameters during the actual click dispatch.
+  if (modifiedClick?.eventPhase && !options.replace && !target.local && key !== 'record') {
+    const mount = (import.meta.env.BASE_URL || '/').replace(/\/$/u, '');
+    const url = new URL(mount + target.path, window.location.origin);
+    Object.entries(target.params).forEach(([name, value]) => url.searchParams.set(name, value));
+    window.open(url.href, '_blank', 'noopener,noreferrer');
+    return true;
+  }
+  // #endif
   if (!frame) {
     // A phone may unfold after redirectTo has replaced a standalone detail.
     if (sibling && regularDetail?.target.key === key && pathOf(currentPage()) === path) {
@@ -345,14 +387,18 @@ export function presentDetail(path, params = {}, options = {}) {
   }
   if (sibling && frame.detailTarget?.key !== key) return false;
   if (!layoutState.isSplitView && !frame.detailTarget && !inlineRecord) {
-    regularDetail = { frame, target };
+    regularDetail = target.local ? null : { frame, target };
     return false;
   }
   if (inlineRecord) {
     target.inlineRecord = true;
     target.focusOrigin = window.document.activeElement;
   }
-  if (frame.detailTarget?.key === 'record' && key !== 'record') return false;
+  // A second click on the still-visible master must never replace a live
+  // editor. New targets may use the normal page stack above it.
+  if (frame.detailTarget?.key === 'record') {
+    return key === 'record' && JSON.stringify(frame.detailTarget.params) === JSON.stringify(target.params);
+  }
   if (frame.detailTarget?.key === key
     && JSON.stringify(frame.detailTarget.params) === JSON.stringify(target.params)) return true;
   // Repeated choices in the visible list share a single history entry.
@@ -402,7 +448,9 @@ function liftDetail() {
   const page = currentPage();
   const path = pathOf(page);
   const key = paneKeyFor(path);
-  if (!key || key === 'record') return;
+  // Stateful tools may have started from another tab or changed tabs since
+  // onLoad. Recreating them from route params would lose the in-memory session.
+  if (!key || key === 'record' || keepsToolState({ key }) || accountViews.includes(key)) return;
   const pages = getCurrentPages();
   const previous = pages[pages.length - 2];
   let options = page?.options || page?.$page?.options || {};
@@ -411,6 +459,7 @@ function liftDetail() {
     options = { ...Object.fromEntries(new URL(window.location.href).searchParams), ...options };
   }
   // #endif
+  if (key === 'collection' && (options.preset === 'kinship' || options.mode === 'calculator')) return;
   const origin = regularDetail?.frame;
   if (origin && origin.page === previous && regularDetail.target.path === path) {
     const { target } = regularDetail;
@@ -435,18 +484,19 @@ function liftDetail() {
     });
     return;
   }
-  if (pages.length !== 1 || !['entry', 'concept', 'word'].includes(key)) return;
+  if (pages.length !== 1) return;
   const target = targetFor(key, options);
   if (!target) return;
   const query = Object.entries(detailQuery(target)).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
-  uni.redirectTo({ url: `/pages/search?${query}` });
+  const master = ['article', 'recording'].includes(key) ? ROUTES.home : ROUTES.search;
+  uni.redirectTo({ url: `${master}?${query}` });
 }
 
 // Work in usable CSS pixels. A high-density unfolded screen can be much
 // narrower than a tablet. Don't change modes on pinch zoom or soft keyboard.
 export function shouldSplit(width, mode = 'auto') {
   if (mode === 'single') return false;
-  return width >= (mode === 'split' ? 680 : 768);
+  return width >= (mode === 'split' ? FORCED_SPLIT_MIN_WIDTH : AUTO_SPLIT_MIN_WIDTH);
 }
 
 export function resizeLayout(width) {
@@ -486,6 +536,11 @@ export function installLayout() {
   uni.onWindowResize?.(update);
   // #ifdef H5
   if (typeof window !== 'undefined') {
+    window.addEventListener('click', (event) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      modifiedClick = event;
+      setTimeout(() => { modifiedClick = null; }, 0);
+    }, true);
     window.addEventListener('resize', update);
     window.addEventListener('pageshow', update);
     window.addEventListener('orientationchange', update);

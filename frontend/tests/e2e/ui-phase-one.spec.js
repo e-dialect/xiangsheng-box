@@ -89,7 +89,7 @@ async function checkLayout(page, { item, theme, wide }) {
       await page.screenshot({ path: testInfo.outputPath(`${item.slug}-${theme}.png`) });
       const resize = async (width, height) => {
         await page.setViewportSize({ width, height });
-        await checkLayout(page, { item, theme, wide: width >= 768 });
+        await checkLayout(page, { item, theme, wide: width >= 640 });
       };
       await resize(375, 812);
       await resize(660, 840);

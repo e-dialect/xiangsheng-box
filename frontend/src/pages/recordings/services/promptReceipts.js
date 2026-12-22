@@ -3,6 +3,7 @@ import { captureSessionCheck } from '@/services/session';
 
 // H5 can recreate the hub on browser Back. Keep a small, session-only list
 // until the public catalog reflects a newly submitted recording after review.
+export const PROMPT_RECEIPT_LIMIT = 100;
 let sameSession;
 let pendingReceipt;
 let completed = new Set();
@@ -20,7 +21,11 @@ export function completePrompt(entry, dialect, recordingId) {
   pendingReceipt = validRecordingId(recordingId)
     ? { dialect: String(dialect), recordingId, expires: Date.now() + 15000 } : null;
   recent.add(`${dialect}:${entry}`);
-  if (recent.size > 100) recent.delete(recent.values().next().value);
+  if (recent.size > PROMPT_RECEIPT_LIMIT) recent.delete(recent.values().next().value);
+}
+
+export function promptReceiptCount(dialect) {
+  return [...receipts()].filter((key) => key.startsWith(`${dialect}:`)).length;
 }
 
 export function promptCompleted(entry, dialect) {

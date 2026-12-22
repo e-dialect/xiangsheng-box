@@ -42,7 +42,7 @@ for (const width of [375, 840, 1440]) {
         is_public: true, sections, pending: [], entry_count: words.length, recording_count: 0,
       },
     }));
-    const wide = width >= 768;
+    const wide = width >= 640;
     if (wide) await page.goto('/pages/search?detail=collection&detail_id=41');
     else await openVisualRoute(page, '/pages/collections/details?id=41');
     const directory = page.locator('.box-reading__directory');
@@ -51,7 +51,13 @@ for (const width of [375, 840, 1440]) {
       const reader = page.locator('.box-reading__current');
       const left = await directory.boundingBox();
       const right = await reader.boundingBox();
-      expect(left.x + left.width).toBeLessThanOrEqual(right.x);
+      await expect(page.locator('.split__master .entry-search__bar')).toBeVisible();
+      if (width < 1300) {
+        expect(left.y + left.height).toBeLessThanOrEqual(right.y);
+        expect(right.width).toBeCloseTo(left.width, 0);
+      } else {
+        expect(left.x + left.width).toBeLessThanOrEqual(right.x);
+      }
       expect(right.width).toBeGreaterThan(300);
       await directory.getByRole('button', { name: /夏风/ }).press('Enter');
     } else {
@@ -258,7 +264,7 @@ for (const width of [375, 840, 1440]) {
     await capture(page, testInfo, 'search-' + width);
     await page.locator('.search-annotate').click();
     await expect(page.locator('.character')).toHaveCount(3);
-    if (width >= 768) {
+    if (width >= 640) {
       await expect(page.locator('.pane-host .lookup')).toBeVisible();
       await expect(search).toHaveValue('落大雨');
       await capture(page, testInfo, 'annotate-' + width);

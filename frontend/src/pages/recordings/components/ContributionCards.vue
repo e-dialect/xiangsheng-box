@@ -87,6 +87,7 @@ const props = defineProps({
   dialect: { type: Object, required: true },
   active: Boolean,
 });
+const emit = defineEmits(['queue-change']);
 const queue = ref([]);
 const receipt = ref(null);
 let receiptSession;
@@ -113,6 +114,15 @@ const gloss = computed(() => {
 });
 let next = 1;
 let mounted = true;
+
+// Report only the current batch. Skipping a card is not a submission.
+watch([() => queue.value.length, loading, more, error], ([remaining, busy, hasMore, failure]) => {
+  if (props.mode === 'prompt') {
+    emit('queue-change', {
+      remaining, loading: busy, more: hasMore, failed: Boolean(failure),
+    });
+  }
+});
 
 async function load() {
   if (!mounted || !props.active || !more.value || loading.value) return;
