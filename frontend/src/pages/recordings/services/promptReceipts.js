@@ -19,10 +19,10 @@ export function completePrompt(entry, dialect) {
   if (recent.size > PROMPT_RECEIPT_LIMIT) recent.delete(recent.values().next().value);
 }
 
-export function promptCompleted(entry, dialect) {
-  return receipts().has(`${dialect}:${entry}`);
-}
-
 export function promptReceiptCount(dialect) {
   return [...receipts()].filter((key) => key.startsWith(`${dialect}:`)).length;
+}
+
+export function promptCompleted(entry, dialect) {
+  return receipts().has(`${dialect}:${entry}`);
 }
