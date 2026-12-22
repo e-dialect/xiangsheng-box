@@ -321,6 +321,8 @@ paths:
           description: 无写入权限
         "404":
           description: 对象不存在或不可见
+        "409":
+          description: 客户端所见的目录顺序有变，请重读目录后再次调整
       requestBody:
         required: true
         content:
@@ -330,6 +332,13 @@ paths:
               properties:
                 ids:
                   type: array
+                  items:
+                    type: integer
+                    minimum: 1
+                previous_ids:
+                  description: 调整前所见的可见成员顺序。已生效的重复排序可再次成功。
+                  type: array
+                  maxItems: 1000
                   items:
                     type: integer
                     minimum: 1
