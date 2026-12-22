@@ -214,6 +214,12 @@
           action-text="重试"
           @action="loadSheetReplies(Boolean(sheetNext))"
         />
+        <EmptyState
+          v-else-if="!sheetReplies.length"
+          title="还没有回复"
+          :action-text="canWrite ? '写回复' : ''"
+          @action="replyFocused = true"
+        />
         <view
           v-for="reply in sheetReplies"
           :id="`reply-${reply.id}`"

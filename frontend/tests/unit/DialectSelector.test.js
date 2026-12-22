@@ -300,6 +300,23 @@ describe('hierarchical dialect selection and labels', () => {
     expect(wrapper.vm.recentIds).toEqual([4]);
   });
 
+  it('keeps an assisted speaker choice out of the operator’s recent shortcuts', async () => {
+    const key = 'dialect-selector:recent:7';
+    uni.getStorageSync.mockImplementation((name) => (name === key ? '[4,3]' : ''));
+    const wrapper = mount(DialectSelector, {
+      props: { visible: true, dialects, ownerScope: 7, useRecent: false },
+    });
+    expect(uni.getStorageSync).not.toHaveBeenCalledWith(key);
+    expect(wrapper.vm.recentIds).toEqual([]);
+    wrapper.vm.selectNode(dialects[0]);
+    expect(wrapper.emitted('change')).toEqual([[{ value: 1, dialect: dialects[0] }]]);
+    expect(uni.setStorageSync).not.toHaveBeenCalled();
+    await wrapper.setProps({ useRecent: true });
+    expect(wrapper.vm.recentIds).toEqual([4, 3]);
+    await wrapper.setProps({ useRecent: false });
+    expect(wrapper.vm.recentIds).toEqual([]);
+  });
+
   it('replaces recent shortcuts when the visible selector changes account scope', async () => {
     const storage = {
       'dialect-selector:recent:7': '[4,3]',

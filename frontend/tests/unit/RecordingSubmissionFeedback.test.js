@@ -69,6 +69,51 @@ beforeEach(() => {
 });
 
 describe('recording submission feedback', () => {
+  it('requires a separate speaker dialect and consent for an elder without editing the operator profile', async () => {
+    const page = pageContext();
+    page.$nextTick = vi.fn(async () => {});
+    page.primaryDialect = { id: 11 };
+    page.dialects.push({ id: 12 });
+    page.setSpeakerConsent('self');
+    page.toggleElderRecording();
+    page.applyDefaultDialect();
+    expect(page.form).toMatchObject({
+      record_for_elder: true, usage_dialect_id: '', speaker_consent_source: '', speaker_label: '',
+    });
+    expect(page.audio.path).toBe('blob:recording');
+    expect(page.form.original_gloss).toBe('测试录音');
+    page.onDialectChange({ value: 12 });
+    await page.submit();
+    expect(uploadFile).not.toHaveBeenCalled();
+    expect(page.fieldErrors.speaker_consent_source).toBeTruthy();
+    page.setSpeakerConsent('speaker_oral');
+    page.updateFormField('speaker_label', '家中长辈');
+    uploadFile.mockResolvedValue({ url: '/files/voice.mp3', duration_ms: 2300 });
+    createRecording.mockResolvedValue({ id: 12, status: 'draft', visibility: false });
+    await page.submit();
+    const payload = createRecording.mock.calls[0][0];
+    expect(payload).toMatchObject({
+      publication_consent: 'public-display-v1', usage_dialect_id: 12,
+      speaker_consent_source: 'speaker_oral', speaker_label: '家中长辈',
+    });
+    expect(payload).not.toHaveProperty('record_for_elder');
+    expect(page.primaryDialect).toEqual({ id: 11 });
+  });
+
+  it('clears declarations and the prior accent on switching back without granting personal consent', () => {
+    const page = pageContext();
+    page.toggleElderRecording();
+    page.onDialectChange({ value: 11 });
+    page.setSpeakerConsent('speaker_written');
+    page.updateFormField('speaker_label', '家中长辈');
+    page.toggleElderRecording();
+    expect(page.form).toMatchObject({
+      record_for_elder: false, usage_dialect_id: '', speaker_consent_source: '', speaker_label: '',
+    });
+    expect(page.audio.path).toBe('blob:recording');
+    expect(page.dialectChosen).toBe(true);
+  });
+
   it('uses shared submission wording after the recording is created', async () => {
     uploadFile.mockResolvedValue({ url: '/files/voice.mp3', duration_ms: 2300 });
     createRecording.mockResolvedValue({ id: 12, status: 'draft', visibility: false });

@@ -247,8 +247,23 @@
               id="record-required-dialect"
               class="record-section"
             >
+              <BaseButton
+                size="small"
+                :variant="form.record_for_elder ? 'primary' : 'ghost'"
+                :aria-pressed="String(!!form.record_for_elder)"
+                :disabled="!draftReady || isSubmissionLocked() || submitted"
+                :text="form.record_for_elder ? '代录中 · 切回本人发音' : '帮长辈代录'"
+                @click="toggleElderRecording"
+              />
+              <text
+                v-if="form.record_for_elder"
+                class="record-section__help"
+                role="status"
+              >
+                请按长辈的发音选口音。这不会更改你的主口音，每条录音都需征得长辈同意。
+              </text>
               <t-cell
-                title="方言点（口音）"
+                :title="form.record_for_elder ? '长辈的口音' : '方言点（口音）'"
                 role="button"
                 aria-label="选择方言点"
                 tabindex="0"
@@ -546,6 +561,7 @@
             审核前仅投稿人和有权限的审核员可试听。你可以从投稿详情撤回。
           </view>
           <RecordingSpeakerDeclaration
+            :on-behalf="form.record_for_elder === true"
             :source="form.speaker_consent_source"
             :speaker-label="form.speaker_label"
             :disabled="isSubmissionLocked() || savingDraft"
@@ -585,8 +601,9 @@
         v-model:visible="dialectPickerVisible"
         :value="form.usage_dialect_id"
         :dialects="dialects"
-        :default-dialect="preferredDialect()"
+        :default-dialect="form.record_for_elder ? null : preferredDialect()"
         :allow-profile-fallback="false"
+        :use-recent="!form.record_for_elder"
         :owner-scope="dialectOwnerScope"
         title="选择方言点"
         @change="onDialectChange"
@@ -674,7 +691,7 @@ function mergeSavedAudio(current, saved) {
   return {
     ...current,
     ...saved,
-    path: saved.path || current.path,
+    path: saved.available === false ? '' : saved.path || current.path,
     durationMs: current.durationMs || saved.durationMs || 0,
   };
 }
@@ -734,6 +751,7 @@ export default {
         original_pronunciation: '',
         citation: '',
         rights_statement: '',
+        record_for_elder: false,
         speaker_consent_source: '',
         speaker_label: '',
         recording_type: 'word',
@@ -889,14 +907,15 @@ export default {
     selectedDialectLabel() {
       const dialect = this.catalogDialect(this.form.usage_dialect_id);
       if (dialect) return dialectBreadcrumb(dialect, this.dialects);
+      if (this.form.record_for_elder && !this.form.usage_dialect_id) return '请确认长辈的口音';
       if (this.dialects.length && (this.form.usage_dialect_id || this.circleDialectId !== null)) {
         return '原口音不可用';
       }
       return '请选择已知范围';
     },
     suggestedDialect() {
-      if (!this.draftReady || this.dialectsLoading || this.dialectsError
-        || this.dialectAvailable()) return null;
+      if (this.form.record_for_elder || !this.draftReady || this.dialectsLoading
+        || this.dialectsError || this.dialectAvailable()) return null;
       return this.preferredDialect();
     },
   },
@@ -1228,9 +1247,11 @@ export default {
           ...this.form,
           usage_dialect_id: '',
           ...restoredForm,
+          record_for_elder: restoredForm.record_for_elder === true,
           recorded_place_id: recordingPlaceId(restoredForm.recorded_place_id),
           reading_type: recordingReadingType(restoredForm.reading_type) === 'unknown' ? '' : restoredForm.reading_type,
         };
+        if (this.form.record_for_elder) this.form.speaker_consent_source = '';
         this.accentPlaceCode = '';
         this.clearPrivateLocation();
         this.discardPreparation();
@@ -1271,7 +1292,7 @@ export default {
       if (!this.draftReady || this.submitted || this.submitting
         || this.savedDraftSignature === this.draftSignature()) return;
       const hasText = Object.entries(this.form).some(([key, value]) => (
-        !['usage_dialect_id', 'recording_type'].includes(key) && String(value || '').trim()
+        !['usage_dialect_id', 'recording_type', 'record_for_elder'].includes(key) && String(value || '').trim()
       ));
       if (!this.draftId && !this.audio.path && !hasText) return;
       await this.saveDraft({ silent: true, canPresent });
@@ -1419,6 +1440,20 @@ export default {
       } finally {
         if (version === this.entryLoadVersion) this.entryLoading = false;
       }
+    },
+    toggleElderRecording() {
+      if (!this.draftReady || this.isSubmissionLocked() || this.submitted
+        || this.ownerScope !== draftOwner()) return;
+      if (this.captureBusy()) {
+        notify({ title: '请先结束录音或完成文件选择' });
+        return;
+      }
+      this.form.record_for_elder = !this.form.record_for_elder;
+      this.setSpeakerConsent('');
+      this.clearPrivateLocation();
+      // A change of speaker requires an explicit choice, including when a
+      // profile or a linked task supplies a default after this interaction.
+      this.onDialectChange({ value: '' });
     },
     setSpeakerConsent(value) {
       if (this.isSubmissionLocked()) return;
@@ -1583,7 +1618,10 @@ export default {
       if (!String(this.form.original_gloss || '').trim()) {
         errors.original_gloss = '请用自己的话简单说明意思';
       }
-      if (!this.form.speaker_consent_source) errors.speaker_consent_source = '请选择发声人及其同意方式';
+      if (!this.form.speaker_consent_source || (this.form.record_for_elder
+        && !['speaker_oral', 'speaker_written'].includes(this.form.speaker_consent_source))) {
+        errors.speaker_consent_source = '请选择发声人及其同意方式';
+      }
       this.fieldErrors = errors;
       if (baseValid !== true || Object.keys(errors).length) {
         const firstMissing = Object.keys(errors)[0];
@@ -1712,7 +1750,7 @@ export default {
         else notifySuccess(contributionSuccessMessage());
         if (validEntryId(recording.id)
           && this.canContinuePrompt(submission.entryId, submission.form.usage_dialect_id)) {
-          completePrompt(submission.entryId, submission.form.usage_dialect_id);
+          completePrompt(submission.entryId, submission.form.usage_dialect_id, recording.id);
           const pages = getCurrentPages();
           const previous = pages[pages.length - 2]?.route;
           if (previous === ROUTES.contributionHub.slice(1)) uni.navigateBack();

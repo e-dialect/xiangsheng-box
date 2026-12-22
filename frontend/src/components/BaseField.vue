@@ -199,10 +199,9 @@ export default {
   width: 100%;
 }
 
-.base-field-item {
+.base-field .base-field-item {
   --td-form-item-border-color: transparent;
-  --td-form-item-horizontal-padding: 0;
-  --td-form-item-vertical-padding: var(--space-2);
+  padding: var(--space-2) 0;
   --td-input-bg-color: var(--dress-input-box-background, var(--surface-color));
   --td-input-vertical-padding: var(--space-2) var(--space-3);
   --td-textarea-background-color: var(--dress-input-box-background, var(--surface-color));

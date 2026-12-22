@@ -108,6 +108,13 @@
           :aria-labelledby="activeReadingTab"
           class="word-reading-panel"
         >
+          <BaseButton
+            v-if="detailDialect && caps.hasReadingScheme"
+            size="small"
+            variant="ghost"
+            text="查看拼音方案"
+            @click="openReadingScheme"
+          />
           <EntryPhoneticGroup
             v-for="card in phoneticCards"
             ref="phoneticPlayers"
@@ -616,6 +623,9 @@ export default {
     setDetailDialect(code) {
       this.detailDialect = code || '';
       this.speechOpen = false;
+    },
+    openReadingScheme() {
+      openPage(ROUTES.phonologyFilter, { tool: 'pinyin', dialect: this.detailDialect });
     },
     openAccents() {
       const shown = this.missingAccent ? this.readingAccent : this.active?.dialect;

@@ -45,6 +45,8 @@ test('prompt stays through cancellation and failed upload, and advances after a 
   await page.getByRole('button', { name: '录下这个词' }).click();
   await expect(page).toHaveURL(/entry_id=21.*dialect_id=3/);
   await page.goBack();
+  const receipt = page.getByRole('button', { name: '查看这条投稿' });
+  await expect(receipt).toHaveCount(0);
   await expect(page.getByText('示例词甲')).toBeVisible();
   await page.getByRole('button', { name: '录下这个词' }).click();
 
@@ -71,6 +73,25 @@ test('prompt stays through cancellation and failed upload, and advances after a 
   await expect(page).toHaveURL(/recordings\/index$/);
   expect(count).toBe(1);
   await expect(page.getByText('示例词乙')).toBeVisible();
+  await expect(receipt).toBeVisible();
+  await expect(page.getByText(/上一题已提交/)).toBeVisible();
+  await expect(page.locator('.cards__receipt .recording-submission-stamp')).toContainText('莆仙方言');
+  await page.screenshot({ path: testInfo.outputPath('prompt-receipt.png') });
+  await page.route('**/recordings/11/', (route) => route.fulfill({
+    json: {
+      id: 11, status: 'draft', visibility: false, original_gloss: '合成释义',
+      media_id: 'b4e46e29-3d56-4698-b281-353126ab4b29', recorder: { id: 7 },
+      usage_dialect: dialect, can_withdraw: true, entry_links: [],
+    },
+  }));
+  await receipt.click();
+  await expect(page).toHaveURL(/recordings\/details\?id=11$/);
+  await expect(page.getByText('待审核', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /生成有声卡片|分享乡音|复制乡音链接/ })).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByText('示例词乙')).toBeVisible();
+  await expect(receipt).toHaveCount(0);
+  expect(count).toBe(1);
 });
 
 test('peer feedback requires a played public matched clip and a successful server receipt', async ({ page }) => {
