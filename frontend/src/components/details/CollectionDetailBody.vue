@@ -632,7 +632,7 @@ export default {
     official() { return Boolean(this.topicId || this.preset); },
     viewerId() { return String(readAppSession().id || ''); },
     wideReader() {
-      return layoutState.isSplitView && layoutState.width >= 768 && !this.official
+      return layoutState.isSplitView && !this.official
         && !this.pendingRoute && !this.editing && !this.organizing && !!this.box?.sections?.length;
     },
     boxSummary() {
@@ -888,7 +888,7 @@ export default {
         if (request === this.loadRequest) this.loading = false;
       }
     },
-    async mutate(operation) {
+    async mutate(operation, { refreshOnConflict = false } = {}) {
       if (this.busy || !this.box?.editable) return;
       const request = this.loadRequest;
       this.busy = true;
@@ -897,6 +897,7 @@ export default {
         if (request === this.loadRequest) await this.load(true);
       } catch (error) {
         if (request !== this.loadRequest) return;
+        if (refreshOnConflict && error.statusCode === 409) await this.load(true);
         notify({
           title: error.message || '操作失败，请重试',
         });
@@ -982,9 +983,12 @@ export default {
     },
     move(items, index, sectionId) {
       if (index < 1) return;
-      const ids = items.map((item) => item.id);
+      const previousIds = items.map((item) => item.id);
+      const ids = [...previousIds];
       [ids[index - 1], ids[index]] = [ids[index], ids[index - 1]];
-      this.mutate(() => orderCollection(this.id, ids, sectionId));
+      this.mutate(() => orderCollection(this.id, ids, sectionId, previousIds), {
+        refreshOnConflict: true,
+      });
     },
     async chooseRecordings(section, more = false) {
       if (this.picking) return;
@@ -1060,6 +1064,11 @@ export default {
   border-radius: var(--radius-lg);
   border: 1px solid var(--border-color);
   background: var(--surface-color);
+}
+/* In a compact detail pane the directory sits above the selected word. */
+@media (max-width: 1299px) {
+  .box-reading--wide { grid-template-columns: minmax(0, 1fr); }
+  .box-reading__directory { position: static; max-height: min(25vh, 14rem); }
 }
 .box-section-panel {
   padding: 0;

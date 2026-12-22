@@ -9,7 +9,10 @@
     @scroll="searchScrollTop = $event.scrollTop"
     @scrolltolower="loadMore"
   >
-    <view class="entry-search">
+    <view
+      class="entry-search"
+      :class="{ 'entry-search--split': splitSearch }"
+    >
       <view class="entry-search__controls">
         <view class="entry-search__bar">
           <view class="search-input">
@@ -69,7 +72,8 @@
             ref="advancedToggle"
             :variant="openSections.includes('advanced') ? 'primary' : 'ghost'"
             size="small"
-            text="专业音系"
+            :text="compactSearch ? '' : '专业音系'"
+            :toolbar="compactSearch"
             icon="filter"
             :title="advancedHeader"
             :aria-label="advancedHeader"
@@ -818,6 +822,7 @@ export default {
   },
   computed: {
     splitSearch() { return layoutState.isSplitView; },
+    compactSearch() { return this.splitSearch && layoutState.width < 900; },
     selectedDetail() { return layoutState.detailTarget; },
     writingGroups() {
       const groups = new Map();
@@ -1282,7 +1287,7 @@ export default {
     openAccentSettings() {
       this.rememberResultPosition();
       const code = this.readingAccentLabel ? this.readingAccent.qualified_code : undefined;
-      openPage(ROUTES.accents, { left: code }, { searchTool: true });
+      openPage(ROUTES.accents, { left: code });
     },
     suggestionLabel(entry) {
       const label = entryTitle(entry);
@@ -1502,7 +1507,7 @@ export default {
     openSoundLookup() {
       const { dialect } = this.productSwitchParams;
       const params = { tool: 'sounds', dialect: dialect === 'all' ? '' : dialect };
-      openPage(ROUTES.phonologyFilter, params, { searchTool: true });
+      openPage(ROUTES.phonologyFilter, params);
     },
     shareKeyword() {
       // #ifdef H5 || APP-PLUS
@@ -1790,7 +1795,7 @@ export default {
     openCharacterReadings() {
       const text = this.filters.keyword.trim();
       requestAnnotation(text);
-      openPage(ROUTES.characterReadings, { text }, { searchTool: true });
+      openPage(ROUTES.characterReadings, { text });
     },
   },
 };
@@ -1806,6 +1811,8 @@ export default {
   gap: var(--space-3);
   overflow-wrap: anywhere;
 }
+
+.entry-search--split { width: 100%; max-width: none; }
 
 .entry-search__controls {
   display: grid;
@@ -2058,6 +2065,8 @@ export default {
   outline-offset: 2px;
 }
 
+.entry-search--split { width: 100%; max-width: none; }
+
 .entry-search__controls {
   position: sticky; top: 0; z-index: 6; padding-block: 6px 8px; margin-bottom: -4px;
   background: var(--page-color); border-bottom: 1px solid var(--border-color);
@@ -2092,6 +2101,14 @@ export default {
   border-radius: 24px;
   font-size: var(--font-size-sm);
   color: var(--text-secondary-color);
+}
+@media (max-width: 899px) {
+  .entry-search--split .search-mode { padding-inline: 4px; }
+  .entry-search--split :deep(.shortcuts .base-button.base-button--text) {
+    padding-inline: 2px;
+    font-size: var(--font-size-xs);
+    line-height: 1.3;
+  }
 }
 .search-mode:hover { background: var(--accent-subtle-color); }
 .search-mode--active, .search-mode--active:hover {

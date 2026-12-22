@@ -4,7 +4,7 @@ from unittest.mock import patch
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, TransactionTestCase
-from .models import Collection, CollectionEntry, CollectionRecording
+from .models import Collection, CollectionEntry, CollectionRecording, Entry
 from .tests_restoration import RestorationTests
 
 
@@ -89,6 +89,37 @@ class CollectionTimestampTests(TestCase):
         self.assertEqual(
             Collection.objects.get(pk=self.box).updated_at, later + timedelta(days=1)
         )
+
+    def test_stale_order_does_not_overwrite_a_new_order_or_refresh_time(self):
+        third = Entry.objects.create(
+            summary="星星", created_by=self.user, visibility=True
+        )
+        ids = [
+            self.client.post(self.url + "entries/", {"entry_id": entry.pk}).data["id"]
+            for entry in (self.entry, self.second, third)
+        ]
+        original = Collection.objects.get(pk=self.box).updated_at
+        changed_at = original + timedelta(days=1)
+        new_order = [ids[1], ids[0], ids[2]]
+        desired = {"ids": new_order, "previous_ids": ids}
+        with patch("django.utils.timezone.now", return_value=changed_at):
+            update = self.client.post(self.url + "order/", desired, format="json")
+            self.assertEqual(update.status_code, 200)
+        with patch(
+            "django.utils.timezone.now", return_value=changed_at + timedelta(days=1)
+        ):
+            retry = self.client.post(self.url + "order/", desired, format="json")
+            self.assertEqual(retry.status_code, 200)
+            stale = self.client.post(
+                self.url + "order/",
+                {"ids": [ids[0], ids[2], ids[1]], "previous_ids": ids},
+                format="json",
+            )
+            self.assertEqual(stale.status_code, 409)
+            self.assertIn("目录顺序已更新", stale.data["message"])
+        self.assertEqual(Collection.objects.get(pk=self.box).updated_at, changed_at)
+        detail = self.client.get(self.url).data
+        self.assertEqual([section["id"] for section in detail["sections"]], new_order)
 
     def test_pending_organization_and_removal_touch_collection(self):
         self.link.delete()

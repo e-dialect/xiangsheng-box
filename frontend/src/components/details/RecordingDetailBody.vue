@@ -176,6 +176,9 @@
         v-if="showModeration"
         class="box-panel box-stack"
       >
+        <text v-if="consentReceipt">
+          {{ consentReceipt }}
+        </text>
         <text v-if="recording.speaker_consent_source">
           投稿时的同意来源 · {{ declarationLabel(recording.speaker_consent_source) }}
           {{ recording.speaker_label ? `（${recording.speaker_label}）` : '' }}
@@ -436,10 +439,23 @@ export default {
         other: '发声人 · 他人发声，由投稿人代录',
       }[this.recording?.speaker_role] || '';
     },
+    consentReceipt() {
+      const row = this.recording;
+      if (!this.discussionActive || this.fromShare || !row?.recorder?.id
+        || String(row.recorder.id) !== String(this.sessionUserId)
+        || String(readAppSession().id) !== String(this.sessionUserId)
+        || this.sessionToken !== uni.getStorageSync('token')) return '';
+      if (row.publication_consent_version === null) return '这条录音没有登记公开展示授权版本。';
+      if (row.publication_consent_version !== 'public-display-v1') return '';
+      if (row.status === 'withdrawn') {
+        return '公开展示授权（第 1 版）已撤回。本站已停止公开播放，已保存的副本无法收回。';
+      }
+      return '公开展示授权（第 1 版）仅用于审核试听和通过后的公开展示，不含研究、训练、声音合成或商业用途。';
+    },
     showModeration() {
       const r = this.recording;
       return !this.fromShare && r && (r.can_withdraw || r.can_resubmit || r.can_take_down
-        || r.review_reason || r.speaker_consent_source);
+        || r.review_reason || r.speaker_consent_source || this.consentReceipt);
     },
     canMakePoster() {
       // #ifdef MP-WEIXIN

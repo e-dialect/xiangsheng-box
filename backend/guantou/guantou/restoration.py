@@ -17,6 +17,7 @@ from rest_framework.response import Response
 from inbox.models import Notification
 from inbox.services import send_event_notification
 from user.public_identity import public_name
+from utils.exceptions.types.conflict import ConflictException
 from .models import (
     Entry,
     Collection,
@@ -97,6 +98,9 @@ class RecordingInput(serializers.Serializer):
 
 
 class OrderInput(serializers.Serializer):
+    previous_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1), max_length=1000, required=False
+    )
     ids = serializers.ListField(
         child=serializers.IntegerField(min_value=1), max_length=1000
     )
@@ -357,9 +361,17 @@ class CollectionViewSet(viewsets.ModelViewSet):
             )
         ids = data["ids"]
         expected = set(available.values_list("id", flat=True))
+        ordered = list(rows)
+        visible_order = [row.id for row in ordered if row.id in expected]
+        previous_ids = data.get("previous_ids")
+        if (
+            previous_ids is not None
+            and ids != visible_order
+            and previous_ids != visible_order
+        ):
+            raise ConflictException("目录顺序已更新，请根据当前顺序重新调整")
         if len(ids) != len(set(ids)) or set(ids) != expected:
             raise ValidationError("排序必须包含该目录全部可见条目且不能重复")
-        ordered = list(rows)
         original_ids = [row.id for row in ordered]
         by_id = {row.id: row for row in ordered}
         positions = [index for index, row in enumerate(ordered) if row.id in expected]

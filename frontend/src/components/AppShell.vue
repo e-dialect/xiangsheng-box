@@ -1,9 +1,13 @@
 <template>
   <DualPaneFrame
     :active="active"
+    :has-companion="!!$slots.companion"
     :class="['app-frame', 'accent-' + accent, 'theme-' + resolvedTheme, 'font-' + fontSize]"
     :style="outfitVars"
   >
+    <template #companion>
+      <slot name="companion" />
+    </template>
     <view
       class="app-shell immersive-shell"
       :class="{ 'app-shell--pane': !!pane, 'app-shell--wide': layoutState.isSplitView }"
@@ -29,7 +33,7 @@
         </view>
         <view class="app-shell__header-actions">
           <DialectScopeChip
-            v-if="!pane && (!layoutState.isSplitView || active === 'search')"
+            v-if="scopeInHeader"
             :label="scopeLabel"
             @open="$emit('scope')"
           />
@@ -112,6 +116,12 @@ export default {
       outfitVars: {},
     };
   },
+  computed: {
+    scopeInHeader() {
+      return !this.pane && (!this.layoutState.isSplitView
+        || (this.active === 'search' && this.layoutState.width < 1200));
+    },
+  },
   mounted() {
     uni.$on('theme-change', this.handleThemeChange);
     hydrateOutfitStyle();
@@ -178,7 +188,7 @@ export default {
 .app-shell--wide .app-shell__content { padding: 8px 12px 22px; }
 .app-shell--wide .app-shell__header { padding-inline: 14px; }
 .app-shell--wide.app-shell--pane .app-shell__title { text-align: start; }
-@media (max-width: 767px) {
+@media (max-width: 899px) {
   .app-shell--wide .app-shell__content { padding-inline: 8px; }
   .app-shell--wide .app-shell__header { padding-inline: 10px; gap: 4px; }
 }

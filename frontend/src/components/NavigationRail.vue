@@ -55,6 +55,7 @@ export default {
   gap: 26px;
   padding: calc(20px + env(safe-area-inset-top)) 5px calc(18px + env(safe-area-inset-bottom));
   height: 100%;
+  width: 60px;
   box-sizing: border-box;
   background: var(--page-color);
   border-right: 1px solid var(--border-color);
@@ -95,9 +96,13 @@ export default {
 .rail__item--active::before { left: 0; top: calc(50% - 12px); width: 2px; height: 24px; }
 .rail__item--active .rail__letter::after { top: 1px; right: -5px; width: 4px; height: 4px; }
 .rail__name { font-size: 12px; font-weight: 600; line-height: 1.35; letter-spacing: .08em; }
-.rail__scope { min-height: 38px; display: flex; align-items: center; }
+.rail__scope { display: none; }
+@media (min-width: 900px) {
+  .rail { width: 76px; padding-inline: 8px; }
+}
 @media (min-width: 1200px) {
-  .rail { padding-inline: 14px; }
+  .rail { width: 188px; padding-inline: 14px; }
+  .rail__scope { min-height: 38px; display: flex; align-items: center; }
   .rail__item { justify-content: flex-start; flex-direction: row; gap: 15px; padding-inline: 16px; }
   .rail__name { font-size: var(--font-size-base); }
   .rail__letter {
@@ -105,6 +110,6 @@ export default {
     font-size: 24px;
   }
 }
-@media (max-width: 1199px) { .rail__scope { display: none; } }
+@media (min-width: 1600px) { .rail { width: 196px; } }
 @media print { .rail { display: none; } }
 </style>

@@ -89,6 +89,14 @@ const loaders = {
   sounds: () => import('@/pages/phonology/filter.vue'),
   characters: () => import('@/pages/phonology/characters.vue'),
   accents: () => import('@/pages/phonology/accents.vue'),
+  conceptsIndex: () => import('@/pages/concepts/index.vue'),
+  voiceLookup: () => import('@/pages/phonology/voice-lookup.vue'),
+  synthesizer: () => import('@/pages/phonology/synthesizer.vue'),
+  exams: () => import('@/pages/exams/index.vue'),
+  contributions: () => import('@/pages/users/contributions.vue'),
+  bookmarks: () => import('@/pages/users/bookmarks.vue'),
+  drafts: () => import('@/pages/recordings/drafts.vue'),
+  collections: () => import('@/pages/collections/index.vue'),
 };
 
 // Subpackage tools on H5 still have route hooks. Adapt those to the pane
@@ -167,9 +175,11 @@ export default {
       onBeforeUnmount(release);
     }
     // #ifdef H5
-    const activity = target.inlineRecord ? { active: () => props.active } : null;
+    const activity = shared ? null : { active: () => props.active };
     if (activity) {
       watch(() => props.active, (value) => activity.update?.(content.value, value));
+    }
+    if (target.inlineRecord) {
       target.beforeDismiss = async () => {
         const vm = content.value;
         const blocked = () => {
@@ -249,7 +259,7 @@ export default {
   right: 0;
   top: 0;
   z-index: 9;
-  max-width: 610px;
+  width: min(100%, 640px);
   box-sizing: border-box;
   border-left: 1px solid var(--border-color);
   box-shadow: -12px 0 28px var(--veil-color);
