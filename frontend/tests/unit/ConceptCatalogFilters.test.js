@@ -35,11 +35,17 @@ const more = { id: 14, code: 'more', label: '后页', preview_variants: [sample(
 const topic = { id: 15, title: '测试集盒' };
 const first = { topic, results: [mixed, legacy, silent], next: 2 };
 const next = { topic, results: [more], next: null };
-const split = layoutState.isSplitView;
+const layout = { isSplitView: layoutState.isSplitView, width: layoutState.width };
 const global = { renderStubDefaultSlot: true, stubs: { DialectTreeFilterBar: false } };
 
+function deferred() {
+  let resolve;
+  const promise = new Promise((accept) => { resolve = accept; });
+  return { promise, resolve };
+}
+
 afterEach(() => {
-  layoutState.isSplitView = split;
+  Object.assign(layoutState, layout);
   vi.clearAllMocks();
 });
 
@@ -47,6 +53,9 @@ it('filters sounds, keeps a matching concept and preserves unclassified rows whe
   searchConcepts.mockResolvedValueOnce(first).mockResolvedValueOnce(next);
   const page = shallowMount(ConceptCatalog, { global });
   await page.vm.openConceptIndex();
+  await flushPromises();
+  expect(searchConcepts.mock.calls.map(([{ page: number }]) => number)).toEqual([1, 2]);
+  expect(page.vm.page).toBe(1);
   const bar = page.getComponent(DialectTreeFilterBar);
   expect(bar.props('dialects')).toEqual([local, remote]);
   expect(page.vm.resultRows).toEqual(first.results);
@@ -56,6 +65,7 @@ it('filters sounds, keeps a matching concept and preserves unclassified rows whe
   expect(page.vm.hasMore).toBe(true);
   await page.vm.load(2);
   expect(page.vm.resultRows.map((row) => row.id)).toEqual([11, 14]);
+  expect(searchConcepts).toHaveBeenCalledTimes(2);
   await bar.get('[aria-label="清除方言筛选"]').trigger('tap');
   expect(page.vm.resultRows).toEqual([...first.results, more]);
   expect(page.vm.hasMore).toBe(false);
@@ -82,9 +92,9 @@ it('retains topic scope across pages and restores all rows for an older response
   view.unmount();
 });
 
-it('does not request restoration pages for a wide selection excluded by a new filter', async () => {
-  layoutState.isSplitView = true;
-  getLexiconTopic.mockResolvedValueOnce(first);
+it('does not start restoration for an excluded selection when the next page is prefetched', async () => {
+  Object.assign(layoutState, { isSplitView: true, width: 840 });
+  getLexiconTopic.mockResolvedValueOnce(first).mockResolvedValueOnce(next);
   listExpressions.mockResolvedValue({ results: [] });
   const view = shallowMount(CollectionBoxView, {
     props: { topicId: 15, mode: 'list', initialConcept: legacy.code }, global,
@@ -95,8 +105,66 @@ it('does not request restoration pages for a wide selection excluded by a new fi
   await flushPromises();
   expect(view.vm.current.id).toBe(mixed.id);
   expect(view.vm.restoring).toBe(false);
-  expect(getLexiconTopic).toHaveBeenCalledTimes(1);
+  expect(getLexiconTopic.mock.calls.map(([, page]) => page)).toEqual([1, 2]);
+  expect(view.vm.concepts).toEqual(first.results);
   view.unmount();
+});
+
+it('discards a prefetched catalog page on query change and preserves a failed next-page retry', async () => {
+  const old = deferred();
+  searchConcepts.mockResolvedValueOnce(first).mockReturnValueOnce(old.promise)
+    .mockResolvedValueOnce({ results: [silent], next: 2 })
+    .mockRejectedValueOnce(new Error('prefetch failed'))
+    .mockRejectedValueOnce(new Error('append failed'))
+    .mockResolvedValueOnce({ results: [more], next: null });
+  const page = shallowMount(ConceptCatalog, { global });
+  await page.vm.openConceptIndex();
+  await flushPromises();
+  await page.setData({ query: '新查询' });
+  await page.vm.search();
+  await flushPromises();
+  old.resolve(next);
+  await flushPromises();
+  expect(page.vm.rows).toEqual([silent]);
+  expect(page.vm.error).toBe(false);
+  await page.vm.load(2);
+  expect(page.vm.error).toBe(true);
+  expect(page.vm.page).toBe(1);
+  await page.vm.load(2);
+  expect(page.vm.rows).toEqual([silent, more]);
+  expect(searchConcepts.mock.calls.map(([{ q, page: number }]) => [q, number]))
+    .toEqual([['', 1], ['', 2], ['新查询', 1], ['新查询', 2], ['新查询', 2], ['新查询', 2]]);
+  page.unmount();
+});
+
+it('never applies a prefetched topic page from an earlier list mode or bearer', async () => {
+  let token = 'fixture-original';
+  const old = deferred();
+  const stale = deferred();
+  vi.stubGlobal('uni', {
+    getStorageSync: (key) => (key === 'id' ? '7' : key === 'token' ? token : ''),
+  });
+  getLexiconTopic.mockResolvedValueOnce(first).mockReturnValueOnce(old.promise)
+    .mockReturnValueOnce(stale.promise).mockResolvedValueOnce({ topic, results: [silent], next: null });
+  const wrapper = shallowMount(CollectionBoxView, {
+    props: { topicId: 15, mode: 'comparison' }, global,
+  });
+  try {
+    await flushPromises();
+    await wrapper.setProps({ mode: 'list' });
+    await flushPromises();
+    const reading = wrapper.vm.loadPage(2);
+    old.resolve(next);
+    token = 'fixture-replacement';
+    stale.resolve(next);
+    await reading;
+    await flushPromises();
+    expect(wrapper.vm.concepts).toEqual([silent]);
+    expect(getLexiconTopic.mock.calls.map(([, page]) => page)).toEqual([1, 2, 2, 1]);
+  } finally {
+    wrapper.unmount();
+    vi.unstubAllGlobals();
+  }
 });
 
 it('filters confirmed collection audio without changing editing order or private playback', async () => {

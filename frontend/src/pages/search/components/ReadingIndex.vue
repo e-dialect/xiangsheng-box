@@ -126,7 +126,7 @@ import { correctedSpelling } from '@/components/lexicon/wordPresentation';
 import ReadingHeadword from '@/components/lexicon/ReadingHeadword.vue';
 import ReadingStratumBadge from '@/components/lexicon/ReadingStratumBadge.vue';
 import { readingStratumOf } from '@/utils/entryPhoneticGrouper';
-import { schemeSpelling } from '@/utils/pronunciationAlignment';
+import { formatIpa, schemeSpelling } from '@/utils/pronunciationAlignment';
 import { readingMarks } from '@/utils/wordRegister';
 
 function meaningHint(sound, uncertain = false) {
@@ -174,7 +174,10 @@ function describeSound(family, activeKey, language) {
   const kind = sound.disputed || sound.stratumConflict ? '' : (
     marks[0] || readingStratumOf(variant) || readingStratumOf(sound)
   );
-  const ipa = selection.inferred ? '' : variant.ipa || '';
+  const reviewedPlan = variant.status === 'reviewed' && attested && !variant.inferred
+    && !variant.questionable && !sound.inferred && !sound.questionable && !sound.disputed
+    && !sound.stratumConflict && !/跨书异注/u.test(variant.plan_note || '');
+  const ipa = !selection.inferred && (!plan || reviewedPlan) ? formatIpa(variant.ipa) : '';
   const fallback = sound.recordings?.length ? '有录音' : '未注音';
   const options = [sound, ...members.filter((item) => item !== sound)];
   const known = options.map((item) => meaningHint(item)).find(Boolean);
@@ -192,8 +195,8 @@ function describeSound(family, activeKey, language) {
       (selection.inferred || member.key !== sound.key)
         && readingPlace(member.dialect, member.region, member.dialect)
     )).length,
-    soundLabel: reading || (!plan && ipa && context + ipa) || (sound.variant ? '读音待核' : fallback),
-    ipa: !plan && reading && ipa && reading !== ipa ? context + ipa : '',
+    soundLabel: reading || (ipa && context + ipa) || (sound.variant ? '读音待核' : fallback),
+    ipa: reading && ipa && formatIpa(reading) !== ipa ? context + ipa : '',
     stratum: kind,
     hint: known || pending,
     uncertainHint: Boolean(pending),

@@ -166,7 +166,7 @@ test('regional map changes the stage, keeps senses and switches to the family on
       if (event.propertyName === 'd') window.contours.push(event.target.getAttribute('d'));
     });
   });
-  await map.locator('.dialect-map__reading').filter({ hasText: 'la2' }).press('Enter');
+  await map.getByRole('button', { name: /^la2 ho3/ }).press('Enter');
   await expect(stage.locator('.pitch')).toHaveAttribute('aria-label', '落实读21，雨实读35');
   await expect(stage.locator('[role=tab][aria-selected=true]')).toContainText('西岸');
   await expect(first).toContainText('特指阵雨');
@@ -222,7 +222,7 @@ test('entry dialect chips and map constrain each other without starting playback
   await chips.getByRole('button', { name: '示例 · 水系 · 西岸' }).press('Enter');
   await expect(active).toHaveText('西岸');
   await expect(pins).toHaveCount(1);
-  await expect(pins).toContainText('la2');
+  await expect(pins).toHaveAccessibleName(/^la2 ho3/u);
   await expect(page.locator('.stage [role=tab][aria-selected=true]')).toContainText('西岸');
   await expect(page).toHaveURL(/reading=32/);
   expect(await page.evaluate(() => window.fixturePlays)).toBe(0);
@@ -232,10 +232,54 @@ test('entry dialect chips and map constrain each other without starting playback
   await expect(pins).toHaveCount(2);
   await page.setViewportSize({ width: 1792, height: 1030 });
   await expect(page.locator('#entry-sense-51')).toBeVisible();
-  await pins.filter({ hasText: 'lo2' }).press('Enter');
+  await page.locator('.family-atlas').getByRole('button', { name: /^lo2 ho3/u }).press('Enter');
   await expect(active).toHaveText('东岸');
   await expect(pins).toHaveCount(1);
   await expect(page).toHaveURL(/reading=31/);
   await expect(page.locator('#entry-sense-52')).toContainText('雨季到来');
   await page.screenshot({ path: info.outputPath('entry-filter-wide.png') });
+});
+
+test('long spellings scroll inside the compact stage and remain complete in the map legend', async ({ page }, info) => {
+  const long = Array(20).fill('long2').join(' ') + ' ho3';
+  const variants = entry.pronunciation_variants.map((v, index) => (
+    index ? { ...v, plan_romanization: long } : v
+  ));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installVisualFixture(page);
+  await page.route('**/site-settings/capabilities**', (route) => route.fulfill({
+    json: { version: 1, capabilities: { recording: false, entry_search: true } },
+  }));
+  await page.route(/\/entries\/404\/(?:\?.*)?$/, (route) => route.fulfill({
+    json: { ...entry, pronunciation_variants: variants },
+  }));
+  await page.route('**/lexicon/atlas/**', (route) => route.fulfill({ json: { points: [] } }));
+  await page.goto('/pages/entries/details?id=404&reading=32');
+  const stage = page.locator('.stage');
+  await expect(stage.locator('[role="tab"][aria-selected="true"]')).toContainText('西岸');
+  await page.locator('.shell-scroll').last().evaluate((el) => { el.scrollTop = 190; });
+  const sound = stage.locator('.stage__sound');
+  await expect(sound).toHaveText(long);
+  await expect(stage.locator('.stage__mini')).toBeVisible();
+  expect((await stage.locator('.stage__mini').boundingBox()).height).toBe(56);
+  const viewport = sound.locator('.uni-scroll-view > .uni-scroll-view');
+  expect(await viewport.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(60);
+  expect((await sound.boundingBox()).height).toBeLessThanOrEqual(24);
+  await sound.press('ArrowRight');
+  await expect.poll(() => viewport.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  await page.screenshot({ path: info.outputPath('scrollable-reading.png') });
+  await stage.getByRole('button', { name: '展开读音', exact: true }).click();
+  await stage.locator('[data-sheet="regions"]').click();
+  const map = page.locator('.family-atlas');
+  const legend = map.getByRole('group', { name: '点位与完整读音' });
+  const row = legend.getByRole('button').filter({ hasText: long });
+  await expect(row.locator('.dialect-map__transcription')).toHaveText(long);
+  expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await legend.getByRole('button').filter({ hasText: '东岸' }).click();
+  await expect(page).toHaveURL(/reading=31/);
+  await row.press('Enter');
+  await expect(page).toHaveURL(/reading=32/);
+  await expect(map).toContainText('位置不代表地理方位');
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: info.outputPath('map-readings.png') });
 });

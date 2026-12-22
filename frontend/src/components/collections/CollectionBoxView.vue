@@ -128,7 +128,7 @@
           @click="openTopic(child.id)"
         />
         <DialectTreeFilterBar
-          v-if="!isKinship && !restoring && dialects.length"
+          v-if="!isKinship && !restoring && (dialects.length || activePrefix)"
           v-model="activePrefix"
           :dialects="dialects"
           label="筛选已载入的集盒试听"
@@ -141,7 +141,7 @@
         </text>
         <EmptyState
           v-if="!visibleConcepts.length && !topic?.children?.length && !material"
-          :title="submittedQuery ? '没有找到匹配的概念' : '这个集盒暂未收录概念'"
+          :title="emptyTitle"
         />
         <view
           class="collection-box__reader"
@@ -265,6 +265,9 @@ import {
   getLexiconTopic, listExpressions, listLexiconTopics, openConcept, openLexiconTopics,
 } from '@/services/lexicon';
 import { loadLocalMaterials } from '@/services/localTools';
+import { productProfile } from '@/services/productProfile';
+import { captureSessionCheck, readAppSession } from '@/services/session';
+import useSmoothList from '@/composables/useSmoothList';
 import {
   openPage, ROUTES,
 } from '@/services/navigation';
@@ -324,13 +327,22 @@ export default {
       selection: '',
       nextPage: null,
       generation: 0,
+      smoothPages: useSmoothList(),
+      sessionIsCurrent: null,
       loading: true,
-      paging: false,
+      pageRequest: null,
       pageFailed: false,
       error: '',
     };
   },
   computed: {
+    paging() { return Boolean(this.pageRequest); },
+    emptyTitle() {
+      if (this.activePrefix) {
+        return this.nextPage ? '已载入的概念暂无这个方言的试听' : '这个方言范围暂无试听';
+      }
+      return this.submittedQuery ? '没有找到匹配的概念' : '这个集盒暂未收录概念';
+    },
     isKinship() {
       return this.preset === 'kinship' || this.topic?.presentation?.kind === 'kinship';
     },
@@ -389,10 +401,24 @@ export default {
     visibleConcepts() {
       return matchingPreviews(this.directoryConcepts, this.activePrefix);
     },
-    routeKey() { return JSON.stringify([this.topicId, this.preset, this.dialect]); },
+    routeKey() {
+      return JSON.stringify([
+        this.topicId, this.preset, this.dialect || browsingCode.value,
+        productProfile.key, productProfile.default_dialect, readAppSession().id,
+      ]);
+    },
   },
   watch: {
     routeKey: { immediate: true, handler: 'load' },
+    mode() {
+      if (this.loading || !this.sessionIsCurrent?.()) {
+        this.load();
+        return;
+      }
+      this.smoothPages.invalidate();
+      this.pageRequest = null;
+      this.prefetchSecondPage();
+    },
     activePrefix() {
       this.stopPlayback();
       // An excluded selection has not gone missing from a later page.
@@ -413,7 +439,10 @@ export default {
       this.publishMetadata();
     },
   },
-  beforeUnmount() { this.generation += 1; },
+  beforeUnmount() {
+    this.generation += 1;
+    this.smoothPages.invalidate();
+  },
   methods: {
     openLexiconTopics,
     chooseConcept(concept) {
@@ -452,6 +481,8 @@ export default {
     async load() {
       this.generation += 1;
       const { generation } = this;
+      this.sessionIsCurrent = captureSessionCheck();
+      this.smoothPages.invalidate();
       this.stopPlayback();
       this.selection = this.submittedQuery ? '' : this.initialConcept;
       this.error = '';
@@ -465,27 +496,28 @@ export default {
       this.activePrefix = '';
       this.expanded = {};
       this.nextPage = null;
-      this.paging = false;
+      this.pageRequest = null;
       this.pageFailed = false;
       try {
         if (this.topicId) await this.loadPage(1, generation);
-        if (generation !== this.generation) return;
+        if (!this.isCurrentGeneration(generation)) return;
         if (this.isKinship) {
           if (this.activeDialect === 'all' && !this.topic) {
             const catalog = await listLexiconTopics(1, { roots: 1, page_size: 100 });
-            if (generation !== this.generation) return;
+            if (!this.isCurrentGeneration(generation)) return;
             const roots = catalog.results || [];
             const found = roots.flatMap((row) => [row, ...(row.children || [])])
               .find((row) => row.presentation?.kind === 'kinship');
             if (found) await this.loadPage(1, generation, found.id);
           }
-          if (generation === this.generation) await this.loadKinship(generation);
+          if (this.isCurrentGeneration(generation)) await this.loadKinship(generation);
         }
       } catch {
-        if (generation === this.generation) this.error = '集盒暂时无法读取';
+        if (this.isCurrentGeneration(generation)) this.error = '集盒暂时无法读取';
       } finally {
         if (generation === this.generation) {
           this.loading = false;
+          this.prefetchSecondPage();
           this.publishMetadata();
         }
       }
@@ -495,7 +527,7 @@ export default {
         this.activeDialect, this.topic?.presentation?.dialect, browsingCode.value,
       ].filter((code) => code && code !== 'all'))];
       const findMaterial = async ([code, ...rest]) => {
-        if (!code || generation !== this.generation) return null;
+        if (!code || !this.isCurrentGeneration(generation)) return null;
         try {
           const response = await loadLocalMaterials(code);
           const actual = response.dialect?.qualified_code;
@@ -510,7 +542,7 @@ export default {
         return findMaterial(rest);
       };
       const result = await findMaterial(possible);
-      if (generation !== this.generation) return;
+      if (!this.isCurrentGeneration(generation)) return;
       this.material = result?.material || null;
       this.resolvedDialect = result?.dialect?.qualified_code || '';
       this.dialectName = readingLocation(result?.dialect) || result?.dialect?.name || '';
@@ -520,33 +552,58 @@ export default {
       this.submittedQuery = this.query.trim().slice(0, 120);
       return this.load();
     },
+    isCurrentGeneration(generation) {
+      if (generation !== this.generation) return false;
+      if (this.sessionIsCurrent()) return true;
+      this.load();
+      return false;
+    },
+    readTopicPage(id, page) {
+      const dialect = this.activeDialect === 'all' ? '' : this.activeDialect;
+      return getLexiconTopic(id, page, this.submittedQuery, dialect);
+    },
+    prefetchSecondPage() {
+      // Route restoration already consumes the next page as foreground work.
+      // Keep its failure visible and its retry explicit.
+      if (this.nextPage !== 2 || this.paging || this.restoring || this.pageFailed) return;
+      const { generation } = this;
+      const id = this.topicId || this.topic?.id;
+      this.smoothPages.prefetch(2, () => this.readTopicPage(id, 2), () => (
+        generation === this.generation && this.sessionIsCurrent() && !this.restoring
+      ));
+    },
     async loadPage(page, generation = this.generation, id = this.topicId || this.topic?.id) {
-      if (this.paging) return;
-      this.paging = true;
+      if (this.paging || (page !== 1 && page !== this.nextPage)
+        || !this.isCurrentGeneration(generation)) return;
+      const token = Symbol('topic-page');
+      this.pageRequest = token;
+      const current = () => this.pageRequest === token && this.isCurrentGeneration(generation);
       this.pageFailed = false;
       try {
-        const dialect = this.activeDialect === 'all' ? '' : this.activeDialect;
-        const response = await getLexiconTopic(id, page, this.submittedQuery, dialect);
-        if (generation !== this.generation) return;
+        const fetchPage = () => this.readTopicPage(id, page);
+        const response = await (page === 1 ? fetchPage() : this.smoothPages.take(page, fetchPage));
+        if (!current() || !response) return;
         if (response.topic?.id == null || !Array.isArray(response.results)) {
           throw new Error('Invalid topic');
         }
-        const seen = new Set(this.concepts.map((concept) => concept.id));
-        const added = response.results.filter((concept) => !seen.has(concept.id));
-        if (response.next && !added.length) throw new Error('Topic page did not advance');
+        const rows = new Map(this.concepts.map((row) => [String(row.id), row]));
+        const priorCount = rows.size;
+        response.results.forEach((row) => rows.set(String(row.id), row));
+        if (response.next && rows.size === priorCount) throw new Error('Topic page did not advance');
         if (page === 1) this.topic = response.topic;
-        this.concepts = [...this.concepts, ...added];
+        this.concepts = [...rows.values()];
         this.nextPage = response.next ? page + 1 : null;
       } catch (error) {
-        if (generation !== this.generation) return;
+        if (!current()) return;
         if (page === 1) throw error;
         this.pageFailed = true;
       } finally {
-        if (generation === this.generation) this.paging = false;
+        if (this.pageRequest === token) this.pageRequest = null;
       }
     },
     async loadExpressions(id) {
       const { generation } = this;
+      if (!this.isCurrentGeneration(generation)) return;
       const token = Symbol('concept-expressions');
       const current = {
         token, loading: true, error: false, rows: [], next: null,
@@ -554,7 +611,7 @@ export default {
       this.expanded[id] = current;
       try {
         const response = await listExpressions(id, 1);
-        if (generation !== this.generation || this.expanded[id]?.token !== token) return;
+        if (!this.isCurrentGeneration(generation) || this.expanded[id]?.token !== token) return;
         this.expanded[id] = {
           token,
           loading: false,
@@ -562,7 +619,7 @@ export default {
           rows: response.results || [],
         };
       } catch {
-        if (generation === this.generation && this.expanded[id]?.token === token) {
+        if (this.isCurrentGeneration(generation) && this.expanded[id]?.token === token) {
           this.expanded[id] = { ...current, loading: false, error: true };
         }
       }

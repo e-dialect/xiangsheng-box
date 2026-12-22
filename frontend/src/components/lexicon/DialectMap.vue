@@ -121,7 +121,7 @@
                     :style="{ backgroundColor: marker.preview?.color }"
                   />
                   <text class="dialect-map__short">
-                    {{ marker.title }}
+                    {{ readingNumbers[marker.preview?.pointId] || marker.title }}
                   </text>
                   <text
                     v-if="marker.points.length > 1 && !marker.packed"
@@ -139,10 +139,10 @@
                   +{{ marker.points.length - 1 }}点
                 </text>
                 <text
-                  v-else-if="marker.caption"
+                  v-else-if="marker.caption || marker.preview?.reading"
                   class="dialect-map__short dialect-map__town"
                 >
-                  {{ marker.caption }}
+                  {{ marker.caption || marker.preview.location }}
                 </text>
               </view>
               <InlinePhonetic
@@ -214,6 +214,35 @@
             size="small"
             @click="toggleAdministrative"
           />
+        </view>
+      </view>
+    </view>
+    <view
+      v-if="readingLegend.length"
+      class="dialect-map__readings"
+      role="group"
+      aria-label="点位与完整读音"
+    >
+      <view
+        v-for="item in readingLegend"
+        :key="item.id"
+        class="dialect-map__legend-row"
+        role="button"
+        tabindex="0"
+        :aria-pressed="String(item.id === selectedId)"
+        @tap="$emit('select', item.point)"
+        @keydown.enter.space.prevent="$emit('select', item.point)"
+      >
+        <text class="dialect-map__number">
+          {{ readingNumbers[item.id] }}
+        </text>
+        <view>
+          <text class="dialect-map__location">
+            {{ item.preview.location }}
+          </text>
+          <text class="dialect-map__transcription">
+            {{ item.preview.reading }}
+          </text>
         </view>
       </view>
     </view>
@@ -394,6 +423,19 @@ export default {
         height: this.frame.stageHeight * this.camera.scale,
         scale: this.camera.scale,
       });
+    },
+    readingLegend() {
+      if (!this.previews) return [];
+      const visible = new Set(this.markers.flatMap((marker) => marker.points.map(atlasPointId)));
+      return this.points.flatMap((point) => {
+        const id = atlasPointId(point);
+        const preview = this.previews[id];
+        return visible.has(id) && preview?.reading && preview.pointId === id
+          ? [{ id, point, preview }] : [];
+      });
+    },
+    readingNumbers() {
+      return Object.fromEntries(this.readingLegend.map((item, i) => [item.id, i + 1]));
     },
     visible() { return this.markers.length > 0; },
     communityLegend() { return this.markers.find((item) => item.communityHint)?.communityHint; },
@@ -944,6 +986,21 @@ export default {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.dialect-map__readings { display: grid; gap: 2px; }
+.dialect-map__legend-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding-inline: var(--space-2);
+  border-bottom: 1px solid var(--border-color);
+  cursor: pointer;
+}
+.dialect-map__legend-row:focus-visible { outline: 2px solid var(--accent-color); }
+.dialect-map__number { font-variant-numeric: tabular-nums; font-weight: 700; }
+.dialect-map__location, .dialect-map__transcription { display: block; overflow-wrap: anywhere; }
+.dialect-map__location { color: var(--text-secondary-color); font-size: var(--font-size-sm); }
 .dialect-map__town {
   color: var(--text-secondary-color);
   font-size: 11px;
