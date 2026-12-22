@@ -61,6 +61,30 @@ it('retains the missing audio status without a playback control', () => {
   card.unmount();
 });
 
+it('uses a distinct accessible reading description for each instance of the same clip', () => {
+  const props = {
+    listenFeed: true,
+    recording: {
+      id: 11,
+      original_writing: '巴适',
+      pronunciation: { source: 'entry', pinyin: 'ba1shi4' },
+    },
+  };
+  const cards = [shallowMount(EntryRecordingCard, { props }), shallowMount(EntryRecordingCard, { props })];
+  try {
+    const ids = cards.map((card) => {
+      const link = card.get('[aria-label="查看录音详情 巴适"]');
+      const id = link.attributes('aria-describedby');
+      expect(id).toBeTruthy();
+      expect(link.find(`#${id}`).exists()).toBe(true);
+      return id;
+    });
+    expect(new Set(ids).size).toBe(2);
+  } finally {
+    cards.forEach((card) => card.unmount());
+  }
+});
+
 it('preserves the primary play control and the single author-row detail link', () => {
   const card = shallowMount(EntryRecordingCard, {
     props: { recording: { id: 1, audio_url: '/sample.mp3', duration_ms: 2500 } },

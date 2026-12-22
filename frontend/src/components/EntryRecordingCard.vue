@@ -29,11 +29,13 @@
         :tabindex="titleAction ? 0 : undefined"
         :title="titleAction"
         :aria-label="titleAction"
+        :aria-describedby="readingDescription"
         @click.stop="openTitle"
         @keydown.enter.space.stop.prevent="openTitle"
       >
         <RubyWordBlock
           v-if="listenFeed"
+          :id="readingDescription"
           :writing="feedTitle"
           :spelling="pronunciationText"
           :marks="feedMarks"
@@ -433,6 +435,8 @@ const TYPE_LABELS = {
   other: '其他录音',
 };
 
+let readingSequence = 0;
+
 export default {
   name: 'EntryRecordingCard',
   components: {
@@ -460,6 +464,7 @@ export default {
   },
   emits: ['attest', 'continue', 'open-entry', 'open-details', 'share-closed'],
   data() {
+    readingSequence += 1;
     return {
       moreOpen: false,
       peaks: [],
@@ -472,6 +477,7 @@ export default {
       measuredDuration: 0,
       playbackRequest: 0,
       privateSource: null,
+      readingId: `recording-card-reading-${readingSequence}`,
     };
   },
   computed: {
@@ -548,6 +554,10 @@ export default {
     titleAction() {
       if (this.headword) return `查看词条 ${this.title}`;
       return this.detailLink ? `查看录音详情 ${this.title}` : undefined;
+    },
+    readingDescription() {
+      if (!this.listenFeed || !this.titleAction) return undefined;
+      return this.pronunciationText || this.feedMarks.length ? this.readingId : undefined;
     },
     dialectText() {
       const dialect = this.recording.usage_dialect;

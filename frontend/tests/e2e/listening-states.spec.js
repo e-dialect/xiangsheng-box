@@ -418,6 +418,8 @@ for (const theme of ['light', 'dark']) {
     await expect(marks).toHaveText(['白', '文']);
     await expect(marks.first()).toHaveAttribute('aria-label', '白读');
     await expect(marks.last()).toHaveAttribute('aria-label', '文读');
+    await expect(card.getByRole('link', { name: '查看词条 巴适', exact: true }).first())
+      .toHaveAccessibleDescription(/ba1 shi4.*巴白读.*适文读/u);
     for (const node of [marks.first(), marks.last()]) {
       await expect(node).toHaveCSS('width', '14px');
       await expect(node).toHaveCSS('height', '14px');
