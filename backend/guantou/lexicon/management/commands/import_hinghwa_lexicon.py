@@ -17,9 +17,10 @@ from lexicon.anchors import prepare_anchors
 from lexicon.editorial import install_editorial_index
 from lexicon.importing import EditionImporter
 from lexicon.models import DictionaryEdition
-from lexicon.sources import DICTIONARY, JMCH, LEGACY, LITERARY
+from lexicon.sources import DICTIONARY, JMCH, LEGACY, LITERARY, UNKNOWN
 
 INPUTS = {
+    "unknown": UNKNOWN,
     "dictionary": DICTIONARY,
     "literary": LITERARY,
     "jmch": JMCH,
@@ -114,8 +115,10 @@ class Command(BaseCommand):
                     edition, counts = EditionImporter(
                         source, edition_label, path, regions, publish=options["publish"]
                     ).run()
-                    if edition.public and (
-                        "records" in counts or "published_records" in counts
+                    if (
+                        source != UNKNOWN
+                        and edition.public
+                        and ("records" in counts or "published_records" in counts)
                     ):
                         newly_public.add(edition.pk)
                     if source == LITERARY:

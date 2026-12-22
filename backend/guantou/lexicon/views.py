@@ -31,6 +31,8 @@ from .sources import (
     DICTIONARY,
     LEGACY,
     LITERARY,
+    SOURCES,
+    UNKNOWN,
     public_concept_note,
     public_title,
 )
@@ -145,6 +147,13 @@ def concept_data(item):
 
 
 def edition_data(item):
+    if item.source == UNKNOWN:
+        return {
+            "id": item.id,
+            "source": UNKNOWN,
+            "title": SOURCES[UNKNOWN],
+            "edition": "",
+        }
     if is_hidden(item.source, item.scope_id):
         return {"id": item.id, "source": "anonymous", "title": ANONYMOUS, "edition": ""}
     return {
@@ -159,7 +168,8 @@ def citation(record):
     source = book_source(record)
     byline = public_record(record)
     display = edition_data(record.edition)
-    if credit_note := byline.get("credit_note"):
+    credit_note = byline.get("credit_note")
+    if credit_note or source != record.edition.source:
         display.update(
             {
                 "id": getattr(record, "credit_edition", None),
