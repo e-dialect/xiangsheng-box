@@ -24,6 +24,10 @@ Entry，再分别关联 WALK、RUN。接口可以返回多条记录。[读者页
 
 只有 `is_verified_type` 为真时才展示该词条上的公开考证说明。`proposed` 表示有出处的拟测，仍须标明存疑。`□` 表示缺字，`〇` 默认保留字面。公开书证摘要中的 `original_writing` 按每条依据返回，未注明原写时留空。旧客户端提交的 `writing_type` 不构成审定。
 
+仅当 `GET /site-settings/capabilities` 的顶层字段 `supports_reviewed_writing_types` 为布尔值 `true` 时，客户端才可使用 `unclassified`、`missing_glyph`、`semantic_loan` 和 `proposed` 四个扩展筛选值。该字段由后端版本决定，缺省按旧版处理。
+
+`writing_type` 筛选按词条和原写字面归组。同一组有相互冲突的有效审定时，该写法仅命中未定性（`unclassified` 或旧名 `uncertain`）。含 `□` 的写法始终按缺字处理。没有审定时仍兼容旧版拟音、罗马字检索。
+
 `source_count` 合计独立书目和明确使用该写法的公开词录音，后者计入 `recording_count`。同书重印和同一录音的重复链接不另计。署名沿用资料的匿名显示设置。见[审校与来源](../../platform/backend.md#多写法与字源审校)。
 
 ## 主要路径

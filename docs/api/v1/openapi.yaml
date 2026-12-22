@@ -1632,7 +1632,23 @@ paths:
       summary: 获取编译能力与远程开关的交集
       security: []
       responses:
-        "200": { description: 能力矩阵, content: { application/json: { schema: { $ref: "#/components/schemas/CapabilitySwitches" } } } }
+        "200":
+          description: 能力矩阵
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { type: integer }
+                  supports_reviewed_writing_types:
+                    type: boolean
+                    default: false
+                    description: 仅为 true 时支持 unclassified、missing_glyph、semantic_loan、proposed 写法筛选
+                  capabilities: { $ref: "#/components/schemas/CapabilitySwitches" }
+                  actions: { type: object, additionalProperties: { type: boolean } }
+                  actions_cache_seconds: { type: integer }
+                  cache_seconds: { type: integer }
+                  updated_at: { type: string, format: date-time }
   /product-events/:
     post:
       tags: [Platform]
