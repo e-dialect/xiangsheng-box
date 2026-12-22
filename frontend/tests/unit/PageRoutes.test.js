@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import catalog from '@/pages.json';
-import { axisForPage, switchAxis } from '@/services/axisNavigation';
+import { axisForPage, jumpToShortcut, registerAxisGuard, switchAxis } from '@/services/axisNavigation';
 import { layoutState, registerPaneFrame, removePaneFrame } from '@/services/layoutState';
 import { PANEL_PATHS, registeredPagePaths, ROUTES } from '@/routers/pages';
 
@@ -43,6 +43,24 @@ describe('Uni-App routes, page files and navigation', () => {
     expect(axisForPage(ROUTES.exams)).toBe('search');
     expect(axisForPage(ROUTES.examReport)).toBe('search');
     expect(axisForPage(ROUTES.curationWorkbench)).toBe('me');
+  });
+
+  it('preserves a recording editor under a shortcut and respects its capture guard', () => {
+    const editor = { route: ROUTES.record.slice(1) };
+    vi.stubGlobal('getCurrentPages', () => [editor]);
+    vi.stubGlobal('uni', { navigateTo: vi.fn(), reLaunch: vi.fn(), showToast: vi.fn() });
+    const release = registerAxisGuard(() => '请先结束录音');
+    try {
+      jumpToShortcut('search', ROUTES.concepts);
+      expect(uni.navigateTo).not.toHaveBeenCalled();
+      release();
+      jumpToShortcut('search', ROUTES.concepts);
+      expect(uni.navigateTo).toHaveBeenCalledWith({ url: ROUTES.concepts });
+      expect(uni.reLaunch).not.toHaveBeenCalled();
+    } finally {
+      release();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('retains the hosted exam across axis switches and a narrow search detour', () => {

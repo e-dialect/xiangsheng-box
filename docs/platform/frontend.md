@@ -21,6 +21,10 @@
 
 按[主题说明](themes/README.md)保持浅色、深色和跟随系统的一致性。首次访问跟随系统，日间为「素笺 · 朱砂」，夜间为「玄墨 · 绛砂」。已保存的明暗模式和个人配色继续生效。主导航用印线、字重和选中状态标示当前入口，键盘焦点另有描边。参见[四入口导航验收](https://github.com/e-dialect/xiangsheng-box/issues/217)。外观不会改变资料归属、审核资格和导航含义。新增或替换控件时，在 PR 中关联页面和问题，记录已测平台、尺寸及仍需真机确认的操作。
 
+手机底栏和宽屏侧栏使用同一套[主导航](../../frontend/src/services/axisNavigation.js)。点当前栏目可回根页面，长按或按方向键 ↓ 打开快捷入口，Esc 收起。访客可以先看贡献方式，真正录制、投稿和管理前仍核对登录与权限。录音草稿和进行中的测试保留在原任务中。见 [宽屏导航](https://github.com/e-dialect/xiangsheng-box/pull/827) 和 [快捷操作测试](../../frontend/tests/e2e/axis-shortcuts.spec.js)。
+
+[乡音卡](../../frontend/src/components/EntryRecordingCard.vue)只在能逐字对齐时排逐字标记，整词标记留在词头旁。原始录音标音优先，来自词条的补充标记需有唯一、已审核的读音依据。音标自然换行，播放条有真实振幅才画波形。海报按钮沿用[公开录音查验](https://github.com/e-dialect/xiangsheng-box/pull/806)。列表省略空白说明，原有授权条件仍约束每次访问。
+
 ## 概念详情的读音试听
 
 [概念详情](../../frontend/src/pages/concepts/details.vue)平铺已记载的地区读音，主口音优先。按地区筛选后，巡音连播依次播放该列表中有公开录音的读音。点播放键只试听，点词头打开对应词条，补录沿现有入口带入词条和口音。分享链接里的地图位置仍可定位。见[概念详情浏览器测试](../../frontend/tests/e2e/concept-listening.spec.js)。

@@ -63,6 +63,31 @@ function showSearchKeyboard(page) {
   Promise.resolve().then(() => Reflect.set(vm, 'focusSearch', true));
 }
 
+export const AXIS_SHORTCUTS = Object.freeze({
+  listen: [
+    { label: '乡音首页', path: ROUTES.home },
+    { label: '方言圈', path: ROUTES.circleList },
+  ],
+  search: [
+    { label: '概念索引', path: ROUTES.concepts },
+    { label: '集盒目录', path: ROUTES.collections },
+  ],
+  record: [
+    { label: '语料贡献方式', path: ROUTES.contributionHub },
+    { label: '自由随手录', path: ROUTES.record },
+  ],
+  me: [
+    { label: '外观设置', path: ROUTES.appearanceSettings },
+    { label: '装扮中心', path: ROUTES.themeCenter },
+  ],
+});
+
+function blockedByEditor(page) {
+  const message = guards.get(page)?.();
+  if (message) notify({ title: message });
+  return Boolean(message);
+}
+
 export function switchAxis(axis) {
   const roots = paths();
   if (!Object.prototype.hasOwnProperty.call(roots, axis)) return;
@@ -71,15 +96,7 @@ export function switchAxis(axis) {
   const top = stack[stack.length - 1];
   const pane = detailForPage(top);
   const current = top ? route(top) : normalize(currentRoute());
-  const blocked = guards.get(top)?.();
-  if (blocked) {
-    notify({ title: blocked });
-    return;
-  }
-  if (axis === 'record') {
-    if (pane?.key === 'record') return;
-    if (!requireAuth('record_recording', { page: 'main_navigation' })) return;
-  }
+  if (blockedByEditor(top)) return;
   const exam = pane?.key === 'exams';
   if (current === path && pane?.key !== 'record' && (!exam || layoutState.isSplitView)) {
     if (pane && !exam) returnToMaster();
@@ -116,4 +133,17 @@ export function switchAxis(axis) {
     return;
   }
   openPage(path, {}, { reset: true });
+}
+
+export function jumpToShortcut(axis, path) {
+  if (!AXIS_SHORTCUTS[axis]?.some((item) => item.path === path)) return;
+  if (path === paths()[axis]) {
+    switchAxis(axis);
+    return;
+  }
+  const stack = pages();
+  const top = stack[stack.length - 1];
+  if (blockedByEditor(top)) return;
+  if (path === ROUTES.record && !requireAuth('record_recording')) return;
+  if (route(top) !== path) openPage(path, {}, { standalone: true });
 }

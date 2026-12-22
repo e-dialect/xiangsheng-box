@@ -18,8 +18,15 @@
         :title="tab.ariaLabel"
         :aria-label="tab.ariaLabel"
         :aria-current="tab.key === active ? 'page' : undefined"
-        @tap="activate(tab.key)"
-        @keydown.enter.space.prevent="activate(tab.key)"
+        :data-axis="tab.key"
+        aria-haspopup="dialog"
+        :aria-expanded="quickAxis === tab.key"
+        aria-keyshortcuts="ArrowDown"
+        @longpress="showShortcuts(tab.key)"
+        @contextmenu.prevent="showShortcuts(tab.key)"
+        @keydown.down.stop.prevent="showShortcuts(tab.key)"
+        @tap="openAxis(tab.key)"
+        @keydown.enter.space.prevent="openAxis(tab.key)"
       >
         <text class="rail__letter">
           {{ tab.label }}
@@ -29,14 +36,23 @@
         </text>
       </view>
     </view>
+    <AxisQuickJumpPopover
+      v-if="quickAxis"
+      :axis="quickAxis"
+      @close="closeShortcuts"
+      @select="pickShortcut"
+    />
   </view>
 </template>
 <script>
-import { MAIN_AXES, switchAxis } from '@/services/axisNavigation';
+import AxisQuickJumpPopover from '@/components/AxisQuickJumpPopover.vue';
+import axisShortcuts from '@/components/axisShortcuts';
+import { MAIN_AXES } from '@/services/axisNavigation';
 import DialectScopeChip from './DialectScopeChip.vue';
 
 export default {
-  components: { DialectScopeChip },
+  components: { AxisQuickJumpPopover, DialectScopeChip },
+  mixins: [axisShortcuts],
   props: {
     active: { type: String, required: true },
     scopeInPage: Boolean,
@@ -44,7 +60,6 @@ export default {
   data: () => ({
     items: MAIN_AXES,
   }),
-  methods: { activate: switchAxis },
 };
 </script>
 <style scoped>

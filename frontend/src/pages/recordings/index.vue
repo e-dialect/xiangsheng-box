@@ -3,7 +3,7 @@
     title="录语料"
     active="record"
     :scope-label="dialect?.name || '设置主方言'"
-    :action-text="'草稿箱（' + draftCount + '）'"
+    :action-text="session.id ? '草稿箱（' + draftCount + '）' : ''"
     @scope="goMine()"
     @action="goRecordingDrafts()"
   >
@@ -103,7 +103,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import {
-  onHide, onLoad, onShow, onUnload,
+  onHide, onShow, onUnload,
 } from '@dcloudio/uni-app';
 import AppShell from '@/components/AppShell.vue';
 import BaseButton from '@/components/BaseButton.vue';
@@ -168,6 +168,8 @@ watch([() => session.value.id, () => dialect.value?.id, mode], () => { queue.val
 watch([active, session, dialect, () => layoutState.detailTarget], refreshLocal);
 
 function select(key) {
+  const context = key === 'free' ? {} : { page: 'main_navigation' };
+  if (!requireAuth('record_recording', context)) return;
   if (key === 'write') {
     goRecord({ tab: caps.hasArticleWrite ? 'write' : 'correct' }, { standalone: true });
   } else if (key === 'free') {
@@ -178,7 +180,6 @@ function select(key) {
   }
 }
 
-onLoad(() => requireAuth('record_recording', { page: 'main_navigation' }));
 onShow(() => { active.value = true; });
 onHide(() => { active.value = false; });
 onUnload(() => { active.value = false; });

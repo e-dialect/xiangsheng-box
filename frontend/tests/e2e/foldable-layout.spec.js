@@ -137,6 +137,18 @@ test('search switches from the bottom bar to the rail exactly at 640 CSS pixels'
   });
 });
 
+// The compact header is plain text. In the reading stage only the base
+// characters form the headword, with a separate pronunciation above each.
+async function expectHeadword(title) {
+  await expect(title).toBeVisible();
+  await expect.poll(() => title.evaluate((element) => {
+    const chars = element.querySelectorAll('.ruby-char, .headword__writing');
+    return chars.length
+      ? Array.from(chars, (node) => node.textContent.trim()).join('')
+      : element.textContent.trim();
+  })).toBe(reading);
+}
+
 test('an entry opened from search survives unfolding and folding and returns to the same results', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height });
   await installVisualFixture(page);
@@ -147,12 +159,12 @@ test('an entry opened from search survives unfolding and folding and returns to 
   await search.press('Enter');
   await result.click();
   await expect(page).toHaveURL(/\/pages\/entries\/details\?id=21(?:&|$)/u);
-  await expect(page.locator('.entry-hero__title:visible')).toHaveText(reading);
+  await expectHeadword(page.locator('.entry-hero__title:visible'));
   await expectNavigation(page, false, '查词条');
 
   await page.setViewportSize({ width: 712, height });
   const detail = page.locator('.split__detail .entry-hero__title');
-  await expect(detail).toHaveText(reading);
+  await expectHeadword(detail);
   await expect(detail).toBeVisible();
   await expectSideBySide(page, 712);
   await expectNavigation(page, true, '查词条');
@@ -163,7 +175,7 @@ test('an entry opened from search survives unfolding and folding and returns to 
   await page.setViewportSize({ width: 390, height });
   await expectNavigation(page, false, '查词条');
   await expect(detail).toBeVisible();
-  await expect(detail).toHaveText(reading);
+  await expectHeadword(detail);
   await expect(result).toBeHidden();
   const back = page.locator('.split__detail').getByRole('button', { name: /^返回(?:列表)?$/u });
   await expect(back).toBeInViewport();
@@ -236,7 +248,7 @@ test('returning from a match keeps the text and remaining matches in the lookup 
   const matches = lookup.getByRole('button', { name: '词条详情', exact: true });
   await expect(matches).toHaveCount(2);
   await matches.first().click();
-  await expect(page.locator('.split__detail .entry-hero__title')).toHaveText(reading);
+  await expectHeadword(page.locator('.split__detail .entry-hero__title'));
   await expect(lookup).toBeHidden();
   expect(decodeURIComponent(page.url())).not.toContain(reading);
   await page.goBack();
