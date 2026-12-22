@@ -25,6 +25,7 @@ const GUEST_RETURN_ROUTES = new Set([
   ROUTES.search,
   ROUTES.entryDetail,
   ROUTES.recordingDetail,
+  ROUTES.contributionHub,
   ROUTES.collectionDetail,
   ROUTES.phonologyFilter,
   ROUTES.articles,
@@ -194,6 +195,7 @@ export function guestReturnDestination(intent) {
     return routeDestination(routes[params.object_type], { id: params.object_id });
   }
   if (intent?.action === 'record_recording') {
+    if (context?.page === 'main_navigation') return routeDestination(ROUTES.contributionHub);
     if (validGuestObjectId(context?.circleId)) {
       return routeDestination(ROUTES.circleDetail, { id: context.circleId });
     }

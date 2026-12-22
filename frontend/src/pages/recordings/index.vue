@@ -108,13 +108,14 @@ import {
 import AppShell from '@/components/AppShell.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import EmptyState from '@/components/EmptyState.vue';
-import { requireAuth } from '@/services/authGuard';
-import { CAPABILITIES, ensureCapability } from '@/services/capabilities';
-import { useDialectCapabilities } from '@/services/dialectCapabilities';
+import { requireAuth, takeResumedEditor } from '@/services/authGuard';
+import { CAPABILITIES, ensureCapability, hydrateCapabilities } from '@/services/capabilities';
+import { getDialectCapabilities, useDialectCapabilities } from '@/services/dialectCapabilities';
+import { notify } from '@/services/feedback';
 import { layoutState } from '@/services/layoutState';
 import { goMine, goRecord, goRecordingDrafts } from '@/services/navigation';
 import { listRecordingDrafts } from '@/services/recordingDrafts';
-import { readAppSession } from '@/services/session';
+import { captureSessionCheck, readAppSession } from '@/services/session';
 import { promptReceiptCount, PROMPT_RECEIPT_LIMIT } from './services/promptReceipts';
 import ContributionCards from './components/ContributionCards.vue';
 
@@ -123,6 +124,7 @@ const active = ref(false);
 const session = computed(readAppSession);
 const dialect = computed(() => session.value.user?.primary_dialect);
 const caps = useDialectCapabilities(() => dialect.value?.qualified_code);
+let choiceVersion = 0;
 const modes = computed(() => [
   { key: 'prompt', label: '题卡快录', sheet: true },
   { key: 'peer', label: '同乡核音', sheet: true },
@@ -167,22 +169,55 @@ function resume(draft) {
 watch([() => session.value.id, () => dialect.value?.id, mode], () => { queue.value = null; });
 watch([active, session, dialect, () => layoutState.detailTarget], refreshLocal);
 
-function select(key) {
-  const context = key === 'free' ? {} : { page: 'main_navigation' };
-  if (!requireAuth('record_recording', context)) return;
+function openChoice(key, permissions = caps) {
   if (key === 'write') {
-    goRecord({ tab: caps.hasArticleWrite ? 'write' : 'correct' }, { standalone: true });
-  } else if (key === 'free') {
-    goRecord({}, { standalone: true });
-  } else {
-    const capability = key === 'peer' ? CAPABILITIES.USAGE_ATTESTATION : CAPABILITIES.RECORDING;
-    if (ensureCapability(capability, 'record')) mode.value = key;
+    const canCorrect = permissions.hasEntryCreate || permissions.hasCorrections;
+    if (!permissions.hasArticleWrite && !canCorrect) {
+      notify({ title: '当前方言暂不开放写词与专栏' });
+      return;
+    }
+    goRecord({ tab: permissions.hasArticleWrite ? 'write' : 'correct' }, { standalone: true });
+    return;
   }
+  const capability = key === 'peer' ? CAPABILITIES.USAGE_ATTESTATION : CAPABILITIES.RECORDING;
+  if (!ensureCapability(capability, 'record')) return;
+  if (key === 'free') goRecord({}, { standalone: true });
+  else mode.value = key;
 }
 
-onShow(() => { active.value = true; });
-onHide(() => { active.value = false; });
-onUnload(() => { active.value = false; });
+function select(key) {
+  choiceVersion += 1;
+  const context = { page: 'main_navigation', contributionMode: key };
+  if (requireAuth('record_recording', context)) openChoice(key);
+}
+
+async function resumeChoice() {
+  const resumed = takeResumedEditor('record_recording', { page: 'main_navigation' });
+  const key = resumed?.contributionMode;
+  if (!['prompt', 'peer', 'free', 'write'].includes(key)) return;
+  const currentSession = captureSessionCheck();
+  choiceVersion += 1;
+  const version = choiceVersion;
+  const code = dialect.value?.qualified_code;
+  let permissions = caps;
+  if (key === 'write') permissions = await getDialectCapabilities(code, { force: true });
+  else await hydrateCapabilities();
+  if (!active.value || version !== choiceVersion || !currentSession()
+    || code !== dialect.value?.qualified_code) return;
+  openChoice(key, permissions);
+}
+
+function hideHub() {
+  active.value = false;
+  choiceVersion += 1;
+}
+
+onShow(() => {
+  active.value = true;
+  if (session.value.id) resumeChoice();
+});
+onHide(hideHub);
+onUnload(hideHub);
 </script>
 
 <style scoped>
