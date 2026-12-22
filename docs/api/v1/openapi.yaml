@@ -2251,6 +2251,12 @@ components:
         id: { type: integer, readOnly: true }
         audio_url: { type: string, format: uri }
         publication_consent: { type: string, enum: [public-display-v1], writeOnly: true }
+        publication_consent_version:
+          type: string
+          nullable: true
+          enum: [public-display-v1, null]
+          readOnly: true
+          description: 仅本人详情返回已登记的公开展示版本。null 表示未登记，撤回后保留历史版本。
         speaker_role: { type: string, enum: [self, other, unknown], readOnly: true, description: 发声人与登录投稿人的关系 }
         speaker_consent_source: { type: string, enum: [self, speaker_oral, speaker_written, ""], description: 本人确认或代录人申报的发声人口头、书面同意方式。读取仅限本人或审核员，历史空值表示未记录。 }
         speaker_label: { type: string, maxLength: 40, description: 可选私有称呼或关系，仅本人或审核员可读 }
