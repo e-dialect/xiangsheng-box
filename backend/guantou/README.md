@@ -9,6 +9,7 @@
 | 某个站点有哪些入口，某个地区能否投稿 | [站点配置](siteconfig/README.md)负责请求范围、开关和展示配置，[资料可用性](lexicon/capabilities.py)检查当前方言能提供的内容 |
 | 词条、录音、评论、收藏和整理队列 | [主资源路由](guantou/urls/README.md)定位视图和权限，[核心模型](guantou/models.py)记录对象之间的关系 |
 | 同一写法的各地读音、概念和辞书来源 | [辞书与图谱](lexicon/README.md)说明查询、署名、候选导出与复核 |
+| 本地语料异写候选报告 | [挖掘与复核命令](guantou/ORTHOGRAPHY_MINING.md)说明快照输入、报告与复核流程 |
 | 投稿人身份、微信确认与登录凭据 | [账户](user/README.md)追踪登录和绑定，[访问审计](audit/middleware.py)记录请求活动 |
 | 上传成功却无法播放、需要恢复误隔离的文件 | [文件](files/README.md)沿媒体引用查访问条件和存储 |
 | 拼音、亲属称谓、练习题与合成试读 | [地方工具](localtools/README.md)查资料发布与口音覆盖 |
