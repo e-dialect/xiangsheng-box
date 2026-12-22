@@ -28,7 +28,10 @@ const second = { id: 19, sense_specific: false, senses: new Set() };
 const wrappers = [];
 
 async function mount(recordings = [first, second]) {
-  const wrapper = shallowMount(AccentRecordings, { props: { recordings, label } });
+  const wrapper = shallowMount(AccentRecordings, {
+    props: { recordings, label },
+    global: { stubs: { ReadingStratumBadge: false } },
+  });
   wrappers.push(wrapper);
   await flushPromises();
   return wrapper;
@@ -68,6 +71,17 @@ describe('AccentRecordings', () => {
   afterEach(() => {
     wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
     stopAccentRecordings();
+  });
+
+  it('keeps the contributor attribution and full action name alongside a compact reading mark', async () => {
+    const player = await mount([{ ...first, reading_type: 'literary' }]);
+    expect(player.text()).toContain('投稿标注');
+    expect(player.get('.reading-stratum').text()).toBe('文');
+    expect(button(player, '听录音').props('ariaLabel')).toContain('文读');
+    await player.setProps({ compact: true });
+    expect(player.find('.reading-stratum').exists()).toBe(false);
+    expect(button(player, '听真人录音').props('ariaLabel')).toContain('文读');
+    expect(getRecording).not.toHaveBeenCalled();
   });
 
   it('shows the sense and full accent labels without fetching or displaying recordings or locations', async () => {

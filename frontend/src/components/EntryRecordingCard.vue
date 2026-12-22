@@ -173,12 +173,18 @@
     >
       {{ recording.original_gloss }}
     </view>
-    <text
+    <view
       v-if="!listenFeed && readingLabel && (!circleRow || moreOpen)"
       class="recording-card__type"
     >
-      {{ readingLabel }}
-    </text>
+      <ReadingStratumBadge
+        v-if="hasReadingMark"
+        :stratum="readingLabel"
+      />
+      <text v-else>
+        {{ readingLabel }}
+      </text>
+    </view>
 
     <view
       v-if="listenFeed"
@@ -418,7 +424,7 @@ import confirmedHeadword, { recordingAccent } from '@/utils/recordingPresentatio
 import { mappedDialectLabel } from '@/utils/dialectPublicNames';
 import { formatIpa, readingText } from '@/utils/pronunciationAlignment';
 import { alternateSpelling } from '@/services/puxianSpelling';
-import { recordingReadingLabel } from '@/services/recordingReadingType';
+import { RECORDING_READING_TYPES, recordingReadingLabel } from '@/services/recordingReadingType';
 
 const TYPE_LABELS = {
   word: '词',
@@ -557,6 +563,9 @@ export default {
     hasGloss() {
       const gloss = readingText(this.recording.original_gloss);
       return gloss && gloss !== (this.listenFeed ? this.feedTitle : this.title);
+    },
+    hasReadingMark() {
+      return this.readingLabel && this.readingLabel !== RECORDING_READING_TYPES.unknown;
     },
     readingLabel() {
       const showUnknown = !this.detailLink && !this.legacyReading && !this.spotlight;
