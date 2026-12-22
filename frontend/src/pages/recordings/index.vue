@@ -60,6 +60,11 @@
               @click="goRecordingDrafts()"
             />
           </view>
+          <CoverageMatrixCard
+            v-if="dialect?.id"
+            :owner="session.id"
+            :dialect="dialect"
+          />
         </view>
       </scroll-view>
     </template>
@@ -106,6 +111,7 @@ import {
   onHide, onLoad, onShow, onUnload,
 } from '@dcloudio/uni-app';
 import AppShell from '@/components/AppShell.vue';
+import CoverageMatrixCard from '@/components/atlas/CoverageMatrixCard.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import { requireAuth } from '@/services/authGuard';
