@@ -1,5 +1,20 @@
 <template>
   <view class="cards">
+    <view
+      v-if="receipt"
+      class="cards__receipt"
+    >
+      <RecordingSubmissionStamp :stamp="{ dialect: dialect.name }" />
+      <text role="status">
+        上一题已提交。审核通过并公开后，可在投稿详情生成有声卡片。
+      </text>
+      <BaseButton
+        size="small"
+        variant="ghost"
+        text="查看这条投稿"
+        @click="openReceipt"
+      />
+    </view>
     <template v-if="card">
       <text class="cards__scope">
         {{ dialect.name }} · {{ mode === 'prompt' ? '待补录词条' : '公开录音' }}
@@ -59,9 +74,11 @@ import BaseButton from '@/components/BaseButton.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import { CAPABILITIES, ensureCapability } from '@/services/capabilities';
-import { goRecord } from '@/services/navigation';
+import RecordingSubmissionStamp from '@/components/details/RecordingSubmissionStamp.vue';
+import { goRecord, goRecordingDetail } from '@/services/navigation';
+import { captureSessionCheck } from '@/services/session';
 import { loadContributionCards, quickPromptSeed } from '../services/contributionCards';
-import { promptCompleted } from '../services/promptReceipts';
+import { promptCompleted, takePromptReceipt } from '../services/promptReceipts';
 import PeerRecording from './PeerRecording.vue';
 import PromptQuickRecording from './PromptQuickRecording.vue';
 
@@ -71,6 +88,14 @@ const props = defineProps({
   active: Boolean,
 });
 const queue = ref([]);
+const receipt = ref(null);
+let receiptSession;
+function openReceipt() {
+  const id = receipt.value;
+  receipt.value = null;
+  if (props.active && id && receiptSession?.()) goRecordingDetail(id);
+}
+
 const seen = new Set();
 const more = ref(true);
 const loading = ref(false);
@@ -112,6 +137,7 @@ async function load() {
 }
 
 function advance() {
+  receipt.value = null;
   queue.value.shift();
   responding.value = false;
   if (queue.value.length <= 3) load();
@@ -130,7 +156,10 @@ function record() {
   goRecord(params, { standalone: true });
 }
 watch(() => props.active, (active) => {
+  receipt.value = null;
   if (active && props.mode === 'prompt') {
+    receipt.value = takePromptReceipt(props.dialect.id);
+    if (receipt.value) receiptSession = captureSessionCheck();
     queue.value = queue.value.filter((row) => !promptCompleted(row.id, props.dialect.id));
   }
   if (active && queue.value.length <= 3) load();
@@ -151,6 +180,15 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-lg);
   background: var(--surface-color);
 }
+.cards__receipt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border-color);
+}
+.cards__receipt > text { flex: 1 1 12rem; }
 .cards__scope { color: var(--text-secondary-color); }
 .cards__writing { font-size: var(--font-size-xl); font-weight: 700; overflow-wrap: anywhere; }
 </style>
