@@ -1078,6 +1078,11 @@ class EntryFirstApiTests(TestCase):
 
     def test_exact_writing_and_type_match_same_current_relationship(self):
         entry, _ = self.make_entry("移动含义", "行")
+        entry.entry_writings.update(
+            status="reviewed",
+            verified_form_type="orthographic",
+            type_note="合成已核引文",
+        )
         for text in ("hing", "HING"):
             EntryWriting.objects.create(
                 entry=entry,
@@ -1112,7 +1117,8 @@ class EntryFirstApiTests(TestCase):
                 ),
                 status=state,
             )
-            entries.append(entry)
+            if state != EntryWriting.Status.REJECTED:
+                entries.append(entry)
         private, _ = self.make_entry("私有", "私")
         private.visibility = False
         private.save(update_fields=["visibility"])

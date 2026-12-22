@@ -18,6 +18,14 @@
 Entry，再分别关联 WALK、RUN。接口可以返回多条记录。[读者页面](../../platform/reading.md)按写法、口音和读音归组，
 不会因支持数、权重或 Concept 自动合并。
 
+## 同一词条的多种写法
+
+`GET /entries/` 及词条详情返回 `display_writings`。只列当前有效的整词，按原字面去重，首项与 `display_writing` 一致。查询第四种写法时，`matched_writing` 只回传实际命中的那一项。单纯匹配读音、释义或主写时它为 null。默认列表排除已跳转的副词条。
+
+只有 `is_verified_type` 为真时才展示该词条上的公开考证说明。`proposed` 表示有出处的拟测，仍须标明存疑。`□` 表示缺字，`〇` 默认保留字面。公开书证摘要中的 `original_writing` 按每条依据返回，未注明原写时留空。旧客户端提交的 `writing_type` 不构成审定。
+
+`source_count` 合计独立书目和明确使用该写法的公开词录音，后者计入 `recording_count`。同书重印和同一录音的重复链接不另计。署名沿用资料的匿名显示设置。见[审校与来源](../../platform/backend.md#多写法与字源审校)。
+
 ## 主要路径
 
 - `GET /entries/` 支持综合、字面、概念、读音和例句检索。用 `mode=sound&q=buai&sound_scope=cross_accent` 可直接查跨口音匹配。省略 `sound_scope` 则优先展示本音。词头按 `plan_romanization` 显示，保留原书标音和 `ipa_context` 区分单读与连读。来源简写读 `book_sources`。

@@ -31,6 +31,7 @@ from .models import (
     UsageAttestation,
     WritingForm,
 )
+from .orthography import display_writings, matching_writing, shared_form, neutral_type
 from .v2_scope import has_scope_decisions
 from .reading_scheme import display_plan_note, has_shared_contour
 from .pronunciation_register import (
@@ -48,21 +49,17 @@ from .v2_permissions import (
 
 
 def _display_writing(entry):
-    writings = list(entry.entry_writings.all())
-    primary = next(
-        (
-            link
-            for link in writings
-            if link.is_current
-            and link.relation_type == EntryWriting.RelationType.PRIMARY
-            and link.status != EntryWriting.Status.REJECTED
-        ),
-        None,
-    )
-    return primary.writing.text if primary else ""
+    rows = display_writings(entry)
+    return rows[0]["text"] if rows else ""
 
 
 class WritingFormSerializer(serializers.ModelSerializer):
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # A shared glyph alone never carries a reviewed etymology.
+        data["form_type"] = neutral_type(instance.text)
+        return data
+
     class Meta:
         model = WritingForm
         fields = [
@@ -415,6 +412,21 @@ class PronunciationVariantSerializer(
 
 
 class EntryCardSerializer(serializers.ModelSerializer):
+    display_writings = serializers.SerializerMethodField()
+    matched_writing = serializers.SerializerMethodField()
+
+    def get_display_writings(self, obj):
+        return self._forms
+
+    def get_matched_writing(self, obj):
+        request = self.context.get("request")
+        if (
+            request is not None
+            and getattr(self.context.get("view"), "action", None) == "list"
+        ):
+            return matching_writing(obj, self._forms, request.query_params)
+        return None
+
     publication_state = serializers.CharField(read_only=True)
     display_writing = serializers.SerializerMethodField()
     usage_dialect = DialectRefSerializer(read_only=True)
@@ -433,6 +445,8 @@ class EntryCardSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "display_writing",
+            "display_writings",
+            "matched_writing",
             "summary",
             "identity_note",
             "publication_state",
@@ -453,12 +467,13 @@ class EntryCardSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_display_writing(self, obj):
-        return _display_writing(obj)
+        return self._forms[0]["text"] if self._forms else ""
 
     def to_representation(self, instance):
         from lexicon.credits import public_note
         from lexicon.presentation import public_evidenced_gloss
 
+        self._forms = display_writings(instance)
         data = super().to_representation(instance)
         records = getattr(instance, "public_book_sources", ())
         if records:
@@ -591,7 +606,7 @@ class EntrySerializer(ProtectedScopeUpdateMixin, EntryCardSerializer):
     )
     writing_type = serializers.ChoiceField(
         choices=WritingForm.FormType.choices,
-        default=WritingForm.FormType.UNCERTAIN,
+        default=WritingForm.FormType.UNCLASSIFIED,
         write_only=True,
     )
     evidence_text = serializers.CharField(
@@ -667,9 +682,8 @@ class EntrySerializer(ProtectedScopeUpdateMixin, EntryCardSerializer):
     def create(self, validated_data):
         raw_summary = str(validated_data.pop("summary", "") or "")
         raw_writing = str(validated_data.pop("initial_writing", "") or "")
-        writing_type = validated_data.pop(
-            "writing_type", WritingForm.FormType.UNCERTAIN
-        )
+        # A public submission cannot certify the etymology of a new form.
+        validated_data.pop("writing_type", None)
         evidence_text = str(validated_data.pop("evidence_text", "") or "")
         citation = str(validated_data.pop("citation", "") or "")
         request = self.context["request"]
@@ -686,11 +700,7 @@ class EntrySerializer(ProtectedScopeUpdateMixin, EntryCardSerializer):
                     created_by=request.user,
                 )
             if raw_writing.strip():
-                writing = WritingForm.objects.create(
-                    text=raw_writing.strip(),
-                    normalized_text=raw_writing.strip(),
-                    form_type=writing_type,
-                )
+                writing = shared_form(raw_writing.strip())
                 EntryWriting.objects.create(
                     entry=entry,
                     writing=writing,
@@ -709,21 +719,21 @@ class EntrySerializer(ProtectedScopeUpdateMixin, EntryCardSerializer):
             )
         raw_summary = validated_data.pop("summary", None)
         raw_writing = str(validated_data.pop("initial_writing", "") or "")
-        writing_type = validated_data.pop(
-            "writing_type", WritingForm.FormType.UNCERTAIN
-        )
+        # A public submission cannot certify the etymology of a new form.
+        validated_data.pop("writing_type", None)
         evidence_text = str(validated_data.pop("evidence_text", "") or "")
         citation = str(validated_data.pop("citation", "") or "")
         if raw_summary is not None:
             validated_data["summary"] = str(raw_summary).strip()
         with transaction.atomic():
             instance = super().update(instance, validated_data)
-            if raw_writing.strip():
-                writing = WritingForm.objects.create(
-                    text=raw_writing.strip(),
-                    normalized_text=raw_writing.strip(),
-                    form_type=writing_type,
-                )
+            if (
+                raw_writing.strip()
+                and not instance.entry_writings.filter(
+                    is_current=True, writing__text=raw_writing.strip()
+                ).exists()
+            ):
+                writing = shared_form(raw_writing.strip())
                 relation = (
                     EntryWriting.RelationType.ALTERNATE
                     if instance.entry_writings.filter(
@@ -1093,11 +1103,7 @@ class RecordingSerializer(ProtectedScopeUpdateMixin, serializers.ModelSerializer
                     created_by=request.user,
                 )
                 if raw_writing.strip():
-                    writing = WritingForm.objects.create(
-                        text=raw_writing.strip(),
-                        normalized_text=raw_writing.strip(),
-                        form_type=WritingForm.FormType.UNCERTAIN,
-                    )
+                    writing = shared_form(raw_writing.strip())
                     EntryWriting.objects.create(
                         entry=entry,
                         writing=writing,

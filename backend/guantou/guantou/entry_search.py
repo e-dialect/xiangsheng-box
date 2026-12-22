@@ -214,8 +214,7 @@ class EntrySearch:
                     lexicon_sources__record__entry__usage_dialect_id__in=self.station_scope,
                 )
             )
-        self.current_writings = EntryWriting.objects.filter(is_current=True)
-        self.writings = self.current_writings.exclude(
+        self.writings = EntryWriting.objects.filter(is_current=True).exclude(
             status=EntryWriting.Status.REJECTED
         )
 
@@ -350,11 +349,29 @@ class EntrySearch:
         writing = params.get("writing", "").strip()
         writing_type = params.get("writing_type")
         if writing or writing_type:
-            writer = self.current_writings
+            writer = self.writings
             if writing:
                 writer = writer.filter(writing__text__iexact=writing)
             if writing_type:
-                writer = writer.filter(writing__form_type=writing_type)
+                reviewed = (
+                    Q(status=EntryWriting.Status.REVIEWED)
+                    & ~Q(verified_form_type="")
+                    & ~Q(type_note="")
+                )
+                missing = Q(writing__text__contains="□")
+                if writing_type in ("uncertain", "unclassified"):
+                    writer = writer.exclude(reviewed | missing)
+                elif writing_type == "missing_glyph":
+                    writer = writer.filter(
+                        missing | (reviewed & Q(verified_form_type=writing_type))
+                    )
+                elif writing_type in ("phonetic", "romanization"):
+                    writer = writer.filter(
+                        (reviewed & Q(verified_form_type=writing_type))
+                        | (~reviewed & Q(writing__form_type=writing_type))
+                    )
+                else:
+                    writer = writer.filter(reviewed, verified_form_type=writing_type)
             queryset = queryset.filter(pk__in=ids(writer))
 
         kind, citation = params.get("source_type"), params.get("source", "").strip()
