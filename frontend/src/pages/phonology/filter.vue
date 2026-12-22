@@ -13,8 +13,31 @@
         <BaseButton
           size="small"
           variant="ghost"
-          text="选择方言"
+          :text="selectorVisible ? '收起方言' : '选择方言'"
+          :aria-expanded="String(selectorVisible)"
+          :loading="catalogLoading"
           @click="openSelector"
+        />
+      </view>
+      <view
+        v-if="selectorVisible"
+        class="tools-panel"
+      >
+        <DialectTreeFilterBar
+          :model-value="browsePrefix"
+          :dialects="dialects"
+          label="选择查音方言"
+          @update:model-value="browseDialect"
+        />
+        <BaseButton
+          v-if="browsedDialect"
+          size="small"
+          :text="`查看${browsedDialect.name}资料`"
+          @click="selectDialect(browsedDialect)"
+        />
+        <EmptyState
+          v-if="!dialects.length"
+          title="当前站点暂无方言可选"
         />
       </view>
       <EmptyState
@@ -107,22 +130,13 @@
         />
       </view>
     </view>
-
-    <DialectSelector
-      v-model:visible="selectorVisible"
-      :value="currentDialect?.id || ''"
-      :dialects="dialects"
-      :owner-scope="userId || 'guest'"
-      title="选择查音范围"
-      @change="selectDialect"
-    />
   </PageShell>
 </template>
 
 <script>
 import BaseButton from '@/components/BaseButton.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
-import DialectSelector from '@/components/DialectSelector.vue';
+import DialectTreeFilterBar from '@/components/DialectTreeFilterBar.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import LocalQuiz from '@/components/localtools/LocalQuiz.vue';
 import MaterialSource from '@/components/localtools/MaterialSource.vue';
@@ -141,6 +155,7 @@ import { publicPageShareMessage } from '@/services/contentShare';
 import { isWechatMiniProgram } from '@/services/platform';
 import { browsingCode } from '@/services/dialectCapabilities';
 import { isHinghwaDialect } from '@/utils/dialectTree';
+import { matchesDialect } from '@/utils/dialectTreeAggregation';
 import { productProfile } from '@/services/productProfile';
 import { resolveSessionUserId } from '@/services/session';
 import { observeSharedOpen } from '@/services/shareObservation';
@@ -150,7 +165,7 @@ export default {
   components: {
     BaseButton,
     BaseLoading,
-    DialectSelector,
+    DialectTreeFilterBar,
     EmptyState,
     LocalQuiz,
     MaterialSource,
@@ -172,6 +187,8 @@ export default {
       packs: {},
       quizUnavailable: false,
       selectorVisible: false,
+      browsePrefix: '',
+      catalogLoading: false,
       catalogError: false,
       dialects: [],
       userId: '',
@@ -179,6 +196,9 @@ export default {
     };
   },
   computed: {
+    browsedDialect() {
+      return this.dialects.find((dialect) => dialect.qualified_code === this.browsePrefix);
+    },
     tools() {
       const modes = [];
       if (this.packs.pinyin?.content?.sound_rows?.length) {
@@ -342,15 +362,31 @@ export default {
       }
     },
     async openSelector() {
+      if (this.catalogLoading) return;
+      if (this.selectorVisible) {
+        this.selectorVisible = false;
+        return;
+      }
       this.catalogError = false;
+      this.catalogLoading = true;
       try {
         if (!this.dialects.length) this.dialects = await listAllDialects();
+        this.browsePrefix = '';
         this.selectorVisible = true;
       } catch {
         this.catalogError = true;
+      } finally {
+        this.catalogLoading = false;
       }
     },
-    selectDialect({ dialect }) {
+    browseDialect(prefix) {
+      this.browsePrefix = prefix;
+      if (this.browsedDialect && !this.dialects.some(({ qualified_code: code }) => (
+        code !== prefix && matchesDialect(code, prefix)
+      ))) this.selectDialect(this.browsedDialect);
+    },
+    selectDialect(dialect) {
+      this.selectorVisible = false;
       this.selectedDialect = dialect.qualified_code;
       this.quizVersion = '';
       this.refresh();

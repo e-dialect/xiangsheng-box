@@ -675,9 +675,10 @@ describe('entry-first search page orchestration', () => {
   it('discards an old next page after a new search starts', async () => {
     const page = pageContext();
     const oldNext = deferred();
-    request.get.mockResolvedValueOnce({ results: [{ id: 1 }], next: '/entries/?page=2' });
+    request.get.mockResolvedValueOnce({ results: [{ id: 1 }], next: '/entries/?page=2' })
+      .mockReturnValueOnce(oldNext.promise);
     await page.search();
-    request.get.mockReturnValueOnce(oldNext.promise);
+    await flushPromises();
     const oldLoad = page.loadMore();
 
     page.filters.hasRecording = false;
@@ -689,6 +690,52 @@ describe('entry-first search page orchestration', () => {
     expect(page.entries.map((entry) => entry.id)).toEqual([3]);
     expect(page.next).toBeNull();
     expect(page.loadingMore).toBe(false);
+  });
+
+  it('prefetches page two without displaying it and retries the same page after a failed prefetch', async () => {
+    const page = pageContext();
+    request.get.mockResolvedValueOnce({ results: [{ id: 1 }], next: '/entries/?page=2' })
+      .mockRejectedValueOnce(new Error('offline'));
+    await page.search();
+    await flushPromises();
+    expect(page.entries).toEqual([{ id: 1 }]);
+    expect(page.page).toBe(1);
+    expect(page.pageFailed).toBe(false);
+    expect(request.get.mock.calls.map(([, { page: number }]) => number)).toEqual([1, 2]);
+
+    request.get.mockResolvedValueOnce({
+      results: [{ id: 1, summary: '已更新' }, { id: 2 }], next: '/entries/?page=3',
+    });
+    await page.loadMore();
+    expect(page.entries).toEqual([{ id: 1, summary: '已更新' }, { id: 2 }]);
+    expect(page.page).toBe(2);
+    expect(request.get.mock.calls.map(([, { page: number }]) => number)).toEqual([1, 2, 2]);
+  });
+
+  it('drops prefetched results when the bearer changes even with the same account id', async () => {
+    const page = pageContext();
+    const stale = deferred();
+    let token = 'old-test-token';
+    vi.stubGlobal('uni', {
+      getStorageSync: (name) => (name === 'token' ? token : name === 'id' ? '7' : ''),
+    });
+    try {
+      request.get.mockResolvedValueOnce({ results: [{ id: 1 }], next: '/entries/?page=2' })
+        .mockReturnValueOnce(stale.promise)
+        .mockResolvedValueOnce({ results: [{ id: 3 }], next: null });
+      await page.search();
+      await flushPromises();
+      const loading = page.loadMore();
+      token = 'new-test-token';
+      stale.resolve({ results: [{ id: 2 }], next: null });
+      await loading;
+      await flushPromises();
+      expect(page.entries).toEqual([{ id: 3 }]);
+      expect(page.page).toBe(1);
+      expect(request.get.mock.calls.map(([, { page: number }]) => number)).toEqual([1, 2, 1]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -1174,7 +1221,7 @@ describe('search controls and reading cards', () => {
     await links[1].trigger('click');
     expect(navigateTo).toHaveBeenLastCalledWith({ url: '/pages/concepts/details?code=MONTH' });
     await wrapper.findAll('button').find((item) => item.text() === '加载更多词条').trigger('click');
-    await wrapper.vm.$nextTick();
+    await flushPromises();
     expect(wrapper.findAll('.entry-result')).toHaveLength(3);
     expect(wrapper.get('.entry-results__summary-title').text()).toBe('找到 3 个结果');
     await wrapper.get('[aria-label="查看写法：甲禾"]').trigger('tap');
@@ -1185,6 +1232,39 @@ describe('search controls and reading cards', () => {
     expect(navigateTo).toHaveBeenLastCalledWith({
       url: '/pages/concepts/word?writing=%E4%B9%99%E7%A6%BE&entry=3',
     });
+    wrapper.unmount();
+  });
+
+  it('retains the variant under the chosen prefix without matching an identically prefixed sibling', async () => {
+    const first = { ...city, qualified_code: '闽.莆仙.样本.甲', name: '甲' };
+    const second = { ...town, qualified_code: '闽.莆仙.样本.甲乙', name: '甲乙' };
+    const hits = [
+      {
+        id: 1,
+        display_writing: '甲项',
+        usage_dialect: second,
+        pronunciation_variants: [{ id: 17, dialect: first }, { id: 18, dialect: second }],
+      },
+      { id: 2, display_writing: '乙项', usage_dialect: second },
+    ];
+    const wrapper = mountSearch({
+      searched: true,
+      appliedFilters: { keyword: '测试', searchMode: 'all' },
+      entries: hits,
+    });
+    expect(wrapper.vm.resultDialects.map(({ qualified_code }) => qualified_code))
+      .toEqual([second.qualified_code, first.qualified_code]);
+    wrapper.vm.applyResultPrefix(first.qualified_code);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.vm.visibleEntries.map(({ id }) => id)).toEqual([1]);
+    expect(wrapper.vm.headwordVariants[1].id).toBe(17);
+
+    await wrapper.setData({ appliedFilters: { keyword: 'a', searchMode: 'sound' } });
+    await wrapper.setData({
+      entries: [{ ...hits[0], reading_match: { variant_id: 18, dialect_id: second.id } }, hits[1]],
+    });
+    expect(wrapper.vm.visibleEntries).toEqual([]);
+    expect(wrapper.findComponent({ name: 'EmptyState' }).props('title')).toBe('这个方言范围暂无匹配词条');
     wrapper.unmount();
   });
 

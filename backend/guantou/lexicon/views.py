@@ -354,8 +354,12 @@ def concept_search(request):
     if len(query) > 120:
         return JsonResponse({"detail": "检索词太长"}, status=400)
     rows = search_concepts(public_concepts(scope), query, scope)
+    return concept_list_page(request, rows, scope)
+
+
+def concept_list_page(request, rows, scope, extra=None):
     if request.GET.get("audio_previews") != "1":
-        return page_response(request, rows, concept_data)
+        return page_response(request, rows, concept_data, extra)
 
     from .list_previews import preview_accent, public_audio_previews
 
@@ -371,7 +375,7 @@ def concept_search(request):
             for item in items
         ]
 
-    return page_response(request, rows, serialize_page=concepts_page)
+    return page_response(request, rows, extra=extra, serialize_page=concepts_page)
 
 
 @require_safe
@@ -763,10 +767,10 @@ def topic_detail(request, pk):
     if len(query) > 120:
         return JsonResponse({"detail": "检索词太长"}, status=400)
     concepts = search_concepts(topic_concepts(topic.pk, scope), query, scope)
-    return page_response(
+    return concept_list_page(
         request,
         concepts,
-        concept_data,
+        scope,
         {
             "topic": public_topic_data(
                 [topic], scope, shelf=request.GET.get("shelf") == "1"

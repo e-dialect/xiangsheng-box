@@ -63,12 +63,30 @@
       <!-- #endif -->
     </view>
 
-    <BaseButton
-      variant="ghost"
-      :disabled="loading || busy"
-      :text="recordingsOnly ? '查看全部整理任务' : '仅看录音审核队列'"
-      @click="toggleQueue"
-    />
+    <template v-if="summary">
+      <view
+        class="workbench-filters"
+        role="group"
+        aria-label="筛选待办类型"
+      >
+        <BaseButton
+          v-for="item in kindOptions"
+          :key="item.kind"
+          size="small"
+          :variant="taskKind === item.kind ? 'primary' : 'light'"
+          :disabled="loading || busy"
+          :text="item.label"
+          :aria-pressed="String(taskKind === item.kind)"
+          @click="selectKind(item.kind)"
+        />
+      </view>
+      <DialectTreeFilterBar
+        :dialects="taskDialects"
+        :model-value="activePrefix"
+        label="按已加载待办的方言筛选"
+        @update:model-value="selectPrefix"
+      />
+    </template>
     <BaseLoading
       v-if="loading"
       text="正在整理你的待办…"
@@ -81,8 +99,8 @@
       @action="load"
     />
     <EmptyState
-      v-else-if="!tasks.length && !nextCursor"
-      :title="recordingsOnly ? '暂无录音待审核' : '暂无词条或录音待整理'"
+      v-else-if="!visibleTasks.length && !nextCursor"
+      :title="activePrefix ? '这个方言范围暂无待办' : '当前类型暂无待办'"
     />
     <view
       v-else
@@ -96,14 +114,18 @@
         </view>
         <view
           class="queue-count"
-          :aria-label="`${tasks.length} 项待办`"
+          :aria-label="`已加载 ${visibleTasks.length} 项待办`"
         >
-          已加载 {{ tasks.length }} 项
+          已加载 {{ visibleTasks.length }} 项
         </view>
       </view>
+      <EmptyState
+        v-if="!visibleTasks.length"
+        title="已加载的待办没有符合这个筛选的项目"
+      />
 
       <view
-        v-for="task in tasks"
+        v-for="task in visibleTasks"
         :key="taskKey(task)"
         :class="['task-card', 'task', { selected: selectedKey === taskKey(task) }]"
       >
@@ -253,6 +275,7 @@ import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import DialectLabel from '@/components/DialectLabel.vue';
+import DialectTreeFilterBar from '@/components/DialectTreeFilterBar.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import PageShell from '@/components/PageShell.vue';
 import { createReviewPlayer, reviewableAudio } from '@/services/curationAudio';
@@ -267,6 +290,16 @@ import {
 import { notify, notifySuccess } from '@/services/feedback';
 import { openPage, ROUTES } from '@/services/navigation';
 import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
+import { matchesDialect } from '@/utils/dialectTreeAggregation';
+
+const QUEUE_KINDS = [
+  { kind: 'recording', count: 'recordings', label: '录音' },
+  { kind: 'entry', count: 'entries', label: '词条' },
+  { kind: 'sense', count: 'senses', label: '义项' },
+  { kind: 'pronunciation', count: 'pronunciations', label: '地区读音' },
+  { kind: 'recording_link', count: 'recording_links', label: '录音关联' },
+  { kind: 'legacy_candidate', count: 'legacy_candidates', label: '旧库候选' },
+];
 
 const LABELS = {
   accepted: '采纳',
@@ -286,7 +319,7 @@ const ACTION_DESCRIPTIONS = {
 
 export default {
   components: {
-    BaseButton, BaseField, BaseLoading, DialectLabel, EmptyState, PageShell,
+    BaseButton, BaseField, BaseLoading, DialectLabel, DialectTreeFilterBar, EmptyState, PageShell,
   },
   mixins: [reviewIdentity],
   data() {
@@ -304,7 +337,8 @@ export default {
         { label: '退回 · 地区有误', reason: '地区与录音不符，请核对地区后重新提交' },
         { label: '退回 · 缺少授权', reason: '请补充发声人的同意来源后重新提交' },
       ],
-      recordingsOnly: false,
+      taskKind: '',
+      activePrefix: '',
       loading: true,
       error: '',
       selectedKey: '',
@@ -316,6 +350,15 @@ export default {
   },
   computed: {
     busy() { return Boolean(this.submittingKey || this.pendingDecision); },
+    kindOptions() {
+      return [{ kind: '', label: '全部类型' }, ...QUEUE_KINDS.filter(({ kind, count }) => (
+        kind === this.taskKind || this.summary?.pending?.[count] > 0
+      ))];
+    },
+    taskDialects() { return this.tasks.map((task) => task.dialect).filter(Boolean); },
+    visibleTasks() {
+      return this.tasks.filter((task) => matchesDialect(task.dialect, this.activePrefix));
+    },
     // #ifdef H5
     adminLinks() {
       const links = this.summary?.admin_links;
@@ -357,8 +400,9 @@ export default {
         (row) => { this.playingKey = row ? this.taskKey(row) : ''; },
         (title) => notify({ title }),
       );
-      const following = this.tasks.slice(this.tasks.indexOf(task) + 1);
-      const upcoming = following.concat(this.prefetchBuffer?.results || []);
+      const following = this.visibleTasks.slice(this.visibleTasks.indexOf(task) + 1);
+      const upcoming = following.concat((this.prefetchBuffer?.results || [])
+        .filter((row) => matchesDialect(row.dialect, this.activePrefix)));
       this.player.toggle(task, upcoming, this.queueValid);
     },
     undo() {
@@ -393,6 +437,8 @@ export default {
         this.load();
         return;
       }
+      this.taskKind = '';
+      this.activePrefix = '';
       this.error = '账号已变更，请重新加载';
       this.loading = false;
     },
@@ -437,11 +483,21 @@ export default {
       }
     },
     // #endif
-    toggleQueue() {
-      if (this.busy) return null;
-      this.recordingsOnly = !this.recordingsOnly;
-      this.cancel();
+    canChangeFilter() {
+      if (this.loading || this.busy || !this.checkSession()) return false;
+      if (!this.selectedKey) return true;
+      notify({ title: '请先提交或取消正在编辑的决定' });
+      return false;
+    },
+    selectKind(kind) {
+      if (kind === this.taskKind || !this.canChangeFilter()) return null;
+      this.taskKind = kind;
       return this.load();
+    },
+    selectPrefix(code) {
+      if (!this.canChangeFilter()) return;
+      this.player?.clear();
+      this.activePrefix = code;
     },
     openMaterial(task) {
       if (task.target_type === 'entry') {
@@ -487,7 +543,7 @@ export default {
     queueParams(cursor) {
       return {
         limit: 12,
-        ...(this.recordingsOnly ? { kind: 'recording' } : {}),
+        ...(this.taskKind ? { kind: this.taskKind } : {}),
         ...(cursor ? { cursor } : {}),
       };
     },
@@ -503,9 +559,9 @@ export default {
       this.loading = true;
       this.error = '';
       try {
-        const [summary, tasks] = await Promise.all([
-          getCurationSummary(), listCurationTasks(this.queueParams()),
-        ]);
+        const summary = await getCurationSummary();
+        if (!valid()) return;
+        const tasks = await listCurationTasks(this.queueParams());
         if (!valid()) return;
         this.summary = summary;
         this.tasks = [...pageResults(tasks)];
@@ -605,7 +661,7 @@ export default {
           this.resolvedKeys.add(this.taskKey(task));
           this.player?.stop();
           this.tasks = this.tasks.filter((item) => this.taskKey(item) !== this.taskKey(task));
-          if (this.tasks.length < 3) this.appendPage();
+          if (this.visibleTasks.length < 3) this.appendPage();
         } else await this.load();
       } catch (error) {
         if (!valid()) return;
@@ -633,6 +689,12 @@ export default {
 </script>
 
 <style scoped>
+.workbench-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 .quick-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -4,7 +4,7 @@
       <scroll-view
         scroll-x
         :show-scrollbar="false"
-        :scroll-into-view="'channel-' + channel"
+        :scroll-into-view="'channel-' + activeTab"
         class="home-top-bar__rail"
       >
         <view
@@ -17,12 +17,12 @@
             :id="'channel-' + tab.key"
             :key="tab.key"
             class="home-top-bar__tab"
-            :class="{ 'home-top-bar__tab--active': tab.key === channel }"
+            :class="{ 'home-top-bar__tab--active': tab.key === activeTab }"
             role="tab"
-            :tabindex="tab.key === channel ? 0 : -1"
+            :tabindex="tab.key === activeTab ? 0 : -1"
             :title="tab.label"
             :aria-label="tab.label"
-            :aria-selected="String(tab.key === channel)"
+            :aria-selected="String(tab.key === activeTab)"
             @keydown.left.prevent="stepTab(tab.key, -1)"
             @keydown.right.prevent="stepTab(tab.key, 1)"
             @tap="switchTab(tab.key)"
@@ -33,6 +33,17 @@
         </view>
       </scroll-view>
       <view class="home-top-bar__links">
+        <BaseButton
+          v-if="hasScope"
+          size="small"
+          variant="ghost"
+          toolbar
+          icon="location"
+          :title="`选择听音地区，当前${scopeName}`"
+          :aria-label="`选择听音地区，当前${scopeName}`"
+          aria-haspopup="dialog"
+          @click="$emit('choose-scope')"
+        />
         <view
           class="home-top-bar__search home-search-entry"
           role="button"
@@ -53,41 +64,36 @@
       </view>
     </view>
     <view
-      v-if="channel === 'recommended' || (channel === 'circles' && !localCircles)"
+      v-if="hasScope"
       class="home-top-bar__row"
     >
-      <view class="home-top-bar__scope">
-        <BaseButton
-          size="small"
-          variant="light"
-          :text="scopeName"
-          :title="`选择听音地区，当前${scopeName}`"
-          :aria-label="`选择听音地区，当前${scopeName}`"
-          aria-haspopup="dialog"
-          :loading="scopeLoading"
-          @click="$emit('choose-scope')"
-        />
-        <BaseButton
-          v-if="resetLabel"
-          size="extra-small"
-          variant="light"
-          :text="resetLabel"
-          @click="$emit('reset-scope')"
-        />
-      </view>
+      <DialectTreeFilterBar
+        v-if="treeDialects.length"
+        :model-value="treeCode"
+        :dialects="treeDialects"
+        label="听音地区"
+        @update:model-value="$emit('choose-prefix', $event)"
+      />
+      <text
+        v-if="browsingPrefix"
+        role="status"
+        class="home-top-bar__range"
+      >
+        当前听音范围：{{ scopeName }}，可继续选择下一级。
+      </text>
       <BaseButton
-        v-if="channel === 'recommended'"
+        v-if="resetLabel && !treeCode"
         size="small"
-        variant="light"
-        :aria-pressed="String(activeTab === 'following')"
-        :text="activeTab === 'following' ? '返回推荐' : '关注动态'"
-        @click="switchTab(activeTab === 'following' ? 'recommended' : 'following')"
+        variant="ghost"
+        :text="`${scopeName} · ${resetLabel}`"
+        @click="$emit('reset-scope')"
       />
     </view>
   </view>
 </template>
 
 <script>
+import DialectTreeFilterBar from '@/components/DialectTreeFilterBar.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import { LISTEN_FEED_TABS } from '@/services/listenFeed';
 import PublicShareButton from '@/components/PublicShareButton.vue';
@@ -96,21 +102,26 @@ import { goSearch, ROUTES } from '@/services/navigation';
 
 export default {
   name: 'HomeTopBar',
-  components: { BaseButton, PublicShareButton },
+  components: { BaseButton, DialectTreeFilterBar, PublicShareButton },
   props: {
     tabs: { type: Array, default: () => LISTEN_FEED_TABS },
     scopeName: { type: String, default: '全部地区' },
     resetLabel: { type: String, default: '' },
-    scopeLoading: Boolean,
+    browsingPrefix: Boolean,
+    treeCode: { type: String, default: '' },
+    treeDialects: { type: Array, default: () => [] },
     localCircles: Boolean,
     activeTab: { type: String, default: 'recommended' },
   },
-  emits: ['change', 'choose-scope', 'reset-scope'],
+  emits: ['change', 'choose-scope', 'reset-scope', 'choose-prefix'],
   computed: {
     homeShareMessage() {
       return publicPageShareMessage(ROUTES.home, {}, { activeTab: this.activeTab });
     },
-    channel() { return this.activeTab === 'following' ? 'recommended' : this.activeTab; },
+    hasScope() {
+      return ['recommended', 'following'].includes(this.activeTab)
+        || (this.activeTab === 'circles' && !this.localCircles);
+    },
   },
   methods: {
     switchTab(key) { if (key !== this.activeTab) this.$emit('change', key); },
@@ -134,18 +145,19 @@ export default {
   padding: calc(var(--header-inset) + 4px) 16px 6px;
   flex: none;
 }
-.home-top-bar__masthead, .home-top-bar__row, .home-top-bar__links, .home-top-bar__scope {
+.home-top-bar__masthead, .home-top-bar__links {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-1);
 }
 .home-top-bar__masthead { min-height: 45px; }
-.home-top-bar__row { margin-top: 4px; }
+.home-top-bar__row { min-width: 0; }
+.home-top-bar__range { font-size: var(--font-size-sm); color: var(--text-secondary-color); }
+.home-top-bar__row :deep(.dialect-filter) { width: 100%; }
 /* #ifdef MP-WEIXIN */
 .home-top-bar__masthead { padding-right: 88px; }
 /* #endif */
-.home-top-bar__scope { min-width: 0; flex-wrap: wrap; justify-content: flex-start; }
 .home-top-bar__links { flex: none; }
 .home-top-bar__share :deep(.page-share) {
   color: inherit;

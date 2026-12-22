@@ -190,3 +190,52 @@ test('regional map changes the stage, keeps senses and switches to the family on
     body: JSON.stringify(await page.evaluate(() => window.contours)), contentType: 'application/json',
   });
 });
+
+test('entry dialect chips and map constrain each other without starting playback', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installVisualFixture(page, { theme: 'dark' });
+  const marked = {
+    ...entry,
+    pronunciation_variants: entry.pronunciation_variants.map((row) => ({
+      ...row,
+      dialect: {
+        ...row.dialect, qualified_code: '示例.水系.' + row.dialect.name,
+        path_names: ['示例', '水系', row.dialect.name],
+      },
+    })),
+  };
+  await page.route('**/site-settings/capabilities**', (route) => route.fulfill({
+    json: { version: 1, capabilities: { recording: false, entry_search: true } },
+  }));
+  await page.route(/\/entries\/404\/(?:\?.*)?$/, (route) => route.fulfill({ json: marked }));
+  await page.route(/\/recordings\/(?:\?.*)?$/, (route) => route.fulfill({ json: { results: [] } }));
+  await page.route('**/lexicon/atlas/**', (route) => route.fulfill({ json: { points: [] } }));
+  await page.addInitScript(() => {
+    window.fixturePlays = 0;
+    document.addEventListener('play', () => { window.fixturePlays += 1; }, true);
+  });
+  await page.goto('/pages/entries/details?id=404&reading=31&sheet=regions');
+  const chips = page.getByRole('group', { name: '筛选各地读音和地图' });
+  const active = chips.locator('[data-current-dialect="true"]');
+  const pins = page.locator('.family-atlas .dialect-map__reading');
+  await expect(pins).toHaveCount(2);
+  await chips.getByRole('button', { name: '示例 · 水系 · 西岸' }).press('Enter');
+  await expect(active).toHaveText('西岸');
+  await expect(pins).toHaveCount(1);
+  await expect(pins).toContainText('la2');
+  await expect(page.locator('.stage [role=tab][aria-selected=true]')).toContainText('西岸');
+  await expect(page).toHaveURL(/reading=32/);
+  expect(await page.evaluate(() => window.fixturePlays)).toBe(0);
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: info.outputPath('entry-filter-mobile.png') });
+  await chips.getByRole('button', { name: '清除方言筛选' }).press('Enter');
+  await expect(pins).toHaveCount(2);
+  await page.setViewportSize({ width: 1792, height: 1030 });
+  await expect(page.locator('#entry-sense-51')).toBeVisible();
+  await pins.filter({ hasText: 'lo2' }).press('Enter');
+  await expect(active).toHaveText('东岸');
+  await expect(pins).toHaveCount(1);
+  await expect(page).toHaveURL(/reading=31/);
+  await expect(page.locator('#entry-sense-52')).toContainText('雨季到来');
+  await page.screenshot({ path: info.outputPath('entry-filter-wide.png') });
+});

@@ -103,6 +103,12 @@
           </view>
         </view>
       </view>
+      <DialectTreeFilterBar
+        v-if="dialects.length"
+        v-model="activePrefix"
+        :dialects="dialects"
+        label="筛选已载入的概念试听"
+      />
       <view
         v-if="busy && !page"
       >
@@ -162,6 +168,12 @@
           />
         </view>
       </view>
+      <text
+        v-if="activePrefix && hasMore"
+        class="lexicon-browser__description"
+      >
+        仅筛选已载入的试听，可继续加载
+      </text>
       <BaseButton
         v-if="!showDiscovery && hasMore"
         :text="error ? '重试加载' : '查看更多'"
@@ -190,7 +202,7 @@
         <BaseButton
           v-if="showDiscovery"
           text="浏览全部词义"
-          variant="outline"
+          variant="ghost"
           size="small"
           @click="openConceptIndex"
         />
@@ -238,6 +250,8 @@ import { useDialectCapabilities } from '@/services/dialectCapabilities';
 import { isWechatMiniProgram } from '@/services/platform';
 import { showWechatShareMenu } from '@/services/pageShare';
 import BaseButton from '@/components/BaseButton.vue';
+import DialectTreeFilterBar from '@/components/DialectTreeFilterBar.vue';
+import { matchingPreviews, previewDialects } from '@/components/collections/conceptPreviews';
 import BaseField from '@/components/BaseField.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
@@ -257,7 +271,13 @@ const DISCOVERY_TOPIC_LIMIT = 4;
 
 export default {
   components: {
-    BaseButton, BaseField, BaseLoading, EmptyState, PageShell, RegionalSoundPreviews,
+    BaseButton,
+    BaseField,
+    BaseLoading,
+    EmptyState,
+    PageShell,
+    RegionalSoundPreviews,
+    DialectTreeFilterBar,
   },
   setup() { return { caps: useDialectCapabilities() }; },
   data() {
@@ -269,6 +289,7 @@ export default {
       submittedQuery: '',
       browseAll: false,
       rows: [],
+      activePrefix: '',
       title: '',
       page: 0,
       hasMore: false,
@@ -301,7 +322,13 @@ export default {
       if (this.mode === 'topics') return this.rows;
       return [];
     },
-    resultRows() { return this.isTopicDirectory ? [] : this.rows; },
+    dialects() {
+      return this.mode === 'concepts' && !this.isTopicDirectory ? previewDialects(this.rows) : [];
+    },
+    resultRows() {
+      if (this.isTopicDirectory) return [];
+      return this.mode === 'concepts' ? matchingPreviews(this.rows, this.activePrefix) : this.rows;
+    },
     searchLabel() {
       if (this.mode === 'source') return '按写法查这本书';
       return '想查什么说法';
@@ -392,6 +419,7 @@ export default {
       const { version } = this;
       if (page === 1) {
         this.rows = [];
+        this.activePrefix = '';
         this.page = 0;
         this.hasMore = false;
       }
@@ -550,6 +578,7 @@ export default {
   font-size: 24px;
 }
 
+.lexicon-browser__row { min-height: 44px; padding-block: var(--space-1); }
 .lexicon-browser__previews { padding: 0 var(--space-3) var(--space-2); }
 
 .lexicon-browser__result + .lexicon-browser__result {

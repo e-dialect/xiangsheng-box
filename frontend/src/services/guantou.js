@@ -13,17 +13,18 @@ function orderedDialects(items) {
   ));
 }
 
-async function collectPages(fetcher, params = {}, page = 1, collected = []) {
-  const response = await fetcher({ ...params, page, page_size: 100 });
-  const results = collected.concat(response.results || response || []);
-  return response.next
-    ? collectPages(fetcher, params, page + 1, results)
-    : results;
-}
-
-export async function listAllDialects() {
-  const items = await collectPages(listDialects, { flat: true });
-  return registerDialectCatalog(orderedDialects(items));
+export async function listAllDialects(isCurrent = () => true) {
+  const rows = [];
+  let page = 1;
+  while (isCurrent()) {
+    // eslint-disable-next-line no-await-in-loop
+    const response = await listDialects({ flat: true, page, page_size: 100 });
+    if (!isCurrent()) break;
+    rows.push(...(response.results || response || []));
+    if (!response.next) return registerDialectCatalog(orderedDialects(rows));
+    page += 1;
+  }
+  return [];
 }
 
 export function resolveDialect(qualifiedCode) {

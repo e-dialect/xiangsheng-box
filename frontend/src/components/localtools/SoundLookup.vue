@@ -8,8 +8,9 @@
         v-for="field in fields"
         :key="field.key"
         size="small"
-        variant="ghost"
+        :variant="selection[field.key] ? 'primary' : 'light'"
         :text="`${field.label} · ${selectedLabel(field)}`"
+        aria-haspopup="dialog"
         @click="openPicker(field)"
       />
       <BaseButton

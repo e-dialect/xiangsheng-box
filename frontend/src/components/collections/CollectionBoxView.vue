@@ -127,6 +127,18 @@
           variant="ghost"
           @click="openTopic(child.id)"
         />
+        <DialectTreeFilterBar
+          v-if="!isKinship && !restoring && dialects.length"
+          v-model="activePrefix"
+          :dialects="dialects"
+          label="筛选已载入的集盒试听"
+        />
+        <text
+          v-if="activePrefix && nextPage"
+          class="collection-box__note"
+        >
+          仅筛选已载入的试听，可继续加载
+        </text>
         <EmptyState
           v-if="!visibleConcepts.length && !topic?.children?.length && !material"
           :title="submittedQuery ? '没有找到匹配的概念' : '这个集盒暂未收录概念'"
@@ -181,8 +193,14 @@
                   @click="toggleExpressions(concept.id)"
                 />
               </view>
+              <RegionalSoundPreviews
+                v-if="!wideList && !expanded[concept.id] && concept.preview_variants?.length"
+                class="collection-box__previews"
+                :variants="concept.preview_variants"
+              />
               <CollectionConceptPanel
                 v-if="!wideList && expanded[concept.id] && activeMode === 'list' && !isKinship"
+                :key="concept.id + ':' + activePrefix"
                 ref="wordPlayers"
                 :concept="concept"
                 :state="expanded[concept.id]"
@@ -211,7 +229,7 @@
           />
           <CollectionConceptPanel
             v-else-if="current"
-            :key="current.id"
+            :key="current.id + ':' + activePrefix"
             ref="currentPlayer"
             class="collection-box__current"
             :concept="current"
@@ -231,6 +249,9 @@
 
 <script>
 import BaseButton from '@/components/BaseButton.vue';
+import DialectTreeFilterBar from '@/components/DialectTreeFilterBar.vue';
+import RegionalSoundPreviews from '@/components/lexicon/RegionalSoundPreviews.vue';
+import { matchesDialect } from '@/utils/dialectTreeAggregation';
 import BaseField from '@/components/BaseField.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
@@ -251,6 +272,7 @@ import { contentFeedbackParams } from '@/services/contentFeedback';
 import { requireAuth } from '@/services/authGuard';
 import { primaryAccent } from '@/utils/readingPreference';
 import { readingLocation } from '@/utils/dialectTree';
+import { matchingPreviews, previewDialects } from './conceptPreviews';
 import CollectionConceptPanel from './CollectionConceptPanel.vue';
 import CollectionHeaderCard from './CollectionHeaderCard.vue';
 
@@ -268,6 +290,8 @@ function isWithin(code, parent) {
 export default {
   components: {
     CollectionHeaderCard,
+    DialectTreeFilterBar,
+    RegionalSoundPreviews,
     CollectionConceptPanel,
     BaseButton,
     BaseField,
@@ -293,6 +317,7 @@ export default {
       resolvedDialect: '',
       kinshipError: false,
       concepts: [],
+      activePrefix: '',
       query: '',
       submittedQuery: '',
       expanded: {},
@@ -330,7 +355,8 @@ export default {
     },
     restoring() {
       return Boolean(this.wideList && !this.loading && this.selection
-        && !this.selectedConcept && this.nextPage);
+        && !this.selectedConcept && this.nextPage
+        && !this.directoryConcepts.some((row) => row.code === this.selection));
     },
     restorePage() {
       return this.restoring && !this.paging && !this.pageFailed ? this.nextPage : null;
@@ -349,19 +375,29 @@ export default {
     expressionSounds() {
       const local = primaryAccent();
       return Object.fromEntries(Object.entries(this.expanded).map(([id, data]) => (
-        [id, wordReadings(data.rows, {}, local)]
+        [id, wordReadings(data.rows, {}, local)
+          .filter((sound) => matchesDialect(sound.dialect, this.activePrefix))]
       )));
     },
-    visibleConcepts() {
+    directoryConcepts() {
       const graphCodes = new Set((this.material?.content?.nodes || []).map(
         ({ concept_code: code }) => code,
       ).filter(Boolean));
       return this.concepts.filter(({ code }) => !graphCodes.has(code));
     },
+    dialects() { return previewDialects(this.directoryConcepts); },
+    visibleConcepts() {
+      return matchingPreviews(this.directoryConcepts, this.activePrefix);
+    },
     routeKey() { return JSON.stringify([this.topicId, this.preset, this.dialect]); },
   },
   watch: {
     routeKey: { immediate: true, handler: 'load' },
+    activePrefix() {
+      this.stopPlayback();
+      // An excluded selection has not gone missing from a later page.
+      if (!this.selectedConcept && !this.loading) this.selection = '';
+    },
     restorePage(page) {
       if (page) this.loadPage(page);
     },
@@ -389,10 +425,12 @@ export default {
     async turnConcept(step) {
       if (!this.current || this.paging) return;
       const selected = this.current;
+      const prefix = this.activePrefix;
       const index = this.visibleConcepts.indexOf(selected) + step;
       if (index === this.visibleConcepts.length && this.nextPage) {
         await this.loadPage(this.nextPage);
-        if (this.current !== selected || this.pageFailed) return;
+        if (this.current?.id !== selected.id || prefix !== this.activePrefix
+          || this.pageFailed) return;
       }
       const count = this.visibleConcepts.length;
       if (count) this.chooseConcept(this.visibleConcepts[(index + count) % count]);
@@ -424,6 +462,7 @@ export default {
       this.resolvedDialect = '';
       this.kinshipError = false;
       this.concepts = [];
+      this.activePrefix = '';
       this.expanded = {};
       this.nextPage = null;
       this.paging = false;
@@ -592,7 +631,9 @@ export default {
   cursor: pointer;
   flex: 1 1 7rem;
   min-width: 0;
-  padding: var(--space-3);
+  min-height: 44px;
+  align-content: center;
+  padding: var(--space-1) var(--space-3);
   display: grid;
   gap: var(--space-1);
 }
@@ -615,7 +656,8 @@ export default {
   gap: var(--space-2);
 }
 .collection-box__modes :deep(.base-button) { margin-inline: 0; }
-.collection-box__name { font-size: var(--font-size-lg); font-weight: 650; }
+.collection-box__previews { padding: 0 var(--space-2) var(--space-2); }
+.collection-box__name { font-size: var(--font-size-base); font-weight: 650; }
 .collection-box__note { color: var(--text-secondary-color); line-height: 1.6; }
 .collection-box__compare { color: var(--accent-color); font-size: var(--font-size-sm); }
 </style>
