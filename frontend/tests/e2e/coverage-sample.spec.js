@@ -17,6 +17,15 @@ for (const route of ['/pages/users/me', '/pages/recordings/index']) {
     await page.route('**/recordings/?**', (route) => {
       const query = new URL(route.request().url()).searchParams;
       if (query.get('recorder_id') !== '7') return route.fallback();
+      if (query.get('page') === '1') {
+        return route.fulfill({ json: {
+          count: 104, next: '/recordings/?page=2',
+          results: Array.from({ length: 100 }, (_, i) => ({
+            id: 1000 + i, recorder: { id: 7 }, usage_dialect: { id: 3 }, visibility: true, status: 'published',
+          })),
+        } });
+      }
+      expect(query.get('page')).toBe('2');
       return route.fulfill({ json: { results: [101, 116, 131, 155].map((id) => ({
         id, recorder: { id: 7 }, usage_dialect: { id: 3 }, visibility: true, status: 'published',
       })) } });

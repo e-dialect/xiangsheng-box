@@ -78,7 +78,7 @@ describe('wide local sample', () => {
     ] }).mockResolvedValueOnce({ results: [
       { id: 106, recorder: { id: 7 }, status: 'published', visibility: true, usage_dialect: dialect },
       { id: 107, recorder: { id: 8 }, status: 'published', visibility: true, usage_dialect: dialect },
-    ], next: '/more' });
+    ], next: null });
     canPlayRecording.mockImplementation(async (id) => id !== 110);
     bindPromptCheck(promptCompleted);
     completePrompt(5, 3);
@@ -104,6 +104,36 @@ describe('wide local sample', () => {
     session.id = 8;
     await button.trigger('click');
     expect(goRecord).toHaveBeenCalledTimes(1);
+  });
+
+  it('recognizes a sampled clip beyond the newest 100, with the same anonymous scope', async () => {
+    const clip = { id: 102, recorder: { id: 7 }, status: 'published', visibility: true, usage_dialect: dialect };
+    rawRequest.get.mockResolvedValueOnce({ results: [recorded(2)] })
+      .mockResolvedValueOnce({
+        results: Array.from({ length: 100 }, (_, i) => ({ ...clip, id: 900 + i })),
+        next: 'https://example.invalid/recordings/?page=2', count: 210,
+      })
+      .mockResolvedValueOnce({ results: [clip], next: '/recordings/?page=3', count: 210 });
+    canPlayRecording.mockResolvedValue(true);
+    await load();
+    expect(count('mine')).toBe(1);
+    expect(rawRequest.get).toHaveBeenCalledTimes(3);
+    expect(rawRequest.get.mock.calls[2]).toEqual([
+      '/recordings/', { ...rawRequest.get.mock.calls[1][1], page: 2 },
+      { auth: false, visitor: false, loading: false },
+    ]);
+  });
+
+  it('stops paging when the account changes during an ownership lookup', async () => {
+    rawRequest.get.mockResolvedValueOnce({ results: [recorded(2)] })
+      .mockImplementationOnce(async () => {
+        session.id = 8;
+        return { results: [{ id: 999 }], next: '/recordings/?page=2', count: 150 };
+      });
+    canPlayRecording.mockResolvedValue(true);
+    await load();
+    expect(rawRequest.get).toHaveBeenCalledTimes(2);
+    expect(count('public') + count('mine')).toBe(0);
   });
 
   it('stops before ownership lookup on empty, missing or nonplayable samples', async () => {

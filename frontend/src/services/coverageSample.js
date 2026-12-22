@@ -17,6 +17,36 @@ function candidates(row, dialectId) {
   ));
 }
 
+async function ownedClips(scope, owner, wanted, current) {
+  const mine = new Set();
+  const query = {
+    ...scope, recorder_id: owner, public: true, role: 'primary', status: 'published', recording_type: 'word',
+  };
+  let page = 1;
+  let lastPage = Infinity;
+  let previousNext;
+  while (current() && page <= lastPage && mine.size < wanted.size) {
+    // Keep the original anonymous request and scope. Never fetch the server's next URL.
+    // eslint-disable-next-line no-await-in-loop
+    const response = await rawRequest.get('/recordings/', { ...query, page }, anonymous)
+      .catch(() => null);
+    if (!current() || !response?.results?.length) break;
+    response.results.forEach((row) => {
+      const id = Number(row.id);
+      if (wanted.has(id) && row.visibility === true && row.status === 'published' && !row.is_test
+          && Number(row.recorder?.id) === Number(owner)
+          && Number(row.usage_dialect?.id) === scope.dialect_id) mine.add(id);
+    });
+    if (!response.next || response.next === previousNext) break;
+    previousNext = response.next;
+    if (page === 1 && Number.isSafeInteger(response.count)) {
+      lastPage = Math.ceil(response.count / scope.page_size);
+    }
+    page += 1;
+  }
+  return mine;
+}
+
 // The card contains a bounded list of public clip IDs. A missing match never
 // proves that nobody has made a recording, or that the viewer has not.
 export default async function loadCoverageSample(dialect, owner, current) {
@@ -52,13 +82,10 @@ export default async function loadCoverageSample(dialect, owner, current) {
   }));
   if (!current() || !items.some((item) => item.clip)) return items;
   try {
-    const response = await rawRequest.get('/recordings/', {
-      ...scope, recorder_id: owner, public: true, role: 'primary', status: 'published', recording_type: 'word',
-    }, anonymous);
-    const mine = new Set(response.results.filter((row) => (
-      row.visibility === true && row.status === 'published' && !row.is_test
-      && Number(row.recorder?.id) === Number(owner) && Number(row.usage_dialect?.id) === dialectId
-    )).map((row) => Number(row.id)));
+    const wanted = new Set(items.flatMap((item, index) => (
+      item.clip ? candidates(rows[index], dialectId).map((clip) => Number(clip.id)) : []
+    )));
+    const mine = await ownedClips(scope, owner, wanted, current);
     if (!current()) return [];
     return Promise.all(items.map(async (item, index) => {
       if (!item.clip) return item;
