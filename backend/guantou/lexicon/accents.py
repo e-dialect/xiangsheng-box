@@ -36,7 +36,6 @@ def point_paths():
         )
     ).values_list(
         "pk",
-        "aliases",
         "parent__parent__parent__parent__parent__code",
         "parent__parent__parent__parent__code",
         "parent__parent__parent__code",
@@ -45,21 +44,30 @@ def point_paths():
         "code",
     )
     physical = {}
-    historical = {}
-    for pk, aliases, *path in paths:
+    migrated = {}
+    for pk, *path in paths:
         actual = ".".join(part for part in path if part is not None)
         physical[actual] = (actual, pk)
-        if path[0] is None or not isinstance(aliases, list):
+        if path[0] is not None:
+            migrated[pk] = (actual, pk)
+    if not migrated:
+        return physical
+    # Only a converted point can be a new target, but every installed node
+    # can make its historical address ambiguous. Match resolve_dialect before
+    # applying the station's scope. A physical address always wins.
+    owners = {}
+    candidates = Dialect.objects.exclude(aliases=[]).values_list("pk", "aliases")
+    for pk, aliases in candidates.iterator():
+        if not isinstance(aliases, list):
             continue
         for alias in aliases:
             if not isinstance(alias, str) or not alias.startswith(ROOT + "."):
                 continue
-            # An ambiguous alias must not become unique by hiding one of the sites.
-            if alias in historical and historical[alias] != (actual, pk):
-                historical[alias] = None
-            else:
-                historical[alias] = (actual, pk)
-    return {key: row for key, row in historical.items() if row} | physical
+            if owners.setdefault(alias, pk) != pk:
+                owners[alias] = None
+    return {
+        key: migrated[pk] for key, pk in owners.items() if pk in migrated
+    } | physical
 
 
 def visible_points(scope):

@@ -19,6 +19,7 @@ from .importing import EditionImporter
 from .management.commands.import_hinghwa_lexicon import dialects
 from .sources import DICTIONARY
 from .testing import add_test_localities
+from .views import dialect_data
 
 
 @override_settings(BOX_STATION_ROOTS={"pxm": ROOT})
@@ -138,6 +139,46 @@ class ConvertedDirectoryTests(TestCase):
         other.save(update_fields=["aliases"])
         self.assertNotIn(old, visible_points({self.ids[old]}))
         self.assertNotIn(self.ids[old], [r["id"] for r in self.catalogue()["dialects"]])
+
+    def test_unconverted_alias_owner_still_blocks_the_moved_site(self):
+        old = self.codes[0]
+        point = self.ids[old]
+        old_branch = resolve_dialect(f"{ROOT}.过渡莆田")
+        shadow = Dialect.objects.create(
+            name="过渡点", code="过渡点", parent=old_branch, aliases=[old]
+        )
+        self.assertIsNone(resolve_dialect(old))
+        self.assertNotIn(old, visible_points({point}))
+        self.assertNotIn(point, [r["id"] for r in self.catalogue()["dialects"]])
+        self.assertEqual(visible_points({shadow.pk})[shadow.qualified_code], shadow.pk)
+        # Even an owner outside the site tree still participates in resolution.
+        shadow.parent = None
+        shadow.save(update_fields=["parent"])
+        self.assertNotIn(old, visible_points({point}))
+        shadow.aliases = []
+        shadow.save(update_fields=["aliases"])
+        self.assertEqual(visible_points({point})[old], point)
+
+    def test_direct_word_link_has_compact_zone_tags_without_private_notes(self):
+        city = resolve_dialect(self.codes[0])
+        city.external_refs["taxonomy_v2"].update(
+            internal="不公开", iff_rule="详情专用", anchor_site="仅供目录"
+        )
+        card = dialect_data(city)
+        tag = card["taxonomy_v2"]
+        self.assertEqual(tag["macro_code"], "I")
+        self.assertEqual(tag["sub_2char"], "城里")
+        self.assertEqual(tag["micro_2char"], "荔城")
+        self.assertEqual(card["id"], self.ids[self.codes[0]])
+        for private in ("不公开", "详情专用", "仅供目录"):
+            self.assertNotIn(private, str(card))
+        sparse = (
+            Dialect.objects.defer("external_refs")
+            .select_related("parent__parent__parent__parent__parent")
+            .get(pk=city.pk)
+        )
+        with self.assertNumQueries(0):
+            self.assertNotIn("taxonomy_v2", dialect_data(sparse))
 
     def test_import_keeps_book_scopes_and_exact_informant_points_distinct(self):
         sites = dialects()
