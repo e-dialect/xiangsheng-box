@@ -649,11 +649,15 @@ import { dialectBreadcrumb } from '@/utils/dialectTree';
 import { CAPABILITIES, ensureCapability } from '@/services/capabilities';
 import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
 import { loadAccentCatalog } from '@/services/accentCatalog';
+import { bindPromptCheck } from '@/services/recordings/quickPrompt';
 import ContributionEditor from './components/ContributionEditor.vue';
 import ExistingEntries from './components/ExistingEntries.vue';
 import PrivatePlacePicker from './components/PrivatePlacePicker.vue';
 import { prepareRecordingAudio, removePreparedAudio } from './services/audioPreparation';
-import { completePrompt } from './services/promptReceipts';
+import { completePrompt, promptCompleted } from './services/promptReceipts';
+
+// Register only the session membership check when the editor is first loaded.
+bindPromptCheck(promptCompleted);
 
 function emptyAudio() {
   return {
