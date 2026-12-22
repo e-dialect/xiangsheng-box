@@ -25,7 +25,7 @@ from .models import (
     SourceIssue,
     SourceRecord,
 )
-from .parsing import ParsedDefinition, ParsedSense, parse_definition
+from .parsing import ParsedDefinition, parse_source_definition
 from .sources import (
     DICTIONARY,
     LEGACY,
@@ -153,13 +153,7 @@ class EditionImporter:
             if "待复核" in row.comparison_status
             else PronunciationVariant.Status.REVIEWED
         )
-        parsed = (
-            ParsedDefinition(
-                senses=[ParsedSense(1, row.definition.strip(), usage_note=row.note)]
-            )
-            if self.source in (LITERARY, UNKNOWN)
-            else parse_definition(row.definition)
-        )
+        parsed = parse_source_definition(self.source, row.definition, row.note)
         scope_codes = {reading[0] for reading in row.readings}
         scope = (
             self.regions[next(iter(scope_codes))]

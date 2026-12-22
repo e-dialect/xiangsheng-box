@@ -6,12 +6,39 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase
 from guantou.v2_serializers import EvidenceRecordSerializer
-from .models import BookDisplay, SourceRecord
+from .models import BookDisplay, SourceRecord, SourceSenseAnchor
 from .testing import add_test_localities
 from .views import citation
 
 
 class UnknownSourceTests(TestCase):
+    def test_unknown_definition_stays_whole_in_public_entry_and_anchor(self):
+        add_test_localities()
+        path = Path(self.enterContext(TemporaryDirectory())) / "input.csv"
+        gloss = "①第一义。②第二义。●补充资料◆原文‖备注"
+        path.write_text(f"id,词条,释义\n1,甲,{gloss}\n")
+        for _ in range(2):
+            call_command(
+                "import_hinghwa_lexicon",
+                unknown=path,
+                edition="synthetic",
+                apply=True,
+                publish=True,
+                stdout=StringIO(),
+            )
+        row = SourceRecord.objects.get(edition__source="unknown")
+        sense = row.entry.senses.get()
+        self.assertEqual(sense.gloss, gloss)
+        with self.subTest("public"):
+            response = self.client.get(f"/entries/{row.entry_id}/")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["summary"], gloss)
+            self.assertEqual(response.json()["senses"][0]["gloss"], gloss)
+        with self.subTest("anchor"):
+            anchor = SourceSenseAnchor.objects.get(record=row)
+            self.assertEqual(anchor.gloss, gloss)
+            self.assertEqual(anchor.sense_id, sense.pk)
+
     def test_explicit_unknown_batch(self):
         add_test_localities()
         path = Path(self.enterContext(TemporaryDirectory())) / "input.csv"
@@ -22,7 +49,7 @@ class UnknownSourceTests(TestCase):
                 unknown=path,
                 edition="internal-batch",
                 stdout=StringIO(),
-                **options
+                **options,
             )
 
         path.write_text("id,词条,释义,作者\n1,甲,例,乙\n")
