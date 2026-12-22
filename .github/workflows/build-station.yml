@@ -81,7 +81,7 @@ jobs:
           REGION_BUILD_TITLE: ${{ vars[format('{0}{1}_TITLE', steps.region.outputs.prefix, inputs.environment)] || vars[format('{0}TITLE', steps.region.outputs.prefix)] }}
           REGION_BUILD_ICON: ${{ vars[format('{0}{1}_ICON', steps.region.outputs.prefix, inputs.environment)] || vars[format('{0}ICON', steps.region.outputs.prefix)] }}
         run: yarn build:region --station "$BUILD_REGION" --platform "$BUILD_PLATFORM" --env "$BUILD_ENVIRONMENT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.export.outputs.region }}-${{ inputs.environment }}-${{ github.sha }}
           path: ${{ steps.export.outputs.export_path }}
