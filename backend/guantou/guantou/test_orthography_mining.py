@@ -364,7 +364,15 @@ class OrthographyDatabaseSourceTests(TestCase):
         self.assertEqual(signals["single_character_register"]["杀"], [])
 
     def test_management_command_reads_a_synthetic_sqlite_snapshot(self):
-        primary, _ = self.make_source("刣", "原释义。又作“杀”、“台”")
+        primary, evidence = self.make_source("刣", "原释义。又作“杀”、“台”")
+        bound = primary.pronunciation_variants.get()
+        unrelated = PronunciationVariant.objects.create(
+            entry=primary,
+            dialect=Dialect.objects.create(code="remote", name="合成异地点"),
+            ipa="tai53",
+            status="reviewed",
+        )
+        EvidenceLink.objects.create(evidence=evidence, pronunciation_variant=unrelated)
         alternate, _ = self.make_source("杀")
         self.make_source(
             "宰", "不宜又作“甲”、“乙”。亦作“丁”，“丙”指别字。又作“甲”、“甲乙”。"
@@ -375,6 +383,20 @@ class OrthographyDatabaseSourceTests(TestCase):
             snapshot = sqlite3.connect(path)
             try:
                 snapshot.executescript("\n".join(connection.connection.iterdump()))
+                # A copy can contain the binding even on a pre-binding checkout.
+                names = {
+                    row[1]
+                    for row in snapshot.execute("PRAGMA table_info(guantou_entrysense)")
+                }
+                if "bound_pronunciation_id" not in names:
+                    snapshot.execute(
+                        "ALTER TABLE guantou_entrysense ADD COLUMN bound_pronunciation_id INTEGER"
+                    )
+                snapshot.execute(
+                    "UPDATE guantou_entrysense SET bound_pronunciation_id = ? WHERE entry_id = ?",
+                    (bound.pk, primary.pk),
+                )
+                snapshot.commit()
             finally:
                 snapshot.close()
             original = hashlib.sha256(path.read_bytes()).digest()
@@ -403,6 +425,11 @@ class OrthographyDatabaseSourceTests(TestCase):
             (quote,) = report["source_quoted_groups"]
             self.assertEqual(quote["writings"], ["刣", "杀", "台"])
             self.assertEqual(quote["headword_entry_id"], primary.pk)
+            self.assertEqual(report["statistics"]["readings_outside_sense_binding"], 1)
+            self.assertEqual(
+                [row["reading_id"] for row in quote["headword_observations"]],
+                [bound.pk],
+            )
             self.assertEqual(
                 set(report["clusters"][0]["entry_ids"]), {primary.pk, alternate.pk}
             )

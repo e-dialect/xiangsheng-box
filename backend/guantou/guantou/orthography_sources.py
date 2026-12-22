@@ -3,7 +3,9 @@
 from collections import Counter, defaultdict
 import re
 
+from django.db import connections
 from django.db.models import Exists, OuterRef, Prefetch
+from django.db.models.expressions import RawSQL
 
 from heritage.models import Reading
 from lexicon.models import SourceRecord
@@ -32,17 +34,33 @@ def _source_links(objects, evidence_id):
             yield obj
 
 
-def database_observations(alias, dialect_ids, counts: Counter):
-    variants = PronunciationVariant.objects.filter(status="reviewed").exclude(ipa="")
-    if dialect_ids:
-        variants = variants.filter(dialect_id__in=dialect_ids)
-    senses = EntrySense.objects.filter(status="reviewed").prefetch_related(
+def _snapshot_senses(alias):
+    # The snapshot and the running checkout can be on opposite sides of the
+    # optional sense/reading binding. Inspect the snapshot without migrating it.
+    senses = EntrySense.objects.filter(status="reviewed").only(
+        "entry_id", "gloss", "usage_note"
+    )
+    with connections[alias].cursor() as cursor:
+        cursor.execute("SELECT * FROM guantou_entrysense LIMIT 0")
+        columns = {field[0] for field in cursor.description}
+    if "bound_pronunciation_id" in columns:
+        senses = senses.annotate(
+            snapshot_reading_id=RawSQL("guantou_entrysense.bound_pronunciation_id", ())
+        )
+    return senses.prefetch_related(
         "evidence_links",
         Prefetch(
             "concept_links",
             queryset=EntrySenseConcept.objects.filter(relation_type="exact"),
         ),
     )
+
+
+def database_observations(alias, dialect_ids, counts: Counter):
+    variants = PronunciationVariant.objects.filter(status="reviewed").exclude(ipa="")
+    if dialect_ids:
+        variants = variants.filter(dialect_id__in=dialect_ids)
+    senses = _snapshot_senses(alias)
     primary = (
         EntryWriting.objects.select_related("writing")
         .only("entry_id", "writing__text")
@@ -88,8 +106,12 @@ def database_observations(alias, dialect_ids, counts: Counter):
             counts["source_records_without_unambiguous_sense"] += 1
             continue
         (sense,) = linked_senses
+        bound = getattr(sense, "snapshot_reading_id", None)
         source_variants = defaultdict(list)
         for variant in _source_links(entry.mining_variants, evidence.pk):
+            if bound is not None and variant.pk != bound:
+                counts["readings_outside_sense_binding"] += 1
+                continue
             source_variants[variant.dialect_id].append(variant)
         if not source_variants:
             counts["source_records_without_linked_ipa"] += 1
