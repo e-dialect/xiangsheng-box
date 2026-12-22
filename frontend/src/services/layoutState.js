@@ -10,7 +10,7 @@ const sharedKeys = {
   characters: ['text', 'dialect'],
   sounds: ['tool', 'dialect'],
   accents: ['left', 'right'],
-  entry: ['id', 'sense', 'reading', 'basis', 'comment', 'root', 'proof_id', 'sheet'],
+  entry: ['id', 'sense', 'reading', 'basis', 'comment', 'root'],
   concept: ['id', 'code', 'place', 'layer', 'compare', 'view', 'point', 'writing'],
   word: ['writing', 'entry', 'reading', 'concept', 'from_concept', 'point', 'dialect', 'basis'],
   collection: ['id', 'topic_id', 'preset', 'mode', 'dialect', 'concept', 'section'],
@@ -72,6 +72,11 @@ export function paneShareMessage() {
     .map((pair) => `detail_${pair}`);
   return { ...message, query: [`detail=${key}`, ...query].join('&') };
 }
+
+// Reader-only state travels with a pane or a direct route, not on a generated share card.
+const readerFields = ['sheet', 'proof_id'];
+const entryCursor = ['reading', 'sense', ...readerFields];
+sharedKeys.entry.push(...readerFields);
 
 function publicParams(key, source) {
   return Object.fromEntries((sharedKeys[key] || []).flatMap((name) => {
@@ -390,7 +395,7 @@ export function updateReadingSelection(path, changes, writing = '') {
   if (!target || target.key !== key
     || (frame && target.token !== frame.detailTarget?.token)) return false;
   if (!frame && pathOf(currentPage()) !== path) return false;
-  const fields = key === 'word' ? ['entry', 'reading', 'point', 'dialect', 'basis'] : ['reading', 'sense', 'proof_id', 'sheet'];
+  const fields = key === 'word' ? ['entry', 'reading', 'point', 'dialect', 'basis'] : entryCursor;
   const allowed = Object.fromEntries(fields.filter((name) => name in changes)
     .map((name) => [name, changes[name]]));
   if (key === 'word' && writing && writing.length <= 160) allowed.writing = writing;
@@ -415,7 +420,7 @@ function liftDetail() {
     // A direct entry can have changed its reading since Uni created the page.
     // Only carry the current public cursor for that exact route and entry.
     if (key === 'entry' && url.pathname.endsWith(path) && query.id === String(options.id)) {
-      ['reading', 'sense', 'sheet', 'proof_id'].forEach((field) => { options[field] = query[field]; });
+      entryCursor.forEach((field) => { options[field] = query[field]; });
     }
   }
   // #endif
