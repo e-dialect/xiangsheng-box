@@ -83,7 +83,7 @@ def book_forms(row, v, regions, guide):
         ipa, spelling = raw.get("ipa", "").strip(), raw.get("py", "").strip()
         area = xianyou_usage_area() if annotated else regions["城里"]
         if v.dialect_id == area.id and matches(v, ipa, spelling, True):
-            return jmch_fields(ipa, spelling)
+            return {**jmch_fields(ipa, spelling), "dialect": area}
     elif source == LITERARY and v.usage_note == LITERARY_NOTE:
         spelling = raw.get("方言拼音", "").strip()
         area = xianyou_usage_area() if annotated else regions["莆仙"]

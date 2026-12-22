@@ -89,6 +89,37 @@ class SourceUsageTests(TestCase):
             self.assertEqual(plan, expected)
             self.assertIn(evidence, note)
 
+    def test_only_city_homograph_gets_city_conflict_note(self):
+        use_test_rules(self)
+        rows = iter(
+            [
+                dict(zip("ABCDEF", ("id", "zi", "py", "ipa", "zou", "annotation"))),
+                dict(zip("ABCDEF", ("1", "甲", "ga1", "ka21", "例", "仙游说法"))),
+                dict(zip("ABCDEF", ("2", "甲", "ga1", "ka21", "例", ""))),
+            ]
+        )
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "example.xlsx"
+            path.write_bytes(b"fixture")
+            with patch("lexicon.sources.xlsx_rows", return_value=rows):
+                edition, _ = EditionImporter(
+                    JMCH, "demo", path, self.regions, publish=True
+                ).run()
+        warning = "跨书异注 · 仅城里"
+        with patch.object(CitationGuide, "single_conflict", return_value=warning):
+            call_command(
+                "convert_puxian_readings",
+                edition=edition.edition,
+                apply=True,
+                stdout=StringIO(),
+            )
+        notes = {
+            row.entry.usage_dialect_id: row.entry.pronunciation_variants.get().plan_note
+            for row in edition.records.all()
+        }
+        self.assertEqual(notes[self.regions["城里"].pk], warning)
+        self.assertNotEqual(notes[self.regions["城关"].pk], warning)
+
     def test_microzone_import_keeps_annotation_through_reconversion(self):
         result = StringIO()
         call_command("sync_puxian_profiles_v2", public_directory=True, stdout=result)
@@ -135,4 +166,4 @@ class SourceUsageTests(TestCase):
                 self.assertFalse(word.entry.visibility)
                 fields = book_forms(word, v, self.regions, None)
                 self.assertIsNotNone(fields)
-                self.assertEqual(fields.get("dialect", v.dialect), area)
+                self.assertEqual(fields["dialect"], area)
