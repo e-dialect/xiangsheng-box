@@ -63,6 +63,38 @@ class ReleaseVolumeTests(unittest.TestCase):
         self.invoke("restore", self.snapshot, self.output, "--sha256", checksum)
         self.check_restored(self.output)
 
+    def use_wal(self, db):
+        self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+        db.execute("INSERT INTO users VALUES (2)")
+        db.commit()
+
+    def test_backup_restore_closed_wal_database_without_creating_sidecars(self):
+        with closing(sqlite3.connect(self.db)) as db:
+            self.use_wal(db)
+        original = self.db.read_bytes()
+        checksum = self.backup()
+        self.invoke("restore", self.snapshot, self.output, "--sha256", checksum)
+        for folder in (self.source, self.snapshot, self.output):
+            self.assertEqual(
+                [f.name for f in folder.glob("db.sqlite3*")], ["db.sqlite3"]
+            )
+            self.assertEqual((folder / "db.sqlite3").read_bytes(), original)
+
+    def test_backup_refuses_uncheckpointed_wal_without_touching_source(self):
+        with closing(sqlite3.connect(self.db)) as db:
+            self.use_wal(db)
+            wal = self.source / "db.sqlite3-wal"
+            self.assertGreater(wal.stat().st_size, 0)
+            before = {f: f.read_bytes() for f in self.source.glob("db.sqlite3*")}
+            self.invoke("backup", self.source, self.snapshot, ok=False)
+            self.assertFalse(self.snapshot.exists())
+            self.assertEqual(
+                {f: f.read_bytes() for f in self.source.glob("db.sqlite3*")}, before
+            )
+            self.assertEqual(
+                db.execute("SELECT id FROM users ORDER BY id").fetchall(), [(1,), (2,)]
+            )
+
     def test_restore_rejects_changed_files_and_wrong_manifest(self):
         checksum = self.backup()
         for file in ("db.sqlite3", self.media, "snapshot.json", "media/extra"):
@@ -115,6 +147,11 @@ class ReleaseVolumeTests(unittest.TestCase):
         self.check_upgrade(exit_code=0, change_media=True, ok=False)
 
     def test_database_only_upgrade_retains_original_and_needs_no_rollback(self):
+        self.check_upgrade(exit_code=0, change_media=False, ok=True)
+
+    def test_closed_wal_database_can_be_upgraded_without_rollback(self):
+        with closing(sqlite3.connect(self.db)) as db:
+            self.use_wal(db)
         self.check_upgrade(exit_code=0, change_media=False, ok=True)
 
     def check_upgrade(self, *, exit_code, change_media, ok):

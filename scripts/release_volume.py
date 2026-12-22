@@ -52,7 +52,7 @@ def inventory(root):
 
 
 def check_database(root):
-    with readonly(root / DB) as db:
+    with readonly(root / DB, frozen=True) as db:
         if db.execute("SELECT 1 FROM django_migrations LIMIT 1").fetchone() is None:
             raise ValueError("找不到已迁移的 Django 数据库")
 
