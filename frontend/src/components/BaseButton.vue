@@ -101,7 +101,7 @@ export default {
       return '';
     },
     tdTheme() {
-      if (this.variant === 'light') return 'light';
+      if (this.isGhost || this.variant === 'light') return 'default';
       return this.variant.startsWith('danger') ? 'danger' : 'primary';
     },
     tdVariant() {
@@ -217,17 +217,11 @@ export default {
 }
 
 .base-button--ghost {
-  --td-button-primary-outline-active-bg-color: var(--accent-subtle-color);
-  --td-button-primary-outline-active-border-color: var(--accent-color);
+  --td-button-default-outline-active-bg-color: var(--surface-subtle-color);
+  --td-button-default-outline-active-border-color: var(--border-color);
 }
 
-/*
- * TDesign reuses the active border token as the active outline text color.
- * Some light accent palettes (notably osmanthus and clay) do not reach WCAG AA
- * when that accent is drawn on its subtle background, so keep the border as
- * the selected accent while using the semantic page text color for the label.
- */
-.base-button--ghost.t-button--outline.t-button--primary.t-button--hover {
+.base-button--ghost.t-button--outline.t-button--default.t-button--hover {
   color: var(--text-color);
 }
 

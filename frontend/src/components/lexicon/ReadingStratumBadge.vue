@@ -24,17 +24,21 @@ const LABELS = new Map([
   ['colloquial', '白'], ['白读', '白'], ['白', '白'],
   ['literary', '文'], ['文读', '文'], ['文', '文'],
   ['both', '文白'], ['文白', '文白'], ['文白同读', '文白'],
-  ['推', '推'], ['sandhi', '连读'], ['loan', '训读'], ['训读', '训读'],
+  ['推', '推'], ['sandhi', '连'], ['loan', '训'], ['训读', '训'], ['训', '训'],
+  ['借读', '借'], ['借', '借'],
 ]);
 
-const KINDS = { 白: 'colloquial', 文: 'literary', 推: 'inferred' };
+const KINDS = {
+  白: 'colloquial', 文: 'literary', 推: 'inferred', 训: 'loan', 借: 'loan',
+};
 const DESCRIPTIONS = {
   文: '文读',
   白: '白读',
   文白: '文白同读',
-  连读: '连读变调',
+  连: '连读变调',
   推: '按口音规律推读',
-  训读: '训读 · 借义读本音',
+  训: '训读 · 借义读本音',
+  借: '借读',
 };
 
 export default {
@@ -59,8 +63,6 @@ export default {
   align-items: center;
   justify-content: center;
   gap: 3px;
-  min-height: 1.48em;
-  font-size: var(--font-size-xs, 12px);
   vertical-align: middle;
 }
 .reading-stratum {
@@ -69,34 +71,25 @@ export default {
   flex: none;
   align-items: center;
   justify-content: center;
-  min-width: 1.48em;
-  height: 1.48em;
-  margin-top: 2px;
-  border: 1px solid transparent;
-  border-radius: 0.27em;
-  background-color: var(--accent-subtle-color);
-  color: var(--accent-color);
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  color: var(--text-secondary-color);
   font-family: system-ui, 'PingFang SC', sans-serif;
-  font-size: var(--font-size-xs, 12px);
+  font-size: 10px;
   font-style: normal;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1;
   letter-spacing: normal;
   white-space: nowrap;
-  vertical-align: top;
 }
-.reading-stratum--wide { padding: 0 0.22em; }
+.reading-stratum--wide { width: auto; padding: 0 2px; }
 .reading-stratum--literary {
-  color: var(--reading-literary-color, var(--on-accent-color));
-  background: var(--reading-literary-bg, var(--accent-color));
-}
-.reading-stratum--colloquial {
-  color: var(--reading-colloquial-color, var(--accent-color));
-  background: var(--reading-colloquial-bg, var(--accent-subtle-color));
+  border-radius: 3px;
   border-color: currentColor;
+  color: var(--gilt-color);
 }
-.reading-stratum--inferred {
-  color: var(--reading-inferred-color, var(--text-color));
-  background: var(--reading-inferred-bg, var(--surface-color));
-}
+.reading-stratum--loan { border: 1px dashed var(--muted-color); }
+.reading-stratum--inferred { color: var(--text-color); }
 </style>

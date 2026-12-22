@@ -247,7 +247,7 @@ it('links the confirmed headword and keeps its local recording labels intact', a
   await card.setProps({ listenFeed: true });
   expect(card.getComponent(InlinePhonetic).props()).toMatchObject({ iconOnly: true, ipa: '' });
   expect(card.getComponent(RubyWordBlock).props('spelling')).toBe('gia2');
-  expect(card.get('.recording-card__ipa').text()).toBe('/kia13/');
+  expect(card.get('.recording-card__ipa').text()).toBe('/kia¹³/');
   expect(card.text()).not.toMatch(/逐字拼音|实际 IPA|词条音/u);
   card.unmount();
 });
@@ -311,5 +311,74 @@ it.each(['ma˥', '/ma˥/', '[ma˥]'])('renders %s in one slash pair and copies t
   expect(setClipboardData).toHaveBeenCalledWith(expect.objectContaining({ data: ipa }));
   expect(navigateTo).not.toHaveBeenCalled();
   expect(playManaged).not.toHaveBeenCalled();
+  card.unmount();
+});
+
+it('shows exact register units or a single word mark without inferring missing character readings', async () => {
+  const recording = {
+    id: 48, visibility: true, status: 'published', recording_type: 'word',
+    original_writing: '甲乙', reading_type: 'literary', recorder: { nickname: '乡友 499' },
+    pronunciation: {
+      source: 'entry', pinyin: 'tsiu1ling2', ipa: 'tsiu21liŋ533',
+      register_annotation: {
+        writing: '甲乙',
+        units: [{ character: '甲', stratum: 'colloquial' }, { character: '乙', stratum: null }],
+      },
+    },
+  };
+  const card = shallowMount(EntryRecordingCard, {
+    props: { listenFeed: true, recording },
+    global: { stubs: { RubyWordBlock: false, ReadingStratumBadge: false } },
+  });
+  const marks = () => card.findAll('.reading-stratum').map((node) => node.text());
+  expect(marks()).toEqual(['白']);
+  expect(card.get('.headword__pair .reading-stratum').attributes('aria-label')).toBe('白读');
+  expect(card.get('.recording-card__headline .recording-card__ipa').text()).toBe('/tsiu²¹ liŋ⁵³³/');
+  expect(card.find('.recording-card__console .recording-card__ipa').exists()).toBe(false);
+  expect(card.get('.recording-card__credit').text()).toBe('乡友 499 ›');
+  expect(card.text()).not.toMatch(/词语实录|单字实录|投稿|授权未注明/u);
+  const legacy = {
+    ...recording,
+    rights_statement: '公开引用需另外征得同意',
+    pronunciation: { ...recording.pronunciation, source: 'legacy_recording' },
+  };
+  await card.setProps({ recording: legacy });
+  expect(marks()).toEqual(['文']);
+  expect(card.find('.headword__pair .reading-stratum').exists()).toBe(false);
+  expect(card.get('.recording-card__reading .reading-stratum').attributes('aria-label')).toBe('文读');
+  expect(card.get('.recording-card__rights').attributes('title')).toBe(legacy.rights_statement);
+  await card.setProps({ recording: { ...legacy, reading_type: 'unknown' } });
+  expect(marks()).toEqual([]);
+  card.unmount();
+});
+
+it('keeps the time slider and only shows validated peaks during the active playback', async () => {
+  const card = shallowMount(EntryRecordingCard, {
+    props: {
+      listenFeed: true,
+      recording: { id: 12, status: 'published', visibility: true, audio_url: '/fixture.wav' },
+    },
+    global: { stubs: { RecordingTimeline: false } },
+  });
+  const player = card.getComponent(InlinePhonetic);
+  player.vm.$emit('availability', true);
+  player.vm.$emit('play');
+  const update = (peaks) => player.vm.$emit('progress', {
+    duration: 2, currentTime: 1, waveform_peaks: peaks,
+  });
+  const peaks = Array.from({ length: 48 }, (_, index) => 2 * index);
+  update([...peaks.slice(0, 47), 200]);
+  await card.vm.$nextTick();
+  expect(card.get('.recording-timeline__line')).toBeTruthy();
+  update(peaks);
+  await card.vm.$nextTick();
+  expect(card.findAll('.recording-timeline__bar')).toHaveLength(48);
+  expect(card.findAll('.recording-timeline__bar--played')).toHaveLength(24);
+  expect(card.get('[role="slider"]').attributes('aria-valuenow')).toBe('1');
+  player.vm.$emit('stop');
+  update(peaks);
+  await card.vm.$nextTick();
+  expect(card.findAll('.recording-timeline__bar')).toHaveLength(0);
+  expect(card.get('[role="slider"]').attributes('aria-valuenow')).toBe('0');
   card.unmount();
 });

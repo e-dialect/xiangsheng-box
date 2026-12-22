@@ -20,7 +20,7 @@
       <text aria-hidden="true">
         {{ row.mine ? '✓' : '👋' }}
       </text>
-      <text>{{ label }}</text>
+      <text>{{ compactLabel }}</text>
     </view>
     <slot />
     <view
@@ -90,6 +90,10 @@ export default {
       return this.target && [this.target.entryId, this.target.recordingId, signalOwner()].join(':');
     },
     canRecord() { return isCapabilityEnabled(CAPABILITIES.RECORDING); },
+    compactLabel() {
+      if (this.surface !== 'listen' || this.row.mine || !this.row.count) return this.label;
+      return `我也这么说 (${this.row.count})`;
+    },
     label() {
       const { mine, primary, count } = this.row;
       let text = '我也这么说';
