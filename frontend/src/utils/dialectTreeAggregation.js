@@ -101,7 +101,13 @@ export function createDialectFilterTree(dialects, catalog = []) {
   return {
     view(activePrefix = '') {
       const scope = nodes.get(activePrefix);
+      // At a leaf keep the other nearby choices one action away.
       let branch = scope;
+      if (scope && !scope.children.size && activePrefix) {
+        const ancestors = ['', ...pathOf(activePrefix).slice(0, -1)];
+        branch = ancestors.map((code) => nodes.get(code))
+          .find((node) => countPlaces(node) <= FLATTEN_LIMIT && countPlaces(node) > 1) || scope;
+      }
       while (branch && !branch.rows.length && branch.children.size === 1) {
         [branch] = branch.children.values();
       }

@@ -47,7 +47,7 @@
         <text class="sound-lookup__count">
           找到 {{ results.length }} 条字音
         </text>
-        <view
+        <UniversalLexiconRow
           v-for="(row, index) in results"
           :key="index"
           class="sound-lookup__row"
@@ -63,29 +63,32 @@
               size="sm"
             />
           </view>
-          <view class="sound-lookup__controls">
-            <BaseButton
-              v-if="row.entry_id"
-              size="small"
-              variant="ghost"
-              text="查看关联词条"
-              @click="goEntryDetail(row.entry_id)"
-            />
-            <BaseButton
-              v-else
-              size="small"
-              variant="ghost"
-              text="按字查词"
-              @click="searchByCharacter(row.character)"
-            />
-          </view>
-        </view>
+          <template #actions>
+            <view class="sound-lookup__controls">
+              <BaseButton
+                v-if="row.entry_id"
+                size="small"
+                variant="ghost"
+                text="查看关联词条"
+                @click="goEntryDetail(row.entry_id)"
+              />
+              <BaseButton
+                v-else
+                size="small"
+                variant="ghost"
+                text="按字查词"
+                @click="searchByCharacter(row.character)"
+              />
+            </view>
+          </template>
+        </UniversalLexiconRow>
       </view>
     </view>
   </view>
 </template>
 
 <script>
+import UniversalLexiconRow from '@/components/lexicon/UniversalLexiconRow.vue';
 import TPicker from '@tdesign/uniapp/picker/picker.vue';
 import TPickerItem from '@tdesign/uniapp/picker-item/picker-item.vue';
 import BaseButton from '@/components/BaseButton.vue';
@@ -103,7 +106,12 @@ const FIELDS = [
 
 export default {
   components: {
-    BaseButton, EmptyState, InlinePhonetic, TPicker, TPickerItem,
+    UniversalLexiconRow,
+    BaseButton,
+    EmptyState,
+    InlinePhonetic,
+    TPicker,
+    TPickerItem,
   },
   props: {
     rows: { type: Array, required: true },

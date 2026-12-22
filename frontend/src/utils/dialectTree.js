@@ -3,7 +3,7 @@ import { productProfile } from '@/services/productProfile';
 import { browsingCode } from '@/services/browsingContext';
 import { mappedDialectLabel } from './dialectPublicNames';
 import {
-  isZone, registerPuxianDirectory, taxonomyFor, zonePath,
+  inZone, isZone, registerPuxianDirectory, taxonomyFor, zonePath,
 } from './puxianTaxonomy';
 
 function sortDialects(items) {
@@ -32,6 +32,30 @@ Object.entries(materials.codeAliases || {}).forEach(([oldPath, newPath]) => {
 const sliceNames = new Set(materials.sliceNames || []);
 
 let dialectCatalog = [];
+
+// Published group nodes may coexist with older physical points. Treat a
+// branch as a replacement only when the public directory actually contains it.
+// The exact picker and write targets continue to use the original IDs.
+export function publicDialectBranches(rows) {
+  const roots = new Map();
+  rows.filter(isZone).forEach((row) => {
+    const area = taxonomyFor(row);
+    if (area?.level !== 'macro') return;
+    const branch = row.qualified_code;
+    const root = branch.slice(0, branch.lastIndexOf('.'));
+    if (!roots.has(root)) roots.set(root, []);
+    roots.get(root).push(branch);
+  });
+  return rows.filter(({ qualified_code: code }) => (
+    [...roots].every(([root, branches]) => !code?.startsWith(`${root}.`)
+      || branches.some((branch) => code === branch || code.startsWith(`${branch}.`)))
+  ));
+}
+
+export function belongsToReadingBranch(dialect, code) {
+  return Boolean(code && (inZone(dialect, code)
+    || dialect?.qualified_code?.startsWith(`${code}.`)));
+}
 
 export function registerDialectCatalog(dialects = []) {
   dialectCatalog = Array.isArray(dialects) ? [...dialects] : [];
@@ -223,4 +247,9 @@ export function readingLocation(dialect, options = {}) {
   }
   if (!branch.length && !localCode && root < 0) return '';
   return branch.filter((part) => part && part !== '未分类').join(' · ') || '莆仙话';
+}
+
+export function atlasAccentLabel(dialect, fallback = '') {
+  return taxonomyFor(dialect) ? readingLocation(dialect, true)
+    : fallback || readingLocation(dialect);
 }

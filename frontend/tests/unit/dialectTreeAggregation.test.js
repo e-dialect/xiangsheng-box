@@ -30,7 +30,7 @@ describe('dialect filter tree', () => {
     expect(tree.view('a.b.c.d.e').breadcrumbs.map(({ name }) => name)).toEqual(
       ['全部', '一', '二', '三', '甲组', '甲镇'],
     );
-    expect(choiceCodes(tree, 'a.b.c.d.e')).toEqual([]);
+    expect(choiceCodes(tree, 'a.b.c.d.e')).toEqual(['a.b.c.f.g']);
   });
 
   it('shows entries at a data-bearing parent as well as its descendants', () => {

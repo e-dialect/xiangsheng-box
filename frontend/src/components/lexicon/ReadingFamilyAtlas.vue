@@ -79,9 +79,8 @@ import { CAPABILITIES, isCapabilityEnabled } from '@/services/capabilities';
 import { productProfile } from '@/services/productProfile';
 import { atlasPointId, projectAtlasPoints } from '@/utils/dialectAtlas';
 import { matchesDialect } from '@/utils/dialectTreeAggregation';
-import { canonicalDialectCode, readingLocation } from '@/utils/dialectTree';
+import { atlasAccentLabel, canonicalDialectCode } from '@/utils/dialectTree';
 import { isPublicWordRecording, recordedDraft, sameRecordingDialect } from '@/utils/entryPhoneticGrouper';
-import { taxonomyFor } from '@/utils/puxianTaxonomy';
 import { readingRoot } from '@/utils/regionalReadings';
 import DialectMap from './DialectMap.vue';
 import readingTab from './readingTab';
@@ -200,8 +199,7 @@ export default {
         const tab = readingTab({ ...sound, projection: null });
         const label = tab.units.map((unit) => unit.text).filter(Boolean).join(' ');
         if ((!label || label === '读音待核') && !recordingId) return;
-        const location = taxonomyFor(sound.dialect)
-          ? readingLocation(sound.dialect, true) : sound.region || readingLocation(sound.dialect);
+        const location = atlasAccentLabel(sound.dialect, sound.region);
         result.push({
           sound, label: label || '实录', location, recordingId, uid, silent: !ids.length,
         });

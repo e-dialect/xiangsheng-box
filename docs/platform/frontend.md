@@ -31,7 +31,19 @@
 
 [口音比较](../../frontend/src/pages/phonology/accents.vue)仅对可匹配的读项计算占比。流向图的连线代表当前样本中的调类对应，选择后可查看例字，有两地公开录音时可交替听。样本比例不代表整地方言的相似程度。参考[音系检索](https://github.com/e-dialect/xiangsheng-box/issues/597)。
 
-[概念详情](../../frontend/src/pages/concepts/details.vue)平铺已记载的地区读音，主口音优先。按地区筛选后，巡音连播依次播放该列表中有公开录音的读音。点播放键只试听，点词头打开对应词条，补录沿现有入口带入词条和口音。分享链接里的地图位置仍可定位。见[概念详情浏览器测试](../../frontend/tests/e2e/concept-listening.spec.js)。
+[概念详情](../../frontend/src/pages/concepts/details.vue)按词形与地区展示已记载的读音，主口音优先。按地区筛选后，巡音连播依次播放该列表中有公开录音的读音。点播放键只试听，点词头打开对应词条，补录沿现有入口带入词条和口音。分享链接里的地图位置仍可定位。见[概念详情浏览器测试](../../frontend/tests/e2e/concept-listening.spec.js)。
+
+### 地区筛选与同音汇总
+
+[通用筛选栏](../../frontend/src/components/DialectTreeFilterBar.vue)按目录中的 `qualified_code` 分段选择。只有一个分支时自动跳过，少量地点并排显示。地区站从本站范围开始，省略上级入口。旧点仍能用于精确定位，公开分片沿用目录配置。没有真实编号的中间层只用于浏览。界面筛选不能授予跨地区读写权限。
+
+- 听音首页的「关注」和「推荐」共用听音范围。查词、概念对比和词条读音使用当前结果的真实点位。点位地图与读音选择相互联动，筛选本身不触发自动播放。
+- 目录和主题集盒筛选当前已载入的公开试听样本。没有试听的概念在「全部」下保留。自定义集盒只按现有成员过滤，不改变收录顺序或播放资格。查音只在选定实际方言时请求资料。
+- 快审按服务端授权范围和类型取数，地区选择仅收窄已返回的任务。补录题卡和同乡核音沿用个人主方言的精确范围。只有一个可用范围时直接显示，不提供无法执行的其他选项。
+
+[紧凑行](../../frontend/src/components/lexicon/UniversalLexiconRow.vue)将转写、摘要和操作分开。概念对比在分页完整后，才将同一分支内写法、已核实音标、拼音与标注口径相同的读音折为可展开的汇总。推读、待核及分歧资料分别显示。折叠不改词条编号、来源、巡音顺序或各录音的播放授权。
+
+[分页预取](../../frontend/src/composables/useSmoothList.js)只暂存当前页面的一次请求。查词与公开目录先显示首屏，再按需预取。用户翻页后才追加记录。换查询或失效的会话不能复用旧响应，读完筛选结果仍可取后续页。见[读音与证据](https://github.com/e-dialect/xiangsheng-box/issues/403)、[目录返回验收](../../frontend/tests/e2e/catalog-prefetch.spec.js)和[查词浏览器验收](../../frontend/tests/e2e/search-entry-hierarchy.spec.js)。
 
 ## 专栏中的有声词卡
 

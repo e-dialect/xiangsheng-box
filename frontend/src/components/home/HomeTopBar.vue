@@ -70,6 +70,7 @@
       <DialectTreeFilterBar
         v-if="treeDialects.length"
         :model-value="treeCode"
+        :root="treeRoot"
         :dialects="treeDialects"
         label="听音地区"
         @update:model-value="$emit('choose-prefix', $event)"
@@ -108,6 +109,7 @@ export default {
     scopeName: { type: String, default: '全部地区' },
     resetLabel: { type: String, default: '' },
     browsingPrefix: Boolean,
+    treeRoot: { type: String, default: '' },
     treeCode: { type: String, default: '' },
     treeDialects: { type: Array, default: () => [] },
     localCircles: Boolean,

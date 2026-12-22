@@ -635,9 +635,8 @@ import { isWechatMiniProgram } from '@/services/platform';
 import {
   canUseSystemShare, hasShareTarget, sharePage, showWechatShareMenu, WECHAT_SHARE_IMAGE,
 } from '@/services/pageShare';
-import { inZone } from '@/utils/puxianTaxonomy';
 import { readingPlace } from '@/utils/readingContext';
-import { findDialectByCode, readingLocation } from '@/utils/dialectTree';
+import { belongsToReadingBranch, findDialectByCode, readingLocation } from '@/utils/dialectTree';
 import { matchesDialect } from '@/utils/dialectTreeAggregation';
 import useSmoothList from '@/composables/useSmoothList';
 import { briefBookGloss } from '@/utils/lexiconPresentation';
@@ -1450,8 +1449,7 @@ export default {
       const { dialectId, dialectMatch } = this.appliedFilters || {};
       if (!dialectId || String(dialect?.id) === String(dialectId)) return true;
       const code = this.dialects.find(({ id }) => String(id) === String(dialectId))?.qualified_code;
-      return dialectMatch !== 'exact' && code && (inZone(dialect, code)
-        || dialect?.qualified_code?.startsWith(`${code}.`));
+      return dialectMatch !== 'exact' && belongsToReadingBranch(dialect, code);
     },
     resultVariants(entry) {
       const scope = this.appliedFilters?.dialectId;

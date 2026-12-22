@@ -129,7 +129,7 @@
         :key="taskKey(task)"
         :class="['task-card', 'task', { selected: selectedKey === taskKey(task) }]"
       >
-        <view class="task-head">
+        <UniversalLexiconRow>
           <view class="task-head-main">
             <view class="task-kind">
               {{ kindLabel(task.kind) }}
@@ -138,15 +138,19 @@
               {{ task.title }}
             </view>
           </view>
-          <DialectLabel
-            v-if="task.dialect"
-            :dialect="task.dialect"
-            mode="card"
-          />
-        </view>
-        <view class="task-summary">
-          {{ task.summary }}
-        </view>
+          <template #actions>
+            <DialectLabel
+              v-if="task.dialect"
+              :dialect="task.dialect"
+              mode="card"
+            />
+          </template>
+          <template #summary>
+            <view class="task-summary">
+              {{ task.summary }}
+            </view>
+          </template>
+        </UniversalLexiconRow>
         <!-- #ifdef MP-WEIXIN || MP-QQ -->
         <view
           v-if="task.kind === 'recording_link'"
@@ -268,6 +272,7 @@
 </template>
 
 <script>
+import UniversalLexiconRow from '@/components/lexicon/UniversalLexiconRow.vue';
 // #ifdef H5
 import { BASE_URL } from '@/const/urls';
 // #endif
@@ -319,7 +324,14 @@ const ACTION_DESCRIPTIONS = {
 
 export default {
   components: {
-    BaseButton, BaseField, BaseLoading, DialectLabel, DialectTreeFilterBar, EmptyState, PageShell,
+    UniversalLexiconRow,
+    BaseButton,
+    BaseField,
+    BaseLoading,
+    DialectLabel,
+    DialectTreeFilterBar,
+    EmptyState,
+    PageShell,
   },
   mixins: [reviewIdentity],
   data() {
@@ -819,13 +831,6 @@ export default {
 .task-card.selected {
   border-color: var(--accent-color);
   box-shadow: inset 6rpx 0 0 var(--accent-color);
-}
-
-.task-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-2);
 }
 
 .task-head-main {

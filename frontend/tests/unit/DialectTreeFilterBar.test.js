@@ -57,3 +57,16 @@ describe('DialectTreeFilterBar', () => {
     expect(wrapper.emitted('update:modelValue')).toEqual([['']]);
   });
 });
+
+it('starts at the station split without offering the parent namespace or a similarly named neighbor', () => {
+  const root = '甲.本地';
+  const zones = ['北', '东', '西', '南', '中'].map((name) => ({
+    name, qualified_code: root + '.' + name,
+  }));
+  const wrapper = mount(DialectTreeFilterBar, { props: {
+    root, dialects: [{ qualified_code: root }, ...zones, { qualified_code: '甲.本地外.旁' }],
+  } });
+  expect(wrapper.findAll('.dialect-filter__chip').map((item) => item.text()))
+    .toEqual(['全部', '北', '东', '西', '南', '中']);
+  wrapper.unmount();
+});

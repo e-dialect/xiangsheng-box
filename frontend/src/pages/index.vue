@@ -21,6 +21,7 @@
         :scope-name="selectedScope?.name || defaultScopeName"
         :reset-label="selectedScope ? `回到${defaultScopeName}` : ''"
         :tree-code="treeCode"
+        :tree-root="treeRoot"
         :browsing-prefix="!!treeCursor"
         :tree-dialects="treeDialects"
         :local-circles="localCircles"
@@ -211,13 +212,14 @@ export default {
     currentScopeOwner: listenScopeKey,
     stationDialects() { return stationListenDialects(this.dialects); },
     treeDialects() { return listenTreeDialects(this.stationDialects); },
+    treeRoot() { return this.localCircles ? productProfile.default_dialect : ''; },
     treeCode() {
       if (this.treeCursor) return this.treeCursor;
       if (this.selectedScope) {
         const selected = this.treeDialects.find((row) => row.id === this.selectedScope.id);
         return selected?.qualified_code || '';
       }
-      return this.localCircles ? productProfile.default_dialect : '';
+      return '';
     },
     pickerDefault() {
       // An empty object also suppresses the selector's personal accent shortcut.

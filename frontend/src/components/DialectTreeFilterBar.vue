@@ -89,11 +89,12 @@
 </template>
 
 <script>
-import { createDialectFilterTree } from '@/utils/dialectTreeAggregation';
+import { createDialectFilterTree, matchesDialect } from '@/utils/dialectTreeAggregation';
 
 export default {
   name: 'DialectTreeFilterBar',
   props: {
+    root: { type: String, default: '' },
     modelValue: { type: String, default: '' },
     dialects: { type: Array, default: () => [] },
     catalog: { type: Array, default: () => [] },
@@ -101,9 +102,17 @@ export default {
   },
   emits: ['update:modelValue'],
   computed: {
-    tree() { return createDialectFilterTree(this.dialects, this.catalog); },
+    tree() {
+      const rows = this.root ? this.dialects.filter((item) => (
+        item?.qualified_code !== this.root && matchesDialect(item, this.root)
+      )) : this.dialects;
+      return createDialectFilterTree(rows, this.catalog);
+    },
     filterView() { return this.tree.view(this.modelValue); },
-    breadcrumbs() { return this.filterView.breadcrumbs; },
+    breadcrumbs() {
+      return this.filterView.breadcrumbs.filter(({ code }) => !code || !this.root
+        || (code !== this.root && matchesDialect(code, this.root)));
+    },
     choices() { return this.filterView.choices; },
   },
   methods: {

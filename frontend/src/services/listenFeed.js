@@ -1,9 +1,8 @@
-import { isZone } from '@/utils/puxianTaxonomy';
 import { matchesDialect } from '@/utils/dialectTreeAggregation';
 import { productProfile } from '@/services/productProfile';
 import { readAppSession } from '@/services/session';
 import {
-  canonicalDialectCode, isHinghwaDialect, naturalDialectName, readingLocation,
+  canonicalDialectCode, naturalDialectName, publicDialectBranches, readingLocation,
 } from '@/utils/dialectTree';
 
 export const LISTEN_FEED_TABS = Object.freeze([
@@ -20,15 +19,7 @@ export function stationListenDialects(rows, root = productProfile.default_dialec
     && row.qualified_code && matchesDialect(row, root === 'all' ? '' : root));
 }
 
-// The published Puxian zones coexist with historical point IDs. Keep the latter
-// in the precise picker, without presenting their former parents as public zones.
-export function listenTreeDialects(rows) {
-  const zones = rows.filter(isZone).map((row) => row.qualified_code);
-  if (!zones.length) return rows;
-  return rows.filter((row) => !isHinghwaDialect(row) || zones.some((zone) => (
-    matchesDialect(row, zone) || matchesDialect(zone, row.qualified_code)
-  )));
-}
+export const listenTreeDialects = publicDialectBranches;
 
 export function listenScopeKey() {
   const session = readAppSession();

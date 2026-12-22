@@ -854,6 +854,7 @@ describe('search controls and reading cards', () => {
           ReadingIndex: false,
           ReadingStratumBadge: false,
           ResultHeadword: false,
+          UniversalLexiconRow: false,
           ReadingHeadword: false,
           RubyWordBlock: false,
         },
