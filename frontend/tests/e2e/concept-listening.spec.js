@@ -15,7 +15,7 @@ const expression = (id, writing, place, romanization, ipa, recordingId) => ({
   entry_id: id,
   writing,
   region: place,
-  pronunciations: [{ id: id + 40, region: place, romanization, ipa, status: 'reviewed' }],
+  pronunciations: [{ id: id + 40, region: place, romanization, ipa, ipa_context: 'connected', status: 'reviewed' }],
   recordings: [{
     id: recordingId,
     region: place,
@@ -91,6 +91,7 @@ test('concept details expose each reading, play in place and tour every availabl
   await chengxiangMoon.getByRole('button', { name: /播放真人录音/ }).press('Enter');
   await expect(chengxiangMoon.getByRole('button', { name: /停止真人录音/ })).toBeVisible();
   await expect(chengxiangMoon.locator('.matrix__wave')).toBeVisible();
+  await expect(page.locator('.matrix__contour .pitch')).toHaveAttribute('aria-label', '月实读5，娘实读3');
   await expect.poll(() => requests.media).toContain('/concept-fixture-81.wav');
   await expect(page).toHaveURL(/\/pages\/concepts\/details\?id=91$/u);
   await controls.getByRole('button', { name: '城厢', exact: true }).click();
@@ -137,4 +138,25 @@ test('a wide dark concept preserves keyboard navigation to the exact reading', a
   expect(target.get('detail_reading')).toBe('63');
   expect(target.get('detail_point')).toBe('32');
   expect(target.get('detail_from_concept')).toBe('91');
+});
+
+test('concept diagram and star reuse the public clip and keep keyboard controls reachable', async ({ page }, testInfo) => {
+  const requests = await openConcept(page, { width: 390, theme: 'dark' });
+  await page.route('**/entries/21/relations/**', (route) => route.fulfill({
+    json: { concepts: [{ concept: { id: 91, label: '月亮' } }], results: [] },
+  }));
+  await expect(page.locator('.dialect-map__basemap-status')).toContainText('口音关系示意');
+  const chart = page.locator('.star');
+  await chart.getByRole('button', { name: '字族与星盘' }).click();
+  const node = chart.getByRole('button', { name: /月娘.*城厢/ });
+  await node.press('Enter');
+  await expect.poll(() => requests.media).toContain('/concept-fixture-81.wav');
+  await expect(chart).toContainText('真人实录');
+  await chart.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('concept-star-390.png') });
+  await chart.getByRole('button', { name: '换到这里' }).press('Enter');
+  await expect(chart.locator('.star__center')).toHaveText('月娘');
+  await chart.getByRole('button', { name: '返回原词' }).click();
+  await expect(chart.locator('.star__center')).toHaveText('月亮');
+  expect(requests.detail).not.toContain(85);
 });

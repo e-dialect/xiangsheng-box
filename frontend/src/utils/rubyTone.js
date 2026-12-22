@@ -98,6 +98,17 @@ export const pitchWidth = (checked) => (checked ? 44 : 80);
 export function pitchPath(values, checked) {
   if (!values.length) return '';
   const points = values.length === 1 ? [values[0], values[0]] : values;
+  // Keep two cubic segments for every shape, including flat tones, so SVG
+  // can interpolate between regions. Split a single cubic exactly at t=1/2.
+  if (points.length === 2) {
+    const [a, b] = points.map(pitchY);
+    const x = (sixths) => 10 + (pitchWidth(checked) * sixths) / 6;
+    return [
+      `M10 ${a}`,
+      `C${x(1)} ${a} ${x(2)} ${(3 * a + b) / 4} ${x(3)} ${(a + b) / 2}`,
+      `C${x(4)} ${(a + 3 * b) / 4} ${x(5)} ${b} ${x(6)} ${b}`,
+    ].join(' ');
+  }
   const step = pitchWidth(checked) / (points.length - 1);
   const path = [`M10 ${pitchY(points[0])}`];
   points.slice(1).forEach((tone, index) => {

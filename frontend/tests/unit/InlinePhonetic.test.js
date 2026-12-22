@@ -346,6 +346,29 @@ describe.each(['H5', 'MP-WEIXIN'])('%s inline audio', (platform) => {
     expect(release).toHaveBeenCalledOnce();
     expect(clips.map((clip) => clip.src)).toEqual(['/b.wav']);
   });
+  it('rechecks each public tour clip anonymously and skips a withdrawn clip', async () => {
+    const error = vi.fn();
+    rawRequest.get.mockImplementation(async (path, params) => {
+      if (path === '/recordings/playable/') return { ids: params.ids === '2' ? [] : [Number(params.ids)] };
+      const id = Number(path.split('/')[2]);
+      return { id, visibility: true, status: 'published', audio_url: `/clip-${id}` };
+    });
+    audioPlayer.playQueue([1, 2, 3].map((recordingId) => ({
+      uid: 'tour-' + recordingId, recordingId,
+    })), error, { shared: true });
+    await flushPromises();
+    expect(clips[0].src).toBe('/clip-1');
+    clips[0].events.ended();
+    await flushPromises();
+    expect(error).toHaveBeenCalledWith(expect.objectContaining({ code: 'NOT_PUBLIC' }), 'tour-2');
+    expect(clips).toHaveLength(2);
+    expect(clips[1].src).toBe('/clip-3');
+    expect(rawRequest.get).toHaveBeenCalledTimes(6);
+    for (const [, , options] of rawRequest.get.mock.calls) {
+      expect(options).toMatchObject({ auth: false, visitor: false });
+    }
+    expect(getRecording).not.toHaveBeenCalled();
+  });
   it('synchronizes both views, skips missing clips and cancels the queue on manual playback', async () => {
     const row = capsule({ uid: 'b', audioUrl: '/b' });
     const sibling = capsule({ uid: 'b', audioUrl: '/b' });

@@ -10,7 +10,7 @@
     >
       <view
         v-for="(track, i) in tracks"
-        :key="i"
+        :key="`pitch-${i}-${columns[i].char}`"
         class="pitch-cell"
       >
         <!-- #ifdef H5 -->
@@ -138,6 +138,10 @@ export default {
 .pitch-curve { width: 100%; height: 60px; fill: none; display: block; stroke-linecap: round; }
 .pitch-before { stroke: var(--muted-color); stroke-dasharray: 4 4; stroke-width: 1.2; }
 .pitch-after { stroke: var(--accent-color); stroke-width: 2.5; }
+@media (prefers-reduced-motion: no-preference) {
+  .pitch-before, .pitch-after { transition: d 220ms ease; }
+  .pitch-dot { transition: left 220ms ease, top 220ms ease; }
+}
 .pitch-live {
   position: absolute;
   inset: 0;

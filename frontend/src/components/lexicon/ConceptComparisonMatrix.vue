@@ -24,6 +24,21 @@
         {{ failed ? failed + ' 段录音暂不可用' : '' }}
       </text>
     </view>
+    <view
+      v-if="pitchColumns.length"
+      class="matrix__contour"
+    >
+      <text class="matrix__note">
+        {{ pointLabel(pitchRow) }} · {{ pitchRow.writing }} {{ pitchRow.pinyin }}
+      </text>
+      <PitchKaraokeTrack
+        :columns="pitchColumns"
+        :grid="{ gridTemplateColumns: `repeat(${pitchColumns.length}, minmax(0,1fr))` }"
+        :active="-1"
+        :ratio="0"
+        :trace="[]"
+      />
+    </view>
     <scroll-view
       v-if="filters.length > 2"
       class="matrix__filter-scroll"
@@ -47,7 +62,7 @@
     </scroll-view>
     <view
       class="matrix__body"
-      :class="{ 'matrix__body--map': showAtlas && visibleRows.length }"
+      :class="{ 'matrix__body--map': (showAtlas || topology.length) && visibleRows.length }"
     >
       <view
         v-if="visibleRows.length"
@@ -172,6 +187,7 @@
         :active-id="active?.pointId"
         :highlighted-ids="highlightedIds"
         @points="points = $event"
+        @activate="activatePoint"
         @selection="$emit('selection', $event)"
         @focus="focusPoint"
         @load-entries="$emit('load-entries', $event)"
@@ -186,6 +202,14 @@
           />
         </template>
       </LexiconAtlas>
+      <DialectMap
+        v-if="topology.length"
+        :points="topology"
+        :previews="topologyLabels"
+        :active-id="active?.uid"
+        :selected-id="selectedUid"
+        @select="activateLocal($event.code)"
+      />
     </view>
     <BaseButton
       v-if="more"
@@ -214,7 +238,10 @@ import { requestRecordingPoster } from '@/services/recordingTabs';
 // #ifdef MP-WEIXIN
 import { canMakeMiniPoster } from '@/utils/miniRecordingPoster';
 // #endif
+import { rubyColumns } from '@/utils/rubyTone';
+import PitchKaraokeTrack from './PitchKaraokeTrack.vue';
 import { comparisonRows } from './conceptExpressionGroups';
+import DialectMap from './DialectMap.vue';
 import LexiconAtlas from './LexiconAtlas.vue';
 import InlinePhonetic from './InlinePhonetic.vue';
 import ReadingHeadword from './ReadingHeadword.vue';
@@ -223,7 +250,7 @@ let instance = 0;
 
 export default {
   components: {
-    BaseButton, LexiconAtlas, InlinePhonetic, ReadingHeadword,
+    BaseButton, DialectMap, LexiconAtlas, InlinePhonetic, ReadingHeadword, PitchKaraokeTrack,
   },
   provide() {
     // Only the chosen clip can represent a reading. Never select a clip
@@ -249,13 +276,14 @@ export default {
     more: Boolean,
     error: Boolean,
   },
-  emits: ['selection', 'focus', 'load-entries', 'load-more'],
+  emits: ['active-variant-change', 'selection', 'focus', 'load-entries', 'load-more'],
   data() {
     instance += 1;
     return {
       prefix: `matrix-${instance}-`,
       points: [],
       selectedPlace: '',
+      selectedUid: '',
       activeUid: '',
       activePhase: 'idle',
       tour: false,
@@ -305,6 +333,35 @@ export default {
       ));
     },
     active() { return this.visibleRows.find((row) => row.uid === this.activeUid); },
+    pitchRow() {
+      return this.active || this.visibleRows.find((row) => row.uid === this.selectedUid);
+    },
+    pitchColumns() {
+      const row = this.pitchRow;
+      if (!row || row.disputed || row.variant?.status !== 'reviewed'
+        || /推导|推测|拟音|待核|未核/u.test(row.variant.plan_note || '')) return [];
+      const columns = rubyColumns({
+        writing: row.writing, reading: row.variant, spelling: row.pinyin, marks: [],
+      });
+      return columns.some((col) => col.surfaceTone.length || col.citationTone.length)
+        ? columns : [];
+    },
+    topology() {
+      if (this.showAtlas && this.points.length) return [];
+      return this.visibleRows.filter((row) => (
+        row.place && row.variantId && row.variant.status === 'reviewed'
+          && !row.disputed && !row.variant.inferred && !row.variant.questionable
+          && !/推导|推测|拟音|待核|未核/u.test(row.variant.plan_note || '')
+          && (row.ipa || row.pinyin || row.recordingId)
+      )).map((row) => ({
+        code: row.uid, accentLabels: [this.pointLabel(row)], name: this.pointLabel(row),
+      }));
+    },
+    topologyLabels() {
+      return Object.fromEntries(this.visibleRows.map((row) => [row.uid, {
+        writing: row.writing, silent: !row.recordingId && !row.checking, color: row.color,
+      }]));
+    },
     activeCaption() {
       if (!this.active) return '';
       return [this.pointLabel(this.active), this.active.writing].filter(Boolean).join(' · ');
@@ -377,6 +434,10 @@ export default {
       this.activeUid = uid.startsWith(this.prefix) ? uid : '';
       this.activePhase = this.activeUid ? phase : 'idle';
       this.tour = !!this.activeUid && queue;
+      if (this.active && phase === 'playing') {
+        this.selectedUid = this.active.uid;
+        this.$emit('active-variant-change', this.active);
+      }
     });
   },
   beforeUnmount() {
@@ -385,6 +446,31 @@ export default {
     this.unsubscribe?.();
   },
   methods: {
+    activatePoint(id) {
+      const row = this.previews[id];
+      if (!row || row.disputed || row.variant?.questionable || row.variant?.inferred) return;
+      if (row.recordingId && row.uid !== this.activeUid) this.playPoint(row);
+      else if (!row.recordingId && row.variant?.status === 'reviewed' && !row.checking) {
+        this.selectedUid = row.uid;
+        this.$emit('active-variant-change', row);
+      }
+    },
+    activateLocal(uid) {
+      if (!this.topology.some((point) => point.code === uid)) return;
+      const row = this.visibleRows.find((item) => item.uid === uid);
+      this.selectedUid = uid;
+      if (!row.recordingId) this.$emit('active-variant-change', row);
+      if (row.recordingId) this.playPoint(row);
+      else if (this.canRecord && !row.checking) this.record(row);
+      else this.open(row);
+    },
+    playPoint(row) {
+      const { recordingId, uid } = row;
+      this.failed = 0;
+      audioPlayer.togglePlay(uid, { recordingId }, () => this.playbackError(recordingId), {
+        shared: true,
+      });
+    },
     focusPoint(focus) {
       if (focus.place && focus.layer === 'dialect') {
         if (this.selectedPlace && !this.previews[focus.place]) this.selectPlace('');
@@ -457,7 +543,8 @@ export default {
       }
       this.failed = 0;
       const recordingIds = new Map(this.queue.map((row) => [row.uid, row.recordingId]));
-      audioPlayer.playQueue(this.queue, (_error, uid) => this.playbackError(recordingIds.get(uid)));
+      const onError = (_error, uid) => this.playbackError(recordingIds.get(uid));
+      audioPlayer.playQueue(this.queue, onError, { shared: true });
     },
     nextRecording(row) {
       this.stopPlayback();
@@ -492,6 +579,7 @@ export default {
 </script>
 
 <style scoped>
+.matrix__contour { width: min(100%, 32rem); margin-inline: auto; }
 .matrix, .matrix__body {
   display: grid;
   min-width: 0;

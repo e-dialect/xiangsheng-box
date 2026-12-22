@@ -229,3 +229,26 @@ export function needsAtlasExpressions(selectionIds, expressions) {
   const lastId = String(expressions[expressions.length - 1]?.entry_id);
   return selectionIds.some((id) => !matched.has(String(id)) || String(id) === lastId);
 }
+
+// Concentric rings of 6, 12, 18... slots. Ordering keeps sibling accents
+// together without ever assigning artificial longitude or latitude.
+export function radialAtlasPoints(points) {
+  const ordered = [...points].sort((a, b) => {
+    const key = (p) => p.dialects?.[0]?.qualified_code || p.accentLabels?.[0] || atlasPointId(p);
+    return key(a).localeCompare(key(b));
+  });
+  const count = Math.ceil((Math.sqrt(1 + (4 * points.length) / 3) - 1) / 2);
+  const result = [];
+  for (let i = 1; i <= count; i += 1) {
+    const ring = (i / count) * 0.38;
+    const rows = ordered.splice(0, i * 6);
+    rows.forEach((point, index) => {
+      const angle = ((index + (i % 2 ? 0 : 0.5)) * 2 * Math.PI) / rows.length;
+      const radius = points.length === 1 ? 0 : ring;
+      result.push({
+        point, ring, x: 0.5 + radius * Math.sin(angle), y: 0.5 - radius * Math.cos(angle),
+      });
+    });
+  }
+  return result;
+}
