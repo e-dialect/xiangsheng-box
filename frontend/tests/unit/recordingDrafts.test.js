@@ -22,7 +22,7 @@ import { searchHistory, rememberSearch, clearSearchHistory } from '@/services/en
 let storage;
 let user;
 beforeEach(() => {
-  vi.resetAllMocks(); storage = new Map(); user = 1;
+  vi.resetAllMocks(); storage = new Map([['token', 'active']]); user = 1;
   globalThis.uni = { getStorageSync: vi.fn((key) => key === 'id' ? user : storage.get(key)), setStorageSync: vi.fn((key, value) => storage.set(key, value)), removeStorageSync: vi.fn((key) => storage.delete(key)) };
 });
 const input = () => ({ form: { original_gloss: '甲禾', usage_dialect_id: 2 }, audio: { path: 'blob:audio' }, entryId: 3 });

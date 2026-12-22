@@ -1,6 +1,7 @@
 const DB_NAME = 'guantou-recording-drafts-v2';
 const DB_VERSION = 1;
 const STORE_NAME = 'audio';
+export const SAVED_FILE_KEY = 'recording_file:v2:';
 
 function isWebPlatform() {
   try {
@@ -136,7 +137,29 @@ async function persistSavedFile(audio, mediaId) {
       });
     }
   }
-  const result = await callUniFileApi('saveFile', { tempFilePath: audio.path });
+  // Native saveFile moves the source. Reserve room for a recovery record
+  // before moving it, even when the larger draft index will not fit.
+  const slot = `${SAVED_FILE_KEY}${mediaId}`;
+  const managed = /^(?:user|guest):/u.test(mediaId);
+  if (managed) uni.setStorageSync(slot, ' '.repeat(512));
+  let result;
+  try {
+    result = await callUniFileApi('saveFile', { tempFilePath: audio.path });
+  } catch (error) {
+    if (managed) uni.removeStorageSync?.(slot);
+    throw error;
+  }
+  if (managed) {
+    try {
+      uni.setStorageSync(slot, result.savedFilePath);
+    } catch (error) {
+      const failed = new Error('请保留本页，腾出空间后重试');
+      failed.persistedAudio = audioMetadata(audio, {
+        path: result.savedFilePath, mediaId, storage: 'saved-file', persisted: true,
+      });
+      throw failed;
+    }
+  }
   return audioMetadata(audio, {
     path: result.savedFilePath,
     mediaId,
@@ -207,22 +230,29 @@ export function releaseDraftAudioUrl(audio) {
   }
 }
 
+export async function webDraftAudioKeys() {
+  if (!isWebPlatform() || typeof indexedDB === 'undefined') return [];
+  return useObjectStore('readonly', (store) => store.getAllKeys());
+}
+
 export async function removeDraftAudio(audio) {
-  if (!audio || !audio.persisted) return;
+  if (!audio || !audio.persisted) return true;
   if (audio.storage === 'indexeddb' && audio.mediaId) {
     try {
       await useObjectStore('readwrite', (store) => store.delete(audio.mediaId));
     } catch (error) {
-      // Missing browser storage is equivalent to an already removed recording.
+      return false;
     }
   } else if (audio.storage === 'saved-file' && audio.path) {
     try {
       await callUniFileApi('removeSavedFile', { filePath: audio.path });
     } catch (error) {
-      // Missing saved files are safe to treat as already removed.
+      if (!/no such file|file not found/iu.test(error?.errMsg || '')) return false;
     }
+    if (audio.mediaId) uni.removeStorageSync?.(`${SAVED_FILE_KEY}${audio.mediaId}`);
   }
   releaseDraftAudioUrl(audio);
+  return true;
 }
 
 export default {

@@ -16,6 +16,7 @@ const rawRequest = (await import('@/utils/rawRequest')).default;
 
 function installUniMock() {
   const storage = {
+    'recording_drafts:guest_session:v2': 'prior-visit',
     token: 'stored-token',
     visitor_id: 'stored-visitor',
   };
@@ -220,6 +221,7 @@ describe('httpClient compatibility wrappers', () => {
     expect(goLogin).not.toHaveBeenCalled();
     vi.runAllTimers();
     expect(goLogin).toHaveBeenCalledTimes(1);
+    expect(uni.getStorageSync('recording_drafts:guest_session:v2')).toBe('');
   });
 
   it('opens one recovery for concurrent unauthorized requests and ignores a replaced token', async () => {
