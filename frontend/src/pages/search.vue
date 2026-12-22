@@ -1246,7 +1246,9 @@ export default {
   },
   onHide() {
     this.signalNotesVisible = false;
-    this.returnScrollTop = this.searchScrollTop;
+    // Auth can rebuild the results underneath a detail page before layout.
+    // An unmeasured zero must not override the viewport restored by onLoad.
+    this.returnScrollTop = this.searchScrollTop > 0 ? this.searchScrollTop : null;
     audioPlayer.stop();
   },
   onUnload() {

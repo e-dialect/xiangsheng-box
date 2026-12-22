@@ -319,7 +319,9 @@ export default {
       const owner = listenScopeKey();
       const current = () => generation === this.scopeGeneration
         && account === membershipSession() && owner === listenScopeKey();
-      this.scopeRequest = listAllDialects(current).then((rows) => {
+      // This speculative load must not toast over another page. The explicit
+      // scope picker reports its own failure and the user can retry there.
+      this.scopeRequest = listAllDialects(current, { silent: true }).then((rows) => {
         if (current()) this.dialects = rows;
         return current();
       }).catch(() => {

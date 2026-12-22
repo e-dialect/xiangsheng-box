@@ -17,3 +17,17 @@ it('stops pagination and global directory registration if the home session chang
   expect(request.get).toHaveBeenCalledTimes(1);
   expect(registerDialectCatalog).not.toHaveBeenCalled();
 });
+
+it('keeps background catalogue errors local to the picker on every page', async () => {
+  request.get.mockReset()
+    .mockResolvedValueOnce({ results: [], next: '?page=2' })
+    .mockRejectedValueOnce(new Error('offline'));
+  await expect(listAllDialects(() => true, { silent: true })).rejects.toThrow('offline');
+  expect(request.get).toHaveBeenCalledTimes(2);
+  request.get.mock.calls.forEach(([, , , options]) => {
+    expect(options).toEqual({ loading: false, silent: true });
+  });
+  request.get.mockResolvedValueOnce({ results: [] });
+  await listAllDialects();
+  expect(request.get.mock.calls[2][3]).toEqual({ loading: false });
+});
