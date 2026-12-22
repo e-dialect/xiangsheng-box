@@ -25,7 +25,7 @@
 
 [词条详情](../../frontend/src/components/details/EntryDetailBody.vue)的读音和释义独立切换。上方按当前口音呈现词形与读音，下方按已整理的义项编号排列。只有明确限定的义项才显示读音入口。点开出处可分别看原文与用法差异，切换口音保留展开位置。读者可按站点能力带着当前义项进入纠错，修改后自行送审。参考[词条读音与证据](https://github.com/e-dialect/xiangsheng-box/issues/403)及[浏览器验收](../../frontend/tests/e2e/entry-sense-stage.spec.js)。
 
-[五度跟读](../../frontend/src/components/lexicon/BreathingRubyBlock.vue)与词头按同一音节网格排版。点字看本音和词内实读，选择「学者全标」可保留显示偏好。拼音调号不能当作五度调值。只有已对齐的本调、实读资料才出曲线，缺少时间标注时按字均分并标示。浏览器跟读经用户启动后临时计算相对音高，离开时释放设备。正式投稿需另行录制并确认。小程序保留调值文字。参考[读音与录音](https://github.com/e-dialect/xiangsheng-box/issues/403)。
+[五度跟读](../../frontend/src/components/lexicon/BreathingRubyBlock.vue)与词头按同一音节网格排版。点字看本音和词内实读，选择「学者全标」可保留显示偏好。拼音调号不能当作五度调值。只有已对齐的本调、实读资料才出曲线，缺少时间标注时按字均分并标示。浏览器跟读经用户启动后临时计算相对音高，离开时释放设备。每次跟读独立居中，缺少说话人音域标定与音节边界，曲线仅供观察，不据此判断高低或声调正误。正式投稿需另行录制并确认。小程序保留调值文字。参考[读音与录音](https://github.com/e-dialect/xiangsheng-box/issues/403)。
 
 [概念详情](../../frontend/src/pages/concepts/details.vue)平铺已记载的地区读音，主口音优先。按地区筛选后，巡音连播依次播放该列表中有公开录音的读音。点播放键只试听，点词头打开对应词条，补录沿现有入口带入词条和口音。分享链接里的地图位置仍可定位。见[概念详情浏览器测试](../../frontend/tests/e2e/concept-listening.spec.js)。
 

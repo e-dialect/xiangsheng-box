@@ -125,8 +125,8 @@ test('practice uses synthetic local audio, releases the track and submits nothin
   const prompt = stage.getByRole('button', { name: '跟读比腔调' });
   await prompt.click();
   await expect(stage.locator('.pitch-live')).toBeVisible();
+  await expect(stage.locator('.practice [aria-live]')).toHaveText('金线表示相对音高，未逐字对齐。可以再跟读一次。');
   await page.screenshot({ path: info.outputPath('practice.png') });
-  await expect(stage.locator('.practice')).toContainText(/音高走向/);
   const states = () => page.evaluate(() => window.practiceTracks.map((track) => track.readyState));
   await expect.poll(states).toEqual(['ended']);
   await prompt.press('Enter');

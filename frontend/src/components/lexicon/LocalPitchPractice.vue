@@ -15,7 +15,7 @@
       >
         {{ label }}
       </view>
-      <text>本机临时比对 · 不保存、不上传</text>
+      <text>本机跟读 · 不保存、不上传</text>
     </view>
     <text
       v-if="message"
@@ -35,12 +35,12 @@
 
 <script>
 import BaseButton from '@/components/BaseButton.vue';
-import { framePitch, pitchFeedback, pitchTrace } from '@/utils/localPitch';
+import { framePitch, pitchTrace } from '@/utils/localPitch';
 
 export default {
   components: { BaseButton },
   props: {
-    columns: { type: Array, required: true },
+    hasRecording: Boolean,
     pageActive: { type: Boolean, default: true },
     canContribute: Boolean,
   },
@@ -143,8 +143,13 @@ export default {
         return;
       }
       this.$emit('trace', trace);
-      this.message = pitchFeedback(trace, this.columns);
       this.complete = trace.length > 0;
+      if (!this.complete) {
+        this.message = '没听清稳定的音高，请靠近麦克风再试。';
+        return;
+      }
+      const next = this.hasRecording ? '可重听原声再练。' : '可以再跟读一次。';
+      this.message = `金线表示相对音高，未逐字对齐。${next}`;
     },
     cancel() {
       const session = this.capture;

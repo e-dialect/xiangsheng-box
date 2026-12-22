@@ -174,12 +174,30 @@ it('limits practice to three seconds in memory and clears the trace on hide', as
   await vi.advanceTimersByTimeAsync(2400);
   expect(mic.stop).toHaveBeenCalledOnce();
   expect(mic.close).toHaveBeenCalledOnce();
-  expect(row.text()).toContain('音高走向');
+  expect(row.get('.practice [aria-live]').text()).toBe('金线表示相对音高，未逐字对齐。可以再跟读一次。');
   expect(fetch).not.toHaveBeenCalled();
   expect(uni.setStorageSync).not.toHaveBeenCalled();
   expect(row.emitted('request-record')).toBeUndefined();
   await row.setProps({ pageActive: false });
   expect(row.find('.pitch-live').exists()).toBe(false);
+});
+
+it.each(['11', '33', '55', '15', '51'])('does not grade a relative trace against %s', async (target) => {
+  vi.useFakeTimers();
+  microphone();
+  const row = render({
+    writing: '甲',
+    spelling: 'ka2',
+    marks: [],
+    recording,
+    reading: { ...props.reading, syllables: [{ char: '甲', surface_tone: target }] },
+  });
+  expect(row.get('.pitch').attributes('aria-label')).toBe(`甲实读${target}`);
+  await row.get('.practice-hold').trigger('keydown.enter');
+  await flushPromises();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(row.get('.pitch-live path').attributes('d')).toContain(' 30');
+  expect(row.get('.practice [aria-live]').text()).toBe('金线表示相对音高，未逐字对齐。可重听原声再练。');
 });
 
 it('stops a stream granted after leaving, without ever sampling it', async () => {

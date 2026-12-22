@@ -106,7 +106,7 @@
     <LocalPitchPractice
       v-if="hasSurface && pageActive && !duration"
       :key="identity"
-      :columns="columns"
+      :has-recording="vetted"
       :page-active="pageActive"
       :can-contribute="allowContributePrompt"
       @start="startPractice"
@@ -184,7 +184,7 @@ export default {
       if (typeof window === 'undefined') return '五度调值';
       // #endif
       return [this.hasSurface && '实线实读', this.hasCitation && '虚线本调',
-        this.trace.length && '金线跟读（估算）', this.duration && '按字均分示意'].filter(Boolean).join(' · ');
+        this.trace.length && '金线为相对音高', this.duration && '按字均分示意'].filter(Boolean).join(' · ');
     },
     vetted() { return this.pageActive && isPublicWordRecording(this.recording); },
     peaks() {

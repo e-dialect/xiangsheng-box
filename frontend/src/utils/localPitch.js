@@ -1,5 +1,3 @@
-import { pitchAt } from './rubyTone';
-
 // A 40 ms mono frame, with local DC removal. Keep the earliest strong peak
 // near the best correlation so harmonics don't cause frequent octave jumps.
 export function framePitch(samples, rate = 16000) {
@@ -31,6 +29,8 @@ export function framePitch(samples, rate = 16000) {
   return null;
 }
 
+// Each take is centered independently. This trace conveys relative changes
+// only. It has neither a calibrated register nor aligned syllable boundaries.
 export function pitchTrace(samples) {
   const first = samples.findIndex(Boolean);
   if (first === -1) return [];
@@ -42,21 +42,4 @@ export function pitchTrace(samples) {
   const middle = (low + high) / 2;
   return segment.map((value) => (value
     ? 3 + (4 * (Math.log2(value) - middle)) / Math.max(0.45, high - low) : null));
-}
-
-export function pitchFeedback(trace, columns) {
-  if (!trace.length) return '没听清稳定的音高，请靠近麦克风再试。';
-  if (columns.some((row) => !row.surfaceTone.length)) return '实读调值不全，仅展示你的音高。';
-  const errors = columns.map(() => []);
-  trace.forEach((value, index) => {
-    if (!value) return;
-    const position = ((index + 0.5) / trace.length) * columns.length;
-    const i = Math.floor(position);
-    const expected = pitchAt(columns[i].surfaceTone, position - i);
-    errors[i].push(Math.abs(value - expected));
-  });
-  if (errors.some((row) => row.length < 3)) return '可比的发声片段太少，再试一次吧。';
-  const all = errors.flat();
-  return all.reduce((sum, value) => sum + value, 0) / all.length < 1
-    ? '音高走向接近，再听听细节吧。' : '音高走向有些不同，听完再试吧。';
 }
