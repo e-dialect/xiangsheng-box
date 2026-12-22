@@ -11,7 +11,7 @@
       :aria-label="label"
     >
       <view
-        v-for="(row, index) in rows"
+        v-for="(row, index) in displayed"
         :id="tabId(index)"
         :key="row.key"
         ref="tabs"
@@ -56,6 +56,7 @@
 
 <script>
 import ReadingStratumBadge from './ReadingStratumBadge.vue';
+import { compareTabs } from './readingTab';
 
 export default {
   components: { ReadingStratumBadge },
@@ -68,6 +69,7 @@ export default {
   },
   emits: ['choose'],
   computed: {
+    displayed() { return compareTabs(this.rows); },
     selectedId() {
       const index = this.rows.findIndex(({ key }) => key === this.activeKey);
       return index >= 0 ? this.tabId(index) : '';

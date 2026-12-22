@@ -1,5 +1,6 @@
 import { alternateSpelling } from '@/services/puxianSpelling';
 import { readingPlace } from '@/utils/readingContext';
+import readingLabels from '@/utils/readingLabels';
 import { hanCharacters, schemeSpelling } from '@/utils/pronunciationAlignment';
 import { readingMarks } from '@/utils/wordRegister';
 
@@ -40,8 +41,22 @@ export default function readingTab({
   return {
     key,
     value,
+    comparisonPoint: (variant || inferred) && place ? dialect : null,
     region: place,
     units,
     label: [text, place, ...registers, inferred ? '推读' : ''].filter(Boolean).join('，'),
   };
+}
+
+export function compareTabs(rows) {
+  const label = readingLabels(rows.map((row) => row.comparisonPoint));
+  return rows.map((row) => {
+    const region = label(row.comparisonPoint);
+    if (!region || region === row.region) return row;
+    return {
+      ...row,
+      region,
+      label: row.label.replace(`，${row.region}`, `，${region}`),
+    };
+  });
 }

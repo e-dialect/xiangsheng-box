@@ -202,6 +202,7 @@
 <script>
 import { formatIpa } from '@/utils/pronunciationAlignment';
 import { readingPlace } from '@/utils/readingContext';
+import readingLabels from '@/utils/readingLabels';
 import { orderByAccent, primaryAccent } from '@/utils/readingPreference';
 import { writingContext } from '@/services/writingTabs';
 import BaseButton from '@/components/BaseButton.vue';
@@ -267,6 +268,9 @@ export default {
   },
   computed: {
     candidates() { return comparisonRows(this.points, this.expressions, this.prefix); },
+    comparisonLabel() {
+      return readingLabels(this.matchedRows.map((row) => row.variant.dialect));
+    },
     rows() {
       const usable = (id) => this.available[id] === true;
       return orderByAccent(this.candidates, primaryAccent(), (item) => item.variant.dialect)
@@ -286,8 +290,11 @@ export default {
     writings() { return [...new Set(this.rows.map((row) => row.writing).filter(Boolean))]; },
     filters() {
       const places = new Map();
+      const filterLabel = readingLabels(this.rows.map((row) => row.variant.dialect));
       this.rows.forEach((row) => {
-        if (row.place && !places.has(row.place)) places.set(row.place, this.pointLabel(row));
+        if (row.place && !places.has(row.place)) {
+          places.set(row.place, filterLabel(row.variant.dialect) || this.pointLabel(row));
+        }
       });
       return [{ place: '', label: '全部地区' }, ...Array.from(places, ([place, label]) => ({
         place, label,
@@ -413,7 +420,8 @@ export default {
       return [this.pointLabel(row), row.writing, row.pinyin].filter(Boolean).join(' ');
     },
     pointLabel(row) {
-      return readingPlace(row.variant.dialect, row.location, null, true) || row.location
+      return this.comparisonLabel(row.variant.dialect)
+        || readingPlace(row.variant.dialect, row.location, null, true) || row.location
         || row.variant.dialect.name || '未标口音';
     },
     recordLabel(row) {

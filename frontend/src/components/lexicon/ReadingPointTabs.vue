@@ -80,6 +80,7 @@ import BaseButton from '@/components/BaseButton.vue';
 import readingTree from '@/utils/readingTree';
 import ReadingTabs from './ReadingTabs.vue';
 import ReadingStratumBadge from './ReadingStratumBadge.vue';
+import { compareTabs } from './readingTab';
 
 export default {
   components: { BaseButton, ReadingTabs, ReadingStratumBadge },
@@ -93,7 +94,18 @@ export default {
   emits: ['choose'],
   data: () => ({ expanded: {} }),
   computed: {
-    tree() { return this.buildTree(this.expanded); },
+    tree() {
+      const rows = this.buildTree(this.expanded);
+      // The unbranched view uses ReadingTabs. For a tree, ignore hidden leaves.
+      if (!rows.some((node) => node.branch)) return rows;
+      const leaves = rows.filter((node) => !node.branch);
+      const shown = compareTabs(leaves.map((node) => node.item));
+      const items = new Map(leaves.map((node, index) => [node, shown[index]]));
+      return rows.map((node) => {
+        const item = items.get(node);
+        return !item || node.item === item ? node : { ...node, item, label: item.region };
+      });
+    },
     ordered() { return this.tree.map((node) => ({ ...node.item, sourceIndex: node.index })); },
     hasBranches() { return this.tree.some((node) => node.branch); },
   },

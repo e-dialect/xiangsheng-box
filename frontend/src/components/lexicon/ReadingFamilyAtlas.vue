@@ -61,6 +61,7 @@ import { canonicalDialectCode, readingLocation } from '@/utils/dialectTree';
 import { recordedDraft, sameRecordingDialect } from '@/utils/entryPhoneticGrouper';
 import { taxonomyFor } from '@/utils/puxianTaxonomy';
 import { readingRoot } from '@/utils/regionalReadings';
+import readingLabels from '@/utils/readingLabels';
 import DialectMap from './DialectMap.vue';
 import readingTab from './readingTab';
 
@@ -145,6 +146,13 @@ export default {
       });
       return result;
     },
+    contextCandidates() {
+      const point = ({ sound }) => (sound.variant?.status === 'reviewed' ? sound.dialect : null);
+      const label = readingLabels(this.candidates.map(point));
+      return this.candidates.map((item) => ({
+        ...item, location: label(point(item)) || item.location,
+      }));
+    },
     locations() {
       const mapPoints = [];
       const matches = new Map();
@@ -152,7 +160,7 @@ export default {
       (this.atlas?.points || []).forEach((point) => {
         const id = atlasPointId(point);
         if (matches.has(id)) return;
-        const rows = this.candidates.filter(({ sound }) => point.dialects.some((dialect) => (
+        const rows = this.contextCandidates.filter(({ sound }) => point.dialects.some((dialect) => (
           sameRecordingDialect(dialect, sound.dialect)
         )));
         if (!rows.length) return;

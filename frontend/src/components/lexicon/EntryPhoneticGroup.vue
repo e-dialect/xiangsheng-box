@@ -262,6 +262,7 @@ export default {
   },
   props: {
     contextDialect: { type: Object, default: null },
+    comparisonLabel: { type: String, default: '' },
     group: { type: Object, required: true },
     compact: Boolean,
     hideWriting: Boolean,
@@ -302,7 +303,8 @@ export default {
       return taxonomyFor(this.point) && !this.group.inferred ? dialectBreadcrumb(this.point) : '';
     },
     place() {
-      return readingPlace(this.point, '', this.contextDialect || primaryAccent());
+      return this.comparisonLabel
+        || readingPlace(this.point, '', this.contextDialect || primaryAccent());
     },
     forms() {
       return (this.group.layout?.blocks || []).flatMap((block) => block.rows || [block.form]);
