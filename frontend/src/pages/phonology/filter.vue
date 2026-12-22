@@ -141,6 +141,8 @@ import { publicPageShareMessage } from '@/services/contentShare';
 import { isWechatMiniProgram } from '@/services/platform';
 import { browsingCode } from '@/services/dialectCapabilities';
 import { isHinghwaDialect } from '@/utils/dialectTree';
+import { CITY_DIALECT } from '@/utils/cityReading';
+import { pinyinAudioBase } from '@/const/runtimeConfig';
 import { productProfile } from '@/services/productProfile';
 import { resolveSessionUserId } from '@/services/session';
 import { observeSharedOpen } from '@/services/shareObservation';
@@ -216,12 +218,14 @@ export default {
       return this.packs[this.tool];
     },
     cityGuide() {
-      return this.packs.pinyin?.version === 'putian-city-reference-3'
-        && ['闽.莆仙', '闽.莆仙.莆田.城里'].includes(this.currentDialect?.qualified_code);
+      const guide = this.packs.pinyin;
+      const code = this.currentDialect?.qualified_code;
+      return guide?.version === 'putian-city-reference-3' && isHinghwaDialect(code)
+        && (code === '闽.莆仙' || code === CITY_DIALECT || guide.reference_for === CITY_DIALECT);
     },
     localReference() {
       return this.cityGuide && (isHinghwaDialect(productProfile.default_dialect)
-        || Boolean(import.meta.env.VITE_PINYIN_AUDIO_BASE_URL?.trim()));
+        || Boolean(pinyinAudioBase()));
     },
     displayMaterial() {
       const { material } = this;
