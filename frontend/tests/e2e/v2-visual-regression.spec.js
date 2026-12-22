@@ -186,8 +186,20 @@ BUTTON_CONTRAST_CASES.forEach(({
       localStorage.setItem('ui_button_ghost', selectedGhostLook);
       localStorage.setItem('ui_button_effect', 'none');
     }, { selectedGhostLook: ghostLook, selectedPrimaryLook: primaryLook });
-    await openVisualRoute(page, route, { persona: 'member' });
-    await expect(page).toHaveURL((url) => url.pathname === pathname(route));
+    if (route === '/pages/search') {
+      // A restored session can precede the first page on a cold load. Use the
+      // visible navigation, then distinguish routing from rendering in CI.
+      await test.step('search-home', () => openVisualRoute(page, '/', { persona: 'member' }));
+      await test.step('search-click', () => page.getByRole('navigation', { name: '主要入口' })
+        .getByRole('button', { name: '查词条', exact: true }).click());
+      await test.step('search-route', () => expect(page).toHaveURL((url) => url.pathname === route));
+      await test.step('search-ready', () => expect(
+        page.getByRole('searchbox', { name: '写法、意思或读音' }),
+      ).toBeVisible());
+    } else {
+      await openVisualRoute(page, route, { persona: 'member' });
+      await expect(page).toHaveURL((url) => url.pathname === pathname(route));
+    }
     await page.evaluate(({ selectedGhostLook, selectedPrimaryLook }) => {
       window.uni?.setStorageSync('ui_button_style', selectedPrimaryLook);
       window.uni?.setStorageSync('ui_button_ghost', selectedGhostLook);
