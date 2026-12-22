@@ -528,6 +528,13 @@ class EntryFirstApiTests(TestCase):
         self.assertEqual(
             self.client.patch(detail, {"visibility": True}).status_code, 400
         )
+        receipt = self.client.get(detail)
+        self.assertEqual(
+            receipt.data["publication_consent_version"], "public-display-v1"
+        )
+        self.assertIn("no-store", receipt["Cache-Control"])
+        self.assertNotIn("publication_consent", receipt.data)
+        self.assertNotIn("publication_consent_version", reviewer.get(detail).data)
         initial_revision = reviewer.get(detail).data["updated_at"]
         self.assertEqual(review("rejected").status_code, 201)
         self.assertEqual(
@@ -574,6 +581,12 @@ class EntryFirstApiTests(TestCase):
         self.assertEqual(public_detail["speaker_role"], "other")
         self.assertNotIn("speaker_consent_source", public_detail)
         self.assertNotIn("speaker_label", public_detail)
+        for viewer in (anonymous, other, reviewer):
+            self.assertNotIn("publication_consent_version", viewer.get(detail).data)
+        self.assertNotIn(
+            "publication_consent_version",
+            self.client.get("/recordings/", {"mine": True}).data["results"][0],
+        )
         self.assertEqual(
             reviewer.get(detail).data["speaker_consent_source"], "speaker_written"
         )
@@ -606,7 +619,11 @@ class EntryFirstApiTests(TestCase):
         self.assertEqual(self.client.post(detail + "withdraw/").status_code, 200)
         self.assertEqual(self.client.post(detail + "withdraw/").status_code, 200)
         self.assertEqual(review("published").status_code, 400)
-        self.assertEqual(self.client.get(detail).data["status"], "withdrawn")
+        withdrawn = self.client.get(detail).data
+        self.assertEqual(withdrawn["status"], "withdrawn")
+        self.assertEqual(withdrawn["publication_consent_version"], "public-display-v1")
+        self.assertFalse(withdrawn["can_withdraw"])
+        self.assertEqual(withdrawn["review_reason"], "投稿人已撤回")
         assert_hidden(revised_path, b"revised")
         self.assertEqual(
             ObjectChangeLog.objects.filter(
@@ -616,6 +633,21 @@ class EntryFirstApiTests(TestCase):
             ).count(),
             1,
         )
+
+    def test_legacy_recording_has_no_assumed_consent_version(self):
+        recording = Recording.objects.create(
+            audio_url="https://example.org/fixture.wav",
+            usage_dialect=self.city,
+            recorder=self.owner,
+            status="published",
+            visibility=True,
+        )
+        url = f"/recordings/{recording.pk}/"
+        self.assertIsNone(self.client.get(url).data["publication_consent_version"])
+        self.assertNotIn("publication_consent_version", APIClient().get(url).data)
+        recording.recorder = None
+        recording.save(update_fields=["recorder"])
+        self.assertNotIn("publication_consent_version", APIClient().get(url).data)
 
     def test_existing_unattributed_submission_is_not_silently_treated_as_self(self):
         asset = RecordingMedia.objects.create(

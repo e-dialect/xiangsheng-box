@@ -321,7 +321,7 @@ export default {
       return this.canSplitList ? 'list' : this.modes[0].value;
     },
     canSplitList() {
-      return layoutState.isSplitView && layoutState.width >= 768
+      return layoutState.isSplitView
         && !this.isKinship && this.preset !== 'daily-expressions';
     },
     wideList() { return this.canSplitList && this.activeMode === 'list'; },
@@ -582,6 +582,14 @@ export default {
   position: sticky;
   top: 0;
   align-self: start;
+}
+@media (max-width: 1299px) {
+  .collection-box__reader--wide { grid-template-columns: minmax(0, 1fr); }
+  .collection-box__reader--wide .collection-box__list {
+    position: static;
+    max-height: min(25vh, 14rem);
+  }
+  .collection-box__current { position: static; }
 }
 .collection-box__card { margin-bottom: var(--space-2); padding: 0; }
 .collection-box__card :deep(.concept-reader) { padding: 0 var(--space-3) var(--space-3); }

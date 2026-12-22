@@ -38,6 +38,12 @@
           @click="loadSubmissions(1)"
         />
         <template v-if="submissions !== null">
+          <text
+            v-if="submissions.length"
+            class="box-note"
+          >
+            打开一条投稿可查看公开展示授权记录。支持撤回的录音可在详情页撤回。
+          </text>
           <text v-if="!submissions.length && !submissionsError">
             暂无录音投稿
           </text>

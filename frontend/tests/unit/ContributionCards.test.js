@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { eligibleCard, quickPromptSeed } from '@/pages/recordings/services/contributionCards';
-import { completePrompt, promptCompleted } from '@/pages/recordings/services/promptReceipts';
+import { completePrompt, promptCompleted, takePromptReceipt } from '@/pages/recordings/services/promptReceipts';
 import { resolveAuthDestination } from '@/services/authJourney';
 import { ROUTES } from '@/services/navigation';
 
@@ -30,6 +30,35 @@ describe('contribution cards', () => {
       values.token = 'fixture-b';
       expect(promptCompleted(21, 3)).toBe(false);
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('offers a single short-lived receipt only to the submitting session in the same dialect', () => {
+    const values = { token: 'fixture-a', id: '7' };
+    vi.stubGlobal('uni', { getStorageSync: (key) => values[key] });
+    vi.useFakeTimers();
+    try {
+      completePrompt(21, 3, 11);
+      expect(takePromptReceipt('3')).toBe(11);
+      expect(takePromptReceipt(3)).toBeNull();
+      expect(promptCompleted(21, 3)).toBe(true);
+      completePrompt(22, 3, 12);
+      expect(takePromptReceipt(4)).toBeNull();
+      expect(takePromptReceipt(3)).toBeNull();
+      completePrompt(23, 3, 13);
+      values.token = 'fixture-b';
+      expect(takePromptReceipt(3)).toBeNull();
+      completePrompt(24, 3, 14);
+      values.id = '8';
+      expect(takePromptReceipt(3)).toBeNull();
+      completePrompt(25, 3, 15);
+      vi.advanceTimersByTime(15000);
+      expect(takePromptReceipt(3)).toBeNull();
+      completePrompt(26, 3, 0);
+      expect(takePromptReceipt(3)).toBeNull();
+    } finally {
+      vi.useRealTimers();
       vi.unstubAllGlobals();
     }
   });

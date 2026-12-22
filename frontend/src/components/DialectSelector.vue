@@ -605,6 +605,7 @@ export default {
     dialects: { type: Array, default: () => [] },
     defaultDialect: { type: Object, default: null },
     allowProfileFallback: { type: Boolean, default: true },
+    useRecent: { type: Boolean, default: true },
     title: { type: String, default: '选择地区范围' },
     ownerScope: { type: [Number, String], default: 'guest' },
     initialMode: {
@@ -885,6 +886,9 @@ export default {
     hasHinghwaDialects() {
       if (this.visible) this.openAtSelection();
     },
+    useRecent() {
+      if (this.visible) this.loadRecent();
+    },
     ownerScope() {
       if (this.visible) this.loadRecent();
     },
@@ -1034,6 +1038,7 @@ export default {
       return `${RECENT_KEY}:${this.ownerScope || 'guest'}`;
     },
     loadRecent() {
+      if (!this.useRecent) { this.recentIds = []; return; }
       try {
         const stored = JSON.parse(uni.getStorageSync(this.storageKey()) || '[]');
         this.recentIds = Array.isArray(stored) ? stored.slice(0, MAX_RECENT) : [];
@@ -1042,6 +1047,7 @@ export default {
       }
     },
     remember(id) {
+      if (!this.useRecent) return;
       this.recentIds = [
         Number(id),
         ...this.recentIds.filter((item) => String(item) !== String(id)),

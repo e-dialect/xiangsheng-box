@@ -1,7 +1,7 @@
 import { requireAuth } from '@/services/authGuard';
 import { notify } from '@/services/feedback';
 import { currentRoute, openPage, ROUTES } from '@/services/navigation';
-import { detailForPage, returnToMaster } from '@/services/layoutState';
+import { detailForPage, layoutState, returnToMaster } from '@/services/layoutState';
 
 // The glyph and its caption are one destination, including on a compact rail.
 export const MAIN_AXES = Object.freeze([
@@ -31,9 +31,10 @@ const guards = new WeakMap();
 
 export function axisForPage(path = currentRoute()) {
   const value = normalize(path);
-  if ([ROUTES.contributionHub, ROUTES.record, ROUTES.recordingDrafts].includes(value)) return 'record';
+  if (value === ROUTES.recordingDetail) return 'listen';
+  if (value.startsWith('/pages/recordings/')) return 'record';
   if (/^\/pages\/(?:users|login|mails|curation|incentives|media)\//.test(value)) return 'me';
-  if (value === ROUTES.search || /^\/pages\/(?:entries|collections|concepts|phonology)\//.test(value)) {
+  if (value === ROUTES.search || /^\/pages\/(?:entries|collections|concepts|phonology|exams)\//.test(value)) {
     return 'search';
   }
   return 'listen';
@@ -52,7 +53,7 @@ export function registerAxisGuard(check) {
 function hasWork(page) {
   const value = route(page);
   return value === ROUTES.record || value === ROUTES.mailSend || value === ROUTES.exams
-    || detailForPage(page)?.key === 'record';
+    || ['record', 'exams'].includes(detailForPage(page)?.key);
 }
 
 function showSearchKeyboard(page) {
@@ -79,8 +80,9 @@ export function switchAxis(axis) {
     if (pane?.key === 'record') return;
     if (!requireAuth('record_recording', { page: 'main_navigation' })) return;
   }
-  if (current === path && pane?.key !== 'record') {
-    if (pane) returnToMaster();
+  const exam = pane?.key === 'exams';
+  if (current === path && pane?.key !== 'record' && (!exam || layoutState.isSplitView)) {
+    if (pane && !exam) returnToMaster();
     if (axis === 'search') showSearchKeyboard(top);
     return;
   }

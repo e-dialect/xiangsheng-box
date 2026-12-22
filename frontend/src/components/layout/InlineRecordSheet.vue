@@ -2,14 +2,16 @@
   <TPopup
     visible
     placement="bottom"
+    :class="{ 'inline-dock': docked }"
+    :show-overlay="!docked"
     :close-on-overlay-click="false"
-    :custom-style="{ backgroundColor: 'transparent' }"
+    :custom-style="popupStyle"
   >
     <view
       ref="sheet"
       class="inline-record"
       role="dialog"
-      aria-modal="true"
+      :aria-modal="docked ? 'false' : 'true'"
       aria-label="录下我这边的说法"
       tabindex="-1"
       @keydown.esc.stop.prevent="close"
@@ -51,6 +53,18 @@ export default {
   props: {
     target: { type: Object, required: true },
     active: { type: Boolean, required: true },
+    docked: Boolean,
+  },
+  computed: {
+    // Change the same popup's positioning, never move the live recorder
+    // between two v-if branches when the screen opens or folds.
+    popupStyle() {
+      return this.docked
+        ? {
+          backgroundColor: 'transparent', position: 'absolute', inset: '0', transform: 'none',
+        }
+        : { backgroundColor: 'transparent' };
+    },
   },
   mounted() {
     this.$nextTick(() => { this.$refs.sheet?.$el?.focus(); });
@@ -62,6 +76,7 @@ export default {
   methods: {
     close() { closeDetailPane(); },
     keepFocus(event) {
+      if (this.docked) return;
       const sheet = event.currentTarget;
       const items = [...sheet.querySelectorAll(
         'a[href], button, input, select, textarea, [tabindex]',
@@ -96,6 +111,19 @@ export default {
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   overflow: hidden;
   outline: 0;
+}
+.inline-dock {
+  grid-column: 4;
+  grid-row: 1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  isolation: isolate;
+}
+.inline-dock .inline-record {
+  width: min(100%, 640px);
+  height: 100dvh;
+  border-radius: 0;
 }
 .inline-record__header {
   display: flex;

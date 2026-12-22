@@ -96,3 +96,35 @@ describe.each([
     expect(page.load).not.toHaveBeenCalled();
   });
 });
+
+it('distinguishes missing, unregistered and withdrawn consent only in the active owner detail', () => {
+  const session = { token: sessionToken, id: 7 };
+  vi.stubGlobal('uni', { getStorageSync: (key) => session[key] });
+  try {
+    const recording = { recorder: { id: 7 }, status: 'draft' };
+    const page = { recording, sessionToken, sessionUserId: 7, discussionActive: true };
+    const message = () => RecordingDetails.computed.consentReceipt.call(page);
+    expect(message()).toBe('');
+    recording.publication_consent_version = null;
+    expect(message()).toContain('没有登记');
+    recording.publication_consent_version = 'other-version';
+    expect(message()).toBe('');
+    recording.publication_consent_version = 'public-display-v1';
+    expect(message()).toContain('审核试听');
+    recording.status = 'withdrawn';
+    expect(message()).toContain('已撤回');
+    page.fromShare = true;
+    expect(message()).toBe('');
+    page.fromShare = false;
+    page.discussionActive = false;
+    expect(message()).toBe('');
+    page.discussionActive = true;
+    session.id = 8;
+    expect(message()).toBe('');
+    session.id = 7;
+    session.token = 'new-session';
+    expect(message()).toBe('');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

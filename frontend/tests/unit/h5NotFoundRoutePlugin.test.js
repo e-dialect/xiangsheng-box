@@ -31,6 +31,11 @@ describe('H5 not-found route plugin', () => {
     const { __uniRoutes: [route] } = state;
     expect(route.redirect({ path: '/pages/words/details', query: { id: '14', token: 'secret' } }).query)
       .toEqual({ path: '/pages/words/details' });
+    const mobile = (id) => route.redirect({ path: '/pages/words/details', query: { id } }).query;
+    expect(mobile('14')).toEqual({ path: '/pages/words/details', legacyWord: '14' });
+    ['0', '014', '-1', '14a', ['14', '15'], '12345678901234567890'].forEach((id) => {
+      expect(mobile(id)).toEqual({ path: '/pages/words/details' });
+    });
     expect(route.redirect({ path: '/other', query: { key: 'hidden' } }).query).toEqual({ path: '/other' });
     const search = (query) => route.redirect({ path: '/search', query }).query;
     expect(search({ desktop: '1', token: 'private' })).toEqual({ path: '/search' });

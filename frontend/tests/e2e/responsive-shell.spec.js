@@ -15,7 +15,7 @@ const strictConsole = process.env.RESPONSIVE_CONSOLE_STRICT === '1';
 const viewports = [
   { name: 'mobile portrait', width: 390, height: 844 },
   { name: 'mobile landscape', width: 844, height: 390 },
-  { name: 'medium single pane', width: 660, height: 840 },
+  { name: 'compact split view', width: 660, height: 840 },
   { name: 'foldable open', width: 840, height: 960 },
   {
     name: 'foldable dark', width: 840, height: 960, theme: 'dark',
@@ -72,7 +72,7 @@ async function shellGeometry(page, selector) {
 }
 
 async function checkShell(page, viewport, selector) {
-  const split = viewport.width >= 768;
+  const split = viewport.width >= 640;
   const standalone = selector === '.page-shell';
   const frame = standalone ? '.page-shell' : '.split';
   const nav = page.getByRole('navigation', { name: '主要入口' });

@@ -39,12 +39,17 @@ import { speakerDeclarations } from '@/services/recordingSpeaker';
 export default {
   components: { BaseButton, BaseField },
   props: {
+    onBehalf: Boolean,
     source: { type: String, default: '' },
     speakerLabel: { type: String, default: '' },
     disabled: { type: Boolean, default: false },
   },
   emits: ['choose', 'label'],
-  data: () => ({ declarations: speakerDeclarations }),
+  computed: {
+    declarations() {
+      return this.onBehalf ? speakerDeclarations.filter(({ value }) => value !== 'self') : speakerDeclarations;
+    },
+  },
 };
 </script>
 <style scoped>

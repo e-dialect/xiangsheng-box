@@ -96,6 +96,14 @@ export const PANEL_PATHS = Object.freeze({
   recording: ROUTES.recordingDetail,
   article: ROUTES.articleDetail,
   record: ROUTES.record,
+  conceptsIndex: ROUTES.concepts,
+  voiceLookup: ROUTES.voiceLookup,
+  synthesizer: ROUTES.synthesizer,
+  exams: ROUTES.exams,
+  contributions: ROUTES.contributionHistory,
+  bookmarks: ROUTES.entryBookmarks,
+  drafts: ROUTES.recordingDrafts,
+  collections: ROUTES.collections,
 });
 
 export function registeredPagePaths(catalog) {
