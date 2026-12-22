@@ -18,7 +18,7 @@ _TONES = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹˩˨˧˦˥", "012345678912345
 _IPA_SYLLABLE = re.compile(r"([^0-9\s.]+)([0-9]+)")
 _QUOTED_WRITING = r"(?:“[^”]+”|【[^】]+】|「[^」]+」)"
 _EXPLICIT_WRITING = re.compile(
-    rf"(?:又作|亦作|俗作|或作|又写作|亦写作)\s*{_QUOTED_WRITING}(?:\s*[、，,]\s*{_QUOTED_WRITING})*"
+    rf"(?:又作|亦作|也作|俗作|或作|又写作|亦写作)\s*{_QUOTED_WRITING}(?:\s*[、，,]\s*{_QUOTED_WRITING})*"
 )
 
 

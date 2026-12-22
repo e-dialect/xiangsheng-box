@@ -1,7 +1,6 @@
 """Select dated dictionary attestations from a local SQLite snapshot."""
 
 from collections import Counter, defaultdict
-import re
 
 from django.db import connections
 from django.db.models import Exists, OuterRef, Prefetch
@@ -14,11 +13,28 @@ from .models import EntrySense, EntrySenseConcept, EntryWriting, PronunciationVa
 from .orthography_mining import Observation, han_units, ipa_units, quoted_alternates
 
 
+def _source_clauses(text):
+    # Punctuation inside a quoted example cannot start an editorial note.
+    pairs = {"“": "”", "「": "」", "【": "】", "‘": "’", "『": "』"}
+    stack = []
+    start = 0
+    for index, char in enumerate(text):
+        if char in pairs:
+            stack.append(pairs[char])
+        elif stack and char == stack[-1]:
+            stack.pop()
+            if not stack and text[index - 1] == "。":
+                # A new note can immediately follow the end of a citation.
+                start = index + 1
+        elif not stack and char in "。；;‖\n":
+            yield text[start:index].strip()
+            start = index + 1
+    if not stack:
+        yield text[start:].strip()
+
+
 def _orthography_quotes(evidence):
-    for clause in re.split(
-        r"[。；;‖\n]", evidence.original_text or evidence.original_gloss
-    ):
-        quote = clause.strip().lstrip("”」】")
+    for quote in _source_clauses(evidence.original_text or evidence.original_gloss):
         if targets := quoted_alternates(quote):
             yield quote, targets
 

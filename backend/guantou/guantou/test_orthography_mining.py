@@ -29,7 +29,11 @@ from .models import (
     WritingForm,
 )
 from .orthography_mining import Observation, han_units, ipa_units, mine_candidates
-from .orthography_sources import database_observations, register_signals
+from .orthography_sources import (
+    _orthography_quotes,
+    database_observations,
+    register_signals,
+)
 
 
 def observation(id, writing, ipa="tai55", **overrides):
@@ -362,6 +366,54 @@ class OrthographyDatabaseSourceTests(TestCase):
         )
         self.assertTrue(signals["single_character_register"]["刣"][0]["same_toned_ipa"])
         self.assertEqual(signals["single_character_register"]["杀"], [])
+
+    def test_ye_zuo_is_a_cited_spelling_only_and_does_not_grant_review(self):
+        primary, proof = self.make_source(
+            "甲", "合成释义。‖◆也说“丙”。也作“乙”；也讹称“丁”。"
+        )
+        alternate, _ = self.make_source("乙")
+        self.make_source("丙")
+        self.make_source("丁")
+        before = list(EntryWriting.objects.order_by("pk").values())
+        with CaptureQueriesContext(connection) as queries:
+            report = mine_candidates(database_observations("default", [], Counter()))
+        self.assertTrue(all(q["sql"].startswith("SELECT") for q in queries))
+        (group,) = report["source_quoted_groups"]
+        self.assertEqual(group["headword_entry_id"], primary.pk)
+        self.assertEqual(group["writings"], ("甲", "乙"))
+        (cluster,) = report["clusters"]
+        self.assertEqual(set(cluster["entry_ids"]), {primary.pk, alternate.pk})
+        (signal,) = cluster["cases"][0]["pair_evidence"][0]["signals"]
+        self.assertEqual(signal["quote"], "也作“乙”")
+        self.assertEqual(signal["evidence_id"], proof.pk)
+        self.assertNotIn("form_type", str(report))
+        self.assertEqual(list(EntryWriting.objects.order_by("pk").values()), before)
+
+    def test_ye_zuo_requires_a_complete_note_outside_examples(self):
+        proof = EvidenceRecord(original_gloss="原释义。‖也作“乙”、“丙”。")
+        self.assertEqual(
+            list(_orthography_quotes(proof)), [("也作“乙”、“丙”", ("乙", "丙"))]
+        )
+        for text in (
+            "也说“乙”。",
+            "‖◆也说“乙”。",
+            "〔莆〕说“乙”。",
+            "■〔仙〕说“乙”。",
+            "义同“乙”。",
+            "不能也作“乙”。",
+            "某地也作“乙”。",
+            "义①也作“乙”。",
+            "也作乙。",
+            "也作“乙」。",
+            "也作“乙”，另有别义。",
+            "也作“乙”、“丙、丁”。",
+            "举例：「上句。也作“乙”。」",
+            "合成注。‖”也作“乙”。",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    list(_orthography_quotes(EvidenceRecord(original_gloss=text))), []
+                )
 
     def test_management_command_reads_a_synthetic_sqlite_snapshot(self):
         primary, evidence = self.make_source("刣", "原释义。又作“杀”、“台”")
