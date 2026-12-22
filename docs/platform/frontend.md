@@ -1,5 +1,7 @@
 # 前端开发
 
+[手机号登录](https://github.com/e-dialect/xiangsheng-box/issues/161)仅在显式演示响应展示测试码，正式短信与构建开关见[部署说明](sms.md)。
+
 同一套 [Uni-App 源码](../../frontend/src)服务所有入口。先从[路由表](routes.md)找页面，品牌和默认范围由[站点配置](../stations/README.md)提供。
 
 按问题进入模块说明，从[页面跳转](../../frontend/src/pages/README.md)、[服务与登录](../../frontend/src/services/README.md)、[读音归组](../../frontend/src/components/lexicon/README.md)、[录音草稿](../../frontend/src/pages/recordings/README.md)或[构建插件](../../frontend/build/README.md)开始。
