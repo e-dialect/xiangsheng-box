@@ -41,6 +41,10 @@ const DESCRIPTIONS = {
   借: '借读',
 };
 
+export function stratumDescription(stratum) {
+  return DESCRIPTIONS[LABELS.get(stratum)] || '';
+}
+
 export default {
   props: { stratum: { type: String, default: '' }, inferred: Boolean },
   computed: {

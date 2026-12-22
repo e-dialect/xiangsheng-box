@@ -35,7 +35,7 @@
         role="button"
         tabindex="0"
         :aria-expanded="String(selected === index)"
-        :aria-label="column.char + ' ' + column.top + ' 查看单字读音'"
+        :aria-label="columnLabel(column)"
         @click.stop="select(index)"
         @keydown.enter.space.stop.prevent="select(index)"
       >
@@ -126,7 +126,7 @@ import AcousticWaveformBar from './AcousticWaveformBar.vue';
 import LocalPitchPractice from './LocalPitchPractice.vue';
 // #endif
 import PitchKaraokeTrack from './PitchKaraokeTrack.vue';
-import ReadingStratumBadge from './ReadingStratumBadge.vue';
+import ReadingStratumBadge, { stratumDescription } from './ReadingStratumBadge.vue';
 import RubyWordBlock from './RubyWordBlock.vue';
 import SyllableXRayCard from './SyllableXRayCard.vue';
 
@@ -209,6 +209,10 @@ export default {
     pageActive(value) { if (!value) this.selected = -1; },
   },
   methods: {
+    columnLabel(column) {
+      return [column.char, column.top, stratumDescription(column.seal), '查看单字读音']
+        .filter(Boolean).join(' ');
+    },
     play(event) {
       if (this.vetted && !event?.repeat) this.$emit('play');
     },

@@ -35,7 +35,7 @@
 
 <script>
 import BaseButton from '@/components/BaseButton.vue';
-import { framePitch, pitchTrace } from '@/utils/localPitch';
+import { framePitch, pitchFrameSize, pitchTrace } from '@/utils/localPitch';
 
 export default {
   components: { BaseButton },
@@ -102,7 +102,12 @@ export default {
       this.capture = session;
       try {
         const Context = window.AudioContext || window.webkitAudioContext;
-        session.context = new Context({ sampleRate: 16000 });
+        try {
+          session.context = new Context({ sampleRate: 16000 });
+        } catch (error) {
+          if (error.name !== 'NotSupportedError') throw error;
+          session.context = new Context();
+        }
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         if (session !== this.capture) {
           stream.getTracks().forEach((track) => track.stop());
@@ -114,7 +119,8 @@ export default {
         await context.resume();
         if (session !== this.capture) return;
         const analyser = context.createAnalyser();
-        analyser.fftSize = 1024;
+        // Web Audio requires a power of two covering the actual 40 ms frame.
+        analyser.fftSize = 2 ** Math.ceil(Math.log2(pitchFrameSize(context.sampleRate)));
         session.source = context.createMediaStreamSource(stream);
         session.source.connect(analyser);
         const frame = new Float32Array(analyser.fftSize);

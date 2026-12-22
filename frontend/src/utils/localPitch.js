@@ -1,7 +1,9 @@
+export const pitchFrameSize = (rate) => Math.round(rate * 0.04);
+
 // A 40 ms mono frame, with local DC removal. Keep the earliest strong peak
 // near the best correlation so harmonics don't cause frequent octave jumps.
 export function framePitch(samples, rate = 16000) {
-  const size = Math.round(rate * 0.04);
+  const size = pitchFrameSize(rate);
   if (samples.length < size) return null;
   const frame = samples.subarray(samples.length - size);
   const mean = frame.reduce((sum, sample) => sum + sample, 0) / size;

@@ -27,8 +27,10 @@ const props = {
 
 const recording = { id: 33, status: 'published', visibility: true, media_id: 'fixture' };
 const wave = Array.from({ length: 48 }, (_, i) => i * 2);
-const sample = (hz) => Float32Array.from({ length: 1024 },
-  (_, i) => 0.15 * Math.sin(2 * Math.PI * hz * i / 16000));
+function sample(hz, rate = 16000, length = 1024) {
+  const step = (2 * Math.PI * hz) / rate;
+  return Float32Array.from({ length }, (_, i) => 0.15 * Math.sin(step * i));
+}
 let wrapper;
 
 function render(changes = {}) {
@@ -62,6 +64,9 @@ it('aligns both grids, distinguishes the two readings and exposes details by key
   const marks = row.findAll('.reading-stratum');
   expect(marks.map((mark) => mark.text())).toEqual(['白', '文']);
   expect(marks.map((mark) => mark.attributes('aria-label'))).toEqual(['白读', '文读']);
+  expect(row.findAll('.ruby-col').map((button) => button.attributes('aria-label'))).toEqual([
+    '甲 ga2 白读 查看单字读音', '乙 i3 文读 查看单字读音',
+  ]);
   expect(row.findAll('.pitch-before')).toHaveLength(1);
   expect(row.findAll('.pitch-after')[1].attributes('d')).toMatch(/54 30$/);
   expect(row.find('.pitch-dot').exists()).toBe(true);
@@ -76,6 +81,14 @@ it('aligns both grids, distinguishes the two readings and exposes details by key
   await row.setProps({ alternate: true, spelling: 'abc def' });
   expect(row.get('.ruby-top').text()).toBe('abc');
   expect(row.find('.xray').exists()).toBe(false);
+});
+
+it('announces the full loan badge and keeps unmarked syllables unmarked', () => {
+  const row = render({ marks: ['训读', ''] });
+  const [first, second] = row.findAll('.ruby-col');
+  expect(first.get('.reading-stratum').text()).toBe('训');
+  expect(first.attributes('aria-label')).toBe('甲 ga2 训读 · 借义读本音 查看单字读音');
+  expect(second.attributes('aria-label')).toBe('乙 i3 查看单字读音');
 });
 
 it('does not invent pitch or word audio from scheme numbers, ambiguous metadata or originals', () => {
@@ -148,22 +161,47 @@ it('measures voiced PCM and preserves silent gaps', () => {
   expect(pitchTrace([null, 100, 110, 120, null, 130, 140, 150, null])[3]).toBeNull();
 });
 
-function microphone() {
+function microphone(rate = 16000, rejectRate = false) {
   const stop = vi.fn();
   const stream = { getTracks: () => [{ stop }] };
   const close = vi.fn(async () => {});
   const getUserMedia = vi.fn(async () => stream);
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
   vi.stubGlobal('fetch', vi.fn());
-  vi.stubGlobal('AudioContext', class {
-    sampleRate = 16000;
-    close = close;
-    async resume() {}
-    createAnalyser() { return { getFloatTimeDomainData: (frame) => frame.set(sample(200)) }; }
-    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
-  });
-  return { close, stop, stream, getUserMedia };
+  const analyser = {
+    getFloatTimeDomainData: (frame) => frame.set(sample(200, rate, frame.length)),
+  };
+  function AudioContext(options) {
+    if (rejectRate && options?.sampleRate) throw new DOMException('', 'NotSupportedError');
+    return {
+      sampleRate: rate,
+      close,
+      resume: vi.fn().mockResolvedValue(),
+      createAnalyser: () => analyser,
+      createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
+    };
+  }
+  vi.stubGlobal('AudioContext', AudioContext);
+  return {
+    close, stop, stream, getUserMedia, analyser,
+  };
 }
+
+it.each([44100, 48000])('samples a complete 40 ms window at the actual %i Hz rate', async (rate) => {
+  vi.useFakeTimers();
+  const mic = microphone(rate, rate === 48000);
+  const row = render();
+  await row.get('.practice-hold').trigger('keydown.enter');
+  await flushPromises();
+  expect(mic.getUserMedia).toHaveBeenCalledOnce();
+  expect(mic.analyser.fftSize).toBe(2048);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(row.find('.pitch-live path').exists()).toBe(true);
+  await row.setProps({ pageActive: false });
+  expect(mic.stop).toHaveBeenCalledOnce();
+  expect(mic.close).toHaveBeenCalledOnce();
+  expect(fetch).not.toHaveBeenCalled();
+});
 
 it('limits practice to three seconds in memory and clears the trace on hide', async () => {
   vi.useFakeTimers();
