@@ -11,11 +11,13 @@ from django.test import TestCase
 
 from guantou.hinghwa_usage import is_xianyou_usage, xianyou_usage_area
 from guantou.models import Dialect
+from guantou.reading_scheme import surface_tokens
+from .citation_evidence import CitationGuide
 from .importing import EditionImporter
 from .management.commands.convert_puxian_readings import book_forms
 from .management.commands.import_hinghwa_lexicon import dialects
 from .sources import DICTIONARY, JMCH, LEGACY, LITERARY, xianyou_annotation
-from .testing import add_test_localities
+from .testing import add_test_localities, use_test_rules
 
 
 class SourceUsageTests(TestCase):
@@ -43,6 +45,49 @@ class SourceUsageTests(TestCase):
                 )
             )
         self.assertFalse(xianyou_annotation(DICTIONARY, {"备注": "仙游说法"}))
+
+    def test_city_citation_excludes_xianyou_word_and_its_syllables(self):
+        use_test_rules(self)
+        rows = iter(
+            [
+                dict(zip("ABCDEF", ("id", "zi", "py", "ipa", "zou", "annotation"))),
+                dict(
+                    zip(
+                        "ABCDEF",
+                        ("1", "甲乙", "ga1 na2", "ka21 na13", "例", "仙游说法"),
+                    )
+                ),
+                dict(zip("ABCDEF", ("2", "丙丁", "ba1 da2", "pa21 ta13", "例", ""))),
+            ]
+        )
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "example.xlsx"
+            path.write_bytes(b"fixture")
+            with patch("lexicon.sources.xlsx_rows", return_value=rows):
+                edition, _ = EditionImporter(
+                    JMCH, "demo", path, self.regions, publish=True
+                ).run()
+        self.assertEqual(edition.records.count(), 2)
+        county = edition.records.get(headword="甲乙")
+        self.assertEqual(county.entry.usage_dialect, self.regions["城关"])
+        self.assertTrue(county.entry.visibility)
+        guide = CitationGuide.build(edition.records.all())
+        self.assertNotIn(("甲乙", "ka21 na13"), guide.words)
+        self.assertFalse(any(key[0] == "甲乙" for key in guide.natural))
+        for char in "甲乙":
+            self.assertNotIn(("城里", char), guide.candidates)
+            self.assertFalse(any(key[0] == char for key in guide.tied))
+        # The final tone is independently recoverable from the dictionary
+        # contour. Only the initial citation must stay unresolved.
+        for word, ipa, expected, evidence in [
+            ("甲乙", "ka21 na13", "ga na2", "第1字本调待核"),
+            ("丙丁", "pa21 ta13", "ba1 da2", "简明词汇"),
+        ]:
+            parts = surface_tokens(ipa, "城里")
+            self.assertEqual(len(parts), 2)
+            plan, note = guide.recover(word, ipa, "城里", parts)
+            self.assertEqual(plan, expected)
+            self.assertIn(evidence, note)
 
     def test_microzone_import_keeps_annotation_through_reconversion(self):
         result = StringIO()
