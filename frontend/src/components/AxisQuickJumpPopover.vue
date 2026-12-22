@@ -1,7 +1,9 @@
 <template>
-  <view
-    class="quick-overlay"
-    @tap.self="$emit('close')"
+  <TPopup
+    visible
+    placement="center"
+    :custom-style="popupStyle"
+    @visible-change="onVisibleChange"
   >
     <view
       ref="panel"
@@ -26,18 +28,26 @@
         @click="$emit('close')"
       />
     </view>
-  </view>
+  </TPopup>
 </template>
 
 <script>
+import TPopup from '@tdesign/uniapp/popup/popup.vue';
+import { layoutState } from '@/services/layoutState';
 import BaseButton from '@/components/BaseButton.vue';
 import { AXIS_SHORTCUTS, MAIN_AXES } from '@/services/axisNavigation';
 
 export default {
-  components: { BaseButton },
+  components: { BaseButton, TPopup },
   props: { axis: { type: String, required: true } },
   emits: ['close', 'select'],
   computed: {
+    popupStyle() {
+      const anchor = layoutState.isSplitView
+        ? { left: layoutState.width >= 1200 ? '204px' : '84px', transform: 'translateY(-50%)' }
+        : { top: 'auto', bottom: 'calc(env(safe-area-inset-bottom) + 68px)', transform: 'translateX(-50%)' };
+      return { ...anchor, backgroundColor: 'transparent' };
+    },
     choices() { return AXIS_SHORTCUTS[this.axis]; },
     title() { return `${MAIN_AXES.find((item) => item.key === this.axis)?.ariaLabel}快捷入口`; },
   },
@@ -53,6 +63,9 @@ export default {
     // #endif
   },
   methods: {
+    onVisibleChange({ visible }) {
+      if (!visible) this.$emit('close');
+    },
     panelElement() { return this.$refs.panel?.$el || this.$refs.panel; },
     controls() {
       return Array.from(this.panelElement()?.querySelectorAll?.('.base-button') || []);
@@ -76,21 +89,11 @@ export default {
 </script>
 
 <style scoped>
-.quick-overlay {
-  position: fixed;
-  z-index: 40;
-  inset: 0;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  padding: 12px 12px calc(env(safe-area-inset-bottom) + 68px);
-  box-sizing: border-box;
-  background: var(--overlay-color, rgba(0, 0, 0, .25));
-}
 .quick-panel {
   display: grid;
   gap: 4px;
-  min-width: 12rem;
+  width: min(14rem, calc(100vw - 24px));
+  box-sizing: border-box;
   max-height: 80vh;
   overflow: auto;
   padding: 12px;
@@ -101,8 +104,4 @@ export default {
 }
 .quick-title { font-weight: 650; padding: 4px; }
 .quick-panel :deep(.base-button) { min-height: 44px; }
-@media (min-width: 640px) {
-  .quick-overlay { align-items: center; justify-content: flex-start; padding-inline-start: 64px; }
-}
-@media (min-width: 1200px) { .quick-overlay { padding-inline-start: 194px; } }
 </style>

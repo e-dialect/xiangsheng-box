@@ -22,6 +22,7 @@
         aria-haspopup="dialog"
         :aria-expanded="quickAxis === tab.key"
         aria-keyshortcuts="ArrowDown"
+        @touchend="finishShortcutHold"
         @longpress="showShortcuts(tab.key)"
         @contextmenu.prevent="showShortcuts(tab.key)"
         @keydown.down.stop.prevent="showShortcuts(tab.key)"

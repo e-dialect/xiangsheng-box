@@ -7,6 +7,10 @@ export default {
     showShortcuts(axis) {
       this.quickAxis = axis;
     },
+    finishShortcutHold(event) {
+      // H5 synthesizes a click at the release point, now covered by TPopup's mask.
+      if (this.quickAxis) event.preventDefault?.();
+    },
     closeShortcuts() {
       const axis = this.quickAxis;
       this.quickAxis = '';
