@@ -208,7 +208,7 @@ export default {
         if (request !== this.request) return;
         const recordingId = ids.find((_, i) => available[i]);
         if (!recordingId) {
-          this.note = '暂无可试听的公开实录';
+          this.note = node.kind === 'concept' ? '本次预览未找到可试听的实录' : '暂无可试听的公开实录';
           return;
         }
         this.note = '真人实录';
@@ -238,7 +238,7 @@ export default {
         }
         if (request !== this.request) return;
         if (!nodes.length) {
-          this.note = '这个词暂时没有其他公开关联';
+          this.note = '本页未找到其他公开关联';
           return;
         }
         this.page = 0;

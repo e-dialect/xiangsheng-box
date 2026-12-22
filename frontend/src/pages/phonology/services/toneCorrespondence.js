@@ -33,6 +33,7 @@ function clipsFor(row, points, readings) {
           || documented.register !== readings[index].register) return null;
       const clip = (entry.recordings || []).find((recording) => (
         atPoint(recording, point) && !recording.is_test && validRecordingId(recording.id)
+          && recording.recording_type === 'word' && recording.link_role === 'primary'
           && isPublicWordRecording(recording)
           && (recording.reading_type || '') === documented.register
       ));

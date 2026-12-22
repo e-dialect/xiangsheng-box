@@ -43,6 +43,17 @@ describe('star of public neighbours', () => {
     expect(items.map((node) => [node.id, node.ids])).toEqual([[2, [5]], [3, []]]);
   });
 
+  it('does not imply that a limited concept preview covers all recordings', async () => {
+    listExpressions.mockResolvedValueOnce({ results: [], next: 'more' });
+    const page = shallowMount(DialectStarMap, {
+      props: { label: '例', expanded: true, concepts: [{ concept: { id: 1, label: '风' } }] },
+    });
+    await page.vm.visit(page.vm.chart.nodes[0]);
+    expect(page.vm.note).toBe('本次预览未找到可试听的实录');
+    expect(page.vm.canRecord).toBe(false);
+    page.unmount();
+  });
+
   it('caps nodes including the center at 24 and discards stale audio after switching pages', async () => {
     let finish;
     listExpressions.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));

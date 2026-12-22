@@ -34,7 +34,9 @@ function example(character = '甲', plans = ['ka2', 'ki3'], ids = [11, 12]) {
     entries: [{
       status: 'reviewed', writings: [character],
       readings: rows.map((item) => ({ ...item, status: 'reviewed' })),
-      recordings: rows.map(({ dialect, reading_type }, i) => ({ id: ids[i], dialect, reading_type })),
+      recordings: rows.map(({ dialect, reading_type }, i) => ({
+        id: ids[i], dialect, reading_type, recording_type: 'word', link_role: 'primary',
+      })),
     }],
   };
 }
@@ -82,6 +84,12 @@ it('preserves examples but suppresses playback for ineligible or ambiguous match
     (entry) => { entry.recordings[0].visibility = false; },
     (entry) => { entry.recordings[1].status = 'withdrawn'; },
     (entry) => { entry.recordings[0].reading_type = 'literary'; },
+    (entry) => { delete entry.recordings[0].recording_type; },
+    (entry) => { delete entry.recordings[1].link_role; },
+    (entry) => { entry.recordings[0].recording_type = 'example'; },
+    (entry) => { entry.recordings[1].recording_type = 'phrase'; },
+    (entry) => { entry.recordings[0].link_role = 'mention'; },
+    (entry) => { entry.recordings[1].link_role = ''; },
     (entry) => { entry.status = 'disputed'; },
     (entry) => { entry.readings[0].plan_romanization = 'to1'; },
     (entry) => { entry.writings = ['乙']; },

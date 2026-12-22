@@ -214,6 +214,23 @@
         v-show="dualEntry || sheet !== 'senses' || bookSourcesOpen"
         class="entry-sheet entry-insight"
       >
+        <view
+          v-if="sheet === 'regions' && !dualEntry && !showReadingTree"
+          class="region-summary"
+        >
+          <ReadingTabs
+            v-if="readingTabs.length > 1"
+            :rows="readingTabs"
+            :active-key="activeReadingGroup?.key"
+            id-prefix="region-reading"
+            panel-id="entry-reading-panel"
+            label="各地读音"
+            @choose="selectAndPlay"
+          />
+          <text v-else>
+            {{ readingTabs[0]?.label || '暂无读音资料' }}
+          </text>
+        </view>
         <ReadingFamilyAtlas
           v-if="atlasVisible"
           :family="entryFamily"
