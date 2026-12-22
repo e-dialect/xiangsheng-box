@@ -119,6 +119,36 @@ class OrthographyMiningTests(SimpleTestCase):
         self.assertEqual(len(report["weak_pairs"]), 3)
         self.assertEqual(report, mine_candidates(reversed(rows)))
 
+    def test_quoted_writings_do_not_inherit_a_headword_reading_or_entry_id(self):
+        cited = observation(
+            1,
+            "刣魚",
+            ipa="tai55hy24",
+            explicit_alternates=("杀魚", "宰魚", "□魚"),
+            quote="又作“杀魚”、“宰魚”、“□魚”",
+        )
+        other_point = replace(cited, dialect_id=2, ipa="tai53hy24")
+        rows = [cited, other_point, cited, observation(2, "杀魚", ipa="tai55hy22")]
+        report = mine_candidates(rows)
+        self.assertEqual(report["clusters"], [])
+        self.assertEqual(report["weak_pairs"], [])
+        self.assertEqual(report, mine_candidates(reversed(rows)))
+        (group,) = report["source_quoted_groups"]
+        self.assertEqual(group["writings"], ("刣魚", "杀魚", "宰魚", "□魚"))
+        self.assertEqual(group["headword_entry_id"], 1)
+        self.assertEqual(len(group["headword_observations"]), 2)
+        self.assertNotIn("entry_ids", group)
+        self.assertNotIn("台魚", str(report))
+
+    def test_annotation_is_an_excerpt_only(self):
+        notes = ["【本字】刣", "【训读】杀", "本字作台"]
+        source = observation(1, "刣", original_gloss="。".join([*notes, "本字未详"]))
+        (pair,) = mine_candidates([source, observation(2, "杀")])["weak_pairs"]
+        row = pair["members"][0]["observations"][0]
+        self.assertEqual(row["source_annotation_excerpts"], notes)
+        self.assertFalse(row["gloss_contains_writing"])
+        self.assertNotIn("form_type", row)
+
     def test_incomplete_graph_and_multisense_bridge_never_make_triples(self):
         a = observation(
             1, "刣", concept_ids=(9,), explicit_alternates=("台",), quote="又作“台”"
@@ -334,8 +364,11 @@ class OrthographyDatabaseSourceTests(TestCase):
         self.assertEqual(signals["single_character_register"]["杀"], [])
 
     def test_management_command_reads_a_synthetic_sqlite_snapshot(self):
-        primary, _ = self.make_source("刣", "原释义。又作“杀”")
+        primary, _ = self.make_source("刣", "原释义。又作“杀”、“台”")
         alternate, _ = self.make_source("杀")
+        self.make_source(
+            "宰", "不宜又作“甲”、“乙”。亦作“丁”，“丙”指别字。又作“甲”、“甲乙”。"
+        )
         with TemporaryDirectory() as directory:
             path = Path(directory) / "synthetic.sqlite3"
             output = Path(directory) / "report.json"
@@ -367,6 +400,9 @@ class OrthographyDatabaseSourceTests(TestCase):
             self.assertFalse((Path(directory) / "unused.sqlite3").exists())
             report = json.loads(output.read_text())
             self.assertEqual(report["input_kind"], "sqlite_entry_ids")
+            (quote,) = report["source_quoted_groups"]
+            self.assertEqual(quote["writings"], ["刣", "杀", "台"])
+            self.assertEqual(quote["headword_entry_id"], primary.pk)
             self.assertEqual(
                 set(report["clusters"][0]["entry_ids"]), {primary.pk, alternate.pk}
             )

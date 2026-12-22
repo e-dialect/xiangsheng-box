@@ -43,8 +43,10 @@ def database_observations(alias, dialect_ids, counts: Counter):
             queryset=EntrySenseConcept.objects.filter(relation_type="exact"),
         ),
     )
-    primary = EntryWriting.objects.select_related("writing").filter(
-        is_current=True, status="reviewed", relation_type="primary"
+    primary = (
+        EntryWriting.objects.select_related("writing")
+        .only("entry_id", "writing__text")
+        .filter(is_current=True, status="reviewed", relation_type="primary")
     )
     records = (
         SourceRecord.objects.using(alias)

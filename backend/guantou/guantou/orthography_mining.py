@@ -60,9 +60,8 @@ def han_units(text):
 def quoted_alternates(quote):
     if not _EXPLICIT_WRITING.fullmatch(quote):
         return ()
-    return tuple(
-        raw[1:-1] for raw in re.findall(_QUOTED_WRITING, quote) if han_units(raw[1:-1])
-    )
+    targets = tuple(raw[1:-1] for raw in re.findall(_QUOTED_WRITING, quote))
+    return targets if all(han_units(text) for text in targets) else ()
 
 
 def gloss_key(text):
@@ -344,7 +343,8 @@ def _cliques(graph):
 
 
 _SOURCE_NOTE = re.compile(
-    r"(?:本字|训读(?:字)?|假借(?:字)?|借用字|俗作)(?:作|为|是)?(?:[：:].*|[“【「].*|)$"
+    r"(?:【(?:本字|训读(?:字)?|假借(?:字)?|借用字)】.*"
+    r"|(?:本字|训读(?:字)?|假借(?:字)?|借用字|俗作)(?:(?:作|为|是).+|[：:“【「].*|))"
 )
 
 
@@ -366,9 +366,51 @@ def _member(rows):
         "source_count": len(sources),
         "reviewed_primary": any(row.reviewed_primary for row in rows),
         "observations": [
-            asdict(row) | {"source_annotation_excerpts": _cited_notes(row)}
+            asdict(row)
+            | {
+                "source_annotation_excerpts": _cited_notes(row),
+                "gloss_contains_writing": row.writing in row.gloss,
+            }
             for row in rows
         ],
+    }
+
+
+def _collect_source_quote(groups, row):
+    """Keep a book's list separate from matches between independent entries."""
+    if not row.explicit_alternates:
+        return
+    targets = quoted_alternates(row.quote)
+    if targets != row.explicit_alternates:
+        return
+    writings = tuple(dict.fromkeys((row.writing, *targets)))
+    if len(writings) < 2 or any(
+        len(han_units(text)) != len(han_units(row.writing)) for text in targets
+    ):
+        return
+    key = (
+        row.entry_id,
+        row.source_work,
+        row.source_key,
+        row.citation,
+        row.evidence_id,
+        row.writing,
+        row.quote,
+    )
+    groups[key].add(row)
+
+
+def _source_quote(rows):
+    # Several readings of the cited headword do not create independent sources.
+    first = rows[0]
+    writings = tuple(dict.fromkeys((first.writing, *first.explicit_alternates)))
+    return {
+        "headword_entry_id": first.entry_id,
+        "headword": first.writing,
+        "quote": first.quote,
+        "writings": writings,
+        "writing_count": len(writings),
+        "headword_observations": [_source_trace(row) for row in rows],
     }
 
 
@@ -376,12 +418,14 @@ def mine_candidates(rows, max_bucket_size=64):
     buckets = defaultdict(lambda: defaultdict(set))
     counts = Counter()
     homophones = defaultdict(dict)
+    source_quotes = defaultdict(set)
     for row in rows:
         counts["observations"] += 1
         phonology = row.phonology()
         if not phonology[3] or len(han_units(row.writing)) != len(phonology[3]):
             counts["skipped_unaligned_or_toneless"] += 1
             continue
+        _collect_source_quote(source_quotes, row)
         form = (row.entry_id, row.writing)
         first = homophones[phonology].get(form)
         if first is None or _member_order(row) < _member_order(first):
@@ -518,9 +562,22 @@ def mine_candidates(rows, max_bucket_size=64):
     sizes = Counter(cluster["writing_count"] for cluster in clusters.values())
     counts["candidate_clusters"] = len(clusters)
     counts["weak_pairs_exported"] = len(weak_pairs)
+    counts["source_quoted_groups"] = len(source_quotes)
     return {
         "schema": REPORT_SCHEMA,
         "statistics": counts,
+        "source_quoted_groups": sorted(
+            (
+                _source_quote(
+                    sorted(
+                        source_quotes[key],
+                        key=lambda row: (str(row.phonology()), _member_order(row)),
+                    )
+                )
+                for key in sorted(source_quotes, key=str)
+            ),
+            key=lambda group: -group["writing_count"],
+        ),
         "cluster_sizes": dict(sorted(sizes.items())),
         "skipped_buckets": limits,
         "clusters": sorted(
