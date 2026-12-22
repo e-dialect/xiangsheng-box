@@ -8,6 +8,7 @@ function paramKeys(path) {
     [ROUTES.home, []], [ROUTES.search, ['key', 'filters', 'mode', 'sound_scope']],
     [ROUTES.entryDetail, ['id', 'comment', 'root', 'sense', 'reading']],
     [ROUTES.recordingDetail, ['id', 'comment', 'root']],
+    [ROUTES.contributionHub, []],
     [ROUTES.articles, []], [ROUTES.articleDetail, ['id', 'mode']],
     [ROUTES.media, []], [ROUTES.rewards, ['mode']], [ROUTES.records, ['tab']],
     [ROUTES.collectionDetail, ['id']], [ROUTES.phonologyFilter, ['tool', 'dialect']],

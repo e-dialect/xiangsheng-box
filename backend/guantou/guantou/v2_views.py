@@ -247,6 +247,8 @@ def recording_card_links(request, *, direct_scope=False):
             "dialect_id",
             "status",
             "reading_type",
+            "ipa_context",
+            "plan_note",
             "plan_version",
             "plan_romanization",
             "surface_romanization",

@@ -16,7 +16,23 @@
       @keydown.home.stop.prevent="seek(0)"
       @keydown.end.stop.prevent="seek(duration)"
     >
-      <view class="recording-timeline__line">
+      <view
+        v-if="peaks.length"
+        class="recording-timeline__wave"
+        aria-hidden="true"
+      >
+        <view
+          v-for="(peak, i) in peaks"
+          :key="i"
+          class="recording-timeline__bar"
+          :class="{ 'recording-timeline__bar--played': i * 100 < percent * peaks.length }"
+          :style="{ height: Math.max(2, peak * 0.34) + 'px' }"
+        />
+      </view>
+      <view
+        v-else
+        class="recording-timeline__line"
+      >
         <view
           v-if="duration"
           class="recording-timeline__fill"
@@ -49,6 +65,7 @@ export default {
     position: { type: Number, default: 0 },
     duration: { type: Number, default: 0 },
     playing: Boolean,
+    peaks: { type: Array, default: () => [] },
   },
   emits: ['seek'],
   computed: {
@@ -88,7 +105,8 @@ export default {
 <style scoped>
 .recording-timeline {
   display: flex;
-  flex: 1 0 auto;
+  flex: 1;
+  min-width: 0;
   align-items: center;
   gap: 10px;
   color: var(--on-immersive-muted-color);
@@ -97,13 +115,29 @@ export default {
 .recording-timeline__track {
   display: flex;
   flex: 1;
-  min-width: 96px;
+  min-width: 0;
   align-items: center;
-  height: 36px;
+  height: 44px;
   border-radius: var(--radius-sm);
 }
 .recording-timeline__track--ready { cursor: pointer; }
 .recording-timeline__track:focus-visible { outline: 2px solid var(--immersive-accent-color); }
+.recording-timeline__wave {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 1%;
+}
+.recording-timeline__bar {
+  flex: 1;
+  border-radius: 2px;
+  background: var(--on-immersive-muted-color);
+  opacity: 0.6;
+}
+.recording-timeline__bar--played {
+  background: var(--immersive-wave-active-color);
+  opacity: 1;
+}
 .recording-timeline__line {
   width: 100%;
   height: 4px;

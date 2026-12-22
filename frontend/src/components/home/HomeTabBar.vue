@@ -19,8 +19,16 @@
         :title="item.ariaLabel"
         :aria-label="item.ariaLabel"
         :aria-current="active === item.key ? 'page' : undefined"
-        @tap="open(item.key)"
-        @keydown.enter.space.prevent="open(item.key)"
+        :data-axis="item.key"
+        aria-haspopup="dialog"
+        :aria-expanded="quickAxis === item.key"
+        aria-keyshortcuts="ArrowDown"
+        @touchend="finishShortcutHold"
+        @longpress="showShortcuts(item.key)"
+        @contextmenu.prevent="showShortcuts(item.key)"
+        @keydown.down.stop.prevent="showShortcuts(item.key)"
+        @tap="openAxis(item.key)"
+        @keydown.enter.space.prevent="openAxis(item.key)"
       >
         <view
           class="home-tab-bar__glyph"
@@ -36,14 +44,24 @@
         </text>
       </view>
     </view>
+    <AxisQuickJumpPopover
+      v-if="quickAxis"
+      :axis="quickAxis"
+      @close="closeShortcuts"
+      @select="pickShortcut"
+    />
   </view>
 </template>
 
 <script>
-import { MAIN_AXES, switchAxis } from '@/services/axisNavigation';
+import AxisQuickJumpPopover from '@/components/AxisQuickJumpPopover.vue';
+import axisShortcuts from '@/components/axisShortcuts';
+import { MAIN_AXES } from '@/services/axisNavigation';
 
 export default {
   name: 'HomeTabBar',
+  components: { AxisQuickJumpPopover },
+  mixins: [axisShortcuts],
   props: {
     active: { type: String, default: 'listen' },
   },
@@ -55,7 +73,6 @@ export default {
       if (key === this.active) return 'selected';
       return key === 'record' ? 'action' : 'idle';
     },
-    open: switchAxis,
   },
 };
 </script>

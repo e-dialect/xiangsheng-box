@@ -38,12 +38,18 @@
             <text class="clip-switch__caption">
               {{ item.main }}
             </text>
-            <text
-              v-if="item.sub"
+            <view
+              v-if="item.sub || item.mark"
               class="clip-switch__hint"
             >
-              {{ item.sub }}
-            </text>
+              <text v-if="item.sub">
+                {{ item.sub }}
+              </text>
+              <ReadingStratumBadge
+                v-if="item.mark"
+                :stratum="item.mark"
+              />
+            </view>
           </view>
         </view>
       </scroll-view>
@@ -51,6 +57,7 @@
   </view>
 </template>
 <script>
+import ReadingStratumBadge from '@/components/lexicon/ReadingStratumBadge.vue';
 import { listRecordings, pageResults } from '@/services/entryRecording';
 import { canPlayRecording } from '@/services/playbackAvailability';
 import { recordingCaption } from '@/services/recordingTabs';
@@ -59,12 +66,16 @@ function tabGroup(key, label, rows, selected) {
   if (rows.length < 2) return null;
   const tabs = rows.map((row) => {
     const main = (key === 'word' ? row.place : row.title) || row.place || '录音';
-    const sub = key === 'word' || !row.title ? row.sound : row.place;
+    const showSound = key === 'word' || !row.title;
     return {
-      id: row.id, main, sub, active: selected === row.id,
+      id: row.id,
+      main,
+      sub: showSound ? row.sound : row.place,
+      mark: showSound ? row.readingLabel : '',
+      active: selected === row.id,
     };
   });
-  const labels = tabs.map((tab) => [tab.main, tab.sub].filter(Boolean).join(' · '));
+  const labels = tabs.map((tab) => [tab.main, tab.sub, tab.mark].filter(Boolean).join(' · '));
   const counts = new Map();
   const items = tabs.map((tab, i) => {
     let { main } = tab;
@@ -73,12 +84,13 @@ function tabGroup(key, label, rows, selected) {
       counts.set(name, (counts.get(name) || 0) + 1);
       main += ` ${counts.get(name)}`;
     }
-    return { ...tab, main, label: [main, tab.sub].filter(Boolean).join(' · ') };
+    return { ...tab, main, label: [main, tab.sub, tab.mark].filter(Boolean).join(' · ') };
   });
   return { key, label, rows: items };
 }
 
 export default {
+  components: { ReadingStratumBadge },
   props: {
     recording: { type: Object, required: true },
     feed: { type: Array, default: () => [] },
@@ -162,7 +174,18 @@ export default {
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
-.clip-switch__caption, .clip-switch__hint { overflow: hidden; text-overflow: ellipsis; }
+.clip-switch__caption, .clip-switch__hint {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.clip-switch__hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+.clip-switch__hint :deep(.reading-stratum) { background: var(--surface-color); }
 .clip-switch__tab--active {
   background: var(--accent-color);
   border-color: var(--accent-color);

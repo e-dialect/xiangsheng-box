@@ -3,6 +3,8 @@ import { nextTick } from 'vue';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import Hub from '@/pages/recordings/index.vue';
 import { completePrompt } from '@/pages/recordings/services/promptReceipts';
+import { clearResumedTask, peekResumedTask, stageResumedTask } from '@/services/authGuard';
+import { getDialectCapabilities } from '@/services/dialectCapabilities';
 import { layoutState } from '@/services/layoutState';
 import { goRecord } from '@/services/navigation';
 import { hydrateAppSessionFromStorage } from '@/services/session';
@@ -18,10 +20,16 @@ vi.mock('@dcloudio/uni-app', () => ({
 vi.mock('@/components/AppShell.vue', () => ({
   default: { template: '<div><slot /><slot name="companion" /></div>' },
 }));
-vi.mock('@/services/authGuard', () => ({ requireAuth: vi.fn() }));
+vi.mock('@/services/authGuard', async (original) => ({
+  ...await original(),
+  requireAuth: vi.fn(),
+}));
 vi.mock('@/services/navigation', () => ({ goRecord: vi.fn(), goMine: vi.fn(), goRecordingDrafts: vi.fn() }));
-vi.mock('@/services/dialectCapabilities', () => ({ useDialectCapabilities: () => ({ hasArticleWrite: true }) }));
-vi.mock('@/utils/rawRequest', () => ({ default: { get: vi.fn() } }));
+vi.mock('@/services/dialectCapabilities', () => ({
+  getDialectCapabilities: vi.fn(async () => ({ hasArticleWrite: true })),
+  useDialectCapabilities: () => ({ hasArticleWrite: true }),
+}));
+vi.mock('@/utils/rawRequest', () => ({ default: { get: vi.fn(), post: vi.fn() } }));
 
 const dialect = { id: 3, name: '合成片区' };
 const draftKey = 'recording_drafts:v2:user:7';
@@ -35,7 +43,11 @@ beforeEach(() => {
   values = { token: 'session', id: '7' };
   const globalData = { userInfo: { id: 7, primary_dialect: dialect } };
   vi.stubGlobal('getApp', () => ({ globalData }));
-  vi.stubGlobal('uni', { getStorageSync: (key) => values[key] });
+  vi.stubGlobal('uni', {
+    getStorageSync: (key) => values[key],
+    setStorageSync: (key, value) => { values[key] = value; },
+    removeStorageSync: (key) => { delete values[key]; },
+  });
   hydrateAppSessionFromStorage();
   rawRequest.get.mockResolvedValue({ results: [sample(1), sample(2), sample(3)] });
   wrapper = mount(Hub, {
@@ -50,9 +62,36 @@ beforeEach(() => {
 });
 afterEach(() => {
   wrapper.unmount();
+  clearResumedTask();
   layoutState.detailTarget = null;
   vi.unstubAllGlobals();
   hydrateAppSessionFromStorage();
+});
+
+it('consumes a resumed contribution choice once and opens only the editor', async () => {
+  const drafts = JSON.stringify([
+    { id: 'draft_1', owner: 'user:7', form: { original_gloss: '样本释义' } },
+  ]);
+  values[draftKey] = drafts;
+  stageResumedTask({
+    action: 'record_recording',
+    createdAt: Date.now(),
+    context: { page: 'main_navigation', contributionMode: 'write' },
+  }, 7);
+  expect(peekResumedTask()).not.toBeNull();
+
+  page.show();
+  await flushPromises();
+  expect(goRecord.mock.calls).toEqual([[{ tab: 'write' }, { standalone: true }]]);
+  expect(peekResumedTask()).toBeNull();
+
+  page.hide();
+  page.show();
+  await flushPromises();
+  expect(getDialectCapabilities).toHaveBeenCalledTimes(1);
+  expect(goRecord).toHaveBeenCalledTimes(1);
+  expect(rawRequest.post).not.toHaveBeenCalled();
+  expect(values[draftKey]).toBe(drafts);
 });
 
 it('reuses the live prompt queue and counts only successful same-region receipts, never skips', async () => {

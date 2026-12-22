@@ -5,6 +5,7 @@
     role="button"
     :tabindex="disabled ? -1 : 0"
     :aria-disabled="disabled || loading ? 'true' : 'false'"
+    :aria-expanded="expanded === undefined ? undefined : String(expanded)"
     :theme="tdTheme"
     :variant="tdVariant"
     :size="size"
@@ -57,6 +58,7 @@ export default {
     text: { type: String, default: '' },
     icon: { type: [String, Object], default: '' },
     ariaLabel: { type: String, default: '' },
+    expanded: { type: Boolean, default: undefined },
     toolbar: Boolean,
     block: { type: Boolean, default: false },
     disabled: { type: Boolean, default: false },
@@ -101,7 +103,7 @@ export default {
       return '';
     },
     tdTheme() {
-      if (this.variant === 'light') return 'light';
+      if (this.isGhost || this.variant === 'light') return 'default';
       return this.variant.startsWith('danger') ? 'danger' : 'primary';
     },
     tdVariant() {
@@ -123,7 +125,11 @@ export default {
         `base-button--${this.size}`,
         this.activeLook ? `base-button--look-${this.activeLook}` : '',
         this.effectClass,
-        { 'base-button--block': this.block, 'base-button--toolbar': this.toolbar },
+        {
+          'base-button--block': this.block,
+          'base-button--toolbar': this.toolbar,
+          'base-button--expanded': this.expanded,
+        },
       ];
     },
     resolvedAriaLabel() {
@@ -217,17 +223,16 @@ export default {
 }
 
 .base-button--ghost {
-  --td-button-primary-outline-active-bg-color: var(--accent-subtle-color);
-  --td-button-primary-outline-active-border-color: var(--accent-color);
+  --td-button-default-outline-active-bg-color: var(--surface-subtle-color);
+  --td-button-default-outline-active-border-color: var(--border-color);
 }
 
-/*
- * TDesign reuses the active border token as the active outline text color.
- * Some light accent palettes (notably osmanthus and clay) do not reach WCAG AA
- * when that accent is drawn on its subtle background, so keep the border as
- * the selected accent while using the semantic page text color for the label.
- */
-.base-button--ghost.t-button--outline.t-button--primary.t-button--hover {
+.base-button--ghost.base-button--expanded {
+  --td-button-default-outline-border-color: var(--accent-color);
+  --td-button-default-outline-active-border-color: var(--accent-color);
+}
+
+.base-button--ghost.t-button--outline.t-button--default.t-button--hover {
   color: var(--text-color);
 }
 
