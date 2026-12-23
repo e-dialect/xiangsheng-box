@@ -717,7 +717,10 @@ describe('entry-first search page orchestration', () => {
     const stale = deferred();
     let token = 'old-test-token';
     vi.stubGlobal('uni', {
-      getStorageSync: (name) => (name === 'token' ? token : name === 'id' ? '7' : ''),
+      getStorageSync: (name) => {
+        if (name === 'token') return token;
+        return name === 'id' ? '7' : '';
+      },
     });
     try {
       request.get.mockResolvedValueOnce({ results: [{ id: 1 }], next: '/entries/?page=2' })
@@ -1253,7 +1256,7 @@ describe('search controls and reading cards', () => {
       appliedFilters: { keyword: '测试', searchMode: 'all' },
       entries: hits,
     });
-    expect(wrapper.vm.resultDialects.map(({ qualified_code }) => qualified_code))
+    expect(wrapper.vm.resultDialects.map((row) => row.qualified_code))
       .toEqual([second.qualified_code, first.qualified_code]);
     wrapper.vm.applyResultPrefix(first.qualified_code);
     await wrapper.vm.$nextTick();

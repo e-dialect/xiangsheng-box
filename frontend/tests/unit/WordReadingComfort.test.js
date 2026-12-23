@@ -60,11 +60,17 @@ function makeSounds() {
       reading: 'a1',
       variant,
       entry: { id: 1, display_writing: '甲禾', usage_dialect: dialect },
-      originals: [{ id: 1, reading: 101, key: '1-101', variant }],
+      originals: [{
+        id: 1, reading: 101, key: '1-101', variant,
+      }],
       recordings: [],
       forms: [
-        { key: 'f1', label: '实际连读', ipa: 'a21', meanings: [1] },
-        { key: 'f2', label: '原记', ipa: 'a35', meanings: [2] },
+        {
+          key: 'f1', label: '实际连读', ipa: 'a21', meanings: [1],
+        },
+        {
+          key: 'f2', label: '原记', ipa: 'a35', meanings: [2],
+        },
       ],
       meanings: [1, 2, 3, 4].map((num) => ({
         key: `m-${num}`,
