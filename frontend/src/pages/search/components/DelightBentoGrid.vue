@@ -1,6 +1,6 @@
 <template>
   <view
-    class="shortcuts"
+    class="shortcuts search-shortcuts"
     role="group"
     aria-label="查词工具"
   >
@@ -205,9 +205,6 @@ export default {
   margin: 0;
   font-size: var(--font-size-sm);
   font-weight: 600;
-  --td-button-primary-text-color: var(--text-color);
-  --td-button-small-icon-size: 20px;
-  --td-button-medium-icon-size: 21px;
 }
 
 .shortcut :deep(.t-icon) {
@@ -217,10 +214,6 @@ export default {
 .shortcut--atlas :deep(.t-icon),
 .shortcut--shelf :deep(.t-icon) {
   color: var(--gilt-color);
-}
-
-.shortcut--primary :deep(.base-button.base-button--text) {
-  --td-button-primary-text-color: var(--accent-color);
 }
 
 .shortcut :deep(.base-button + .base-button) {

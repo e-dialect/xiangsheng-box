@@ -530,3 +530,13 @@ page, .theme-light, .theme-dark {
   --immersive-skeleton-color: var(--border-color);
   --immersive-skeleton-highlight-color: var(--surface-color);
 }
+
+.search-shortcuts .shortcut .base-button.base-button--text {
+  --td-button-primary-text-color: var(--text-color);
+  --td-button-small-icon-size: 20px;
+  --td-button-medium-icon-size: 21px;
+}
+
+.search-shortcuts .shortcut--primary .base-button.base-button--text {
+  --td-button-primary-text-color: var(--accent-color);
+}
