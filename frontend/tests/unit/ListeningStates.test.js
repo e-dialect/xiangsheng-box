@@ -8,11 +8,14 @@ import {
 import BaseButton from '@/components/BaseButton.vue';
 import { productProfile } from '@/services/productProfile';
 import {
-  defaultListenName, readListenScope, saveListenScope,
+  defaultListenName, listenTreeDialects, readListenScope, saveListenScope, stationListenDialects,
 } from '@/services/listenFeed';
 import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
 import RecordingFeed from '@/components/home/RecordingFeed.vue';
+import { listAllDialects } from '@/services/guantou';
 import HomePage from '@/pages/index.vue';
+
+vi.mock('@/services/guantou', () => ({ listAllDialects: vi.fn(async () => []) }));
 
 vi.mock('@/components/layout/DetailHost.vue', () => ({ default: { template: '<div />' } }));
 
@@ -259,6 +262,28 @@ describe('listening maintenance state', () => {
     wrapper.unmount();
   });
 
+  it('discards a previous login session’s slower catalog without reopening its picker', async () => {
+    let complete;
+    let check;
+    listAllDialects.mockImplementationOnce((current) => new Promise((resolveCatalog) => {
+      complete = resolveCatalog;
+      check = current;
+    }));
+    const wrapper = shallowMount(HomePage, { global: { stubs: { DualPaneFrame: scrollViewStub } } });
+    const opened = wrapper.vm.openScopePicker();
+    uni.getStorageSync.mockImplementation((key) => ({ token: 'second-session', id: 42 }[key] || ''));
+    const next = [{ id: 9, qualified_code: 'B', name: '乙' }];
+    listAllDialects.mockResolvedValueOnce(next);
+    wrapper.vm.syncListenScope();
+    expect(check()).toBe(false);
+    complete([{ id: 4, qualified_code: 'A', name: '甲' }]);
+    await opened;
+    await flushPromises();
+    expect(wrapper.vm.dialects).toEqual(next);
+    expect(wrapper.vm.scopePickerVisible).toBe(false);
+    wrapper.unmount();
+  });
+
   it('updates outfit variables without rebuilding cached feeds', async () => {
     getAppliedOutfitVars.mockReturnValue({
       '--dress-card-background': 'var(--accent-subtle-color)',
@@ -282,6 +307,19 @@ describe('listening maintenance state', () => {
 });
 
 describe('listening range on this device', () => {
+  it('uses only the five published zone IDs in the station tree and retains historical points in the precise picker', () => {
+    const root = '闽.莆仙';
+    const zones = ['洋面', '山海', '仙溪', '北山', '下路'].map((name, index) => ({
+      name, qualified_code: root + '.' + name, id: 100 + index,
+    }));
+    const point = { name: '点甲', qualified_code: root + '.旧关联.点甲', id: 7 };
+    const other = { name: '乙', qualified_code: root + '乙', id: 8 };
+    const rows = stationListenDialects([...zones, point, other], root);
+    expect(rows.map((row) => row.id)).toEqual([100, 101, 102, 103, 104, 7]);
+    expect(listenTreeDialects(rows)).toEqual(zones);
+    expect(listenTreeDialects(stationListenDialects([point], root))).toEqual([point]);
+  });
+
   it('isolates the active station, accounts and guests and resets to the whole station', () => {
     const originalStation = productProfile.key;
     const originalDialect = productProfile.default_dialect;

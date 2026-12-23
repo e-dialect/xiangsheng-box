@@ -70,7 +70,7 @@ describe.each(['H5', 'MP-WEIXIN'])('%s inline audio', (platform) => {
     const code = source.replace(/import .* from 'vue';/g, '').replaceAll('export function ', 'function ')
       .replace(platform === 'H5' ? /\/\/ #ifndef H5[\s\S]*?\/\/ #endif/g : /\/\/ #ifdef H5[\s\S]*?\/\/ #endif/g, '');
     Object.assign(api, runInNewContext(`${code}\n({reservePlayback,playManaged,stopManagedAudio,onExternalStop,stopAudio})`, {
-      markRaw, toRaw, Audio: context, uni: { createInnerAudioContext: context },
+      markRaw, toRaw, Date, Audio: context, uni: { createInnerAudioContext: context },
     }));
   });
   afterEach(() => {
@@ -277,6 +277,50 @@ describe.each(['H5', 'MP-WEIXIN'])('%s inline audio', (platform) => {
     await flushPromises();
     expect(clips.map((clip) => clip.src)).toEqual(action === 'replacement' ? ['/other.wav'] : []);
   });
+  it('samples only enabled public blob playback, never a remote URL or mini-program path', async () => {
+    const frame = Float32Array.from({ length: 96 }, (_, index) => index / 96);
+    const fetchBlob = vi.fn(async () => ({
+      blob: async () => ({ size: 8, arrayBuffer: async () => new ArrayBuffer(8) }),
+    }));
+    vi.stubGlobal('fetch', fetchBlob);
+    vi.stubGlobal('OfflineAudioContext', class {
+      async decodeAudioData() {
+        return { duration: 1, numberOfChannels: 1, getChannelData: () => frame };
+      }
+    });
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(5000);
+    try {
+      const row = capsule({ recordingId: 3, waveform: true, audioUrl: '/ignored.wav' });
+      getRecording.mockResolvedValueOnce({
+        id: 3, status: 'published', visibility: true, media_id: 'public',
+      });
+      recordingAudio.mockResolvedValueOnce({
+        source: platform === 'H5' ? 'blob:checked' : 'wxfile://checked',
+      });
+      await flushPromises();
+      expect(fetchBlob).not.toHaveBeenCalled();
+      await row.get('.phonetic__icon').trigger('click');
+      await flushPromises();
+      const clip = clips[0];
+      clip.currentTime = 0.2;
+      clip.duration = 1;
+      clip.events.timeupdate();
+      await flushPromises();
+      clock.mockReturnValue(5500);
+      clip.events.timeupdate();
+      if (platform !== 'H5') {
+        expect(fetchBlob).not.toHaveBeenCalled();
+        expect(row.emitted('progress').at(-1)[0].waveform_peaks).toBeUndefined();
+        return;
+      }
+      expect(fetchBlob).toHaveBeenCalledOnce();
+      expect(fetchBlob).toHaveBeenCalledWith('blob:checked');
+      expect(row.emitted('progress').at(-1)[0].waveform_peaks).toHaveLength(48);
+    } finally {
+      clock.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
   it('refuses unpublished recordings and releases media obtained after a switch', async () => {
     const row = capsule({ recordingId: 3 });
     await flushPromises();
@@ -301,6 +345,29 @@ describe.each(['H5', 'MP-WEIXIN'])('%s inline audio', (platform) => {
     await flushPromises();
     expect(release).toHaveBeenCalledOnce();
     expect(clips.map((clip) => clip.src)).toEqual(['/b.wav']);
+  });
+  it('rechecks each public tour clip anonymously and skips a withdrawn clip', async () => {
+    const error = vi.fn();
+    rawRequest.get.mockImplementation(async (path, params) => {
+      if (path === '/recordings/playable/') return { ids: params.ids === '2' ? [] : [Number(params.ids)] };
+      const id = Number(path.split('/')[2]);
+      return { id, visibility: true, status: 'published', audio_url: `/clip-${id}` };
+    });
+    audioPlayer.playQueue([1, 2, 3].map((recordingId) => ({
+      uid: 'tour-' + recordingId, recordingId,
+    })), error, { shared: true });
+    await flushPromises();
+    expect(clips[0].src).toBe('/clip-1');
+    clips[0].events.ended();
+    await flushPromises();
+    expect(error).toHaveBeenCalledWith(expect.objectContaining({ code: 'NOT_PUBLIC' }), 'tour-2');
+    expect(clips).toHaveLength(2);
+    expect(clips[1].src).toBe('/clip-3');
+    expect(rawRequest.get).toHaveBeenCalledTimes(6);
+    for (const [, , options] of rawRequest.get.mock.calls) {
+      expect(options).toMatchObject({ auth: false, visitor: false });
+    }
+    expect(getRecording).not.toHaveBeenCalled();
   });
   it('synchronizes both views, skips missing clips and cancels the queue on manual playback', async () => {
     const row = capsule({ uid: 'b', audioUrl: '/b' });

@@ -321,6 +321,8 @@ paths:
           description: 无写入权限
         "404":
           description: 对象不存在或不可见
+        "409":
+          description: 客户端所见的目录顺序有变，请重读目录后再次调整
       requestBody:
         required: true
         content:
@@ -330,6 +332,13 @@ paths:
               properties:
                 ids:
                   type: array
+                  items:
+                    type: integer
+                    minimum: 1
+                previous_ids:
+                  description: 调整前所见的可见成员顺序。已生效的重复排序可再次成功。
+                  type: array
+                  maxItems: 1000
                   items:
                     type: integer
                     minimum: 1
@@ -806,6 +815,13 @@ paths:
                               properties:
                                 id: { type: integer }
                                 district: { type: string }
+                                recording_type: { type: string, enum: [word, phrase, example, other] }
+                                link_role:
+                                  type: string
+                                  description: 当前词条已接受的关联角色，角色不唯一时为空字符串。仅明确为 primary 的词录音可供字音对比连播。
+                                  enum: [primary, mention, competing, ""]
+                                reading_type: { type: string }
+                                reading_type_label: { type: string }
         "400":
           description: 文本为空或超过 32 个字符
   /entries/suggestions/:
@@ -1632,7 +1648,23 @@ paths:
       summary: 获取编译能力与远程开关的交集
       security: []
       responses:
-        "200": { description: 能力矩阵, content: { application/json: { schema: { $ref: "#/components/schemas/CapabilitySwitches" } } } }
+        "200":
+          description: 能力矩阵
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { type: integer }
+                  supports_reviewed_writing_types:
+                    type: boolean
+                    default: false
+                    description: 仅为 true 时支持 unclassified、missing_glyph、semantic_loan、proposed 写法筛选
+                  capabilities: { $ref: "#/components/schemas/CapabilitySwitches" }
+                  actions: { type: object, additionalProperties: { type: boolean } }
+                  actions_cache_seconds: { type: integer }
+                  cache_seconds: { type: integer }
+                  updated_at: { type: string, format: date-time }
   /product-events/:
     post:
       tags: [Platform]
@@ -2301,6 +2333,12 @@ components:
         id: { type: integer, readOnly: true }
         audio_url: { type: string, format: uri }
         publication_consent: { type: string, enum: [public-display-v1], writeOnly: true }
+        publication_consent_version:
+          type: string
+          nullable: true
+          enum: [public-display-v1, null]
+          readOnly: true
+          description: 仅本人详情返回已登记的公开展示版本。null 表示未登记，撤回后保留历史版本。
         speaker_role: { type: string, enum: [self, other, unknown], readOnly: true, description: 发声人与登录投稿人的关系 }
         speaker_consent_source: { type: string, enum: [self, speaker_oral, speaker_written, ""], description: 本人确认或代录人申报的发声人口头、书面同意方式。读取仅限本人或审核员，历史空值表示未记录。 }
         speaker_label: { type: string, maxLength: 40, description: 可选私有称呼或关系，仅本人或审核员可读 }

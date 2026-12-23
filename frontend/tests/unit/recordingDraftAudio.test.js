@@ -142,3 +142,48 @@ it('preserves unavailable persisted audio when editing text, but honors explicit
   expect(await isDraftAudioAvailable(original.audio)).toBe(false);
   expect((await restoreRecordingDraft(original.id, 'user:1')).audio).toBeNull();
 });
+
+it('retains a temporarily unreadable WeChat file across text edits until retry or explicit removal', async () => {
+  const storage = new Map();
+  globalThis.uni = {
+    getSystemInfoSync: () => ({ uniPlatform: 'mp-weixin' }),
+    getStorageSync: (key) => storage.get(key),
+    setStorageSync: (key, value) => storage.set(key, value),
+    saveFile: vi.fn(({ success }) => success({ savedFilePath: 'wxfile://saved' })),
+    getSavedFileInfo: vi.fn(({ success }) => success({ size: 10 }))
+      .mockImplementationOnce(({ fail }) => fail(new Error('busy'))),
+    removeSavedFile: vi.fn(({ success }) => success({})),
+  };
+  const owner = 'user:1';
+  const original = await saveRecordingDraft({
+    form: { original_gloss: '原文字' }, audio: { path: 'wxfile://temp' }, entryId: 3,
+  }, owner);
+  const restored = await restoreRecordingDraft(original.id, owner);
+  expect(restored.audio).toMatchObject({ path: '', invalid: true, available: false });
+  await saveRecordingDraft({ ...restored, form: { original_gloss: '补充文字' } }, owner);
+  expect(uni.saveFile).toHaveBeenCalledTimes(1);
+  expect(uni.removeSavedFile).not.toHaveBeenCalled();
+  const retry = await restoreRecordingDraft(original.id, owner);
+  expect(retry).toMatchObject({
+    form: { original_gloss: '补充文字' }, entryId: 3,
+    audio: { path: 'wxfile://saved', mediaId: original.audio.mediaId, available: true, invalid: false },
+  });
+  await saveRecordingDraft({ ...retry, audio: { path: '' } }, owner);
+  expect(uni.removeSavedFile).toHaveBeenCalledWith(expect.objectContaining({ filePath: 'wxfile://saved' }));
+  expect((await restoreRecordingDraft(original.id, owner)).audio).toBeNull();
+});
+
+it('recovers a deleted orphan from the preview or refuses a dangling draft', async () => {
+  globalThis.indexedDB = indexedDatabase();
+  const storage = new Map();
+  uni.getStorageSync = (key) => storage.get(key);
+  uni.setStorageSync = (key, value) => storage.set(key, value);
+  const blob = new Blob(['clip']);
+  const orphan = await persistDraftAudio({ path: 'blob:source', blob }, 'old');
+  await removeDraftAudio(orphan);
+  await expect(saveRecordingDraft({ audio: orphan }, 'user:1')).rejects.toThrow('音频保存失败');
+  expect(storage.size).toBe(0);
+  const saved = await saveRecordingDraft({ audio: { ...orphan, blob } }, 'user:1');
+  expect(saved.audio.mediaId).not.toBe(orphan.mediaId);
+  expect(await isDraftAudioAvailable(saved.audio)).toBe(true);
+});

@@ -15,7 +15,7 @@ const strictConsole = process.env.RESPONSIVE_CONSOLE_STRICT === '1';
 const viewports = [
   { name: 'mobile portrait', width: 390, height: 844 },
   { name: 'mobile landscape', width: 844, height: 390 },
-  { name: 'medium single pane', width: 660, height: 840 },
+  { name: 'compact split view', width: 660, height: 840 },
   { name: 'foldable open', width: 840, height: 960 },
   {
     name: 'foldable dark', width: 840, height: 960, theme: 'dark',
@@ -72,7 +72,7 @@ async function shellGeometry(page, selector) {
 }
 
 async function checkShell(page, viewport, selector) {
-  const split = viewport.width >= 768;
+  const split = viewport.width >= 640;
   const standalone = selector === '.page-shell';
   const frame = standalone ? '.page-shell' : '.split';
   const nav = page.getByRole('navigation', { name: '主要入口' });
@@ -180,7 +180,7 @@ test('landscape scope actions occupy separate rows', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await routeStableShellData(page);
   await page.goto('/');
-  await page.getByRole('button', { name: '关注动态' }).click();
+  await page.getByRole('tab', { name: '关注动态' }).click();
   const prompt = page.locator('[data-feed-state="scope"]:visible');
   const login = prompt.getByRole('button', { name: '去登录' });
   const listenAll = prompt.getByRole('button', { name: '先听全部' });
@@ -190,7 +190,7 @@ test('landscape scope actions occupy separate rows', async ({ page }) => {
   expect((await listenAll.boundingBox()).y).toBeGreaterThanOrEqual(first.y + first.height - 1);
   await listenAll.click();
   await expect(prompt).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '关注动态' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('tab', { name: '关注动态' })).toHaveAttribute('aria-selected', 'false');
   await expect(page.getByRole('tab', { name: '推荐乡音' })).toHaveAttribute('aria-selected', 'true');
 });
 

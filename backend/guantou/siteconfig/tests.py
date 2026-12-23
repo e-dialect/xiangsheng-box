@@ -105,6 +105,7 @@ class SiteSettingsTests(TestCase):
         self.assertEqual(response.status_code, 200)
         payload = response.json()
         self.assertEqual(payload["version"], 1)
+        self.assertIs(payload["supports_reviewed_writing_types"], True)
         self.assertFalse(payload["capabilities"]["recording"])
         self.assertTrue(payload["capabilities"]["listen_feed"])
         self.assertTrue(payload["capabilities"]["wechat_auth"])

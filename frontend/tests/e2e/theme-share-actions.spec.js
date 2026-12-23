@@ -75,7 +75,13 @@ function contrastRatio(foreground, background) {
     expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
     expect(Math.min(...widths)).toBeGreaterThan(280);
 
-    await actions.at(-1).click();
+    const preview = actions.at(-1);
+    await expect(preview).toHaveAttribute('aria-expanded', 'false');
+    const idleBorder = await preview.evaluate((element) => (
+      getComputedStyle(element, '::after').borderTopColor
+    ));
+    await preview.click();
+    await expect(preview).toHaveAttribute('aria-expanded', 'true');
     await expect(page.locator('.poster')).toBeVisible();
     await expect(page.getByRole('button', { name: '保存到相册' })).toBeVisible();
     const activeStyle = await actions.at(-1).evaluate((element) => {
@@ -90,6 +96,11 @@ function contrastRatio(foreground, background) {
         color: style.color,
       };
     });
+    expect(colorChannels(idleBorder)).not.toEqual(colorChannels(activeStyle.accent));
+    const otherBorder = await actions[0].evaluate((element) => (
+      getComputedStyle(element, '::after').borderTopColor
+    ));
+    expect(colorChannels(otherBorder)).toEqual(colorChannels(idleBorder));
     expect(colorChannels(activeStyle.border)).toEqual(colorChannels(activeStyle.accent));
     const effectiveBackground = compositeColor(
       activeStyle.overlayBackground,

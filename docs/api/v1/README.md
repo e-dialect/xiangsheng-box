@@ -10,6 +10,7 @@
 - `Concept`：WALK、RUN 等跨语言抽象概念，只用于关联发现。
 - `PronunciationVariant`：某一 Entry 在特定地区的读音变化。
 - `Recording`：音频、使用地区、录制者、类型和贡献者原始大意，不保存设备位置。
+- `GET /recordings/{recording_id}/` 仅向已登录的录音投稿人返回只读的 `publication_consent_version`。已记录的 `public-display-v1` 表示同意审核试听和审核通过后公开展示。旧记录无版本时返回 `null`。字段缺失时不推测是否授权。撤回后保留历史版本，以 `status` 和可见性判断投稿状态。
 - `RecordingEntryLink`：录音与词条的多对多关系，角色为 `primary / mention / competing`。
 - `EvidenceRecord`：贡献者原话或文献原文，不允许覆写。
 - `UsageAttestation`：“我这里也这么说”的地区范围补证。
@@ -23,6 +24,10 @@ Entry，再分别关联 WALK、RUN。接口可以返回多条记录。[读者页
 `GET /entries/` 及词条详情返回 `display_writings`。只列当前有效的整词，按原字面去重，首项与 `display_writing` 一致。查询第四种写法时，`matched_writing` 只回传实际命中的那一项。单纯匹配读音、释义或主写时它为 null。默认列表排除已跳转的副词条。
 
 只有 `is_verified_type` 为真时才展示该词条上的公开考证说明。`proposed` 表示有出处的拟测，仍须标明存疑。`□` 表示缺字，`〇` 默认保留字面。公开书证摘要中的 `original_writing` 按每条依据返回，未注明原写时留空。旧客户端提交的 `writing_type` 不构成审定。
+
+仅当 `GET /site-settings/capabilities` 的顶层字段 `supports_reviewed_writing_types` 为布尔值 `true` 时，客户端才可使用 `unclassified`、`missing_glyph`、`semantic_loan` 和 `proposed` 四个扩展筛选值。该字段由后端版本决定，缺省按旧版处理。
+
+`writing_type` 筛选按词条和原写字面归组。同一组有相互冲突的有效审定时，该写法仅命中未定性（`unclassified` 或旧名 `uncertain`）。含 `□` 的写法始终按缺字处理。没有审定时仍兼容旧版拟音、罗马字检索。
 
 `source_count` 合计独立书目和明确使用该写法的公开词录音，后者计入 `recording_count`。同书重印和同一录音的重复链接不另计。署名沿用资料的匿名显示设置。见[审校与来源](../../platform/backend.md#多写法与字源审校)。
 

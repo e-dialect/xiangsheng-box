@@ -14,6 +14,7 @@ from guantou.models import (
     LegacyImportRecord,
     PronunciationVariant,
 )
+from guantou.hinghwa_usage import xianyou_usage_area
 from guantou.legacy_import import SOURCE_SYSTEM
 from guantou.orthography import shared_form
 
@@ -34,6 +35,7 @@ from .sources import (
     SOURCES,
     checksum,
     source_key,
+    xianyou_annotation,
 )
 
 
@@ -166,6 +168,11 @@ class EditionImporter:
             if len(scope_codes) == 1
             else self.regions["莆仙"]
         )
+        # Narrow the source's main reading only, never a separate marginal
+        # reading or an existing user's recording. Reused rows have a ledger.
+        annotated = xianyou_annotation(self.source, row.raw)
+        if annotated:
+            scope = xianyou_usage_area()
         entry = self.existing_legacy_entry(row)
         reused = entry is not None
         if not reused:
@@ -273,20 +280,27 @@ class EditionImporter:
                 (reading.region or "莆仙", "", reading.romanization, reading.text)
                 for reading in parsed.readings
             ]
+
+            def reading_fields(index, region, ipa, romanization, note):
+                fields = source_reading(
+                    self.source,
+                    self.regions,
+                    region,
+                    ipa.strip(),
+                    romanization.strip(),
+                    note,
+                    headword,
+                )
+                if annotated and index < len(row.readings):
+                    fields["dialect"] = scope
+                return fields
+
             variants = PronunciationVariant.objects.bulk_create(
                 [
                     PronunciationVariant(
                         entry=entry,
                         ipa=ipa.strip(),
-                        **source_reading(
-                            self.source,
-                            self.regions,
-                            region,
-                            ipa.strip(),
-                            romanization.strip(),
-                            note,
-                            headword,
-                        ),
+                        **reading_fields(index, region, ipa, romanization, note),
                         usage_note=note,
                         status=pron_status,
                         reading_type={
@@ -301,7 +315,9 @@ class EditionImporter:
                             ),
                         ),
                     )
-                    for region, ipa, romanization, note in variant_inputs
+                    for index, (region, ipa, romanization, note) in enumerate(
+                        variant_inputs
+                    )
                 ]
             )
             EvidenceLink.objects.bulk_create(

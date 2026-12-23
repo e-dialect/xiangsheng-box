@@ -8,6 +8,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.db.models.functions import Length
 
+from guantou.hinghwa_usage import xianyou_usage_area
 from guantou.legacy_import import SOURCE_SYSTEM
 from user.archive_settings import archive_source_ids
 from guantou.models import Entry, EvidenceLink, LegacyImportRecord, PronunciationVariant
@@ -17,7 +18,7 @@ from lexicon.models import SourceRecord
 from lexicon.jmch_review import REPAIR_VERSION
 from lexicon.parsing import parse_definition
 from lexicon.reading_plans import BOOK_NOTE, JMCH_NOTE, LITERARY_NOTE, source_reading
-from lexicon.sources import DICTIONARY, JMCH, LITERARY, LEGACY
+from lexicon.sources import DICTIONARY, JMCH, LITERARY, LEGACY, xianyou_annotation
 from .import_hinghwa_lexicon import dialects
 
 UPDATE_FIELDS = (
@@ -41,6 +42,7 @@ def matches(v, ipa, spelling, citation):
 def book_forms(row, v, regions, guide):
     source = row.edition.source
     raw = row.raw
+    annotated = xianyou_annotation(source, raw)
     if source == DICTIONARY and v.usage_note == BOOK_NOTE:
         columns = (("莆", "城里", "莆田IPA"), ("仙", "城关", "仙游IPA"))
         for region, child, key in columns:
@@ -79,18 +81,17 @@ def book_forms(row, v, regions, guide):
                 )
     elif source == JMCH and v.usage_note == JMCH_NOTE:
         ipa, spelling = raw.get("ipa", "").strip(), raw.get("py", "").strip()
-        if v.dialect_id == regions["城里"].id and matches(v, ipa, spelling, True):
-            return jmch_fields(ipa, spelling)
+        area = xianyou_usage_area() if annotated else regions["城里"]
+        if v.dialect_id == area.id and matches(v, ipa, spelling, True):
+            return {**jmch_fields(ipa, spelling), "dialect": area}
     elif source == LITERARY and v.usage_note == LITERARY_NOTE:
         spelling = raw.get("方言拼音", "").strip()
-        if (
-            v.dialect_id == regions["莆仙"].id
-            and spelling
-            and matches(v, "", spelling, False)
-        ):
-            return source_reading(
+        area = xianyou_usage_area() if annotated else regions["莆仙"]
+        if v.dialect_id == area.id and spelling and matches(v, "", spelling, False):
+            fields = source_reading(
                 source, regions, "莆仙", "", spelling, v.usage_note, row.headword, guide
             )
+            return {**fields, "dialect": area}
     return None
 
 

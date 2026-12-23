@@ -9,6 +9,7 @@ from .models import (
     PronunciationVariant,
     Recording,
     RecordingEntryLink,
+    RecordingMedia,
     UsageAttestation,
 )
 
@@ -37,7 +38,20 @@ class EntryRegionLinkTests(TestCase):
             target_id=target.pk,
         )
         self.assertEqual(self.client.get(path).json(), {"id": target.pk})
+        target.status = Entry.Status.REDIRECTED
+        target.canonical_entry = numbered
+        target.save(update_fields=["canonical_entry", "status"])
+        self.assertEqual(self.client.get(path).status_code, 404)
+        target.status = Entry.Status.REVIEWED
+        target.canonical_entry = None
         target.visibility = False
+        target.save(update_fields=["visibility", "canonical_entry", "status"])
+        self.assertEqual(self.client.get(path).status_code, 404)
+        # Public resolution follows the same submission state as public search.
+        RecordingMedia.objects.create(
+            generated_entry=target, content=b"synthetic", duration_ms=500
+        )
+        target.visibility = True
         target.save(update_fields=["visibility"])
         self.assertEqual(self.client.get(path).status_code, 404)
 

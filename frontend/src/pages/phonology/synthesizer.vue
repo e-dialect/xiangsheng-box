@@ -167,13 +167,22 @@
           <BaseButton
             v-for="choice in choices"
             :key="choice.ipa"
-            :text="readingChoiceLabel(choice)"
+            class="speech-choice"
+            :aria-label="readingChoiceLabel(choice)"
             :disabled="!choice.supported || busy"
             size="extra-small"
             :variant="expectedIpa === choice.ipa ? 'primary' : 'ghost'"
             :aria-pressed="String(expectedIpa === choice.ipa)"
             @click="applyReading(choice)"
-          />
+          >
+            <text class="speech-choice__reading">
+              {{ readingChoiceLabel(choice, false) }}
+            </text>
+            <ReadingStratumBadge
+              v-if="choice.literary"
+              stratum="literary"
+            />
+          </BaseButton>
         </view>
         <BaseButton
           v-if="example && !demonstration"
@@ -276,6 +285,7 @@ import { resolveDialect } from '@/services/guantou';
 import { readAccentCode } from '@/utils/accentCode';
 import { ROUTES } from '@/services/navigation';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
+import ReadingStratumBadge from '@/components/lexicon/ReadingStratumBadge.vue';
 import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
 
 const notations = [
@@ -328,6 +338,7 @@ export default {
     PageShell,
     SpeechSitePicker,
     InlinePhonetic,
+    ReadingStratumBadge,
     ReadingHeadword,
   },
   setup() { return { caps: useDialectCapabilities('all') }; },
@@ -503,11 +514,11 @@ export default {
     this.leavePage();
   },
   methods: {
-    readingChoiceLabel(choice) {
+    readingChoiceLabel(choice, full = true) {
       const spelling = schemeSpelling(choice.spelling);
       return [
         spelling.complete ? spelling.text : '', choice.ipa, choice.tone,
-        choice.literary ? '文读' : '',
+        full && choice.literary ? '文读' : '',
       ].filter(Boolean).join(' · ');
     },
     async loadVoices() {
@@ -700,6 +711,17 @@ export default {
   min-height: 72rpx;
   margin: 0;
 }
+.speech-options :deep(.base-button.speech-choice) {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+}
+.speech-choice__reading {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.speech-choice :deep(.reading-stratum) { background: var(--surface-color); }
 .speech-note,
 .speech-count {
   color: var(--text-secondary-color);

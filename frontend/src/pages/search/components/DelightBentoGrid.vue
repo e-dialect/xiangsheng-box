@@ -24,14 +24,19 @@
         text="各地说法"
         @click="openPage(routes.concepts, { q: keyword.trim() })"
       />
+    </view>
+    <view class="shortcut shortcut--atlas">
       <BaseButton
-        v-if="caps.hasAtlas"
-        size="small"
+        block
         variant="text"
         icon="location"
-        text="方言地图"
+        aria-label="各地读音 &amp; 有声地图"
         @click="openPage(routes.dialectAtlas)"
-      />
+      >
+        <view class="shortcut__atlas-label">
+          <text>各地读音 &amp; 有声地图</text>
+        </view>
+      </BaseButton>
     </view>
     <view class="shortcut">
       <BaseButton
@@ -43,19 +48,22 @@
       />
     </view>
     <view
-      v-if="voice || canTest"
+      v-if="voice"
       class="shortcut"
     >
       <BaseButton
-        v-if="voice"
         block
         variant="text"
         icon="earphone"
         text="听音找字"
         @click="openPage(routes.voiceLookup, { dialect })"
       />
+    </view>
+    <view
+      v-if="canTest"
+      class="shortcut"
+    >
       <BaseButton
-        v-if="canTest"
         block
         variant="text"
         icon="education"
@@ -113,6 +121,9 @@ export default {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
 }
+
+.shortcut--atlas { grid-column: 2; grid-row: 1; }
+.shortcut__atlas-label { white-space: normal; line-height: 1.4; }
 
 .shortcut {
   display: flex;

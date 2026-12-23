@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { installVisualFixture } from './helpers/visualReviewFixture';
+import { fixtureWav, installVisualFixture } from './helpers/visualReviewFixture';
 
 const enabledCapabilities = {
   listen_feed: true,
@@ -35,8 +35,8 @@ const recording = {
   }],
 };
 
-async function routeCapabilities(page, overrides = {}, theme = 'light', persona = 'guest') {
-  await installVisualFixture(page, { theme, persona });
+async function routeCapabilities(page, overrides = {}, theme = 'light', persona = 'guest', accent = 'pine') {
+  await installVisualFixture(page, { theme, persona, accent });
   await page.route('**/usage-signals/**', (route) => route.fulfill({
     json: {
       primary_dialect: null,
@@ -57,11 +57,11 @@ async function routeCapabilities(page, overrides = {}, theme = 'light', persona 
   });
 }
 
-async function routeRecordings(page, response) {
+async function routeRecordings(page, response, detail = recording) {
   await page.route('**/recordings/**', async (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname === '/recordings/11/') {
-      await route.fulfill({ json: recording });
+      await route.fulfill({ json: detail });
       return;
     }
     if (pathname === '/recordings/playable/') {
@@ -71,6 +71,34 @@ async function routeRecordings(page, response) {
     await route.fulfill(response);
   });
 }
+
+test('the active card draws peaks decoded from the public clip and clears them on stop', async ({ page }) => {
+  await routeCapabilities(page);
+  const clip = { ...recording, audio_url: '', media_id: '12345678-1234-4123-8123-123456789012' };
+  await routeRecordings(page, { json: { count: 1, next: null, results: [clip] } }, clip);
+  const wav = fixtureWav();
+  for (let i = 44; i < wav.length; i += 2) {
+    const amplitude = i < wav.length / 2 ? 1000 : 4000;
+    wav.writeInt16LE(Math.round(amplitude * Math.sin(i * Math.PI / 40)), i);
+  }
+  let downloads = 0;
+  await page.route(`**/files/recording-media/${clip.media_id}/`, (route) => {
+    downloads += 1;
+    return route.fulfill({ contentType: 'audio/wav', body: wav });
+  });
+  await page.goto('/');
+  const controls = page.locator('[data-feed-state="normal"] .recording-card__console');
+  const bars = controls.locator('.recording-timeline__bar');
+  await expect(controls.getByRole('button', { name: /^播放真人录音/ })).toBeVisible();
+  await expect(bars).toHaveCount(0);
+  await controls.getByRole('button', { name: /^播放真人录音/ }).click();
+  await expect(bars).toHaveCount(48);
+  const heights = await bars.evaluateAll((nodes) => nodes.map((node) => parseFloat(node.style.height)));
+  expect(heights[36]).toBeGreaterThan(heights[12] * 2);
+  await controls.getByRole('button', { name: /^停止真人录音/ }).click();
+  await expect(bars).toHaveCount(0);
+  expect(downloads).toBe(1);
+});
 
 test('shows the reading, context and rights above a separate playable console', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 375, height: 812 });
@@ -94,7 +122,13 @@ test('shows the reading, context and rights above a separate playable console', 
   const writingSize = await pairs.locator('.headword__writing').first()
     .evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
   expect(writingSize).toBeGreaterThanOrEqual(30);
-  await expect(normalState.locator('.recording-card__headline [role="button"]')).toHaveCount(0);
+  const headline = normalState.locator('.recording-card__headline');
+  const poster = headline.getByRole('button', { name: '生成有声卡片' });
+  await expect(poster).toBeVisible();
+  await expect(poster).toHaveText('');
+  const hit = await poster.boundingBox();
+  expect(hit.width).toBeGreaterThanOrEqual(44);
+  expect(hit.height).toBeGreaterThanOrEqual(44);
   await expect(normalState.locator('.recording-card__pronunciation')).toHaveCount(0);
   await expect(normalState.getByText('四川话', { exact: true })).toBeVisible();
   await expect(normalState.locator('.recording-context')).toHaveCount(0);
@@ -106,7 +140,8 @@ test('shows the reading, context and rights above a separate playable console', 
   await expect(play).toBeVisible();
   await expect(play).toHaveText('');
   await expect(controls.locator('.recording-timeline__time')).toHaveText('0:03');
-  const ipa = controls.getByRole('button', { name: '复制音标 /pa˥ sɿ˥/' });
+  await expect(controls.locator('.recording-card__ipa')).toHaveCount(0);
+  const ipa = headline.getByRole('button', { name: '复制音标 /pa˥ sɿ˥/' });
   await expect(ipa).toHaveText('/pa˥ sɿ˥/');
   await expect(normalState.getByRole('button', { name: /查看录音详情$/ })).toBeVisible();
 
@@ -126,9 +161,10 @@ test('shows the reading, context and rights above a separate playable console', 
   });
   expect(positions.headline).toBeLessThanOrEqual(positions.entry);
   expect(positions.entry).toBeLessThan(positions.region);
-  expect(positions.region).toBeLessThan(positions.gloss);
-  expect(positions.rights).toBeLessThan(positions.gloss);
-  expect(positions.gloss).toBeLessThan(positions.console);
+  expect(positions.entry).toBeLessThan(positions.gloss);
+  expect(positions.gloss).toBeLessThan(positions.region);
+  expect(positions.region).toBeLessThan(positions.console);
+  expect(positions.rights).toBeLessThan(positions.console);
   expect(positions.console).toBeLessThan(positions.actions);
   expect(positions.clipped).toBe(false);
   await page.screenshot({ path: testInfo.outputPath('listen-375.png') });
@@ -224,31 +260,24 @@ test('confirms, refines and withdraws using the listener’s own dialect', async
   const card = page.locator('[data-feed-state="normal"] .recording-card');
   const action = card.locator('.usage-signal__toggle');
   await expect(action).toContainText('我也这么说');
-  const consoleLayout = await card.locator('.recording-card__console').evaluate((root) => {
-    const ipa = root.querySelector('.recording-card__ipa');
-    const symbols = root.querySelector('.recording-card__ipa-body');
+  const ipa = card.locator('.recording-card__headline .recording-card__ipa');
+  await expect(ipa).toHaveText(clip.pronunciation.ipa);
+  const layout = await card.evaluate((root) => {
+    const label = root.querySelector('.recording-card__ipa');
     const track = root.querySelector('.recording-timeline__track');
-    const time = root.querySelector('.recording-timeline__time');
+    const controls = root.querySelector('.recording-card__console');
     return {
       track: track.clientWidth,
-      gap: ipa.getBoundingClientRect().left - time.getBoundingClientRect().right,
-      truncated: symbols.scrollWidth > symbols.clientWidth,
-      slashes: [ipa.firstElementChild, ipa.lastElementChild].map((el) => ({
-        text: el.textContent,
-        visible: el.getBoundingClientRect().width > 3,
-      })),
-      delimitersFit: ipa.scrollWidth <= ipa.clientWidth + 1,
-      fits: root.scrollWidth <= root.clientWidth + 1,
+      clipped: [root, label, controls].some((node) => node.scrollWidth > node.clientWidth + 1
+        || node.scrollHeight > node.clientHeight + 1),
+      ellipsis: getComputedStyle(label).textOverflow === 'ellipsis',
+      separate: label.getBoundingClientRect().bottom <= controls.getBoundingClientRect().top,
     };
   });
-  expect(consoleLayout.track).toBeGreaterThanOrEqual(96);
-  expect(consoleLayout.gap).toBeGreaterThanOrEqual(10);
-  expect(consoleLayout.truncated).toBe(true);
-  expect(consoleLayout.slashes).toEqual([
-    { text: '/', visible: true }, { text: '/', visible: true },
-  ]);
-  expect(consoleLayout.delimitersFit).toBe(true);
-  expect(consoleLayout.fits).toBe(true);
+  expect(layout.track).toBeGreaterThanOrEqual(160);
+  expect(layout.clipped).toBe(false);
+  expect(layout.ellipsis).toBe(false);
+  expect(layout.separate).toBe(true);
   await action.click();
   await expect(action).toContainText('我在富顺也这么说 · 3 人认可这段录音');
   await expect(card.getByText('我们换个词？')).toBeVisible();
@@ -392,3 +421,47 @@ test('loading skeleton is stable and stops looping for reduced motion', async ({
   releaseResponse();
   await expect(page.locator('[data-feed-state="empty"]')).toBeVisible();
 });
+
+
+for (const theme of ['light', 'dark']) {
+  test(`390px ${theme} preserves per-character speech labels and the original IPA`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await routeCapabilities(page, {}, theme, 'guest', 'vermilion');
+    const clip = {
+      ...recording,
+      original_gloss: '舒服。',
+      rights_statement: '',
+      pronunciation: {
+        source: 'entry', pinyin: 'ba1shi4', ipa: 'pa21sɿ53',
+        register_annotation: {
+          writing: '巴适',
+          units: [{ character: '巴', stratum: 'colloquial' }, { character: '适', stratum: 'literary' }],
+        },
+      },
+    };
+    await routeRecordings(page, { json: { count: 1, next: null, results: [clip] } });
+    await page.goto('/');
+    const card = page.locator('[data-feed-state="normal"] .recording-card');
+    const marks = card.locator('.headword__pair .reading-stratum');
+    await expect(marks).toHaveText(['白', '文']);
+    await expect(marks.first()).toHaveAttribute('aria-label', '白读');
+    await expect(marks.last()).toHaveAttribute('aria-label', '文读');
+    await expect(card.getByRole('link', { name: '查看词条 巴适', exact: true }).first())
+      .toHaveAccessibleDescription(/ba1 shi4.*巴白读.*适文读/u);
+    for (const node of [marks.first(), marks.last()]) {
+      await expect(node).toHaveCSS('width', '14px');
+      await expect(node).toHaveCSS('height', '14px');
+    }
+    await expect(card).not.toContainText(/词语实录|授权未注明|投稿/u);
+    await expect(card.getByRole('slider')).toBeVisible();
+    await expect(card.getByRole('link', { name: '查看词条 巴适' }).last()).toBeVisible();
+    const size = await card.boundingBox();
+    expect(size.height).toBeLessThanOrEqual(240);
+    await page.evaluate(() => {
+      uni.setClipboardData = ({ data }) => { window.copiedReading = data; };
+    });
+    await card.getByRole('button', { name: '复制音标 /pa²¹ sɿ⁵³/' }).press('Enter');
+    expect(await page.evaluate(() => window.copiedReading)).toBe(clip.pronunciation.ipa);
+    await page.screenshot({ path: testInfo.outputPath(`card-${theme}-390.png`) });
+  });
+}

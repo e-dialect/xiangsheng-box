@@ -52,17 +52,26 @@
           :previews="layer === 'dialect' ? previews : null"
           :active-id="layer === 'dialect' ? activeId : ''"
           :highlighted-ids="layer === 'dialect' ? highlightedIds : []"
-          @select="choosePoint"
+          @select="activate"
         >
           <template #tour>
             <slot name="tour" />
           </template>
         </DialectMap>
+        <template v-else-if="directory.length">
+          <text class="atlas-note">
+            本站方言目录 · 选择口音查词
+          </text>
+          <DialectMap
+            :points="directory"
+            @select="openDialect($event.id)"
+          />
+        </template>
         <text
           v-else
           class="atlas-note"
         >
-          当前没有可在地图上显示的地点。
+          {{ layer === 'recording' ? '暂无公开的乡镇采录地点' : '暂无可定位的公开口音，可从查词页浏览各地说法' }}
         </text>
         <view
           v-if="point && !(conceptId && pointExpressions.length)"
@@ -104,7 +113,7 @@
             :aria-pressed="String(pointKey(item) === pointKey(point))"
             :variant="pointKey(item) === pointKey(point) ? 'primary' : 'ghost'"
             size="small"
-            @click="choosePoint(item)"
+            @click="activate(item)"
           />
         </view>
       </template>
@@ -229,6 +238,7 @@
 import BaseButton from '@/components/BaseButton.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
+import { listAllDialects } from '@/services/guantou';
 import { getDialectAtlas, openWrittenForm } from '@/services/lexicon';
 import {
   goEntryDetail, goRecordingDetail, openPage, ROUTES,
@@ -265,7 +275,7 @@ export default {
       default: () => ({ place: '', layer: 'dialect' }),
     },
   },
-  emits: ['load-entries', 'selection', 'focus', 'points'],
+  emits: ['load-entries', 'selection', 'focus', 'points', 'activate'],
   data() {
     const requestedLayer = this.initialFocus?.layer === 'recording' ? 'recording' : 'dialect';
     return {
@@ -275,6 +285,7 @@ export default {
       initialPlace: typeof this.initialFocus?.place === 'string'
         ? this.initialFocus.place.slice(0, 160) : '',
       cache: {},
+      catalog: [],
       requestId: 0,
       busy: false,
       failed: false,
@@ -286,9 +297,13 @@ export default {
   computed: {
     atlas() { return this.cache[this.layer]; },
     attribution() { return this.atlas?.attribution || this.atlas?.basemap?.attribution || ''; },
+    directory() {
+      return this.layer === 'dialect' && !this.conceptId && !this.points.length ? this.catalog : [];
+    },
     hasMap() {
-      return !this.busy && !this.failed
-        && projectAtlasPoints(this.points, this.atlas?.bounds).length > 0;
+      if (this.busy || this.failed) return false;
+      if (this.layer === 'dialect') return this.points.some((point) => atlasPointId(point));
+      return projectAtlasPoints(this.points, this.atlas?.bounds).length > 0;
     },
     inlinePlaces() { return this.points.length > 1 && this.points.length <= 6; },
     points() {
@@ -419,6 +434,13 @@ export default {
     openEntry: goEntryDetail,
     openRecording: goRecordingDetail,
     openDialect(id) { openPage(ROUTES.search, { dialect_id: id }); },
+    activate(point) {
+      const key = atlasPointId(point);
+      this.choosePoint(point);
+      if (key && this.layer === 'dialect' && atlasPointId(this.point) === key) {
+        this.$emit('activate', key);
+      }
+    },
     choosePoint(point) {
       const key = atlasPointId(point);
       const verifiedPoint = this.points.find((candidate) => atlasPointId(candidate) === key);
@@ -477,6 +499,13 @@ export default {
         const result = await getDialectAtlas({ layer, concept: this.conceptId });
         if (requestId !== this.requestId) return;
         if (!Array.isArray(result?.points)) throw new Error('invalid atlas response');
+        if (layer === 'dialect' && !result.points.length && !this.conceptId) {
+          const dialects = await listAllDialects();
+          if (requestId !== this.requestId) return;
+          this.catalog = dialects.filter((item) => item.id && item.qualified_code).map((item) => ({
+            id: item.id, name: readingLocation(item, true), dialects: [item],
+          }));
+        }
         this.cache[layer] = result;
         if (layer === 'dialect') this.$emit('points', result.points);
         if (this.initialPlace) {

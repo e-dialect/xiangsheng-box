@@ -97,6 +97,7 @@ describe('auth journey', () => {
   it.each([
     ['bookmark_entry', { entryId: 42 }, '/pages/entries/details?id=42'],
     ['interact_recording', { recordingId: 42 }, '/pages/recordings/details?id=42'],
+    ['record_recording', { page: 'main_navigation', contributionMode: 'peer' }, '/pages/recordings/index'],
     ['content_feedback', { object_type: 'collection', object_id: '42' }, '/pages/collections/details?id=42'],
     ['content_feedback', { object_type: 'kinship', object_id: '闽.莆仙' }, `/pages/collections/details?preset=kinship&dialect=${encodeURIComponent('闽.莆仙')}`],
   ])('restores a cold cancelled %s to the same-origin public object', (action, context, url) => {
@@ -122,6 +123,7 @@ describe('auth journey', () => {
     'pages/index',
     'pages/entries/details',
     'pages/recordings/details',
+    'pages/recordings/index',
     'pages/collections/details',
     'pages/users/me',
   ])(

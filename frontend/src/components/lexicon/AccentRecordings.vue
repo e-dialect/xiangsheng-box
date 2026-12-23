@@ -19,6 +19,13 @@
       >
         {{ recordingMeta }}
       </text>
+      <view
+        v-if="readingLabel"
+        class="accent-recordings__meta"
+      >
+        <text>投稿标注 </text>
+        <ReadingStratumBadge :stratum="readingLabel" />
+      </view>
     </view>
     <view class="accent-recordings__actions">
       <BaseButton
@@ -68,6 +75,7 @@ import {
 } from 'vue';
 import { canPlayRecording, forgetUnavailable } from '@/services/playbackAvailability';
 import voiceGlyph from '@/components/voiceGlyph';
+import ReadingStratumBadge from '@/components/lexicon/ReadingStratumBadge.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import { getRecording } from '@/services/entryRecording';
 import { goRecordingDetail } from '@/services/navigation';
@@ -93,7 +101,7 @@ const STATUS_TEXT = {
 
 export default {
   name: 'AccentRecordings',
-  components: { BaseButton },
+  components: { BaseButton, ReadingStratumBadge },
   props: {
     recordings: { type: Array, required: true },
     compact: { type: Boolean, default: false },
@@ -136,7 +144,6 @@ export default {
     const recordingMeta = computed(() => [
       choices.value.length > 1 ? `${position.value} / ${choices.value.length}` : '',
       senseLabel.value,
-      readingLabel.value ? `投稿标注 · ${readingLabel.value}` : '',
     ].filter(Boolean).join(' · '));
     const actionText = computed(() => ({
       loading: '取消加载',
@@ -298,6 +305,7 @@ export default {
       phase,
       playNext,
       recordingMeta,
+      readingLabel,
       senseLabel,
       statusText,
       stopPlayback,

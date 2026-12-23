@@ -6,6 +6,7 @@
 | --- | --- |
 | 分站标识 | `pxm`，用于选择[构建配置](../../../frontend/profiles/stations.json)和已发布的站点版本 |
 | 方言限定码 | `闽.莆仙`，范围含该节点下的口音。主口音用于优先显示，不自动缩小听音范围 |
+| 拼音方案 | 城里示范音使用[分站配置](../../../frontend/profiles/README.md#puxian-reading-materials)指定的公开目录。旧点位迁入微片后仍按原点核对。教程中的实录仅代表已标明的口音 |
 | 对比与投稿 | 可按需查询获准公开的其他地区资料。投稿和管理分别校验目标地区权限 |
 | 标音与试听 | 默认拼音采用本站的调号写法，见[标音处理](../../../frontend/src/utils/pronunciationAlignment.js)。个人转写只影响显示。逐字音、连读 IPA 和实录各自保留。只有材料充分时才展示试听与推读 |
 | 历史资料 | [旧功能与新入口](legacy-features.md) · [切换与回退](migration.md#cutover) · [数据归属与待办](migration.md#pending) |

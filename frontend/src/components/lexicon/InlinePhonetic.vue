@@ -106,6 +106,7 @@ export default {
     compact: Boolean,
     iconOnly: Boolean,
     shared: Boolean,
+    waveform: Boolean,
     stacked: Boolean,
     allowContributePrompt: { type: Boolean, default: false },
   },
@@ -166,6 +167,7 @@ export default {
       }, {
         ...(props.shared ? { shared: true } : {}),
         startAt: props.startAt,
+        ...(props.waveform && human ? { waveform: true } : {}),
         onTimeUpdate: (progress) => emit('progress', progress),
       });
     }

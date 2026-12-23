@@ -1,9 +1,20 @@
 <template>
   <view
-    v-if="showPanel"
+    v-if="showPanel || (active && entryLabel && !busy)"
     class="entry-lexicon"
     data-detail-section="lexicon"
   >
+    <text v-if="!busy && !showPanel">
+      {{ error ? '关联暂时无法加载' : '还没有关联的说法' }}
+    </text>
+    <DialectStarMap
+      v-if="active && entryLabel"
+      :key="entryId"
+      expanded
+      :label="entryLabel"
+      :expressions="starExpressions"
+      :concepts="concepts"
+    />
     <view v-if="visibleConcepts.length || relations.length">
       <view class="entry-lexicon__heading">
         {{ relations.length ? '相关说法' : '相关概念' }}
@@ -65,6 +76,7 @@
 </template>
 
 <script>
+import DialectStarMap from '@/components/atlas/DialectStarMap.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import { openPage, ROUTES } from '@/services/navigation';
 import { getEntryRelations, openConcept } from '@/services/lexicon';
@@ -73,8 +85,12 @@ import RecommendationCards from './RecommendationCards.vue';
 import SourceCitations from './SourceCitations.vue';
 
 export default {
-  components: { BaseButton, RecommendationCards, SourceCitations },
+  components: {
+    BaseButton, DialectStarMap, RecommendationCards, SourceCitations,
+  },
   props: {
+    entryLabel: { type: String, default: '' },
+    active: { type: Boolean, default: true },
     entryId: { type: [Number, String], required: true },
     readerSources: { type: Object, default: () => ({}) },
     shownSenses: { type: Array, default: () => [] },
@@ -99,6 +115,7 @@ export default {
     };
   },
   computed: {
+    starExpressions() { return this.relations.map((item) => item.expression); },
     multipleSourceSenses() {
       return this.senseCount > 1 || this.concepts.some((item) => item.sense_number > 1)
         || this.relations.some((item) => item.source_sense_number > 1);
@@ -169,7 +186,8 @@ export default {
     },
     showPanel() {
       return Boolean(
-        this.visibleConcepts.length || this.relations.length
+        (this.entryLabel && this.concepts.length) || this.visibleConcepts.length
+        || this.relations.length
         || this.recommendations.length || (this.showSources && this.visibleSources.length),
       );
     },

@@ -5,6 +5,7 @@ import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
 
+import TPopup from '@tdesign/uniapp/popup/popup.vue';
 import HomeTabBar from '@/components/home/HomeTabBar.vue';
 
 const source = readFileSync(
@@ -119,18 +120,47 @@ describe('HomeTabBar routing', () => {
     }));
   });
 
-  it('requires recording auth before opening the contribution hub', async () => {
+  it('opens the public hub without interrupting an anonymous visitor', async () => {
     setupUni('');
-    const wrapper = mount(HomeTabBar, { props: { active: 'listen' } });
+    const wrapper = mount(HomeTabBar);
+    await wrapper.get('[aria-label="录语料"]').trigger('tap');
+    expect(uni.reLaunch).toHaveBeenCalledWith({ url: '/pages/recordings/index' });
+    expect(uni.navigateTo).not.toHaveBeenCalled();
+  });
 
-    await wrapper.find('[aria-label="录语料"]').trigger('tap');
+  it('keeps longpress distinct from tap and protects the recording shortcut', async () => {
+    setupUni('');
+    const wrapper = mount(HomeTabBar);
+    const trigger = wrapper.get('[aria-label="录语料"]');
+    const release = () => {
+      const event = new Event('touchend', { cancelable: true, bubbles: true });
+      trigger.element.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(release()).toBe(false);
+    await trigger.trigger('longpress');
+    expect(release()).toBe(true);
+    await trigger.trigger('tap');
+    expect(uni.reLaunch).not.toHaveBeenCalled();
+    expect(trigger.attributes('aria-expanded')).toBe('true');
+    const dialog = wrapper.getComponent({ name: 'AxisQuickJumpPopover' });
+    dialog.vm.$emit('select', '/pages/recordings/create');
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/login/login' });
+  });
 
-    expect(uni.navigateTo).toHaveBeenCalledWith(expect.objectContaining({
-      url: '/pages/login/login',
-    }));
-    expect(uni.navigateTo).not.toHaveBeenCalledWith(expect.objectContaining({
-      url: '/pages/recordings/index',
-    }));
+  it('closes the shortcut popup without navigating when its mask is dismissed', async () => {
+    const wrapper = mount(HomeTabBar);
+    const trigger = wrapper.get('[aria-label="查词条"]');
+    await trigger.trigger('longpress');
+    const dialog = wrapper.getComponent({ name: 'AxisQuickJumpPopover' });
+    const popup = dialog.getComponent(TPopup);
+    popup.vm.$emit('visible-change', { visible: false, trigger: 'overlay' });
+    await wrapper.vm.$nextTick();
+    expect(trigger.attributes('aria-expanded')).toBe('false');
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+    expect(uni.reLaunch).not.toHaveBeenCalled();
+    expect(uni.navigateTo).not.toHaveBeenCalled();
+    wrapper.unmount();
   });
 
   it('opens the contribution hub for a signed-in contributor', async () => {

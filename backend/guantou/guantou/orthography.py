@@ -4,7 +4,7 @@ from collections import defaultdict
 import unicodedata
 
 from django.conf import settings
-from django.db.models import Exists, F, OuterRef, Prefetch, Q, Subquery
+from django.db.models import Count, Exists, F, Min, OuterRef, Prefetch, Q, Subquery
 
 from lexicon.credits import book_source, public_note, public_record
 from siteconfig.stations import scoped
@@ -105,11 +105,14 @@ def public_books():
     )
 
 
+_REVIEWED_TYPES = EntryWriting.VerifiedType.values
+
+
 def _type(links, text):
     decisions = {
         (link.verified_form_type, link.type_note.strip())
         for link in links
-        if link.verified_form_type in EntryWriting.VerifiedType.values
+        if link.verified_form_type in _REVIEWED_TYPES
         and link.type_note.strip()
         and link.status == EntryWriting.Status.REVIEWED
     }
@@ -119,6 +122,36 @@ def _type(links, text):
         note = "；".join(sorted({public_note(note) for _, note in decisions}))
         return kind, True, note
     return neutral_type(text), False, ""
+
+
+def filter_writing_type(links, kind):
+    """Resolve _type per literal spelling in SQL, before search pagination."""
+    reviewed = Q(
+        status=EntryWriting.Status.REVIEWED,
+        verified_form_type__in=_REVIEWED_TYPES,
+        type_note__regex=r"\S",
+    )
+    groups = (
+        links.exclude(writing__text="")
+        .order_by()
+        .values("entry_id", "writing__text")
+        .alias(
+            decisions=Count("verified_form_type", distinct=True, filter=reviewed),
+            decision=Min("verified_form_type", filter=reviewed),
+        )
+    )
+    missing = Q(writing__text__contains="□")
+    consensus = Q(decisions=1, decision=kind)
+    if kind == "missing_glyph":
+        return groups.filter(missing | consensus)
+    groups = groups.exclude(missing)
+    if kind in ("unclassified", "uncertain"):
+        return groups.exclude(decisions=1)
+    if kind in ("phonetic", "romanization"):
+        # Legacy notation filters only apply when there is no reviewed decision.
+        groups = groups.alias(legacy=Count("pk", filter=Q(writing__form_type=kind)))
+        return groups.filter(consensus | Q(decisions=0, legacy__gt=0))
+    return groups.filter(consensus)
 
 
 def _font_risk(text):

@@ -1,9 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import catalog from '@/pages.json';
-import { axisForPage } from '@/services/axisNavigation';
+import { axisForPage, jumpToShortcut, registerAxisGuard, switchAxis } from '@/services/axisNavigation';
+import { layoutState, registerPaneFrame, removePaneFrame } from '@/services/layoutState';
 import { PANEL_PATHS, registeredPagePaths, ROUTES } from '@/routers/pages';
 
 const paths = registeredPagePaths(catalog);
@@ -37,6 +38,67 @@ describe('Uni-App routes, page files and navigation', () => {
     expect(axisForPage(ROUTES.media)).toBe('me');
     expect(axisForPage(ROUTES.recordingDrafts)).toBe('record');
     expect(axisForPage(ROUTES.conceptDetail)).toBe('search');
+    expect(axisForPage(ROUTES.dialectAtlas)).toBe('search');
+    expect(axisForPage(ROUTES.voiceLookup)).toBe('search');
+    expect(axisForPage(ROUTES.exams)).toBe('search');
+    expect(axisForPage(ROUTES.examReport)).toBe('search');
+    expect(axisForPage(ROUTES.curationWorkbench)).toBe('me');
+  });
+
+  it('preserves a recording editor under a shortcut and respects its capture guard', () => {
+    const editor = { route: ROUTES.record.slice(1) };
+    vi.stubGlobal('getCurrentPages', () => [editor]);
+    vi.stubGlobal('uni', { navigateTo: vi.fn(), reLaunch: vi.fn(), showToast: vi.fn() });
+    const release = registerAxisGuard(() => '请先结束录音');
+    try {
+      jumpToShortcut('search', ROUTES.concepts);
+      expect(uni.navigateTo).not.toHaveBeenCalled();
+      release();
+      jumpToShortcut('search', ROUTES.concepts);
+      expect(uni.navigateTo).toHaveBeenCalledWith({ url: ROUTES.concepts });
+      expect(uni.reLaunch).not.toHaveBeenCalled();
+    } finally {
+      release();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('retains the hosted exam across axis switches and a narrow search detour', () => {
+    const search = { route: ROUTES.search.slice(1) };
+    const account = { route: ROUTES.mine.slice(1) };
+    const stack = [search];
+    const previousPages = global.getCurrentPages;
+    const previousUni = global.uni;
+    const previousLayout = { ...layoutState };
+    global.getCurrentPages = () => stack;
+    global.uni = { navigateTo: vi.fn(), navigateBack: vi.fn(), reLaunch: vi.fn() };
+    const frame = registerPaneFrame('search');
+    const target = { key: 'exams', path: ROUTES.exams, params: {} };
+    frame.detailTarget = target;
+    try {
+      layoutState.isSplitView = true;
+      switchAxis('search');
+      expect(frame.detailTarget).toBe(target);
+      expect(uni.navigateTo).not.toHaveBeenCalled();
+
+      switchAxis('me');
+      expect(uni.navigateTo).toHaveBeenLastCalledWith({ url: ROUTES.mine });
+      stack.push(account);
+      switchAxis('search');
+      expect(uni.navigateBack).toHaveBeenCalledWith({ delta: 1 });
+      stack.pop();
+
+      layoutState.isSplitView = false;
+      switchAxis('search');
+      expect(uni.navigateTo).toHaveBeenLastCalledWith({ url: ROUTES.search });
+      expect(uni.reLaunch).not.toHaveBeenCalled();
+      expect(frame.detailTarget).toBe(target);
+    } finally {
+      removePaneFrame(frame);
+      Object.assign(layoutState, previousLayout);
+      global.getCurrentPages = previousPages;
+      global.uni = previousUni;
+    }
   });
 
   it('only uses named navigation targets that still exist', () => {

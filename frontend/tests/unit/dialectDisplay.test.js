@@ -9,7 +9,7 @@ import BaseButton from '@/components/BaseButton.vue';
 import { selectBrowsingDialect } from '@/services/browsingContext';
 import { productProfile } from '@/services/productProfile';
 import { dialectDisplayDetail, formatDialectLabel } from '@/utils/dialectDisplay';
-import { readingLocation } from '@/utils/dialectTree';
+import { readingLocation, registerDialectCatalog } from '@/utils/dialectTree';
 import { readingPlace } from '@/utils/readingContext';
 import rawRequest from '@/utils/rawRequest';
 
@@ -66,6 +66,25 @@ describe('public dialect names', () => {
     productProfile.default_dialect = originalScope;
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it('keeps a recording label when the feed loads a conflicting directory ID', () => {
+    const clip = { usage_dialect: { id: 3, name: '四川话' } };
+    expect(formatDialectLabel(clip)).toBe('四川话');
+    registerDialectCatalog([
+      { id: 3, name: '莆仙方言', qualified_code: '闽.莆仙' },
+      { id: 7, name: '示例语', qualified_code: '示' },
+      { id: 8, name: '西小片', qualified_code: '示.西' },
+    ]);
+    try {
+      expect(formatDialectLabel(clip)).toBe('四川话');
+      expect(readingLocation({ id: 3, qualified_code: '示.西' })).toBe('示例语 · 西小片');
+      expect(readingLocation({ id: 3, qualified_code: '另.东' })).toBe('另 · 东');
+      expect(readingLocation({ id: 8, name: '西小片' })).toBe('示例语 · 西小片');
+      expect(readingLocation({ id: 8 })).toBe('示例语 · 西小片');
+    } finally {
+      registerDialectCatalog([]);
+    }
   });
 
   it('shortens verified labels only within the selected language or station', () => {

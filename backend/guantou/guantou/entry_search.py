@@ -21,6 +21,7 @@ from django.db.models.lookups import Exact
 from lexicon.models import ConceptAlias, SourceRecord
 from utils.exceptions.types.bad_request import BadRequestException
 
+from .orthography import filter_writing_type
 from .reading_scheme import has_shared_contour
 from .models import (
     Concept,
@@ -158,10 +159,45 @@ class SQLiteExampleMatch(Func):
         return expression, (*params, *([self.pattern] * 5))
 
 
-def example_matches(query):
-    if connection.vendor != "sqlite":
-        return EntrySense.objects.filter(examples__icontains=query)
-    return EntrySense.objects.filter(SQLiteExampleMatch("examples", query))
+def example_matches(query, scope=None):
+    from lexicon.credits import public_note
+    from lexicon.example_queries import matching_examples
+    from lexicon.queries import public_records
+
+    # Published citations and the old editable JSON can coexist. Never search
+    # hidden references, phonetic metadata, field names or recording IDs.
+    owned = SourceRecord.objects.filter(entry_id=OuterRef("entry_id"), owns_entry=True)
+    visible = public_records(scope).filter(
+        entry_id=OuterRef("entry_id"), owns_entry=True
+    )
+    permit = ~Exists(owned) | (Q(status=EntrySense.Status.REVIEWED) & Exists(visible))
+    literal = (
+        Q(SQLiteExampleMatch("examples", query))
+        if connection.vendor == "sqlite"
+        else Q(examples__icontains=query)
+    )
+    legacy = EntrySense.objects.filter(literal & permit).values_list("pk", "examples")
+    found = matching_examples(query, scope)
+    term = query.casefold()
+    for pk, examples in legacy.iterator(chunk_size=500):
+        if pk in found or not isinstance(examples, list):
+            continue
+        for example in examples:
+            values = (
+                [
+                    example.get(key)
+                    for key in ("text", "content", "translation", "explain")
+                ]
+                if isinstance(example, dict)
+                else [example]
+            )
+            if any(
+                isinstance(value, str) and term in public_note(value).casefold()
+                for value in values
+            ):
+                found.add(pk)
+                break
+    return EntrySense.objects.filter(pk__in=found)
 
 
 class EntrySearch:
@@ -325,7 +361,7 @@ class EntrySearch:
         if self.mode in {"all", "concept"}:
             branches.append(self.concept_entries())
         if self.mode in {"all", "example"}:
-            branches.append(ids(example_matches(self.term)))
+            branches.append(ids(example_matches(self.term, self.station_scope)))
         if self.mode == "all":
             branches.extend(
                 [
@@ -353,25 +389,7 @@ class EntrySearch:
             if writing:
                 writer = writer.filter(writing__text__iexact=writing)
             if writing_type:
-                reviewed = (
-                    Q(status=EntryWriting.Status.REVIEWED)
-                    & ~Q(verified_form_type="")
-                    & ~Q(type_note="")
-                )
-                missing = Q(writing__text__contains="□")
-                if writing_type in ("uncertain", "unclassified"):
-                    writer = writer.exclude(reviewed | missing)
-                elif writing_type == "missing_glyph":
-                    writer = writer.filter(
-                        missing | (reviewed & Q(verified_form_type=writing_type))
-                    )
-                elif writing_type in ("phonetic", "romanization"):
-                    writer = writer.filter(
-                        (reviewed & Q(verified_form_type=writing_type))
-                        | (~reviewed & Q(writing__form_type=writing_type))
-                    )
-                else:
-                    writer = writer.filter(reviewed, verified_form_type=writing_type)
+                writer = filter_writing_type(writer, writing_type)
             queryset = queryset.filter(pk__in=ids(writer))
 
         kind, citation = params.get("source_type"), params.get("source", "").strip()

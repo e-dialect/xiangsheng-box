@@ -9,7 +9,10 @@
     @scroll="searchScrollTop = $event.scrollTop"
     @scrolltolower="loadMore"
   >
-    <view class="entry-search">
+    <view
+      class="entry-search"
+      :class="{ 'entry-search--split': splitSearch }"
+    >
       <view class="entry-search__controls">
         <view class="entry-search__bar">
           <view class="search-input">
@@ -69,7 +72,8 @@
             ref="advancedToggle"
             :variant="openSections.includes('advanced') ? 'primary' : 'ghost'"
             size="small"
-            text="专业音系"
+            :text="compactSearch ? '' : '专业音系'"
+            :toolbar="compactSearch"
             icon="filter"
             :title="advancedHeader"
             :aria-label="advancedHeader"
@@ -175,6 +179,14 @@
           ›
         </text>
       </view>
+      <DialectTreeFilterBar
+        v-if="!loading && (resultDialects.length > 1 || resultPrefix)"
+        :dialects="resultDialects"
+        :catalog="dialects"
+        :model-value="resultPrefix"
+        label="按已加载词条的方言筛选"
+        @update:model-value="applyResultPrefix"
+      />
       <ConceptPreview
         v-if="!loading && directMeaning"
         :concept="directMeaning"
@@ -262,7 +274,7 @@
         />
       </view>
       <view
-        v-else-if="searched && !entries.length && !concepts.length
+        v-else-if="searched && !resultPrefix && !next && !entries.length && !concepts.length
           && !hasExample && !revisedWritings.length"
         class="entry-search__state"
         data-search-state="empty"
@@ -281,6 +293,11 @@
           @action="goRecord()"
         />
       </view>
+      <EmptyState
+        v-else-if="searched && !loading && resultPrefix && !visibleEntries.length
+          && !characterSounds.length"
+        :title="next ? '已加载词条中暂无这个方言的结果' : '这个方言范围暂无匹配词条'"
+      />
       <view
         v-else-if="!searched"
         class="search-discover"
@@ -497,7 +514,7 @@
           v-else-if="next"
           variant="ghost"
           size="small"
-          text="加载更多词条"
+          :text="pageFailed ? '加载失败，重试下一页' : '加载更多词条'"
           :disabled="loading"
           @click="loadMore"
         />
@@ -571,7 +588,7 @@
 import { compiledStation } from '@/const/branding';
 import materials from 'station-materials.json';
 import { observeSharedOpen } from '@/services/shareObservation';
-import { readAppSession } from '@/services/session';
+import { captureSessionCheck, readAppSession } from '@/services/session';
 import {
   publicSearchShareParams, readPublicSearchFilters, SOURCE_TYPES, WRITING_TYPES,
 } from '@/services/publicSearchFilters';
@@ -583,6 +600,7 @@ import BaseField from '@/components/BaseField.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import DialectSelector from '@/components/DialectSelector.vue';
+import DialectTreeFilterBar from '@/components/DialectTreeFilterBar.vue';
 import DailyEntry from '@/components/DailyEntry.vue';
 import UsageSignalNote from '@/components/UsageSignalNote.vue';
 import {
@@ -621,9 +639,10 @@ import { isWechatMiniProgram } from '@/services/platform';
 import {
   canUseSystemShare, hasShareTarget, sharePage, showWechatShareMenu, WECHAT_SHARE_IMAGE,
 } from '@/services/pageShare';
-import { inZone } from '@/utils/puxianTaxonomy';
 import { readingPlace } from '@/utils/readingContext';
-import { findDialectByCode, readingLocation } from '@/utils/dialectTree';
+import { belongsToReadingBranch, findDialectByCode, readingLocation } from '@/utils/dialectTree';
+import { matchesDialect } from '@/utils/dialectTreeAggregation';
+import useSmoothList from '@/composables/useSmoothList';
 import { briefBookGloss } from '@/utils/lexiconPresentation';
 import { CAPABILITIES, ensureCapability, isCapabilityEnabled } from '@/services/capabilities';
 import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
@@ -751,6 +770,7 @@ export default {
     BaseLoading,
     EmptyState,
     DialectSelector,
+    DialectTreeFilterBar,
     DailyEntry,
     UsageSignalNote,
   },
@@ -767,6 +787,7 @@ export default {
       drawerDock: null,
       officialKinship: null,
       entries: [],
+      resultPrefix: '',
       concepts: [],
       exampleWriting: '',
       revisedWritings: [],
@@ -779,6 +800,9 @@ export default {
       total: 0,
       page: 1,
       next: null,
+      smoothPages: useSmoothList(),
+      pageFailed: false,
+      searchSession: null,
       searched: false,
       loading: false,
       loadingMore: false,
@@ -803,6 +827,7 @@ export default {
       submittedKeyword: '',
       searchScrollTop: 0,
       restoreScrollTop: 0,
+      returnScrollTop: null,
       audioOptions: [
         { label: '不限', value: '' },
         { label: '有录音', value: true },
@@ -818,11 +843,26 @@ export default {
   },
   computed: {
     splitSearch() { return layoutState.isSplitView; },
+    compactSearch() { return this.splitSearch && layoutState.width < 900; },
     selectedDetail() { return layoutState.detailTarget; },
+    catalogById() {
+      return new Map(this.dialects.map((row) => [String(row.id), row]));
+    },
+    resultDialects() {
+      const rows = this.entries.flatMap((entry) => this.entryDialects(entry));
+      this.indexedSounds.forEach(({ dialect }) => rows.push(this.resultDialect(dialect)));
+      return [...new Map(rows.filter(Boolean)
+        .map((row) => [row.qualified_code, row])).values()];
+    },
+    visibleEntries() {
+      if (!this.resultPrefix) return this.entries;
+      return this.entries.filter((entry) => this.entryDialects(entry)
+        .some((dialect) => matchesDialect(dialect, this.resultPrefix)));
+    },
     writingGroups() {
       const groups = new Map();
       const seen = new Set();
-      this.entries.forEach((entry) => {
+      this.visibleEntries.forEach((entry) => {
         const id = String(entry.id);
         if (seen.has(id)) return;
         seen.add(id);
@@ -884,10 +924,12 @@ export default {
       return this.caps.hasCharacterReadings && hanCharacters(text).length >= 2;
     },
     hasExample() {
-      return Boolean(this.exampleWriting && this.exampleWriting === this.appliedFilters?.keyword
+      return Boolean(!this.resultPrefix && this.exampleWriting
+        && this.exampleWriting === this.appliedFilters?.keyword
         && !this.writingGroups.some((group) => group.label === this.exampleWriting));
     },
     extraRevisions() {
+      if (this.resultPrefix) return [];
       return this.revisedWritings.filter((item) => (
         !this.writingGroups.some((group) => group.revision?.writing === item.writing)
       ));
@@ -901,12 +943,17 @@ export default {
       return this.characterSounds.find((sound) => sound.key === chosen)
         || readingFamilies(this.characterSounds, this.previewAccent)[0]?.lead;
     },
-    characterSounds() {
+    indexedSounds() {
       const preview = this.characterPreview;
       if (!preview || preview.writing !== this.appliedFilters?.keyword) return [];
       return wordReadings(preview.results, preview.senses, this.previewAccent).filter((sound) => (
         sound.variant?.id && this.isDialectInSearchScope(sound.dialect)
       ));
+    },
+    characterSounds() {
+      return this.resultPrefix
+        ? this.indexedSounds.filter(({ dialect }) => this.matchesResultDialect(dialect))
+        : this.indexedSounds;
     },
     characterNoteId() {
       const id = this.characterSounds[0]?.entry?.id;
@@ -926,8 +973,9 @@ export default {
       const term = this.submittedKeyword;
       if (!term || hanCharacters(term).length !== 1 || Array.from(term).length !== 1) return null;
       const match = this.writingGroups.find(({ label }) => label === term);
-      if (this.appliedFilters?.dialectId && match?.entries.some((entry) => (
-        entry.pronunciation_variants?.some((item) => !this.isDialectInSearchScope(item.dialect))
+      if ((this.resultPrefix || this.appliedFilters?.dialectId) && match?.entries.some((entry) => (
+        entry.pronunciation_variants?.some(({ dialect }) => !this.isDialectInSearchScope(dialect)
+          || (this.resultPrefix && !this.matchesResultDialect(dialect)))
       ))) return null;
       const total = match?.entries.reduce((n, row) => (
         n + (row.pronunciation_variants?.length || 0)
@@ -958,7 +1006,7 @@ export default {
     },
     relatedSayings() {
       const related = new Map();
-      const concepts = this.entries.flatMap((entry) => entry.concepts || []);
+      const concepts = this.visibleEntries.flatMap((entry) => entry.concepts || []);
       [...this.concepts, ...concepts].forEach((item) => {
         const key = item.id || item.code;
         if (key && key !== this.directMeaning?.id && !related.has(key)) related.set(key, item);
@@ -966,7 +1014,7 @@ export default {
       return [...related.values()];
     },
     headwordSelections() {
-      return Object.fromEntries(this.entries.map((entry) => {
+      return Object.fromEntries(this.visibleEntries.map((entry) => {
         const variants = this.resultVariants(entry).filter(Boolean);
         const first = variants[0];
         const local = entry.reading_match || entry.revision?.questionable
@@ -974,7 +1022,7 @@ export default {
         if (local && variants.length) {
           return [entry.id, preferVariant(entry.display_writing, variants, local)];
         }
-        const useLocal = this.caps.hasReadingScheme && !entry.reading_match
+        const useLocal = !this.resultPrefix && this.caps.hasReadingScheme && !entry.reading_match
           && !localAccent(first?.dialect) && this.appliedFilters?.dialectMatch !== 'exact';
         const city = useLocal && variants.find((variant) => localAccent(variant?.dialect)
           && schemeSpelling(variant.plan_romanization).complete);
@@ -983,20 +1031,22 @@ export default {
     },
     headwordVariants() {
       const variants = inheritReadingRegisters(
-        this.entries.flatMap((entry) => entryRegisterRows(entry)),
+        this.visibleEntries.flatMap((entry) => entryRegisterRows(entry)),
       );
       const byVariant = new Map(variants.filter(({ variant }) => variant.id != null).map((row) => (
         [[row.entry.id, row.variant.id].join('/'), row.variant]
       )));
-      return Object.fromEntries(this.entries.map(({ id }) => {
+      return Object.fromEntries(this.visibleEntries.map(({ id }) => {
         const selected = this.headwordSelections[id]?.source.variant;
         return [id, byVariant.get([id, selected?.id].join('/')) || selected];
       }));
     },
     readingMatches() {
-      return Object.fromEntries(this.entries.filter((entry) => entry.reading_match).map((entry) => (
-        [entry.id, this.readingMatchPresentation(entry, this.headwordVariants[entry.id])]
-      )));
+      return Object.fromEntries(this.visibleEntries.filter((entry) => entry.reading_match
+        && (!this.resultPrefix || this.matchesResultDialect(this.matchedDialect(entry))))
+        .map((entry) => (
+          [entry.id, this.readingMatchPresentation(entry, this.headwordVariants[entry.id])]
+        )));
     },
     submittedMode() {
       const { searchMode, soundScope } = this.appliedFilters || {};
@@ -1144,16 +1194,7 @@ export default {
       this.refreshRegion(this.filters.dialectId);
     },
     dialectOwnerScope() {
-      clearTimeout(this.suggestTimer);
-      this.suggestSequence += 1;
-      this.suggestions = [];
-      this.entries = [];
-      this.concepts = [];
-      this.exampleWriting = '';
-      this.revisedWritings = [];
-      this.characterPreview = null;
-      this.next = null;
-      if (this.requestedFilters) this.search({ filters: this.requestedFilters });
+      this.refreshSearchIdentity();
     },
     async siteScopeReady(ready) {
       await ready;
@@ -1164,6 +1205,7 @@ export default {
       if (!value && this.submittedKeyword) {
         audioPlayer.stop();
         this.searchRequestId += 1;
+        this.resetSearchPaging();
         this.searched = false;
         this.loading = false;
         this.errorMessage = '';
@@ -1197,14 +1239,30 @@ export default {
     this.signalNotesVisible = true;
     this.history = searchHistory();
     refreshReadingAccent();
+    if (this.searchSession && !this.searchSession()) {
+      this.refreshSearchIdentity();
+      return;
+    }
+    if (this.returnScrollTop !== null) {
+      const top = this.returnScrollTop;
+      this.returnScrollTop = null;
+      this.$nextTick(() => { this.restoreScrollTop = top; });
+    }
   },
   onHide() {
     this.signalNotesVisible = false;
+    // Auth can rebuild the results underneath a detail page before layout.
+    // An unmeasured zero must not override the viewport restored by onLoad.
+    this.returnScrollTop = this.searchScrollTop > 0 ? this.searchScrollTop : null;
     audioPlayer.stop();
   },
   onUnload() {
     this.signalNotesVisible = false;
     this.searchRequestId += 1;
+    // Uni can retain the search view behind a standalone detail even after
+    // this hook. Invalidate async work and keep its committed page and filter.
+    this.smoothPages.invalidate();
+    this.loadingMore = false;
     audioPlayer.stop();
     clearTimeout(this.suggestTimer);
     this.suggestSequence += 1;
@@ -1256,7 +1314,7 @@ export default {
         await this.loadMore();
         if (this.page === previous) break;
       }
-      if (requestId === this.searchRequestId) {
+      if (this.isCurrentSearch(requestId)) {
         await this.$nextTick();
         this.restoreScrollTop = viewport.scrollTop;
       }
@@ -1282,7 +1340,7 @@ export default {
     openAccentSettings() {
       this.rememberResultPosition();
       const code = this.readingAccentLabel ? this.readingAccent.qualified_code : undefined;
-      openPage(ROUTES.accents, { left: code }, { searchTool: true });
+      openPage(ROUTES.accents, { left: code });
     },
     suggestionLabel(entry) {
       const label = entryTitle(entry);
@@ -1306,7 +1364,10 @@ export default {
       this.openSections = [section];
     },
     previewRank(entry) {
-      if (entry.reading_match?.variant_id) return Number.MAX_SAFE_INTEGER;
+      if (entry.reading_match?.variant_id
+        && (!this.resultPrefix || this.matchesResultDialect(this.matchedDialect(entry)))) {
+        return Number.MAX_SAFE_INTEGER;
+      }
       const variant = this.headwordVariants[entry.id];
       const chosen = this.headwordSelections[entry.id];
       const preference = selectionPriority(chosen?.dialect ? chosen : variant, this.previewAccent);
@@ -1338,7 +1399,8 @@ export default {
       openWrittenForm(item.writing, { entry: item.entry_id });
     },
     openSound(sound) {
-      if (!sound?.variant?.id || !this.isDialectInSearchScope(sound.dialect)) return;
+      if (!sound?.variant?.id || !this.isDialectInSearchScope(sound.dialect)
+        || (this.resultPrefix && !this.matchesResultDialect(sound.dialect))) return;
       this.rememberResultPosition();
       openWrittenForm(this.appliedFilters.keyword, {
         fromList: true,
@@ -1354,21 +1416,55 @@ export default {
       return openWrittenForm(group.label, {
         fromList: true,
         entry: entry.id,
-        reading: entry.reading_match?.variant_id || (this.appliedFilters?.dialectMatch === 'exact'
-          ? this.headwordVariants[entry.id]?.id : undefined),
+        reading: (!this.resultPrefix && entry.reading_match?.variant_id)
+          || (this.resultPrefix || this.appliedFilters?.dialectMatch === 'exact'
+            ? this.headwordVariants[entry.id]?.id : undefined),
       });
+    },
+    resultDialect(dialect) {
+      const row = dialect?.qualified_code ? dialect : this.catalogById?.get(String(dialect?.id));
+      const siteScope = productProfile.default_dialect;
+      return row?.qualified_code && this.isDialectInSearchScope(row)
+        && (!siteScope || siteScope === 'all' || matchesDialect(row, siteScope)) ? row : null;
+    },
+    matchedDialect(entry) {
+      const match = entry.reading_match;
+      if (!match) return null;
+      return (entry.pronunciation_variants || []).find(({ id, dialect }) => (
+        (match.variant_id && String(id) === String(match.variant_id))
+        || (match.dialect_id && String(dialect?.id) === String(match.dialect_id))
+      ))?.dialect || { id: match.dialect_id };
+    },
+    entryDialects(entry) {
+      const match = this.matchedDialect(entry);
+      // A sound result proves the published match's location. Other readings
+      // of the same entry need independent evidence that they match the query.
+      if (match && this.appliedFilters?.searchMode === 'sound') {
+        return [this.resultDialect(match)];
+      }
+      return [entry.usage_dialect, ...(entry.pronunciation_variants || [])
+        .map(({ dialect }) => dialect)].map(this.resultDialect);
+    },
+    matchesResultDialect(dialect) {
+      return matchesDialect(this.resultDialect(dialect), this.resultPrefix);
+    },
+    applyResultPrefix(prefix) {
+      audioPlayer.stop();
+      this.resultPrefix = prefix;
     },
     isDialectInSearchScope(dialect) {
       const { dialectId, dialectMatch } = this.appliedFilters || {};
       if (!dialectId || String(dialect?.id) === String(dialectId)) return true;
       const code = this.dialects.find(({ id }) => String(id) === String(dialectId))?.qualified_code;
-      return dialectMatch !== 'exact' && code && (inZone(dialect, code)
-        || dialect?.qualified_code?.startsWith(`${code}.`));
+      return dialectMatch !== 'exact' && belongsToReadingBranch(dialect, code);
     },
     resultVariants(entry) {
       const scope = this.appliedFilters?.dialectId;
       const variants = preferredReadings(entry, 0, scope, this.readingAccent);
       if (!variants.length) return [null];
+      if (this.resultPrefix) {
+        return variants.filter(({ dialect }) => this.matchesResultDialect(dialect));
+      }
       if (scope && entry.display_writing === this.appliedFilters.keyword
         && characterLookup(this.appliedFilters)) {
         return variants.filter(({ dialect }) => this.isDialectInSearchScope(dialect));
@@ -1502,7 +1598,7 @@ export default {
     openSoundLookup() {
       const { dialect } = this.productSwitchParams;
       const params = { tool: 'sounds', dialect: dialect === 'all' ? '' : dialect };
-      openPage(ROUTES.phonologyFilter, params, { searchTool: true });
+      openPage(ROUTES.phonologyFilter, params);
     },
     shareKeyword() {
       // #ifdef H5 || APP-PLUS
@@ -1523,8 +1619,9 @@ export default {
     },
     goEntryDetail(id, entry) {
       this.rememberResultPosition();
-      const reading = entry?.reading_match?.variant_id || (entry && this.headwordVariants[id]?.id);
-      if (reading && (entry.reading_match || this.appliedFilters?.dialectId)) {
+      const reading = (!this.resultPrefix && entry?.reading_match?.variant_id)
+        || (entry && this.headwordVariants[id]?.id);
+      if (reading && (entry.reading_match || this.appliedFilters?.dialectId || this.resultPrefix)) {
         openPage(ROUTES.entryDetail, { id, reading });
       } else goEntryDetail(id);
     },
@@ -1605,7 +1702,7 @@ export default {
         const data = await listWrittenForms(keyword, {
           view: 'readings', ...(rank ? { preferred_dialect_id: rank } : {}),
         });
-        if (requestId !== this.searchRequestId || data?.writing !== keyword
+        if (!this.isCurrentSearch(requestId) || data?.writing !== keyword
           || !Array.isArray(data.results)) return;
         this.characterPreview = {
           writing: keyword,
@@ -1616,9 +1713,39 @@ export default {
         // The matching search cards remain usable without the optional index.
       }
     },
+    resetSearchPaging() {
+      this.smoothPages.invalidate();
+      this.next = null;
+      this.loadingMore = false;
+      this.pageFailed = false;
+      this.resultPrefix = '';
+    },
+    refreshSearchIdentity() {
+      this.searchRequestId += 1;
+      this.searchSession = null;
+      this.returnScrollTop = null;
+      this.resetSearchPaging();
+      clearTimeout(this.suggestTimer);
+      this.suggestSequence += 1;
+      this.suggestions = [];
+      this.entries = [];
+      this.concepts = [];
+      this.exampleWriting = '';
+      this.revisedWritings = [];
+      this.characterPreview = null;
+      if (this.requestedFilters) this.search({ filters: this.requestedFilters });
+    },
+    isCurrentSearch(requestId) {
+      if (requestId !== this.searchRequestId) return false;
+      if (!this.searchSession || this.searchSession()) return true;
+      this.refreshSearchIdentity();
+      return false;
+    },
     async search(options) {
       const requestId = this.searchRequestId + 1;
       this.searchRequestId = requestId;
+      this.searchSession = captureSessionCheck();
+      this.resetSearchPaging();
       audioPlayer.stop();
       this.showRelatedSayings = false;
       const prior = this.requestedFilters || this.filters;
@@ -1630,7 +1757,7 @@ export default {
       request.searchMode = entrySearchMode(request.searchMode || this.searchMode);
       this.requestedFilters = request;
       if (this.siteScopeReady) await this.siteScopeReady;
-      if (requestId !== this.searchRequestId) return;
+      if (!this.isCurrentSearch(requestId)) return;
       this.resolveSiteScope();
       if (this.pendingSiteScope) {
         this.searched = true;
@@ -1685,7 +1812,7 @@ export default {
       this.searched = true;
       try {
         const response = await listEntries(this.requestParams(1, filters));
-        if (requestId !== this.searchRequestId) return;
+        if (!this.isCurrentSearch(requestId)) return;
         this.entries = pageResults(response);
         this.concepts = response?.concepts || [];
         this.exampleWriting = response?.example_writing === filters.keyword
@@ -1694,6 +1821,13 @@ export default {
         this.next = response?.next || null;
         this.page = 1;
         this.appliedFilters = filters;
+        if (this.next) {
+          this.smoothPages.prefetch(
+            2,
+            () => listEntries(this.requestParams(2, filters)),
+            () => requestId === this.searchRequestId && this.searchSession(),
+          );
+        }
         this.revisedWritings = revisionLinks(response?.revised_writings, filters);
         this.characterPreview = null;
         this.loadCharacterPreview(requestId, filters);
@@ -1715,7 +1849,7 @@ export default {
           },
         });
       } catch (error) {
-        if (requestId !== this.searchRequestId) return;
+        if (!this.isCurrentSearch(requestId)) return;
         this.entries = [];
         this.concepts = [];
         this.exampleWriting = '';
@@ -1739,18 +1873,23 @@ export default {
     async loadMore() {
       if (!this.next || this.loading || this.loadingMore || !this.appliedFilters) return;
       const requestId = this.searchRequestId;
+      if (!this.isCurrentSearch(requestId)) return;
+      const page = this.page + 1;
+      const filters = this.appliedFilters;
       this.loadingMore = true;
+      this.pageFailed = false;
       try {
-        const page = this.page + 1;
-        const response = await listEntries(this.requestParams(page, this.appliedFilters));
-        if (requestId !== this.searchRequestId) return;
-        this.entries = [...this.entries, ...pageResults(response)];
+        const response = await this.smoothPages.take(page, () => (
+          listEntries(this.requestParams(page, filters))
+        ));
+        if (!this.isCurrentSearch(requestId) || !response) return;
+        const merged = new Map([...this.entries, ...pageResults(response)]
+          .map((entry) => [String(entry.id), entry]));
+        this.entries = [...merged.values()];
         this.next = response?.next || null;
         this.page = page;
       } catch (error) {
-        if (requestId === this.searchRequestId) {
-          uni.showToast({ title: '暂时无法继续加载', icon: 'none' });
-        }
+        if (this.isCurrentSearch(requestId)) this.pageFailed = true;
       } finally {
         if (requestId === this.searchRequestId) this.loadingMore = false;
       }
@@ -1790,7 +1929,7 @@ export default {
     openCharacterReadings() {
       const text = this.filters.keyword.trim();
       requestAnnotation(text);
-      openPage(ROUTES.characterReadings, { text }, { searchTool: true });
+      openPage(ROUTES.characterReadings, { text });
     },
   },
 };
@@ -1806,6 +1945,8 @@ export default {
   gap: var(--space-3);
   overflow-wrap: anywhere;
 }
+
+.entry-search--split { width: 100%; max-width: none; }
 
 .entry-search__controls {
   display: grid;
@@ -2058,6 +2199,8 @@ export default {
   outline-offset: 2px;
 }
 
+.entry-search--split { width: 100%; max-width: none; }
+
 .entry-search__controls {
   position: sticky; top: 0; z-index: 6; padding-block: 6px 8px; margin-bottom: -4px;
   background: var(--page-color); border-bottom: 1px solid var(--border-color);
@@ -2092,6 +2235,14 @@ export default {
   border-radius: 24px;
   font-size: var(--font-size-sm);
   color: var(--text-secondary-color);
+}
+@media (max-width: 899px) {
+  .entry-search--split .search-mode { padding-inline: 4px; }
+  .entry-search--split :deep(.shortcuts .base-button.base-button--text) {
+    padding-inline: 2px;
+    font-size: var(--font-size-xs);
+    line-height: 1.3;
+  }
 }
 .search-mode:hover { background: var(--accent-subtle-color); }
 .search-mode--active, .search-mode--active:hover {

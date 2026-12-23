@@ -22,7 +22,8 @@ export function recordingCaption(row) {
     title: readingText(word?.display_writing || row.original_writing).slice(0, 32),
     place: recordingAccent(row.usage_dialect, row.pronunciation)
       || readingText(row.usage_dialect?.name),
-    sound: [reading.slice(0, 32), recordingReadingLabel(row)].filter(Boolean).join(' · '),
+    sound: reading,
+    readingLabel: recordingReadingLabel(row),
   };
 }
 

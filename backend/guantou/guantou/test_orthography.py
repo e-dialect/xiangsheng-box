@@ -185,6 +185,51 @@ class OrthographyTests(APITestCase):
             self.assertEqual(set(item["writings"]), set(forms))
             self.assertEqual(item["entry_id"], self.entry.pk)
 
+    def test_type_filter_resolves_reviewed_links_per_entry_and_literal_text(self):
+        def historical_link(entry, kind, note, **kwargs):
+            return EntryWriting.objects.create(
+                entry=entry,
+                writing=WritingForm.objects.create(text="同", metadata={"book": note}),
+                status="reviewed",
+                verified_form_type=kind,
+                type_note=note,
+                **kwargs,
+            )
+
+        historical_link(self.entry, "orthographic", "甲书", relation_type="primary")
+        other = historical_link(self.entry, "loan", "乙书")
+        # Another entry using the same text has its own, unanimous decision.
+        homograph = Entry.objects.create(status="reviewed", usage_dialect=self.point)
+        historical_link(homograph, "loan", "丙书", relation_type="primary")
+        historical_link(homograph, "loan", "丁书")
+
+        def check(expected):
+            (display,) = self.rows()
+            self.assertEqual(display["form_type"], expected)
+            self.assertEqual(display["is_verified_type"], expected != "unclassified")
+            for kind in ("unclassified", "uncertain", "orthographic", "loan"):
+                wanted = {homograph.pk} if kind == "loan" else set()
+                if expected == ("unclassified" if kind == "uncertain" else kind):
+                    wanted.add(self.entry.pk)
+                for extra in ({}, {"writing": "同"}):
+                    with self.subTest(kind=kind, expected=expected, **extra):
+                        hits = self.results(writing_type=kind, **extra)
+                        self.assertCountEqual([row["id"] for row in hits], wanted)
+
+        check("unclassified")
+        other.verified_form_type = "orthographic"
+        other.save()
+        check("orthographic")
+        other.verified_form_type, other.type_note = "loan", " \t　"
+        other.save()
+        check("orthographic")
+        # A second spelling on the same entry must not change the first.
+        self.form("另", verified_form_type="loan", type_note="另一写法")
+        self.assertEqual(self.results(writing="另", writing_type="orthographic"), [])
+        self.assertEqual(
+            self.results(writing="另", writing_type="loan")[0]["id"], self.entry.pk
+        )
+
     def test_verified_type_is_local_even_when_form_is_shared(self):
         form = self.form("〇", relation_type="primary")
         self.form("□")

@@ -1,7 +1,8 @@
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises, mount, shallowMount } from '@vue/test-utils';
 import {
   afterEach, beforeEach, expect, it, vi,
 } from 'vitest';
+import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
 import RecordingTabs from '@/components/details/RecordingTabs.vue';
 import Details from '@/components/details/RecordingDetailBody.vue';
 import { listRecordings } from '@/services/entryRecording';
@@ -188,4 +189,52 @@ it('expires a recording poster preview request', () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('preserves long original transcriptions and reads the full submitted register on word tabs', async () => {
+  const ipa = 'tɕʰiŋ³³'.repeat(7);
+  const original = 'kia2 '.repeat(9).trim();
+  listRecordings.mockResolvedValue({
+    results: [clip(2, {
+      pronunciation: { source: 'legacy_recording', ipa },
+      reading_type: 'colloquial',
+    })],
+  });
+  const recording = clip(1, {
+    pronunciation: { source: 'entry', pinyin: 'other', reading_type: 'colloquial' },
+    original_pronunciation: original,
+    reading_type: 'literary',
+  });
+  const wrapper = mount(RecordingTabs, { props: { recording } });
+  await flushPromises();
+  const [first, second] = wrapper.findAll('[role="tab"]');
+  expect(first.get('.clip-switch__hint').text()).toContain(original);
+  expect(first.get('.reading-stratum').text()).toBe('文');
+  expect(first.attributes('aria-label')).toContain(`${original} · 文读`);
+  expect(second.get('.clip-switch__hint').text()).toContain(ipa);
+  expect(second.get('.reading-stratum').text()).toBe('白');
+  expect(second.attributes('aria-label')).toContain(`${ipa} · 白读`);
+  expect(wrapper.text()).not.toMatch(/other|文读|白读/u);
+  wrapper.unmount();
+});
+
+it('prefers the submitted reading on ordinary cards and keeps unknown detail labels', async () => {
+  const recording = {
+    id: 22,
+    recording_type: 'word',
+    reading_type: 'both',
+    pronunciation: { source: 'entry', reading_type: 'literary' },
+  };
+  const card = shallowMount(EntryRecordingCard, {
+    props: { recording },
+    global: { stubs: { ReadingStratumBadge: false } },
+  });
+  expect(card.get('.reading-stratum').text()).toBe('文白');
+  expect(card.get('.reading-stratum').attributes('aria-label')).toBe('文白同读');
+  await card.setProps({ recording: { ...recording, reading_type: 'unknown' } });
+  expect(card.find('.reading-stratum').exists()).toBe(false);
+  expect(card.text()).not.toContain('未确定');
+  await card.setProps({ detailLink: false });
+  expect(card.text()).toContain('未确定');
+  card.unmount();
 });

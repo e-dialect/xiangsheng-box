@@ -1,7 +1,8 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import {
   describe, expect, it, vi,
 } from 'vitest';
+import * as playback from '@/services/playbackAvailability';
 import CharacterReadings from '@/pages/phonology/characters.vue';
 import { requestAnnotation } from '@/services/characterLookup';
 import { lookupCharacterReadings } from '@/services/entryRecording';
@@ -291,4 +292,35 @@ describe('逐字查音', () => {
     wrapper.vm.openSources(42);
     expect(openPage).toHaveBeenCalledWith(ROUTES.entryReview, { entry_id: 42 });
   });
+});
+
+it('retains the contributor attribution and full spoken label on a character recording', async () => {
+  const probe = vi.spyOn(playback, 'canPlayRecording').mockResolvedValue(true);
+  const wrapper = page();
+  try {
+    await wrapper.setData({
+      rows: [{
+        character: '行',
+        entries: [{
+          id: 1,
+          status: 'reviewed',
+          writings: ['行'],
+          readings: [],
+          recordings: [{ id: 3, reading_type: 'colloquial' }],
+        }],
+      }],
+    });
+    await flushPromises();
+    expect(wrapper.get('.phonetic__text').text()).toContain('投稿标注');
+    expect(wrapper.get('.reading-stratum').text()).toBe('白');
+    expect(wrapper.get('.phonetic__icon').attributes('aria-label')).toContain('投稿标注 白读');
+    probe.mockResolvedValue(false);
+    wrapper.vm.rows[0].entries[0].recordings[0].id = 4;
+    await flushPromises();
+    expect(wrapper.get('.reading-stratum').text()).toBe('白');
+    expect(wrapper.find('.phonetic__icon').exists()).toBe(false);
+  } finally {
+    wrapper.unmount();
+    probe.mockRestore();
+  }
 });

@@ -284,7 +284,13 @@
               :recording-id="recording.id"
               :romanization="recordingCaption(recording)"
               size="sm"
-            />
+            >
+              <text>{{ recordingCaption(recording, false) }}</text>
+              <ReadingStratumBadge
+                v-if="recordingReadingLabel(recording)"
+                :stratum="recordingReadingLabel(recording)"
+              />
+            </InlinePhonetic>
             <BaseButton
               size="small"
               variant="ghost"
@@ -499,9 +505,11 @@ export default {
       const writing = entry.exactWriting && entry.groups.length ? '' : entry.writings.join('、');
       return [writing, entry.summary].filter(Boolean).join(' · ');
     },
-    recordingCaption(recording) {
+    recordingReadingLabel,
+    recordingCaption(recording, full = true) {
       const label = recordingReadingLabel(recording);
-      return ['听词条录音', this.readingPoint(recording), label && `投稿标注 ${label}`].filter(Boolean).join(' · ');
+      const source = label && (full ? `投稿标注 ${label}` : '投稿标注');
+      return ['听词条录音', this.readingPoint(recording), source].filter(Boolean).join(' · ');
     },
     stopReadingPlayback() {
       this.previewOpen = false;

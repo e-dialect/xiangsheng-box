@@ -65,6 +65,32 @@ beforeEach(() => {
 });
 
 describe('recording page draft reuse by entry', () => {
+  it('keeps the elder draft’s dialect and audio but asks for consent again on reopening', async () => {
+    listAllDialects.mockResolvedValueOnce([{ id: 3 }, { id: 4 }]);
+    restoreRecordingDraft.mockResolvedValueOnce({
+      id: 'elder', audio: { path: 'blob:elder' },
+      form: {
+        record_for_elder: true, usage_dialect_id: 4, original_gloss: '长辈的词',
+        speaker_consent_source: 'speaker_written', speaker_label: '家中长辈',
+      },
+    });
+    const page = pageContext();
+    page.primaryDialect = { id: 3 };
+    await RecordingCreate.onLoad.call(page, { draft_id: 'elder' });
+    expect(page.form).toMatchObject({
+      record_for_elder: true, usage_dialect_id: 4, speaker_consent_source: '', speaker_label: '家中长辈',
+    });
+    expect(page.audio.path).toBe('blob:elder');
+    page.checkEditorOwner('user:2');
+    expect(page.form.record_for_elder).toBeFalsy();
+    expect(page.form.speaker_label).toBe('');
+    expect(page.form.usage_dialect_id).toBe('');
+    expect(page.audio.path).toBe('');
+    const next = pageContext();
+    expect(next.form.record_for_elder).toBe(false);
+    expect(next.form.speaker_consent_source).toBe('');
+  });
+
   it('keeps the circle dialect and ignores a previous draft belonging to a different area', async () => {
     listAllDialects.mockResolvedValueOnce([{ id: '3' }]);
     listRecordingDrafts.mockReturnValue([
