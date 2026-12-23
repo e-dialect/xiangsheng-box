@@ -70,6 +70,7 @@
           v-if="row.group"
           ref="players"
           :group="row.group"
+          :comparison-label="row.place"
           :context-dialect="contextDialect"
           :tts-payload="preview(row)"
           :hide-writing="!!title || (detailed && !showWriting)"
@@ -139,6 +140,7 @@ import { openWrittenForm } from '@/services/lexicon';
 import { briefBookGloss } from '@/utils/lexiconPresentation';
 import { primaryAccent } from '@/utils/readingPreference';
 import { readingRoot } from '@/utils/regionalReadings';
+import readingLabels from '@/utils/readingLabels';
 import { readingPlace } from '@/utils/readingContext';
 import ReadingLanguages from './ReadingLanguages.vue';
 import ReadingTabs from './ReadingTabs.vue';
@@ -266,7 +268,7 @@ export default {
     visible() {
       const overview = this.detailed || this.expanded ? this.groups : this.groups.slice(0, 4);
       const groups = this.activeGroup ? [this.activeGroup] : overview;
-      return groups.map((family) => {
+      const visible = groups.map((family) => {
         const { lead, selection, members } = family;
         const others = members.filter((sound) => sound !== lead);
         const original = selection.inferred ? [lead, ...others] : others;
@@ -276,6 +278,13 @@ export default {
         const originals = rows.map((sound) => originalRow(sound, this.contextDialect));
         return { ...family, more, rows: originals };
       });
+      const rows = visible.flatMap((family) => family.rows);
+      const point = ({ sound }) => (sound.variant ? sound.dialect || sound.variant.dialect : null);
+      const label = readingLabels(rows.map(point));
+      return visible.map((family) => ({
+        ...family,
+        rows: family.rows.map((row) => ({ ...row, place: label(point(row)) || row.place })),
+      }));
     },
     hasGloss() { return this.visible.some(({ lead }) => lead.meanings.some((item) => item.text)); },
   },
