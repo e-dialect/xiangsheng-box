@@ -7,6 +7,7 @@ import { alignRuby } from './rubyAligner';
 const ink = '#162b24';
 const paper = '#faf8f0';
 const font = 'system-ui, sans-serif';
+const serif = '"Box Rare Han", "Songti SC", "Noto Serif CJK SC", serif';
 export const POSTER_WIDTH = 1080;
 export const POSTER_HEIGHT = 1350;
 
@@ -51,7 +52,7 @@ function drawWord(ctx, { units, title }) {
   const count = units.length || Array.from(title).length;
   const width = Math.min(205, 908 / count);
   const size = Math.min(176, Math.floor(width * 0.89));
-  const face = `600 ${size}px "Songti SC", "Noto Serif CJK SC", serif`;
+  const face = `600 ${size}px ${serif}`;
   ctx.fillStyle = ink;
   if (!units.length) {
     ctx.font = face;
@@ -69,7 +70,7 @@ function drawWord(ctx, { units, title }) {
 
 function drawComparison(ctx, { title, regions }, accent) {
   ctx.textAlign = 'left';
-  ctx.font = '600 80px "Songti SC", "Noto Serif CJK SC", serif';
+  ctx.font = `600 80px ${serif}`;
   ctx.fillText(title, 82, 256, 900);
   const height = Math.floor(515 / regions.length);
   regions.forEach(({ dialect, writing, spelling }, index) => {
@@ -80,7 +81,7 @@ function drawComparison(ctx, { title, regions }, accent) {
     ctx.fillStyle = ink;
     ctx.font = `500 34px ${font}`;
     ctx.fillText(dialect, 82, y + height / 2 + 22, 305);
-    ctx.font = '600 46px "Songti SC", "Noto Serif CJK SC", serif';
+    ctx.font = `600 46px ${serif}`;
     ctx.fillText(writing, 414, y + height / 2 + 27, 257);
     ctx.font = `34px ${font}`;
     ctx.fillText(spelling, 693, y + height / 2 + 22, 305);
@@ -171,9 +172,11 @@ export function paintPoster(canvas, fields, accent = '#256347') {
   drawCode(ctx, fields.url);
 }
 
-export default function drawPoster(fields, element) {
+export default function drawPoster(fields, element, accentColor) {
   const canvas = document.createElement('canvas');
-  const accent = getComputedStyle(element).getPropertyValue('--accent-color').trim();
-  paintPoster(canvas, fields, accent || undefined);
+  const accent = element && typeof getComputedStyle === 'function'
+    ? getComputedStyle(element).getPropertyValue('--accent-color').trim()
+    : '';
+  paintPoster(canvas, fields, accent || accentColor || undefined);
   return canvas.toDataURL('image/png');
 }

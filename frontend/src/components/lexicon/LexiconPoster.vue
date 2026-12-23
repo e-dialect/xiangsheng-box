@@ -3,6 +3,13 @@
     class="lexicon-poster"
     @keydown.esc.stop="close"
   >
+    <!-- #ifdef MP-WEIXIN -->
+    <canvas
+      id="lexicon-poster-canvas"
+      class="lexicon-poster__canvas"
+      type="2d"
+    />
+    <!-- #endif -->
     <BaseButton
       icon="image"
       size="small"
@@ -25,11 +32,23 @@
         aria-modal="true"
         :aria-label="label"
       >
+        <!-- #ifdef H5 -->
         <img
+          v-if="!isMini"
           class="lexicon-poster__image"
           :src="image"
           :alt="description"
         >
+        <!-- #endif -->
+        <!-- #ifdef MP-WEIXIN -->
+        <image
+          v-if="isMini"
+          class="lexicon-poster__image"
+          :src="image"
+          mode="widthFix"
+          :aria-label="description"
+        />
+        <!-- #endif -->
         <view class="box-actions">
           <BaseButton
             text="保存图片"
@@ -52,6 +71,8 @@ import TPopup from '@tdesign/uniapp/popup/popup.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import { notify } from '@/services/feedback';
 import lexiconPosterFields from '@/services/lexiconPoster';
+import { isWechatMiniProgram } from '@/services/platform';
+import { renderMiniPoster, saveMiniPosterToAlbum } from '@/utils/miniPosterCanvas';
 import drawPoster from '@/utils/posterCanvas';
 
 export default {
@@ -66,10 +87,18 @@ export default {
     image: '', preview: '', description: '', busy: false, version: 0,
   }),
   computed: {
+    isMini() { return isWechatMiniProgram(); },
     label() { return this.kind === 'entry' ? '生成词条卡片' : '生成各地说法卡片'; },
   },
   beforeUnmount() { this.close(); },
   methods: {
+    posterOrigin() {
+      if (this.isMini) return undefined;
+      if (typeof window !== 'undefined' && window.location?.origin) {
+        return window.location.origin;
+      }
+      return undefined;
+    },
     visibleChanged({ visible }) {
       if (!visible) this.close();
     },
@@ -80,12 +109,29 @@ export default {
       this.preview = '';
       this.description = '';
     },
+    async saveCurrentPoster(version) {
+      if (this.isMini) {
+        const { saved, denied, openedSettings } = await saveMiniPosterToAlbum(this.image);
+        if (this.version !== version) return;
+        if (saved) notify({ title: '卡片已保存到相册', icon: 'success' });
+        else if (denied) {
+          notify({
+            title: openedSettings ? '仍未开启相册权限，请稍后再试' : '未保存，请允许访问相册后重试',
+          });
+        } else notify({ title: '保存失败，请重试' });
+        return;
+      }
+      const link = document.createElement('a');
+      link.href = this.image;
+      link.download = this.kind === 'entry' ? '词条卡.png' : '各地说法.png';
+      link.click();
+    },
     async make(save) {
       if (this.busy) return;
       const { version } = this;
       this.busy = true;
       try {
-        const fields = await lexiconPosterFields(this.$props, window.location.origin);
+        const fields = await lexiconPosterFields(this.$props, this.posterOrigin());
         if (this.version !== version) return;
         if (!fields) {
           this.close();
@@ -94,13 +140,14 @@ export default {
         }
         const signature = JSON.stringify(fields);
         if (save && this.preview === signature) {
-          const link = document.createElement('a');
-          link.href = this.image;
-          link.download = this.kind === 'entry' ? '词条卡.png' : '各地说法.png';
-          link.click();
+          await this.saveCurrentPoster(version);
           return;
         }
-        this.image = drawPoster(fields, this.$el);
+        const rendered = this.isMini
+          ? await renderMiniPoster(this, '#lexicon-poster-canvas', fields)
+          : drawPoster(fields, this.$el);
+        if (this.version !== version) return;
+        this.image = rendered;
         this.preview = signature;
         this.description = [fields.title, fields.dialect, fields.caption].filter(Boolean).join('，');
         if (save) notify({ title: '内容已更新，请确认后再保存' });
@@ -117,6 +164,15 @@ export default {
 </script>
 
 <style scoped>
+.lexicon-poster__canvas {
+  position: fixed;
+  left: -10px;
+  top: -10px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
 .lexicon-poster__dialog {
   display: grid;
   justify-items: center;

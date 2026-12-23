@@ -54,7 +54,7 @@
                 class="concept-tour"
                 @click="toggleTour"
               />
-              <!-- #ifdef H5 -->
+              <!-- #ifdef H5 || MP-WEIXIN -->
               <LexiconPoster
                 v-if="pageVisible && canMakePoster"
                 :id="concept.id"
@@ -181,9 +181,12 @@ import ConceptComparisonMatrix from '@/components/lexicon/ConceptComparisonMatri
 import RecommendationCards from '@/components/lexicon/RecommendationCards.vue';
 import ReaderText from '@/components/lexicon/ReaderText.vue';
 import RegionCompare from '@/components/lexicon/RegionCompare.vue';
-// #ifdef H5
+// #ifdef H5 || MP-WEIXIN
 import LexiconPoster from '@/components/lexicon/LexiconPoster.vue';
 import { comparisonRows } from '@/services/lexiconPoster';
+// #endif
+// #ifdef MP-WEIXIN
+import { canUseMiniPosterCanvas } from '@/utils/miniPosterCanvas';
 // #endif
 import { goCollectionDetail, openPage, ROUTES } from '@/services/navigation';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
@@ -204,7 +207,7 @@ export default {
     ReaderText,
     RecommendationCards,
     RegionCompare,
-    // #ifdef H5
+    // #ifdef H5 || MP-WEIXIN
     LexiconPoster,
     // #endif
   },
@@ -236,8 +239,11 @@ export default {
     };
   },
   computed: {
-    // #ifdef H5
+    // #ifdef H5 || MP-WEIXIN
     canMakePoster() {
+      // #ifdef MP-WEIXIN
+      if (!canUseMiniPosterCanvas()) return false;
+      // #endif
       return comparisonRows(this.expressions).length >= 3;
     },
     // #endif
