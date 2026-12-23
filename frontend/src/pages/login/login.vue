@@ -501,11 +501,12 @@ export default {
       this.errors.phone = phone ? '' : '请输入手机号';
       if (!phone) return;
       this.sendingCode = true;
+      this.demoCode = '';
       try {
         const response = await requestPhoneCode(phone);
-        this.demoCode = response.demo_code || '';
+        this.demoCode = response.delivery === 'demo' ? response.demo_code : '';
         this.startCountdown(response.retry_after);
-        uni.showToast({ title: '验证码已生成', icon: 'success' });
+        uni.showToast({ title: this.demoCode ? '演示码已生成' : '短信已发送', icon: 'success' });
       } catch (error) {
         this.errors.phone = error.message || '验证码发送失败';
       } finally {

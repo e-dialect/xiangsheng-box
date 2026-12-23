@@ -26,7 +26,7 @@ yarn dev:h5
 
 上传音频时，后端使用 `ffmpeg` 和 `ffprobe` 规范化和验证音频。安装这两个程序后，在后端运行 `python manage.py probe_audio`。普通迁移和启动不主动探测。上传遇到能力缺失时会返回 503。Dockerfile 在构建中检查两个程序。
 
-H5 手机验证码按钮默认隐藏。`VITE_PHONE_CODE_LOGIN_ENABLED` 是构建开关。公开仓库提供本地短信 demo 分支。关闭 `PHONE_CODE_DEMO_MODE` 后短信请求返回 503。公网服务和验收环境使用实际已配置的登录方式。
+H5 手机验证码按钮默认隐藏。`VITE_PHONE_CODE_LOGIN_ENABLED` 是构建开关。本地演示需显式设置 `PHONE_CODE_DEMO_MODE=true`，仅限隔离环境与虚构号码。真实短信请按[验证码部署说明](sms.md)配置。公网服务和验收环境使用实际已配置的登录方式。
 
 ## 修改入口
 
