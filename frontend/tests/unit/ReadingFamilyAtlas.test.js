@@ -2,9 +2,19 @@ import { flushPromises, mount } from '@vue/test-utils';
 import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
+import audioPlayer from '@/services/audioPlayer';
+import { canPlayRecording } from '@/services/playbackAvailability';
 import ReadingFamilyAtlas from '@/components/lexicon/ReadingFamilyAtlas.vue';
 import { getDialectAtlas } from '@/services/lexicon';
 
+vi.mock('@/services/audioPlayer', () => ({
+  default: {
+    subscribe: vi.fn(() => vi.fn()), togglePlay: vi.fn(), playQueue: vi.fn(), stop: vi.fn(),
+  },
+}));
+vi.mock('@/services/playbackAvailability', () => ({
+  canPlayRecording: vi.fn(), forgetUnavailable: vi.fn(),
+}));
 vi.mock('@/services/lexicon', () => ({ getDialectAtlas: vi.fn() }));
 
 function sound(id, code, spelling) {
@@ -76,12 +86,20 @@ async function expand(page) {
 }
 
 describe('reading family accent map', () => {
-  beforeEach(() => getDialectAtlas.mockReset());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getDialectAtlas.mockReset();
+    canPlayRecording.mockResolvedValue(true);
+  });
 
-  it('does not offer a map for a single point with parent, duplicate, or inferred records', () => {
+  it('maps one substantiated point and excludes parent, duplicate, or inferred records', async () => {
+    getDialectAtlas.mockResolvedValueOnce({ points: [] });
     const page = render([root, north, north, { ...south, inferred: true }]);
-    expect(page.find('button').exists()).toBe(false);
-    expect(getDialectAtlas).not.toHaveBeenCalled();
+    await expand(page);
+    const map = page.getComponent({ name: 'DialectMap' });
+    expect(map.props('points')).toEqual([{ code: 'local:0', accentLabels: ['示例.北'] }]);
+    expect(map.props('previews')['local:0'].silent).toBe(true);
+    expect(render([root, { ...south, inferred: true }]).find('button').exists()).toBe(false);
   });
 
   it('maps only exact source accents and selects a member without exposing recording data', async () => {
@@ -103,7 +121,7 @@ describe('reading family accent map', () => {
     expect(map.props('points').map((p) => p.code)).toEqual(['p-2', 'p-3']);
     expect(map.props('points')[0].accentLabels).toEqual(['示例.北']);
     expect(JSON.stringify(map.props())).not.toMatch(/recording|别组|ma4|示例.东/u);
-    expect(map.props('previews')['p-2'].writing).toBe('pa2');
+    expect(map.props('previews')['p-2']).toMatchObject({ writing: 'pa2', silent: true });
     expect(map.props('selectedId')).toBe('p-2');
     expect(page.text()).toContain('推读未标点');
     map.vm.$emit('select', place(4, east));
@@ -156,26 +174,44 @@ describe('reading family accent map', () => {
     ]);
     map.vm.$emit('select', points[1]);
     expect(page.emitted('choose')[0][0]).toEqual(spoken);
+    expect(audioPlayer.togglePlay).toHaveBeenCalledWith(
+      expect.any(String), { recordingId: 23 }, expect.any(Function), { shared: true },
+    );
+    page.vm.toggleTour();
+    const [queue] = audioPlayer.playQueue.mock.calls[0];
+    expect(queue.map(({ recordingId }) => recordingId)).toEqual([23]);
+    const [update] = audioPlayer.subscribe.mock.calls[0];
+    update({ uid: queue[0].uid, phase: 'playing', queue: true });
+    expect(page.emitted('choose')).toEqual([[spoken], [spoken]]);
+    await page.setProps({ active: false });
+    expect(audioPlayer.stop).toHaveBeenCalledWith(queue[0].uid);
+    canPlayRecording.mockResolvedValue(false);
+    getDialectAtlas.mockResolvedValueOnce(atlas(points));
+    const revoked = render([spoken]);
+    await expand(revoked);
+    expect(revoked.findComponent({ name: 'DialectMap' }).exists()).toBe(false);
     [
       { visibility: false }, { link_role: 'example' }, { region: north.dialect },
       { pronunciation: null }, { pronunciation: { source: 'legacy_recording', pinyin: 'pa2' } },
       { recording_type: 'sentence' }, { status: 'pending' },
     ].forEach((patch) => {
       const row = { ...spoken, recordings: [{ ...clip, ...patch }] };
-      expect(render([north, row]).find('button').exists()).toBe(false);
+      expect(render([row]).find('button').exists()).toBe(false);
     });
-    expect(render([north, { ...spoken, recordings: [] }]).find('button').exists()).toBe(false);
+    expect(render([{ ...spoken, recordings: [] }]).find('button').exists()).toBe(false);
   });
 
   it.each([
     { points: [place(1, north), place(2, south)] },
     atlas([place(1, north), place(2, north)]),
     atlas([place(1, north), place(1, south)]),
-  ])('omits the map without a basemap and two distinct mapped accents', async (data) => {
+  ])('preserves all documented accents without a basemap or two matched points', async (data) => {
     getDialectAtlas.mockResolvedValueOnce(data);
     const page = render();
     await expand(page);
-    expect(page.findComponent({ name: 'DialectMap' }).exists()).toBe(false);
-    expect(page.find('button').exists()).toBe(false);
+    const map = page.getComponent({ name: 'DialectMap' });
+    const points = map.props('points');
+    expect([...new Set(points.flatMap((point) => point.accentLabels))]).toEqual(['示例.北', '示例.南']);
+    expect(new Set(points.map((point) => point.code)).size).toBe(points.length);
   });
 });

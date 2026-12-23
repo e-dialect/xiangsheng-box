@@ -815,6 +815,13 @@ paths:
                               properties:
                                 id: { type: integer }
                                 district: { type: string }
+                                recording_type: { type: string, enum: [word, phrase, example, other] }
+                                link_role:
+                                  type: string
+                                  description: 当前词条已接受的关联角色，角色不唯一时为空字符串。仅明确为 primary 的词录音可供字音对比连播。
+                                  enum: [primary, mention, competing, ""]
+                                reading_type: { type: string }
+                                reading_type_label: { type: string }
         "400":
           description: 文本为空或超过 32 个字符
   /entries/suggestions/:

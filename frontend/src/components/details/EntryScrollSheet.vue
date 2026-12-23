@@ -37,8 +37,8 @@ export default {
     sections() {
       return [
         { id: 'senses', title: '释义与考据', text: `释义${this.meanings ? ` · ${this.meanings}` : ''}` },
-        { id: 'regions', title: '各地读音', text: `各地读音${this.readings ? ` · ${this.readings}` : ''}` },
-        { id: 'family', title: '字族与关联', text: '字族与关联' },
+        { id: 'regions', title: '各地读音与地图', text: `各地读音${this.readings ? ` · ${this.readings}` : ''}` },
+        { id: 'family', title: '字族与星盘', text: '字族与星盘' },
       ];
     },
   },

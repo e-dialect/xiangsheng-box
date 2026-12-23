@@ -199,6 +199,17 @@
             >
               链接中的口音点在本站暂无资料，请选择其他口音继续比较。
             </text>
+            <AccentToneFlow
+              v-if="left && right && left.id !== right.id"
+              ref="toneFlow"
+              :key="'flows-' + left.code + '|' + right.code + '|' + identity"
+              :catalog="catalog"
+              :left="left"
+              :right="right"
+              :names="[sides[0].name, sides[1].name]"
+              :rows="characterRows"
+              :active="visible && tab === 'compare' && !picking"
+            />
             <AccentEvidence
               v-if="left && right && catalog.phonology?.pairs?.length"
               :key="left.code + '|' + right.code"
@@ -523,6 +534,7 @@ import {
   attestedExample, comparisonRows, initialComparison, microzoneName, pointName,
   quizExampleSpecs, samples, subzoneName, zoneName,
 } from './services/accentExperience';
+import AccentToneFlow from './components/AccentToneFlow.vue';
 import AccentQuiz from './components/AccentQuiz.vue';
 import AccentEvidence from './components/AccentEvidence.vue';
 
@@ -535,6 +547,7 @@ const tabs = [
 export default {
   components: {
     AccentEvidence,
+    AccentToneFlow,
     AccentQuiz,
     BaseButton,
     BaseLoading,
@@ -572,6 +585,7 @@ export default {
     scrollTarget: '',
     voices: [],
     evidence: {},
+    characterRows: [],
     relation: { same: '相近', different: '有差别', unknown: '待补资料' },
     expanded: '',
     onlyDiff: false,
@@ -811,6 +825,7 @@ export default {
         if (!characters) return;
         lookupCharacterReadings(characters).then((rows) => {
           if (this.generation !== generation) return;
+          this.characterRows = rows;
           this.evidence = Object.fromEntries(rows.map((row) => [
             row.character, row.character_readings || [],
           ]));
@@ -977,6 +992,7 @@ export default {
       if (this.recordings.some((item) => item.id === id)) goRecordingDetail(id);
     },
     stop() {
+      this.$refs.toneFlow?.stop();
       (this.$refs.contrastPlayers || []).forEach((player) => player.stopPlayback());
     },
     exampleSpeech(example) {

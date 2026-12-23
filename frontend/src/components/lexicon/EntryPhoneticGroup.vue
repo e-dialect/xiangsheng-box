@@ -86,6 +86,7 @@
         <InlinePhonetic
           v-if="primary || primaryIpa || mainRecording || allowContributePrompt"
           ref="mainPlayer"
+          :key="`main-${group.key}`"
           :waveform="readingOnly && !!mainRecording"
           :label="readingLabel"
           :romanization="primary?.text"
@@ -144,6 +145,7 @@
       </text>
       <InlinePhonetic
         ref="connectedPlayer"
+        :key="`connected-${group.key}`"
         :waveform="readingOnly && !!recording"
         icon-only
         :label="group.writing + ' · 实际连读'"
@@ -431,7 +433,11 @@ export default {
     mainRecording() { return this.connectedIpa ? null : this.recording; },
   },
   watch: {
-    'group.key': function closeEvidence() { this.detailsOpen = false; },
+    'group.key': function closeEvidence() {
+      this.detailsOpen = false;
+      this.verified = false;
+      this.progress = null;
+    },
   },
   methods: {
     formatIpa,

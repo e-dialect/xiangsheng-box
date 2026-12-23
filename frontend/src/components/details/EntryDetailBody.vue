@@ -19,8 +19,9 @@
     <view
       v-else-if="entry"
       id="entry-heading"
+      ref="entrySpace"
       class="entry-detail"
-      :class="{ 'entry-detail--regional': regionalReading }"
+      :class="{ 'entry-detail--regional': regionalReading, 'entry-detail--dual': dualEntry }"
     >
       <EntryStickyStage
         :key="entry.id"
@@ -102,7 +103,7 @@
           <EntryPhoneticGroup
             v-if="activeReadingGroup"
             ref="phoneticPlayers"
-            :key="activeReadingGroup.key"
+            :key="entry.id"
             class="entry-hero__title"
             :group="activeReadingGroup"
             :entry="entry"
@@ -125,7 +126,7 @@
         </template>
       </EntryStickyStage>
       <view
-        v-show="sheet === 'senses'"
+        v-show="dualEntry || sheet === 'senses'"
         class="entry-sheet"
       >
         <EntrySenseList
@@ -189,11 +190,11 @@
         <!-- #endif -->
       </view>
       <view
-        v-if="sheet === 'regions'"
+        v-if="(dualEntry || sheet === 'regions') && (showReadingTree || canCompareAccents)"
         class="entry-sheet detail-section"
       >
         <ReadingPointTabs
-          v-if="readingTabs.length > 1"
+          v-if="showReadingTree"
           :rows="readingTabs"
           :active-key="activeReadingGroup?.key"
           id-prefix="region-reading"
@@ -201,9 +202,6 @@
           label="各地读音"
           @choose="selectAndPlay"
         />
-        <text v-else>
-          {{ activeTab?.label || '暂无地区读音' }}
-        </text>
         <BaseButton
           v-if="canCompareAccents"
           size="small"
@@ -213,11 +211,40 @@
         />
       </view>
       <view
-        v-show="sheet === 'family' || bookSourcesOpen"
-        class="entry-sheet"
+        v-show="dualEntry || sheet !== 'senses' || bookSourcesOpen"
+        class="entry-sheet entry-insight"
       >
+        <view
+          v-if="sheet === 'regions' && !dualEntry && !showReadingTree"
+          class="region-summary"
+        >
+          <ReadingTabs
+            v-if="readingTabs.length > 1"
+            :rows="readingTabs"
+            :active-key="activeReadingGroup?.key"
+            id-prefix="region-reading"
+            panel-id="entry-reading-panel"
+            label="各地读音"
+            @choose="selectAndPlay"
+          />
+          <text v-else>
+            {{ readingTabs[0]?.label || '暂无读音资料' }}
+          </text>
+        </view>
+        <ReadingFamilyAtlas
+          v-if="atlasVisible"
+          :family="entryFamily"
+          :active-key="activeReadingGroup?.key"
+          :active="routeActive"
+          expanded
+          @choose="chooseReading"
+          @request-record="recordReading($event.variant)"
+        />
         <EntryLexicon
+          v-show="sheet === 'family' || bookSourcesOpen"
           :key="`lexicon-${entry.id}`"
+          :active="routeActive && sheet === 'family'"
+          :entry-label="publicExplorer ? entryTitle(entry) : ''"
           :entry-id="entry.id"
           :reader-sources="readerSources"
           :sense-count="entry.senses?.length || 0"
@@ -229,7 +256,6 @@
           @lookup="rememberReaderPlace"
         />
       </view>
-
       <view
         class="detail-section detail-section--recordings"
         data-detail-section="recordings"
@@ -499,6 +525,7 @@ import {
 import { isHinghwaDialect } from '@/utils/dialectTree';
 import { readingPlace } from '@/utils/readingContext';
 import { bookSourceLine, briefBookGloss, publicConceptNote } from '@/utils/lexiconPresentation';
+import ReadingFamilyAtlas from '@/components/lexicon/ReadingFamilyAtlas.vue';
 import EntryLexicon from '@/components/lexicon/EntryLexicon.vue';
 // #ifdef H5
 import LexiconPoster from '@/components/lexicon/LexiconPoster.vue';
@@ -568,6 +595,7 @@ export default {
     EntryScrollSheet,
     EntrySenseList,
     ReadingPointTabs,
+    ReadingFamilyAtlas,
     EntryLexicon,
     ReaderText,
     SourceCitations,
@@ -601,6 +629,7 @@ export default {
       id: null,
       selectedReading: 0,
       sheet: 'senses',
+      wideEntry: false,
       evidenceId: null,
       stageCompact: false,
       humanAvailable: false,
@@ -737,6 +766,24 @@ export default {
         })];
       });
     },
+    entryFamily() {
+      return {
+        key: String(this.entry.id),
+        members: this.readingTabs.map(({ value }) => ({ ...value, entry: this.entry })),
+      };
+    },
+    publicExplorer() {
+      return this.entry?.status === 'reviewed' && this.entry.visibility === true
+        && !this.entry.revision?.questionable;
+    },
+    showReadingTree() { return this.readingTabs.length > (this.dualEntry ? 1 : 3); },
+    dualEntry() {
+      return this.wideEntry && this.publicExplorer && this.readingTabs.length > 0;
+    },
+    atlasVisible() {
+      return this.publicExplorer
+        && (this.sheet === 'regions' || (this.dualEntry && this.sheet !== 'family'));
+    },
     activeReadingTab() {
       const index = this.readingTabs.findIndex(({ key }) => key === this.activeReadingGroup?.key);
       return this.readingTabs.length > 1 && index >= 0 ? `entry-reading-${index}` : undefined;
@@ -865,6 +912,10 @@ export default {
     },
   },
   watch: {
+    // #ifdef H5
+    // The reader is a slot. Its content can update without re-rendering this owner.
+    loading() { this.$nextTick(this.measureEntry); },
+    // #endif
     'entry.usage_dialect.qualified_code': 'setDetailDialect',
     scopedRecordingDialect(id) {
       this.loadAccentRecordings(id);
@@ -873,8 +924,29 @@ export default {
       syncContentShareMenu(this, Boolean(message));
     },
   },
-  beforeUnmount() { this.unsubscribeBookmarks?.(); },
+  // #ifdef H5
+  mounted() { this.measureEntry(); },
+  // #endif
+  beforeUnmount() {
+    this.unsubscribeBookmarks?.();
+    this.spaceObserver?.disconnect();
+  },
   methods: {
+    // #ifdef H5
+    measureEntry() {
+      if (!this.$refs || typeof ResizeObserver === 'undefined') return;
+      const element = this.$refs.entrySpace?.$el || this.$refs.entrySpace;
+      if (element === this.entryElement) return;
+      this.spaceObserver?.disconnect();
+      this.entryElement = element;
+      if (!element) return;
+      // The reader can be embedded in a much narrower side pane than the viewport.
+      this.spaceObserver = new ResizeObserver(([box]) => {
+        if (box?.target === this.entryElement) this.wideEntry = box.contentRect.width >= 820;
+      });
+      this.spaceObserver.observe(element);
+    },
+    // #endif
     loadDetail(options = {}) {
       this.sheet = ['regions', 'family'].includes(options.sheet) ? options.sheet : 'senses';
       this.evidenceId = Number(options.proof_id) || null;
@@ -1008,6 +1080,7 @@ export default {
     },
     chooseReading(group) {
       this.stopRecordingPlayback();
+      if (group.key !== this.activeReadingGroup?.key) this.humanAvailable = false;
       this.selectedReading = group.variant.id;
       this.senseAnchor = '';
       const senses = [...group.senses, ...(group.uncertainSenses || [])];
@@ -1356,6 +1429,20 @@ export default {
 .entry-detail--regional .entry-hero__share { margin-top: 0; }
 .entry-reading-panel { display: grid; gap: var(--space-2); min-width: 0; }
 /* #ifdef H5 */
+.entry-detail { max-width: 72rem; }
+.entry-detail--dual {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: start;
+}
+.entry-detail--dual > :not(.entry-insight) { grid-column: 1; min-width: 0; }
+.entry-detail--dual > .entry-insight {
+  position: sticky;
+  top: var(--space-2);
+  grid-column: 2;
+  grid-row: 1 / span 4;
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+}
 .recording-list {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
 }

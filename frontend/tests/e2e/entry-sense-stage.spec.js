@@ -136,3 +136,57 @@ test('practice uses synthetic local audio, releases the track and submits nothin
   await expect(stage.locator('.pitch-live')).toHaveCount(0);
   expect(writes).toEqual([]);
 });
+
+test('regional map changes the stage, keeps senses and switches to the family on a wide reader', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.setViewportSize({ width: 1792, height: 1030 });
+  await installVisualFixture(page, { accent: 'cinnabar' });
+  await page.route('**/site-settings/capabilities**', (route) => route.fulfill({
+    json: { version: 1, capabilities: { recording: false, entry_search: true } },
+  }));
+  await page.route(/\/entries\/404\/(?:\?.*)?$/, (route) => route.fulfill({ json: entry }));
+  await page.route('**/entries/404/relations/**', (route) => route.fulfill({
+    json: { results: [], concepts: [{ sense_number: 1, concept: { id: 6, label: '雨水' } }] },
+  }));
+  await page.route(/\/recordings\/(?:\?.*)?$/, (route) => route.fulfill({ json: { results: [] } }));
+  await page.route('**/lexicon/atlas/**', (route) => route.fulfill({ json: { points: [] } }));
+  await page.goto('/pages/entries/details?id=404&reading=31&sheet=regions');
+  const stage = page.locator('.stage');
+  const map = page.locator('.family-atlas');
+  const first = page.locator('#entry-sense-51');
+  await expect(stage.locator('.pitch')).toHaveAttribute('aria-label', '落实读34，雨实读24');
+  await expect(map).toContainText('位置不代表地理方位');
+  await expect(first).toBeVisible();
+  const start = await stage.boundingBox();
+  expect((await map.boundingBox()).x).toBeGreaterThan(start.x + start.width);
+  await first.locator('.proof__toggle').click();
+  await stage.evaluate((node) => {
+    window.contours = [];
+    node.addEventListener('transitionrun', (event) => {
+      if (event.propertyName === 'd') window.contours.push(event.target.getAttribute('d'));
+    });
+  });
+  await map.locator('.dialect-map__reading').filter({ hasText: 'la2' }).press('Enter');
+  await expect(stage.locator('.pitch')).toHaveAttribute('aria-label', '落实读21，雨实读35');
+  await expect(stage.locator('[role=tab][aria-selected=true]')).toContainText('西岸');
+  await expect(first).toContainText('特指阵雨');
+  await expect(page).toHaveURL(/reading=32/);
+  await expect.poll(() => page.evaluate(() => window.contours.length)).toBeGreaterThan(0);
+  await page.screenshot({ path: info.outputPath('atlas-wide.png') });
+  await stage.locator('[data-sheet=family]').click();
+  await expect(page.locator('.star__center')).toHaveText('落雨');
+  await expect(page.locator('.star__node')).toContainText('雨水');
+  await expect(first).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(first).not.toBeVisible();
+  await stage.locator('[data-sheet=regions]').click();
+  await expect(map).toBeVisible();
+  await expect(stage.locator('.pitch')).toHaveAttribute('aria-label', '落实读21，雨实读35');
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: info.outputPath('atlas-narrow.png') });
+  await stage.locator('[data-sheet=senses]').click();
+  await expect(first).toContainText('特指阵雨');
+  await info.attach('curve-transitions', {
+    body: JSON.stringify(await page.evaluate(() => window.contours)), contentType: 'application/json',
+  });
+});

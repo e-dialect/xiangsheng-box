@@ -161,8 +161,18 @@ describe('entry detail information hierarchy', () => {
     expect(wrapper.get('.stage__mini').text()).toContain('行');
     await wrapper.get('[data-sheet="regions"]').trigger('click');
     expect(wrapper.find('.stage__mini').exists()).toBe(false);
+    expect(wrapper.get('.region-summary [role="tablist"]').attributes('aria-label')).toBe('各地读音');
     await wrapper.get('[data-sheet="senses"]').trigger('click');
     expect(common().text()).toContain('原话甲');
+    wrapper.unmount();
+  });
+
+  it('keeps the regions sheet useful with one or no documented readings', async () => {
+    const wrapper = mountPage();
+    await wrapper.setData({ sheet: 'regions', recordings: [] });
+    expect(wrapper.get('.region-summary').text()).toContain('giang');
+    await wrapper.setData({ entry: { ...entry, pronunciation_variants: [] } });
+    expect(wrapper.get('.region-summary').text()).toContain('暂无读音资料');
     wrapper.unmount();
   });
 

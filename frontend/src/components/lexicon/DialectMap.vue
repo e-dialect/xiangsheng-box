@@ -19,6 +19,13 @@
         @click="retryBasemap"
       />
     </view>
+    <BaseButton
+      v-if="mixed"
+      variant="ghost"
+      size="small"
+      :text="radial ? '返回有坐标的地点' : '查看全部口音（含未定位）'"
+      @click="showAll = !showAll"
+    />
     <view class="dialect-map__frame">
       <view
         ref="viewport"
@@ -40,6 +47,11 @@
           class="dialect-map__stage"
           :style="stageStyle"
         >
+          <DialectTopologyCanvas
+            v-if="!imageAvailable || imageFailed"
+            :nodes="backgroundNodes"
+            :radial="radial"
+          />
           <image
             v-if="imageAvailable && !imageFailed"
             :key="imageKey"
@@ -75,6 +87,9 @@
             :key="marker.key"
             class="dialect-map__spot"
             :class="{
+              'dialect-map__spot--silent': marker.preview?.silent && marker.points.length === 1,
+              'dialect-map__spot--square': marker.preview?.shape === 'square',
+              'dialect-map__spot--ring': marker.preview?.shape === 'ring',
               'dialect-map__spot--selected': contains(marker, selectedId),
               'dialect-map__spot--playing': contains(marker, activeId),
               'dialect-map__spot--highlighted': highlighted(marker),
@@ -262,12 +277,13 @@
 </template>
 
 <script>
+import DialectTopologyCanvas from '@/components/atlas/DialectTopologyCanvas.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import { resolveTheme } from '@/services/theme';
 import { setClipboard } from '@/utils/clipboard';
 import {
   atlasChoiceLabel, atlasPlaceLabel, atlasPointId, projectAtlasPoints, safeAtlasAttribution,
-  validAtlasBounds,
+  radialAtlasPoints, validAtlasBounds,
 } from '@/utils/dialectAtlas';
 import {
   atlasFrame, DRAG_DISTANCE, focusCamera, MAX_SCALE, panCamera, resizeCamera,
@@ -303,7 +319,7 @@ function layerAspect(layer) {
 }
 
 export default {
-  components: { BaseButton, InlinePhonetic },
+  components: { BaseButton, DialectTopologyCanvas, InlinePhonetic },
   props: {
     points: { type: Array, default: () => [] },
     bounds: { type: Object, default: null },
@@ -323,6 +339,7 @@ export default {
   emits: ['select', 'update:administrativeVisible'],
   data() {
     return {
+      showAll: false,
       theme: resolveTheme(),
       imageFailed: false,
       imageLoaded: false,
@@ -341,15 +358,29 @@ export default {
     };
   },
   computed: {
-    extent() { return validAtlasBounds(this.bounds); },
+    extent() { return this.radial ? null : validAtlasBounds(this.bounds); },
     aspect() {
+      if (this.radial) return 1;
       const { extent } = this;
       const boundsAspect = extent && (extent.east - extent.west) / (extent.north - extent.south);
       return this.imageAspect || layerAspect(this.basemap)
         || layerAspect(this.administrative) || boundsAspect || 1.2;
     },
     frame() { return atlasFrame(this.width, this.height, this.aspect); },
-    projected() { return projectAtlasPoints(this.points, this.bounds); },
+    geographic() { return projectAtlasPoints(this.points, this.bounds); },
+    mixed() {
+      return this.layer === 'dialect' && this.geographic.length > 0
+        && this.geographic.length < this.points.length;
+    },
+    radial() {
+      return this.layer === 'dialect' && (!this.geographic.length || (this.showAll && this.mixed));
+    },
+    projected() { return this.radial ? radialAtlasPoints(this.points) : this.geographic; },
+    backgroundNodes() {
+      return this.projected.filter(({ point }) => (
+        !this.highlightedIds.length || !this.previews || this.previews[atlasPointId(point)]
+      )).map(({ x, y, ring }) => ({ x, y, ring }));
+    },
     markers() {
       return atlasMarkers(this.projected, {
         previews: this.previews,
@@ -403,14 +434,16 @@ export default {
     imageKey() { return `${this.background || ''}:${this.imageAttempt}`; },
     imageAvailable() { return Boolean(this.background && this.extent); },
     basemapMessage() {
-      if (!this.imageAvailable) return '底图暂不可用，地点点位仍可选择。';
+      if (this.radial) return '口音关系示意 · 按方言分组，位置不代表地理方位';
+      if (!this.imageAvailable) return '底图暂不可用 · 按经纬度显示地点';
       if (this.imageFailed) return '底图加载失败，地点点位仍可选择。';
       return this.imageLoaded ? '' : '底图加载中，地点点位可先选择。';
     },
     safeAttributionUrl() { return safeAtlasAttribution(this.attributionUrl); },
   },
   watch: {
-    layer() { this.resetCamera(); },
+    layer() { this.showAll = false; this.resetCamera(); },
+    radial() { this.resetCamera(); },
     frame(next, previous) {
       this.move(resizeCamera(this.camera, previous, next));
       this.cancelGesture();
@@ -438,14 +471,18 @@ export default {
   mounted() {
     this.move(focusCamera(this.frame));
     this.rect = { left: 0, top: 0 };
-    uni.$on?.('theme-change', this.updateTheme);
-    uni.onWindowResize?.(this.measure);
+    if (typeof uni !== 'undefined') {
+      uni.$on?.('theme-change', this.updateTheme);
+      uni.onWindowResize?.(this.measure);
+    }
     if (this.visible) this.connect();
   },
   beforeUnmount() {
     this.disconnect?.();
-    uni.$off?.('theme-change', this.updateTheme);
-    uni.offWindowResize?.(this.measure);
+    if (typeof uni !== 'undefined') {
+      uni.$off?.('theme-change', this.updateTheme);
+      uni.offWindowResize?.(this.measure);
+    }
   },
   methods: {
     pointKey: atlasPointId,
@@ -488,7 +525,10 @@ export default {
         .map((point) => atlasPlaceLabel(point, this.layer, true));
       const action = marker.packed ? '选择相邻地点，共' : '放大查看';
       const hint = marker.points.length > 1 ? `${action}${marker.points.length}个地点` : '';
-      return [marker.title, this.communityTitle(marker), hint, ...names].filter(Boolean).join(' · ');
+      const reading = marker.preview?.reading;
+      const state = marker.preview?.silent ? '暂无录音' : '';
+      return [reading || marker.title, state, this.communityTitle(marker), hint, ...names]
+        .filter(Boolean).join(' · ');
     },
     audioLabel({ preview, title }) {
       return [preview.accentTitle || preview.location, title, preview.pinyin || preview.ipa]
@@ -526,6 +566,13 @@ export default {
     },
     reveal(id) {
       if (!id || this.camera.isDragging) return;
+      if (this.mixed && !this.showAll
+        && !this.geographic.some(({ point }) => atlasPointId(point) === id)
+        && this.points.some((point) => atlasPointId(point) === id)) {
+        this.showAll = true;
+        this.$nextTick(() => this.reveal(id));
+        return;
+      }
       const marker = this.markers.find((item) => this.contains(item, id));
       if (!marker) return;
       const { scale, tx, ty } = this.camera;
@@ -586,6 +633,7 @@ export default {
         return;
       }
       // #endif
+      if (typeof uni === 'undefined') return;
       uni.createSelectorQuery?.().in(this).select('.dialect-map__viewport')
         .boundingClientRect(apply)
         .exec();
@@ -964,4 +1012,25 @@ export default {
   .dialect-map__viewport--animated .dialect-map__administrative-label { transition: none; }
 }
 /* #endif */
+.dialect-map__spot--silent .dialect-map__dot {
+  width: 9px;
+  height: 9px;
+  background: transparent !important;
+  border: 1px dashed var(--accent-color);
+}
+.dialect-map__spot--square .dialect-map__dot { border-radius: 1px; }
+.dialect-map__spot--ring .dialect-map__dot {
+  outline: 1px solid var(--gilt-color);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dialect-map__spot--playing .dialect-map__anchor,
+  .dialect-map__spot--selected .dialect-map__anchor {
+    animation: atlas-pulse 760ms ease-out 2;
+  }
+}
+@keyframes atlas-pulse {
+  from { box-shadow: 0 0 0 2px var(--accent-color); }
+  to { box-shadow: 0 0 0 20px transparent; }
+}
 </style>
