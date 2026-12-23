@@ -108,5 +108,12 @@ export default function readingLabels(points) {
   labels.forEach((text, code) => {
     if (counts.get(text) > 1) labels.set(code, caption(paths.get(code)));
   });
+  // Public filtering can leave even full paths identical. Let the caller
+  // use its normal place label instead of showing an ambiguous caption.
+  counts.clear();
+  labels.forEach((text) => counts.set(text, (counts.get(text) || 0) + 1));
+  labels.forEach((text, code) => {
+    if (counts.get(text) > 1) labels.delete(code);
+  });
   return (point) => labels.get(codeOf(point)) || '';
 }

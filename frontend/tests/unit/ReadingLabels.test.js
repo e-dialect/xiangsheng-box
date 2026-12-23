@@ -61,6 +61,8 @@ describe('adaptive public reading labels', () => {
         },
       };
     }
+    const hidden = ['示例镇', '另一村', '第三乡'].map((name) => local('III-1a', '鲤城', name));
+    expect(labels([...hidden, hidden[0]])).toEqual(['', '', '', '']);
     const county = local('III-1a', '鲤城');
     const nearby = local('III-1b', '度尾', '度尾');
     const town = local('III-1a', '鲤城', '龙华');
