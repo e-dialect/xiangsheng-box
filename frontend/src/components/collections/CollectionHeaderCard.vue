@@ -21,6 +21,11 @@
           <slot name="actions" />
         </view>
       </view>
+      <CulturalMediaFigure
+        v-if="media?.url"
+        :media="media"
+        variant="banner"
+      />
       <text
         v-if="description"
         class="box-cover-card__description"
@@ -56,14 +61,16 @@
 </template>
 
 <script>
+import CulturalMediaFigure from '@/components/lexicon/CulturalMediaFigure.vue';
 import CollectionPublicationTag from './CollectionPublicationTag.vue';
 
 export default {
-  components: { CollectionPublicationTag },
+  components: { CollectionPublicationTag, CulturalMediaFigure },
   props: {
     title: { type: String, required: true },
     description: { type: String, default: '' },
     summary: { type: String, default: '' },
+    media: { type: Object, default: null },
     official: Boolean,
     restricted: Boolean,
     recorded: { type: Number, default: null },

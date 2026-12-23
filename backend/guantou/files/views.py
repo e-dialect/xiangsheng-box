@@ -104,7 +104,7 @@ def files(request):
         if not uploaded_file:
             return JsonResponse({"msg": "缺少文件"}, status=400)
         purpose = request.POST.get("purpose", "general")
-        if enabled and purpose not in {"general", "avatar", "recording"}:
+        if enabled and purpose not in {"general", "avatar", "recording", "collection"}:
             return JsonResponse({"msg": "不支持的媒体用途"}, status=400)
         file_type = str(uploaded_file.content_type or "application/octet-stream").split(
             "/"

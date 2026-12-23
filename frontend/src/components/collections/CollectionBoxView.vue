@@ -7,6 +7,7 @@
       official
       :title="title"
       :description="topic?.description"
+      :media="topic?.media"
       :total="topic?.concept_count"
       :recorded="topic?.recorded_concept_count"
     >
@@ -148,6 +149,12 @@
               :class="{ 'collection-box__card--active': current?.id === concept.id }"
             >
               <view class="collection-box__heading">
+                <CulturalMediaFigure
+                  v-if="concept.media?.url"
+                  class="collection-box__thumb"
+                  :media="concept.media"
+                  variant="thumb"
+                />
                 <view
                   class="collection-box__link"
                   :role="wideList ? 'button' : 'link'"
@@ -251,6 +258,7 @@ import { contentFeedbackParams } from '@/services/contentFeedback';
 import { requireAuth } from '@/services/authGuard';
 import { primaryAccent } from '@/utils/readingPreference';
 import { readingLocation } from '@/utils/dialectTree';
+import CulturalMediaFigure from '@/components/lexicon/CulturalMediaFigure.vue';
 import CollectionConceptPanel from './CollectionConceptPanel.vue';
 import CollectionHeaderCard from './CollectionHeaderCard.vue';
 
@@ -269,6 +277,7 @@ export default {
   components: {
     CollectionHeaderCard,
     CollectionConceptPanel,
+    CulturalMediaFigure,
     BaseButton,
     BaseField,
     BaseLoading,
@@ -616,6 +625,10 @@ export default {
   gap: var(--space-2);
 }
 .collection-box__heading :deep(.base-button) { margin-inline: var(--space-2); }
+.collection-box__thumb {
+  flex: none;
+  margin-inline-start: var(--space-3);
+}
 .collection-box__search {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

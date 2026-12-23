@@ -14,22 +14,30 @@
       </text>
     </view>
     <view class="case__front">
-      <view
-        class="case__line"
-        role="button"
-        tabindex="0"
-        :aria-label="[box.title, caption, coverage].filter(Boolean).join('，')"
-        @keydown.enter.space.stop.prevent="$emit('open', box)"
-      >
-        <text class="case__title">
-          {{ box.title }}
-        </text>
-        <text
-          aria-hidden="true"
-          class="case__arrow"
+      <view class="case__head">
+        <view
+          class="case__line"
+          role="button"
+          tabindex="0"
+          :aria-label="[box.title, caption, coverage].filter(Boolean).join('，')"
+          @keydown.enter.space.stop.prevent="$emit('open', box)"
         >
-          ›
-        </text>
+          <text class="case__title">
+            {{ box.title }}
+          </text>
+          <text
+            aria-hidden="true"
+            class="case__arrow"
+          >
+            ›
+          </text>
+        </view>
+        <CulturalMediaFigure
+          v-if="box.media?.url"
+          class="case__media"
+          :media="box.media"
+          variant="thumb"
+        />
       </view>
       <view
         v-if="examples.length || summary"
@@ -75,11 +83,12 @@
 </template>
 
 <script>
+import CulturalMediaFigure from '@/components/lexicon/CulturalMediaFigure.vue';
 import RegionalSoundPreviews from '@/components/lexicon/RegionalSoundPreviews.vue';
 
 export default {
   name: 'CollectionBoxCard',
-  components: { RegionalSoundPreviews },
+  components: { CulturalMediaFigure, RegionalSoundPreviews },
   props: {
     box: { type: Object, required: true },
     index: { type: Number, default: 1 },
@@ -147,12 +156,21 @@ export default {
   padding: 11px 13px 12px; background: var(--surface-color); border: 1px solid var(--border-color);
   border-radius: 0 12px 12px 12px; box-shadow: 0 3px 0 var(--border-color);
 }
+.case__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
 .case__line, .case__progress {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
+.case__line { flex: 1; min-width: 0; }
+.case__media { flex: none; }
 .case__title {
   font: 700 calc(var(--font-size-lg) * 1.08)/1.3 'Songti SC', STSong, serif;
   color: var(--text-color);

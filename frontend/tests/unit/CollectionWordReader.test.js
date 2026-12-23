@@ -6,6 +6,7 @@ import CollectionDetails from '@/components/details/CollectionDetailBody.vue';
 import CollectionRecordingCard from '@/components/collections/CollectionRecordingCard.vue';
 import CollectionBoxCard from '@/components/collections/CollectionBoxCard.vue';
 import CollectionBoxView from '@/components/collections/CollectionBoxView.vue';
+import CollectionConceptPanel from '@/components/collections/CollectionConceptPanel.vue';
 import { publicationLabel } from '@/components/collections/publication';
 import { getCollection } from '@/services/collections';
 import { getLexiconTopic, listExpressions } from '@/services/lexicon';
@@ -424,4 +425,102 @@ it('ignores an outstanding restoration page after the topic dialect changes', as
     view.unmount();
     Object.assign(layoutState, previous);
   }
+});
+
+describe('风物图文词卡集成', () => {
+  const sampleMedia = {
+    url: 'https://media.example.test/files/assets/33333333-3333-3333-3333-333333333333/',
+    thumb_url: 'https://media.example.test/files/assets/33333333-3333-3333-3333-333333333333/?variant=thumb',
+    alt: '红团礼饼',
+    credit: '乡土摄',
+    license: 'cc-by-4.0',
+    license_label: 'CC BY 4.0',
+    license_note: '',
+  };
+
+  it('shows thumbnail in CollectionBoxCard without altering aria-label or triggering open', async () => {
+    const card = mount(CollectionBoxCard, {
+      props: {
+        box: {
+          title: '年节食俗',
+          concept_count: 4,
+          recorded_concept_count: 2,
+          media: sampleMedia,
+        },
+      },
+      global: {
+        stubs: {
+          CulturalMediaFigure: {
+            props: ['media', 'variant'],
+            template: '<div class="media-stub" :data-variant="variant" @click.stop>{{ media.alt }}</div>',
+          },
+        },
+      },
+    });
+    expect(card.get('.case__line').attributes('aria-label')).toBe('年节食俗，4 个概念，有录音 2/4');
+    const thumb = card.get('.media-stub');
+    expect(thumb.attributes('data-variant')).toBe('thumb');
+    await thumb.trigger('click');
+    expect(card.emitted('open')).toBeUndefined();
+    card.unmount();
+  });
+
+  it('renders CulturalMediaFigure above CompactReadings in CollectionConceptPanel only when media exists', async () => {
+    const panel = mount(CollectionConceptPanel, {
+      props: {
+        concept: { id: 1, code: 'hongtuan', label: '红团' },
+        state: { loading: false, error: false },
+        sounds: [{
+          key: 's1', headword: '红团', readings: [], recordings: [],
+        }],
+      },
+      global: {
+        stubs: {
+          CompactReadings: { template: '<div class="readings-stub" />' },
+          CulturalMediaFigure: {
+            props: ['media', 'variant'],
+            template: '<div class="media-stub" :data-variant="variant">{{ media.alt }}</div>',
+          },
+        },
+      },
+    });
+    expect(panel.find('.media-stub').exists()).toBe(false);
+    await panel.setProps({
+      concept: {
+        id: 1, code: 'hongtuan', label: '红团', media: sampleMedia,
+      },
+    });
+    expect(panel.get('.media-stub').attributes('data-variant')).toBe('inline');
+    expect(panel.find('.readings-stub').exists()).toBe(true);
+    panel.unmount();
+  });
+
+  it('passes topic media to CollectionHeaderCard and concept media to rows in CollectionBoxView', async () => {
+    getLexiconTopic.mockResolvedValueOnce({
+      topic: { id: 21, title: '传统食俗', media: sampleMedia },
+      results: [{
+        id: 5, code: 'hongtuan', label: '红团', media: sampleMedia,
+      }],
+      next: null,
+    });
+    const view = mount(CollectionBoxView, {
+      props: { topicId: 21, mode: 'list' },
+      global: {
+        stubs: {
+          BaseButton: true,
+          BaseField: true,
+          BaseLoading: true,
+          EmptyState: true,
+          CulturalMediaFigure: {
+            props: ['media', 'variant'],
+            template: '<div class="media-stub" :data-variant="variant">{{ media.alt }}</div>',
+          },
+        },
+      },
+    });
+    await flushPromises();
+    const stubs = view.findAll('.media-stub');
+    expect(stubs.map((node) => node.attributes('data-variant'))).toEqual(['banner', 'thumb']);
+    view.unmount();
+  });
 });

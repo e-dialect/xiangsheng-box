@@ -4,7 +4,14 @@ from django.utils.html import format_html
 from utils.admin.audio import audio_player
 
 from .assets import AssetConflict, quarantine_asset, restore_asset
-from .models import MediaAsset, MediaObject, MediaReference, MediaUsageDaily
+from .illustrations import activate_illustration, deactivate_illustration
+from .models import (
+    MediaAsset,
+    MediaIllustration,
+    MediaObject,
+    MediaReference,
+    MediaUsageDaily,
+)
 from .permissions import allows_dialect, media_scope
 
 
@@ -161,3 +168,66 @@ class MediaReferenceAdmin(ScopedAdmin):
 class MediaUsageDailyAdmin(ScopedAdmin):
     list_display = ("asset_id", "day", "requests", "bytes")
     list_filter = ("day",)
+
+
+@admin.register(MediaIllustration)
+class MediaIllustrationAdmin(admin.ModelAdmin):
+    list_display = (
+        "target_kind",
+        "target_id",
+        "asset",
+        "thumbnail",
+        "credit",
+        "license_code",
+        "is_active",
+        "updated_at",
+    )
+    list_filter = ("target_kind", "license_code", "is_active", "updated_at")
+    search_fields = ("=target_id", "=asset__id", "alt_text", "credit")
+    list_select_related = ("asset", "asset__object")
+    raw_id_fields = ("asset", "created_by")
+    ordering = ("-updated_at", "-id")
+    actions = ("deactivate_selected", "activate_selected")
+
+    def get_readonly_fields(self, request, obj=None):
+        base = ["created_by", "created_at", "updated_at", "thumbnail"]
+        if obj is not None:
+            return ["target_kind", "target_id", *base]
+        return base
+
+    @admin.display(description="缩略图")
+    def thumbnail(self, obj):
+        if not obj.asset_id or obj.asset.state == MediaAsset.State.PURGED:
+            return "—"
+        url = reverse("managed-media-preview", args=[obj.asset_id])
+        return format_html(
+            '<img src="{}" alt="{}" width="64" loading="lazy">', url, obj.alt_text
+        )
+
+    def save_model(self, request, obj, form, change):
+        if not change and obj.created_by_id is None:
+            obj.created_by = request.user
+        super().save_model(request, obj, form, change)
+
+    def deactivate_selected(self, request, queryset):
+        changed = 0
+        for pk in queryset.values_list("pk", flat=True):
+            changed += int(deactivate_illustration(pk))
+        self.message_user(request, f"已停用 {changed} 张风物配图", messages.SUCCESS)
+
+    def activate_selected(self, request, queryset):
+        changed = 0
+        blocked = 0
+        for pk in queryset.values_list("pk", flat=True):
+            try:
+                changed += int(activate_illustration(pk))
+            except AssetConflict:
+                blocked += 1
+        self.message_user(
+            request, f"已启用 {changed} 张，跳过 {blocked} 张", messages.SUCCESS
+        )
+
+    deactivate_selected.short_description = "停用所选风物配图（立即下架）"
+    deactivate_selected.allowed_permissions = ["change"]
+    activate_selected.short_description = "启用所选风物配图"
+    activate_selected.allowed_permissions = ["change"]

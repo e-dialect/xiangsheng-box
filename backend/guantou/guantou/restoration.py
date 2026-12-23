@@ -14,6 +14,13 @@ from rest_framework import permissions, serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
+from files.assets import AssetConflict
+from files.illustrations import (
+    bind_illustration,
+    public_illustrations,
+    unbind_illustration,
+)
+from files.models import MediaIllustration, MediaReference
 from inbox.models import Notification
 from inbox.services import send_event_notification
 from user.public_identity import public_name
@@ -71,7 +78,30 @@ def recording_data(recording, request):
     return data
 
 
+_UNSET = object()
+
+
+class CollectionMediaInputSerializer(serializers.Serializer):
+    asset_id = serializers.UUIDField()
+    alt = serializers.CharField(max_length=240, allow_blank=False, trim_whitespace=True)
+    credit = serializers.CharField(
+        max_length=160, allow_blank=False, trim_whitespace=True
+    )
+    license = serializers.ChoiceField(choices=MediaIllustration.LicenseCode.choices)
+    license_note = serializers.CharField(
+        max_length=240,
+        required=False,
+        allow_blank=True,
+        default="",
+        trim_whitespace=True,
+    )
+
+
 class CollectionSerializer(serializers.ModelSerializer):
+    media_input = CollectionMediaInputSerializer(
+        required=False, allow_null=True, write_only=True
+    )
+
     class Meta:
         model = Collection
         fields = [
@@ -82,8 +112,63 @@ class CollectionSerializer(serializers.ModelSerializer):
             "owner_id",
             "created_at",
             "updated_at",
+            "media_input",
         ]
         read_only_fields = ["owner_id", "created_at", "updated_at"]
+
+    def _apply_media(self, instance, media_input):
+        if media_input is _UNSET:
+            return
+        if media_input is None:
+            unbind_illustration(MediaReference.Kind.COLLECTION, instance.pk)
+            return
+        request = self.context.get("request")
+        actor = request.user if request is not None else instance.owner
+        try:
+            bind_illustration(
+                target_kind=MediaReference.Kind.COLLECTION,
+                target_id=instance.pk,
+                asset_id=media_input["asset_id"],
+                alt_text=media_input["alt"],
+                credit=media_input["credit"],
+                license_code=media_input["license"],
+                license_note=media_input.get("license_note", ""),
+                is_active=True,
+                actor=actor,
+                owner_id=instance.owner_id,
+                request=request,
+            )
+        except AssetConflict as exc:
+            raise ValidationError({"media_input": str(exc)}) from exc
+
+    @transaction.atomic
+    def create(self, validated_data):
+        media_input = validated_data.pop("media_input", _UNSET)
+        instance = super().create(validated_data)
+        self._apply_media(instance, media_input)
+        return instance
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        media_input = validated_data.pop("media_input", _UNSET)
+        instance = super().update(instance, validated_data)
+        self._apply_media(instance, media_input)
+        return instance
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        illustrations = self.context.get("illustrations")
+        if illustrations is None:
+            illustrations = public_illustrations(
+                MediaReference.Kind.COLLECTION,
+                [instance.pk],
+                request=self.context.get("request"),
+                include_owner_collections=True,
+            )
+        media = illustrations.get(instance.pk)
+        if media:
+            data["media"] = media
+        return data
 
 
 class SectionInput(serializers.Serializer):
@@ -153,6 +238,10 @@ class CollectionViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(owner=self.request.user)
 
+    def update(self, request, *args, **kwargs):
+        self.owned()
+        return super().update(request, *args, **kwargs)
+
     def perform_update(self, serializer):
         self.owned()
         serializer.save()
@@ -160,6 +249,25 @@ class CollectionViewSet(viewsets.ModelViewSet):
     def perform_destroy(self, instance):
         self.owned()
         instance.delete()
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        items = list(page) if page is not None else list(queryset)
+        illustrations = public_illustrations(
+            MediaReference.Kind.COLLECTION,
+            [item.pk for item in items],
+            request=request,
+            include_owner_collections=True,
+        )
+        serializer = self.get_serializer(
+            items,
+            many=True,
+            context={**self.get_serializer_context(), "illustrations": illustrations},
+        )
+        if page is not None:
+            return self.get_paginated_response(serializer.data)
+        return Response(serializer.data)
 
     def retrieve(self, request, *args, **kwargs):
         box = self.get_object()

@@ -12,6 +12,8 @@ from guantou.models import Dialect, EntrySense, EntryWriting, PronunciationVaria
 from guantou.pronunciation_register import reading_register_annotations
 from utils.exceptions.types.not_found import NotFoundException
 
+from files.illustrations import public_illustrations
+from files.models import MediaReference
 from .models import SourceRecord
 from .queries import (
     public_concepts,
@@ -272,12 +274,21 @@ def written_form(request):
                 "recordings": [] if compact else linked_recordings(item, limit=None),
             }
         )
+    concept_media = (
+        public_illustrations(
+            MediaReference.Kind.CONCEPT,
+            [concept.pk],
+            request=request,
+        ).get(concept.pk)
+        if concept
+        else None
+    )
     return JsonResponse(
         {
             "writing": writing,
             "heading": reader["heading"],
             "example_uses": examples,
-            "concept": concept_data(concept) if concept else None,
+            "concept": concept_data(concept, concept_media) if concept else None,
             "other_uses": bool(concept and available.count() > count),
             "results": results,
             "senses": reader["senses"],

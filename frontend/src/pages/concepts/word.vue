@@ -50,6 +50,11 @@
             />
           </view>
         </view>
+        <CulturalMediaFigure
+          v-if="concept?.media?.url"
+          :media="concept.media"
+          variant="inline"
+        />
         <ReadingLanguages
           :nav="navigatorState"
           id-prefix="word-language"
@@ -325,6 +330,7 @@ import EmptyState from '@/components/EmptyState.vue';
 import PageShell from '@/components/PageShell.vue';
 import SenseExamples from '@/components/SenseExamples.vue';
 import AccentRecordings from '@/components/lexicon/AccentRecordings.vue';
+import CulturalMediaFigure from '@/components/lexicon/CulturalMediaFigure.vue';
 import ExampleAttestations from '@/components/lexicon/ExampleAttestations.vue';
 import EntryPhoneticGroup from '@/components/lexicon/EntryPhoneticGroup.vue';
 import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
@@ -393,6 +399,7 @@ export default {
     BaseButton,
     BaseLoading,
     AccentRecordings,
+    CulturalMediaFigure,
     EmptyState,
     PageShell,
     ExampleAttestations,
