@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { flushPromises, mount, shallowMount } from '@vue/test-utils';
 import {
   afterEach, beforeEach, describe, expect, it, vi,
@@ -312,7 +314,22 @@ describe('search preferred hometown accent bar and inferred badge hint', () => {
     withKeyword.unmount();
   });
 
-  it('keeps non-inferred stratum badges passive while giving inferred badges a debounced touch/keyboard toast', async () => {
+  it('keeps non-inferred stratum badges passive while giving inferred badges template-level .stop and debounced hints', async () => {
+    const badgeSource = readFileSync(
+      path.resolve(process.cwd(), 'src/components/lexicon/ReadingStratumBadge.vue'),
+      'utf8',
+    );
+    const [, templateSource = ''] = badgeSource.match(/<template>([\s\S]*?)<\/template>/) || [];
+    const [inferredBranch = '', passiveBranch = ''] = templateSource.split('<text\n        v-else');
+    expect(inferredBranch).toContain('v-if="badge.kind === \'inferred\'"');
+    expect(inferredBranch).toContain('@tap.stop="explainInferredBadge"');
+    expect(inferredBranch).toContain('@click.stop="explainInferredBadge"');
+    expect(inferredBranch).toContain('@keydown.enter.stop.prevent="explainInferredBadge"');
+    expect(inferredBranch).toContain('@keydown.space.stop.prevent="explainInferredBadge"');
+    expect(passiveBranch).not.toMatch(/@(?:tap|click|keydown)/);
+    expect(passiveBranch).not.toContain('role="button"');
+    expect(passiveBranch).not.toContain('tabindex');
+
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-23T10:00:00Z'));
 
@@ -361,6 +378,11 @@ describe('search preferred hometown accent bar and inferred badge hint', () => {
     await badges[1].trigger('keydown', { key: 'Enter' });
     expect(cardOpen).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledTimes(2);
+
+    vi.advanceTimersByTime(150);
+    await badges[1].trigger('keydown', { key: ' ' });
+    expect(cardOpen).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledTimes(3);
 
     await badges[0].trigger('tap');
     expect(cardOpen).toHaveBeenCalledTimes(1);

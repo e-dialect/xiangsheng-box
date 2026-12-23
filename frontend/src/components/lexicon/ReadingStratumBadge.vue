@@ -5,22 +5,36 @@
     role="group"
     :aria-label="description"
   >
-    <text
-      v-for="badge in labels"
-      :key="badge.label"
-      class="reading-stratum"
-      :class="['reading-stratum--' + badge.kind,
-               { 'reading-stratum--wide': badge.label.length > 1 }]"
-      :role="badge.kind === 'inferred' ? 'button' : undefined"
-      :tabindex="badge.kind === 'inferred' ? 0 : undefined"
-      :aria-label="badge.description"
-      :title="badge.description"
-      @tap="handleBadgeActivate(badge, $event)"
-      @click="handleBadgeActivate(badge, $event)"
-      @keydown="handleBadgeKeydown(badge, $event)"
-    >
-      {{ badge.label }}
-    </text>
+    <template v-for="badge in labels">
+      <text
+        v-if="badge.kind === 'inferred'"
+        :key="badge.label"
+        class="reading-stratum"
+        :class="['reading-stratum--' + badge.kind,
+                 { 'reading-stratum--wide': badge.label.length > 1 }]"
+        role="button"
+        tabindex="0"
+        :aria-label="badge.description"
+        :title="badge.description"
+        @tap.stop="explainInferredBadge"
+        @click.stop="explainInferredBadge"
+        @keydown.enter.stop.prevent="explainInferredBadge"
+        @keydown.space.stop.prevent="explainInferredBadge"
+      >
+        {{ badge.label }}
+      </text>
+      <text
+        v-else
+        :key="badge.label"
+        class="reading-stratum"
+        :class="['reading-stratum--' + badge.kind,
+                 { 'reading-stratum--wide': badge.label.length > 1 }]"
+        :aria-label="badge.description"
+        :title="badge.description"
+      >
+        {{ badge.label }}
+      </text>
+    </template>
   </view>
 </template>
 
@@ -82,10 +96,10 @@ export default {
     description() { return this.labels.map((item) => item.description).join('，'); },
   },
   methods: {
-    handleBadgeActivate(badge, event) {
-      if (badge.kind !== 'inferred') return;
+    explainInferredBadge(event) {
       event?.stopPropagation?.();
       event?.preventDefault?.();
+      if (event?.repeat) return;
       const now = Date.now();
       if (this.lastInferredHintAt !== null
         && now >= this.lastInferredHintAt
@@ -94,16 +108,6 @@ export default {
       }
       this.lastInferredHintAt = now;
       safeNotify({ title: INFERRED_HINT_TITLE, duration: 2200 });
-    },
-    handleBadgeKeydown(badge, event) {
-      if (badge.kind !== 'inferred') return;
-      if (event?.key !== 'Enter' && event?.key !== ' ') return;
-      if (event.repeat) {
-        event.preventDefault?.();
-        event.stopPropagation?.();
-        return;
-      }
-      this.handleBadgeActivate(badge, event);
     },
   },
 };
