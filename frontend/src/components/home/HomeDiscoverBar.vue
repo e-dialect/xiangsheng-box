@@ -89,8 +89,7 @@ import { enabledLocalTools, productProfile } from '@/services/productProfile';
 import { findDialectById } from '@/utils/dialectTree';
 
 function normalizeDialect(value) {
-  const code = typeof value === 'string' ? value.trim() : '';
-  return code && code !== 'all' ? code : '';
+  return typeof value === 'string' ? value.trim() : '';
 }
 
 function resolveListenScopeCode(explicitScope, listenScope) {

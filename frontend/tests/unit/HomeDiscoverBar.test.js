@@ -193,11 +193,15 @@ describe('HomeDiscoverBar', () => {
     await globalWrapper.get('[aria-label="打开有声地图图鉴"]').trigger('tap');
     await globalWrapper.get('[aria-label="打开各地说法图鉴"]').trigger('keydown', { key: ' ' });
 
-    expect(goCollections).toHaveBeenCalledWith({ shelf: 'official' });
-    expect(goCollectionDetail).toHaveBeenNthCalledWith(1, { preset: 'daily-expressions' });
+    expect(goCollections).toHaveBeenCalledWith({ shelf: 'official', dialect: 'all' });
+    expect(goCollectionDetail).toHaveBeenNthCalledWith(1, {
+      preset: 'daily-expressions',
+      dialect: 'all',
+    });
     expect(goCollectionDetail).toHaveBeenNthCalledWith(2, {
       preset: 'kinship',
       mode: 'calculator',
+      dialect: 'all',
     });
     expect(openPage).toHaveBeenNthCalledWith(1, ROUTES.dialectAtlas);
     expect(openPage).toHaveBeenNthCalledWith(2, ROUTES.concepts);
