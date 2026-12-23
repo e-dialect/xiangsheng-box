@@ -35,7 +35,9 @@ export default {
         const tab = readingTab({
           ...sound, key: root, value: sound, projection: selection,
         });
-        return { ...tab, region: name, label: `${name}对应音，${tab.label}` };
+        return {
+          ...tab, comparisonPoint: null, region: name, label: `${name}对应音，${tab.label}`,
+        };
       });
     },
   },

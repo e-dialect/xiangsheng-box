@@ -59,7 +59,7 @@
           v-for="item in choices"
           :key="item.sound.key"
           size="small"
-          :text="item.location + ' · ' + item.label"
+          :text="accentLocation(item) + ' · ' + item.label"
           :variant="activeKey === item.sound.key ? 'primary' : 'ghost'"
           :aria-pressed="String(activeKey === item.sound.key)"
           @click="choose(item)"
@@ -82,6 +82,7 @@ import { matchesDialect } from '@/utils/dialectTreeAggregation';
 import { atlasAccentLabel, canonicalDialectCode } from '@/utils/dialectTree';
 import { isPublicWordRecording, recordedDraft, sameRecordingDialect } from '@/utils/entryPhoneticGrouper';
 import { readingRoot } from '@/utils/regionalReadings';
+import readingLabels from '@/utils/readingLabels';
 import DialectMap from './DialectMap.vue';
 import readingTab from './readingTab';
 
@@ -227,7 +228,7 @@ export default {
         if (matches.has(id) || !rows.length) return;
         rows.forEach(({ uid }) => mapped.add(uid));
         matches.set(id, rows);
-        const accentLabels = rows.map((item) => item.location);
+        const accentLabels = rows.map(this.accentLocation);
         const { dialects, ...place } = point;
         // This layer compares pronunciations, so the legend names the accent.
         const name = accentLabels.filter(Boolean).join('、') || place.name;
@@ -278,6 +279,11 @@ export default {
       ))?.[0] || '';
     },
     choices() { return this.locations.matches.get(this.selectedId) || []; },
+    accentLocation() {
+      const point = ({ sound }) => (sound.variant?.status === 'reviewed' ? sound.dialect : null);
+      const label = readingLabels(this.candidates.map(point));
+      return (item) => label(point(item)) || item.location;
+    },
   },
   watch: {
     'family.key': function resetMap() {

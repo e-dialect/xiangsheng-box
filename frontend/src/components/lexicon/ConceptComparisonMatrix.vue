@@ -247,6 +247,7 @@ import { formatIpa, formatSpelling } from '@/utils/phoneticFormat';
 import { matchesDialect, rollUpHomophonousSubtrees } from '@/utils/dialectTreeAggregation';
 import DialectTreeFilterBar from '@/components/DialectTreeFilterBar.vue';
 import { readingPlace } from '@/utils/readingContext';
+import readingLabels from '@/utils/readingLabels';
 import { orderByAccent, primaryAccent } from '@/utils/readingPreference';
 import { writingContext } from '@/services/writingTabs';
 import BaseButton from '@/components/BaseButton.vue';
@@ -325,6 +326,16 @@ export default {
   },
   computed: {
     candidates() { return comparisonRows(this.points, this.expressions, this.prefix); },
+    comparisonLabel() {
+      const points = this.matchedRows.map((row) => row.variant.dialect);
+      const visible = readingLabels(points);
+      if (points.length === this.rows.length) return visible;
+      // Only hidden filter options need the full set. A single visible
+      // accent keeps its normal place label, independent of hidden rows.
+      const shown = new Set(points);
+      const all = readingLabels(this.rows.map((row) => row.variant.dialect));
+      return (dialect) => (shown.has(dialect) ? visible(dialect) : all(dialect));
+    },
     rows() {
       const usable = (id) => this.available[id] === true;
       return orderByAccent(this.candidates, primaryAccent(), (item) => item.variant.dialect)
@@ -566,7 +577,8 @@ export default {
       return [this.pointLabel(row), row.writing, row.pinyin].filter(Boolean).join(' ');
     },
     pointLabel(row) {
-      return readingPlace(row.variant.dialect, row.location, null, true) || row.location
+      return this.comparisonLabel(row.variant.dialect)
+        || readingPlace(row.variant.dialect, row.location, null, true) || row.location
         || row.variant.dialect.name || '未标口音';
     },
     recordLabel(row) {

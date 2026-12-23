@@ -86,6 +86,7 @@ import CitySpeechExample from '@/components/CitySpeechExample.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import { goEntryDetail } from '@/services/navigation';
 import { openWrittenForm } from '@/services/lexicon';
+import readingLabels from '@/utils/readingLabels';
 import { primaryAccent } from '@/utils/readingPreference';
 import InlinePhonetic from './InlinePhonetic.vue';
 import ReadingHeadword from './ReadingHeadword.vue';
@@ -108,7 +109,11 @@ export default {
     words() {
       // A selected atlas marker describes its own evidence only.
       const local = this.idPrefix === 'atlas-expression' ? null : primaryAccent();
-      return groupByWriting(this.groups, this.showRecordings, local, this.conceptId);
+      const words = groupByWriting(this.groups, this.showRecordings, local, this.conceptId);
+      const point = (word) => word.projection?.dialect
+        || (word.primary.pronunciations.length ? word.primary.region : null);
+      const label = readingLabels(words.map(point));
+      return words.map((word) => ({ ...word, location: label(point(word)) || word.location }));
     },
   },
   methods: {
