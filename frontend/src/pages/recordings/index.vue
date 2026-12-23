@@ -61,7 +61,7 @@
             />
           </view>
           <CoverageMatrixCard
-            v-if="dialect?.id"
+            v-if="layoutState.isSplitView && dialect?.id"
             :owner="session.id"
             :dialect="dialect"
           />
@@ -100,6 +100,12 @@
         title="先设置主方言即可查看当地题卡"
         action-text="打开我的账户"
         @action="goMine()"
+      />
+      <CoverageMatrixCard
+        v-if="!layoutState.isSplitView && session.id && active && dialect?.id"
+        class="contribution-hub__sample"
+        :owner="session.id"
+        :dialect="dialect"
       />
     </view>
   </AppShell>
@@ -228,6 +234,7 @@ onUnload(hideHub);
 
 <style scoped>
 .contribution-hub { display: grid; width: 100%; min-width: 0; gap: var(--space-3); }
+.contribution-hub__sample { margin-top: var(--space-1); min-width: 0; }
 .contribution-hub__modes {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

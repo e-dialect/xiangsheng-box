@@ -157,6 +157,9 @@ export default {
       const next = this.hasRecording ? '可重听原声再练。' : '可以再跟读一次。';
       this.message = `金线表示相对音高，未逐字对齐。${next}`;
     },
+    cancelActiveCapture() {
+      if (this.active || this.waiting) this.cancel();
+    },
     cancel() {
       const session = this.capture;
       this.capture = null;
