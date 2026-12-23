@@ -105,6 +105,8 @@
             :key="activeReadingGroup.key"
             class="entry-hero__title"
             :group="activeReadingGroup"
+            :entry="entry"
+            :page-active="routeActive && !stageCompact"
             :context-dialect="readingAccent || entry.usage_dialect"
             :tts-payload="readingSpeech(activeReadingGroup)"
             :allow-contribute-prompt="!!activeReadingGroup.variant"

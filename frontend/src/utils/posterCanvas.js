@@ -157,6 +157,13 @@ export function paintPoster(canvas, fields, accent = '#256347') {
     ctx.fill();
   });
   ctx.globalAlpha = 1;
+  if (fields.waveform?.length) {
+    ctx.fillStyle = ink;
+    fields.waveform.forEach((level, index) => {
+      const height = Math.max(2, level);
+      ctx.fillRect(112 + index * 18, 808 - height / 2, 9, height);
+    });
+  }
   if (fields.region) drawRegion(ctx, fields.region, accent);
   ctx.fillStyle = ink;
   ctx.textAlign = 'left';

@@ -78,3 +78,61 @@ for (const theme of ['light', 'dark']) {
     await expect(first).toContainText('阵雨');
   });
 }
+
+test('practice uses synthetic local audio, releases the track and submits nothing', async ({ page }, info) => {
+  await installVisualFixture(page, { accent: 'cinnabar' });
+  await page.addInitScript(() => {
+    window.practiceTracks = [];
+    // Never request access to the host microphone, even when this test is run locally.
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: {
+        async getUserMedia() {
+          const source = new AudioContext({ sampleRate: 16000 });
+          const oscillator = source.createOscillator();
+          const output = source.createMediaStreamDestination();
+          oscillator.frequency.setValueAtTime(160, source.currentTime);
+          oscillator.frequency.linearRampToValueAtTime(240, source.currentTime + 2);
+          oscillator.connect(output);
+          oscillator.start();
+          oscillator.stop(source.currentTime + 3);
+          oscillator.onended = () => source.close();
+          window.practiceTracks.push(...output.stream.getTracks());
+          return output.stream;
+        },
+      },
+    });
+  });
+  const writes = [];
+  page.on('request', (request) => {
+    if (['POST', 'PATCH', 'PUT'].includes(request.method())
+      && /recordings|evidence|media|speech|entries/.test(request.url())) writes.push(request.url());
+  });
+  await page.route(/\/entries\/404\/(?:\?.*)?$/, (route) => route.fulfill({ json: entry }));
+  await page.route(/\/recordings\/(?:\?.*)?$/, (route) => route.fulfill({ json: { results: [] } }));
+  await page.goto('/pages/entries/details?id=404&reading=31');
+  const stage = page.locator('.stage');
+  await expect(stage.locator('.pitch-after')).toHaveCount(2);
+  const character = stage.locator('.ruby-col').first();
+  const curve = stage.locator('.pitch-cell').first();
+  expect(Math.abs((await character.boundingBox()).x - (await curve.boundingBox()).x)).toBeLessThan(1);
+  await character.press('Enter');
+  await expect(stage.locator('.xray')).toContainText('lo2');
+  await character.press('Space');
+  await expect(stage.locator('.xray')).toHaveCount(0);
+  await stage.getByRole('button', { name: '学者全标' }).click();
+  await expect(stage.locator('.ruby-full').first()).toContainText('本音');
+  await stage.getByRole('button', { name: '简明' }).click();
+  const prompt = stage.getByRole('button', { name: '跟读比腔调' });
+  await prompt.click();
+  await expect(stage.locator('.pitch-live')).toBeVisible();
+  await expect(stage.locator('.practice [aria-live]')).toHaveText('金线表示相对音高，未逐字对齐。可以再跟读一次。');
+  await page.screenshot({ path: info.outputPath('practice.png') });
+  const states = () => page.evaluate(() => window.practiceTracks.map((track) => track.readyState));
+  await expect.poll(states).toEqual(['ended']);
+  await prompt.press('Enter');
+  await expect.poll(states).toEqual(['ended', 'live']);
+  await stage.locator('[role=tab][aria-selected=false]').click();
+  await expect.poll(states).toEqual(['ended', 'ended']);
+  await expect(stage.locator('.pitch-live')).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
