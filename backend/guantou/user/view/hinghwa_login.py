@@ -147,8 +147,6 @@ def _authenticate(username, password):
 def _owner(source_id, *, lock=False):
     # The preflight only decides whether a password may be submitted. Reload
     # the ledger and recheck privileges under lock after the round trip.
-    if not personal_archive_id(source_id):
-        return None
     rows = all_imported_bindings()
     profiles = UserInfo.objects.select_related("user")
     if lock:
@@ -157,6 +155,7 @@ def _owner(source_id, *, lock=False):
     link = rows.filter(source_id=str(source_id)).first()
     if (
         not link
+        or not personal_archive_id(source_id, link.target_id)
         or MARKER in link.metadata
         or link.metadata.get("app_id") != settings.APP_ID
         or link.metadata.get("disabled", False) is not False

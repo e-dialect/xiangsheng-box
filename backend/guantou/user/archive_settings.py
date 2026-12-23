@@ -12,13 +12,32 @@ def archive_source_ids():
     return book, anonymous
 
 
-def personal_archive_id(source_id):
-    """A missing role mapping must never give a system account login access."""
+def personal_archive_id(source_id, target_id):
+    """An identity and a placeholder may share a source number, never a target."""
+    from guantou.legacy_import import SOURCE_SYSTEM
+    from guantou.models import LegacyImportRecord
+
     try:
-        system_ids = archive_source_ids()
+        book, placeholder = archive_source_ids()
     except ValueError:
         return False
-    return str(source_id) not in {str(pk) for pk in system_ids}
+    if str(source_id) == str(book):
+        return False
+    frozen = LegacyImportRecord.objects.filter(
+        source_system=SOURCE_SYSTEM,
+        source_table="auth_user",
+        target_model="auth.User",
+        source_id__in=[str(book), str(placeholder)],
+    )
+    if frozen.filter(target_id=target_id).exists():
+        return False
+    if str(source_id) == str(placeholder):
+        return frozen.filter(
+            source_id=str(placeholder),
+            metadata__book_source=False,
+            metadata__locked=True,
+        ).exists()
+    return True
 
 
 def archive_media_host(*, alias=False):

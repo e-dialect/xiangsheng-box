@@ -7,7 +7,7 @@ import re
 
 from django.db.models import Exists, OuterRef, Q
 
-from .sources import DICTIONARY, JMCH, LEGACY, LITERARY, SOURCES
+from .sources import DICTIONARY, JMCH, LEGACY, LITERARY, SOURCES, UNKNOWN
 
 ANONYMOUS = "网友根据资料整理"
 _policy = ContextVar("public_book_policy", default=None)
@@ -113,7 +113,7 @@ def public_record(record):
     hidden = is_hidden(source, record.edition.scope_id)
     locator = "" if legacy or hidden else public_locator(record.locator)
     value = {"title": title, "locator": locator}
-    if legacy:
+    if legacy and not hidden:
         value["credit_note"] = CREDIT_NOTES[book_match(record)]
     return value
 
@@ -148,7 +148,12 @@ def evidence_source(evidence):
     if key:
         return key
     return next(
-        (code for code, title in SOURCES.items() if title in evidence.citation), None
+        (
+            code
+            for code, title in SOURCES.items()
+            if code != UNKNOWN and title in evidence.citation
+        ),
+        None,
     )
 
 

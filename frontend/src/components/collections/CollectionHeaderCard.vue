@@ -1,11 +1,24 @@
 <template>
-  <view class="box-cover-card">
+  <view
+    class="box-cover-card"
+    :class="rootClasses"
+  >
     <view class="box-cover-card__tab">
       {{ official ? '官方集盒' : '自定义集盒' }}
     </view>
     <view class="box-cover-card__sheet">
       <view class="box-cover-card__head">
         <view class="box-cover-card__identity">
+          <view
+            class="box-cover-card__badge"
+            aria-hidden="true"
+          >
+            <TIcon
+              :name="visual.icon"
+              size="20px"
+              :aria-hidden="true"
+            />
+          </view>
           <text class="box-cover-card__name">
             {{ title }}
           </text>
@@ -62,22 +75,41 @@
 </template>
 
 <script>
+import TIcon from '@tdesign/uniapp/icon/icon.vue';
 import CulturalMediaFigure from '@/components/lexicon/CulturalMediaFigure.vue';
 import CollectionPublicationTag from './CollectionPublicationTag.vue';
+import { resolveTopicVisual } from './topicVisuals';
 
 export default {
-  components: { CollectionPublicationTag, CulturalMediaFigure },
+  components: { CollectionPublicationTag, CulturalMediaFigure, TIcon },
   props: {
     title: { type: String, required: true },
     description: { type: String, default: '' },
     summary: { type: String, default: '' },
     media: { type: Object, default: null },
+    slug: { type: String, default: '' },
+    preset: { type: String, default: '' },
+    presentation: { type: Object, default: null },
     official: Boolean,
     restricted: Boolean,
     recorded: { type: Number, default: null },
     total: { type: Number, default: null },
   },
   computed: {
+    visual() {
+      return resolveTopicVisual({
+        slug: this.slug,
+        preset: this.preset,
+        title: this.title,
+        presentation: this.presentation,
+        ...(this.official ? {} : { is_public: !this.restricted }),
+      });
+    },
+    rootClasses() {
+      return this.visual.themed && this.visual.tone
+        ? ['box-cover-card--themed', `box-cover-card--tone-${this.visual.tone}`]
+        : '';
+    },
     hasCoverage() {
       return this.total > 0 && Number.isInteger(this.recorded)
         && this.recorded >= 0 && this.recorded <= this.total;
@@ -86,12 +118,46 @@ export default {
   },
 };
 </script>
-<style scoped>
+<style lang="scss" scoped>
+$topic-tones: (sky, earth, flora, fauna, kin, food, craft, time);
+
 .box-cover-card {
+  --cover-tone-ink: var(--accent-color);
+  --cover-tone-bg: var(--accent-subtle-color);
   display: flex;
   flex-direction: column;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+@each $tone in $topic-tones {
+  .box-cover-card--tone-#{$tone} {
+    --cover-tone-ink: var(--topic-tone-#{$tone}-ink);
+    --cover-tone-bg: var(--topic-tone-#{$tone}-bg);
+  }
+}
+.box-cover-card--themed .box-cover-card__tab {
+  background: var(--cover-tone-bg);
+  color: var(--cover-tone-ink);
+}
+.box-cover-card--themed .box-cover-card__sheet {
+  box-shadow: inset 0 3px 0 var(--cover-tone-ink), 0 2px 0 var(--border-color);
+}
+.box-cover-card--themed .box-cover-card__track {
+  background: var(--cover-tone-bg);
+}
+.box-cover-card--themed .box-cover-card__fill {
+  background: var(--cover-tone-ink);
+}
+.box-cover-card__badge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-md);
+  background: var(--cover-tone-bg);
+  color: var(--cover-tone-ink);
 }
 .box-cover-card__tab {
   align-self: flex-start;

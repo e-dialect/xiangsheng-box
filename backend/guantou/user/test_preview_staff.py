@@ -84,6 +84,29 @@ class PreviewStaffTests(TestCase):
             HTTP_ORIGIN=TEST_API,
         )
 
+    def test_anonymous_archive_and_person_have_distinct_targets(self):
+        from guantou.legacy_import import SOURCE_SYSTEM
+
+        self.link.source_id = "1"
+        self.sign()
+        self.source.return_value = 1
+        self.assertEqual(self.api().status_code, 401)
+        placeholder = User.objects.create_user("frozen-example", is_active=False)
+        frozen = LegacyImportRecord.objects.create(
+            source_system=SOURCE_SYSTEM,
+            source_table="auth_user",
+            source_id="1",
+            target_model="auth.User",
+            target_id=placeholder.pk,
+            action="created",
+            metadata={"locked": True, "book_source": False},
+        )
+        self.assertEqual(self.api().status_code, 200)
+        self.assertEqual(self.admin().status_code, 302)
+        frozen.target_id = self.user.pk
+        frozen.save()
+        self.assertEqual(self.api().status_code, 401)
+
     def test_same_source_session_and_revocation(self):
         self.assertEqual(self.admin().status_code, 302)
         self.assertEqual(self.client.session["_auth_user_id"], str(self.user.pk))

@@ -324,6 +324,7 @@ export default {
     readingOnly: Boolean,
     hasEvidence: Boolean,
     allowContributePrompt: Boolean,
+    maxSenses: { type: Number, default: 0 },
     ttsPayload: { type: Object, default: null },
   },
   emits: ['request-record', 'error', 'availability'],
@@ -417,7 +418,9 @@ export default {
     hasDetails() { return this.details.length > 0 || this.notes.length > 0; },
     shownSenses() {
       if (this.readingOnly) return [];
-      return this.compact ? this.group.senses.slice(0, 1) : this.group.senses;
+      if (this.compact) return this.group.senses.slice(0, 1);
+      if (this.maxSenses > 0) return this.group.senses.slice(0, this.maxSenses);
+      return this.group.senses;
     },
     playableRecordings() {
       const {

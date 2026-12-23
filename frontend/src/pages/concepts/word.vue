@@ -24,6 +24,7 @@
     <view
       v-else
       class="word-page"
+      :class="['word-page--font-' + fontSize, { 'word-page--comfort': isLargeReading }]"
     >
       <view
         id="word-head"
@@ -122,112 +123,139 @@
             text="查看拼音方案"
             @click="openReadingScheme"
           />
-          <EntryPhoneticGroup
+          <view
             v-for="card in phoneticCards"
-            ref="phoneticPlayers"
             :key="card.key"
-            :group="card"
-            :context-dialect="contextDialect"
-            :tts-payload="readingSpeech(card)"
-            hide-writing
+            class="word-reading-card"
           >
-            <template #supporting-forms>
-              <RegisterSuggestion
-                v-if="caps.hasCorrections && card.canSuggestRegister"
-                :key="card.variant.id"
-                :group="card"
-                :drafts="registerDrafts"
-              />
-              <view
-                v-for="form in card.otherForms"
-                :key="form.key"
-                class="word-sound"
-              >
-                <text class="word-caption">
-                  {{ form.label }}音标
-                </text>
-                <InlinePhonetic
-                  :ipa="form.ipa"
-                  source-type="muted"
-                  size="sm"
+            <EntryPhoneticGroup
+              ref="phoneticPlayers"
+              :group="card"
+              :context-dialect="contextDialect"
+              :tts-payload="readingSpeech(card)"
+              :max-senses="sensesCollapsed(card) ? 3 : 0"
+              hide-writing
+            >
+              <template #supporting-forms>
+                <RegisterSuggestion
+                  v-if="caps.hasCorrections && card.canSuggestRegister"
+                  :key="card.variant.id"
+                  :group="card"
+                  :drafts="registerDrafts"
                 />
-                <text v-if="form.meanings.length && form.meanings.length < card.senses.length">
-                  释义 {{ form.meanings.join('、') }}
-                </text>
-              </view>
-            </template>
-            <template #sense="{ sense, displayGloss }">
-              <view class="word-meaning expression-sense">
-                <view class="word-meaning__line">
-                  <ReadingDoubt v-if="sense.readingUncertain" />
-                  <text
-                    v-if="card.senses.length > 1"
-                    class="word-number"
-                  >
-                    {{ sense.sense_number }}
+                <view
+                  v-for="form in visibleOtherForms(card)"
+                  :key="form.key"
+                  class="word-sound"
+                >
+                  <text class="word-caption">
+                    {{ form.label }}音标
                   </text>
-                  <view class="word-meaning__body">
-                    <view
-                      v-if="sense.revision?.corrected || sense.revision?.questionable"
-                      class="word-revision"
+                  <InlinePhonetic
+                    :ipa="form.ipa"
+                    source-type="muted"
+                    size="sm"
+                  />
+                  <text v-if="form.meanings.length && form.meanings.length < card.senses.length">
+                    释义 {{ form.meanings.join('、') }}
+                  </text>
+                </view>
+                <BaseButton
+                  v-if="canToggleForms(card)"
+                  class="word-disclosure"
+                  variant="text"
+                  size="small"
+                  shape="rectangle"
+                  :text="formsToggleText(card)"
+                  :expanded="!formsCollapsed(card)"
+                  :aria-expanded="String(!formsCollapsed(card))"
+                  @click="toggleForms(card.key)"
+                />
+              </template>
+              <template #sense="{ sense, displayGloss }">
+                <view class="word-meaning expression-sense">
+                  <view class="word-meaning__line">
+                    <ReadingDoubt v-if="sense.readingUncertain" />
+                    <text
+                      v-if="card.senses.length > 1"
+                      class="word-number"
                     >
-                      <text v-if="sense.revision.corrected">
-                        {{ correctedSpelling(sense.revision) }}
+                      {{ sense.sense_number }}
+                    </text>
+                    <view class="word-meaning__body">
+                      <view
+                        v-if="sense.revision?.corrected || sense.revision?.questionable"
+                        class="word-revision"
+                      >
+                        <text v-if="sense.revision.corrected">
+                          {{ correctedSpelling(sense.revision) }}
+                        </text>
+                        <text v-if="sense.revision.questionable">
+                          {{ revisionWarning(sense.revision) }}
+                        </text>
+                      </view>
+                      <BaseButton
+                        v-if="sense.supplementary"
+                        class="word-passage"
+                        variant="text"
+                        size="small"
+                        shape="rectangle"
+                        :text="shownPassages.includes(sense.key) ? '收起原文' : '展开原文与例句'"
+                        :aria-expanded="String(shownPassages.includes(sense.key))"
+                        @click="togglePassage(sense.key)"
+                      />
+                      <ReaderText
+                        v-if="displayGloss && showSense(sense)"
+                        class="word-meaning__text"
+                        :text="sense.readingUncertain ? sense.gloss : displayGloss"
+                        :tokens="sense.readingUncertain || displayGloss === sense.gloss
+                          ? sense.tokens : []"
+                        :entry-id="sense.entryId"
+                        :headword="writing"
+                      />
+                      <text
+                        v-if="!displayGloss && !sense.examples.length"
+                        class="word-caption"
+                      >
+                        {{ sense.readingOnly ? '仅收字音' : '释义待补充' }}
                       </text>
-                      <text v-if="sense.revision.questionable">
-                        {{ revisionWarning(sense.revision) }}
+                      <text
+                        v-if="sense.note && !sense.readingOnly"
+                        class="word-caption"
+                      >
+                        {{ sense.note }}
                       </text>
+                      <text
+                        v-if="showOriginals && sense.sourceLine"
+                        class="word-caption"
+                      >
+                        {{ sense.sourceLine }}
+                      </text>
+                      <SenseExamples
+                        v-if="showSense(sense)"
+                        :examples="sense.examples"
+                        :compounds="sense.compounds"
+                        :entry-id="sense.entryId"
+                        :headword="writing"
+                        compact
+                      />
                     </view>
-                    <BaseButton
-                      v-if="sense.supplementary"
-                      class="word-passage"
-                      variant="text"
-                      size="small"
-                      shape="rectangle"
-                      :text="shownPassages.includes(sense.key) ? '收起原文' : '展开原文与例句'"
-                      :aria-expanded="String(shownPassages.includes(sense.key))"
-                      @click="togglePassage(sense.key)"
-                    />
-                    <ReaderText
-                      v-if="displayGloss && showSense(sense)"
-                      class="word-meaning__text"
-                      :text="sense.readingUncertain ? sense.gloss : displayGloss"
-                      :tokens="sense.readingUncertain || displayGloss === sense.gloss
-                        ? sense.tokens : []"
-                      :entry-id="sense.entryId"
-                      :headword="writing"
-                    />
-                    <text
-                      v-if="!displayGloss && !sense.examples.length"
-                      class="word-caption"
-                    >
-                      {{ sense.readingOnly ? '仅收字音' : '释义待补充' }}
-                    </text>
-                    <text
-                      v-if="sense.note && !sense.readingOnly"
-                      class="word-caption"
-                    >
-                      {{ sense.note }}
-                    </text>
-                    <text
-                      v-if="showOriginals && sense.sourceLine"
-                      class="word-caption"
-                    >
-                      {{ sense.sourceLine }}
-                    </text>
-                    <SenseExamples
-                      v-if="showSense(sense)"
-                      :examples="sense.examples"
-                      :compounds="sense.compounds"
-                      :entry-id="sense.entryId"
-                      :headword="writing"
-                      compact
-                    />
                   </view>
                 </view>
-              </view>
-            </template>
-          </EntryPhoneticGroup>
+              </template>
+            </EntryPhoneticGroup>
+            <BaseButton
+              v-if="canToggleSenses(card)"
+              class="word-disclosure"
+              variant="text"
+              size="small"
+              shape="rectangle"
+              :text="sensesCollapsed(card) ? `展开其余 ${card.senses.length - 3} 条释义` : '收起其余释义'"
+              :expanded="!sensesCollapsed(card)"
+              :aria-expanded="String(!sensesCollapsed(card))"
+              @click="toggleSenses(card.key)"
+            />
+          </view>
         </view>
         <AccentRecordings
           v-if="separateRecordings.length"
@@ -338,6 +366,7 @@ import EntryPhoneticGroup from '@/components/lexicon/EntryPhoneticGroup.vue';
 import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
 import SpeechSynthesizerSheet from '@/components/lexicon/SpeechSynthesizerSheet.vue';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
+import { useReadingComfort } from '@/composables/useReadingComfort';
 import { CITY_DIALECT } from '@/services/citySpeech';
 import {
   citationSpeechPayload, groupEntryPhonetics, readingStratumOf, sameRecordingDialect,
@@ -421,8 +450,11 @@ export default {
   },
   setup() {
     const detailDialect = ref('');
+    const { fontSize, isLargeReading } = useReadingComfort();
     return {
       detailDialect,
+      fontSize,
+      isLargeReading,
       caps: useDialectCapabilities(detailDialect),
       browseCaps: useDialectCapabilities(),
     };
@@ -451,6 +483,8 @@ export default {
       speechAvailable: false,
       registerDrafts: new Map(),
       shownPassages: [],
+      expandedForms: [],
+      expandedSenses: [],
       requestId: 0,
     };
   },
@@ -599,6 +633,7 @@ export default {
       entry: positive(options.entry),
       reading: positive(options.reading),
       point: positive(options.point),
+      sense: positive(options.sense),
       dialect: knownDialect(options.dialect),
     };
     this.showOriginals = options.basis === '1';
@@ -626,6 +661,46 @@ export default {
     togglePassage(key) {
       this.shownPassages = this.shownPassages.includes(key)
         ? this.shownPassages.filter((item) => item !== key) : [...this.shownPassages, key];
+    },
+    canToggleForms(card) {
+      const count = card.otherForms?.length || 0;
+      return count > 1 || (this.isLargeReading && count > 0);
+    },
+    formsCollapsed(card) {
+      return this.canToggleForms(card) && !this.expandedForms.includes(card.key);
+    },
+    visibleOtherForms(card) {
+      const forms = card.otherForms || [];
+      if (!this.formsCollapsed(card)) return forms;
+      return this.isLargeReading ? [] : forms.slice(0, 1);
+    },
+    formsToggleText(card) {
+      const count = card.otherForms?.length || 0;
+      if (!this.formsCollapsed(card)) return '收起其他标音';
+      if (this.isLargeReading) return `展开其他标音（${count}）`;
+      return `展开其余 ${count - 1} 种标音`;
+    },
+    toggleForms(key) {
+      this.expandedForms = this.expandedForms.includes(key)
+        ? this.expandedForms.filter((item) => item !== key) : [...this.expandedForms, key];
+    },
+    hasDeepLinkedSense(card) {
+      if (!this.preferred.sense) return false;
+      return (card.senses || []).some((sense) => (
+        sense.sourceSenseIds?.some((id) => Number(id) === this.preferred.sense)
+      ));
+    },
+    canToggleSenses(card) {
+      return this.isLargeReading
+        && (card.senses?.length || 0) > 3
+        && !this.hasDeepLinkedSense(card);
+    },
+    sensesCollapsed(card) {
+      return this.canToggleSenses(card) && !this.expandedSenses.includes(card.key);
+    },
+    toggleSenses(key) {
+      this.expandedSenses = this.expandedSenses.includes(key)
+        ? this.expandedSenses.filter((item) => item !== key) : [...this.expandedSenses, key];
     },
     correctedSpelling,
     revisionWarning(revision) {
@@ -706,6 +781,8 @@ export default {
         rows: [],
         senses: {},
         shownPassages: [],
+        expandedForms: [],
+        expandedSenses: [],
         examples: [],
         more: null,
         showOriginals: false,
@@ -723,6 +800,8 @@ export default {
     choose(item) {
       if (this.active?.key === item.key && !this.missingAccent) return;
       this.shownPassages = [];
+      this.expandedForms = [];
+      this.expandedSenses = [];
       this.stopSound();
       this.preferred = { key: item.key };
       this.showOriginals = false;
@@ -769,6 +848,8 @@ export default {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   gap: 12px;
   overflow-wrap: anywhere;
 }
@@ -795,6 +876,7 @@ export default {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  min-width: 0;
   gap: 6px 12px;
 }
 .word-head__line,
@@ -804,7 +886,7 @@ export default {
 .word-title {
   min-width: 0;
   font-family: 'Box Rare Han', STSong, SimSun, serif;
-  font-size: 54rpx;
+  font-size: calc(var(--font-size-xl) * 1.45);
   font-weight: 800;
   line-height: 1.22;
 }
@@ -812,9 +894,9 @@ export default {
   color: var(--accent-color);
   font-weight: 700;
   line-height: 1.6;
-  font-size: 15px;
+  font-size: var(--font-size-sm);
 }
-.word-sound { font-size: 16px; }
+.word-sound { font-size: var(--font-size-base); }
 .word-ipa {
   font-family: 'Helvetica Neue', Arial, sans-serif;
   word-spacing: .25em;
@@ -822,13 +904,13 @@ export default {
 }
 .word-heading,
 .word-meaning__text {
-  font-size: 18px;
+  font-size: var(--font-size-lg);
   line-height: 1.6;
   font-weight: 650;
 }
 .word-caption {
   color: var(--text-secondary-color);
-  font-size: 13px;
+  font-size: var(--font-size-xs);
   line-height: 1.6;
   font-weight: 400;
 }
@@ -837,11 +919,11 @@ export default {
   border-top: 1px solid var(--border-color);
   padding-top: 10px;
 }
-.word-meaning__line { display: flex; gap: 12px; }
+.word-meaning__line { display: flex; gap: 12px; min-width: 0; }
 .word-meaning__body { flex: 1; min-width: 0; }
 .word-number {
   font-weight: 700;
-  font-size: 16px;
+  font-size: var(--font-size-base);
   color: var(--accent-color);
   line-height: 1.8;
 }
@@ -850,7 +932,7 @@ export default {
   font-weight: 650;
 }
 .word-meaning :deep(.sense-examples__content) {
-  font-size: 16px;
+  font-size: var(--font-size-base);
 }
 .word-meaning :deep(.sense-examples__item) {
   border-color: var(--accent-color);
@@ -875,26 +957,50 @@ export default {
   color: var(--text-secondary-color);
   font-size: var(--font-size-sm);
 }
-.word-passage { justify-self: start; }
+.word-passage,
+.word-disclosure,
 .word-reading-more { justify-self: start; }
 .word-standard {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-2);
   color: var(--text-secondary-color);
   font-size: var(--font-size-sm);
 }
 .word-standard__sound { color: var(--text-color); font-weight: 650; }
-.word-reading-panel { min-width: 0; }
+.word-reading-panel,
+.word-reading-card { display: grid; gap: var(--space-2); min-width: 0; }
 .word-meaning__body { display: grid; gap: 6px; }
 .word-head__line { align-items: flex-start; }
 .word-page :deep(.word-meaning__body .accent-recordings) { margin-block: 4px; }
+.word-page--comfort .word-meaning__line,
+.font-large .word-meaning__line,
+.font-xlarge .word-meaning__line { gap: 8px; }
+.word-page--comfort .word-head,
+.font-large .word-head,
+.font-xlarge .word-head { gap: var(--space-3); }
+.word-page--comfort .word-concepts,
+.font-large .word-concepts,
+.font-xlarge .word-concepts { gap: var(--space-2); }
 @media (min-width: 700px) {
   .word-head, .word-panel { padding: 24px; }
-  .word-title :deep(.headword__writing) { font-size: 46px; }
+  .word-title :deep(.headword__writing) { font-size: calc(var(--font-size-xl) * 2.3); }
   .word-records { padding-block: 12px; }
 }
+@media (max-width: 420px) {
+  .word-page { gap: var(--space-2); }
+  .word-head, .word-panel { padding: 12px; }
+  .word-meaning__line { gap: 8px; }
+  .word-head__line, .word-sound { gap: 6px 8px; }
+  .word-page--comfort .word-head,
+  .word-page--comfort .word-panel,
+  .font-large .word-head,
+  .font-large .word-panel,
+  .font-xlarge .word-head,
+  .font-xlarge .word-panel { padding: 11px; }
+}
 @media (max-width: 354px) {
-  .word-panel { padding: 12px; }
+  .word-head, .word-panel { padding: 10px; }
 }
 </style>

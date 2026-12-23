@@ -18,7 +18,7 @@ from .credits import public_note
 from .models import ConceptAlias, LegacyBookCredit, SourceRecord, SourceSenseAnchor
 from .example_index import SUPPORTED
 from .example_queries import attach_examples
-from .parsing import parse_definition
+from .parsing import parse_source_definition
 from .example_parsing import (
     documented_examples,
     example_fragments,
@@ -787,7 +787,7 @@ class ReaderPage:
                             remaining = remaining.replace(sample.fragment, "", 1)
                         adapted_gloss = remaining.strip(" ，,。；;、：:")
                 continue
-            parsed = parse_definition(original)
+            parsed = parse_source_definition(record.edition.source, original)
             source_examples = None
             for item in parsed.senses:
                 exact = (
