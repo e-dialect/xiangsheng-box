@@ -3,10 +3,25 @@
     title="我的账户"
     active="me"
   >
-    <view
-      class="account-page"
-      :class="{ 'account-page--split': accountReady && !layoutState.detailTarget }"
-    >
+    <template #companion>
+      <scroll-view
+        class="split__welcome account-companion"
+        scroll-y
+      >
+        <view class="account-companion__body">
+          <text class="welcome__title">
+            翻翻集盒
+          </text>
+          <CoverageMatrixCard
+            v-if="visible && accountReady && primaryDialect?.id"
+            :owner="id"
+            :dialect="primaryDialect"
+          />
+          <OfficialShelf />
+        </view>
+      </scroll-view>
+    </template>
+    <view class="account-page">
       <view class="account-identity">
         <view
           v-if="loggedIn && loading"
@@ -383,9 +398,10 @@
 <script>
 import TCell from '@tdesign/uniapp/cell/cell.vue';
 import AppShell from '@/components/AppShell.vue';
+import CoverageMatrixCard from '@/components/atlas/CoverageMatrixCard.vue';
+import OfficialShelf from '@/components/collections/OfficialShelf.vue';
 import DialectSelector from '@/components/DialectSelector.vue';
 import QuickAppearance from '@/components/QuickAppearance.vue';
-import { layoutState } from '@/services/layoutState';
 import { listAllDialects, listCircles } from '@/services/guantou';
 import BaseButton from '@/components/BaseButton.vue';
 import confirmDialog from '@/components/ConfirmDialog';
@@ -433,6 +449,8 @@ import AccountActivity from './me/components/AccountActivity.vue';
 export default {
   components: {
     AppShell,
+    CoverageMatrixCard,
+    OfficialShelf,
     BaseButton,
     TCell,
     AccountSettingsMenu,
@@ -444,7 +462,6 @@ export default {
   data() {
     return {
       id: '',
-      layoutState,
       profileVersion: 0,
       dialectBusy: false,
       dialectOptions: [],
@@ -836,9 +853,25 @@ export default {
 </script>
 
 <style scoped>
+.account-companion { height: 100%; }
+.account-companion__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 790px;
+  margin-inline: auto;
+  padding: calc(var(--header-inset) + 16px) clamp(10px, 3vw, 32px) 24px;
+  gap: var(--space-3);
+}
+.welcome__title {
+  font: 700 var(--font-size-xl)/1.4 'Songti SC', STSong, serif;
+  color: var(--text-color);
+  border-left: 5px solid var(--accent-color);
+  padding-left: var(--space-3);
+}
 .account-page {
   color: var(--dress-home-bg-color, var(--text-color));
   background: var(--dress-home-bg-background, transparent);
+  width: 100%;
   max-width: 40rem;
   min-width: 0;
   margin-inline: auto;
@@ -852,18 +885,6 @@ export default {
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
-}
-@media (min-width: 960px) {
-  .account-page--split {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-    grid-template-rows: auto 1fr;
-    align-items: start;
-    gap: 18px 24px;
-    max-width: 1120px;
-    padding-block: 10px;
-  }
-  .account-page--split .account-activity { grid-column: 2; grid-row: 1 / 3; }
-  .account-page--split .account-panel { grid-column: 1; }
 }
 .state-card, .hero, .archive-menu, .account-section,
 .guest-shortcut, .contribution-stats {

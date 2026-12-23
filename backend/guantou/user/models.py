@@ -185,3 +185,19 @@ class WechatLoginRequest(models.Model):
     user = models.ForeignKey(User, null=True, on_delete=models.CASCADE)
     openid_digest = models.CharField(max_length=64, blank=True)
     is_new = models.BooleanField(default=False)
+
+
+class PhoneChallenge(models.Model):
+    """Only the most recently delivered code is usable, across all workers."""
+
+    phone_key = models.CharField(max_length=64, primary_key=True)
+    reservation = models.UUIDField()
+    digest = models.CharField(max_length=64, blank=True)
+    expires_at = models.DateTimeField(db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+
+
+class SmsWindow(models.Model):
+    key = models.CharField(max_length=64, primary_key=True)
+    resets_at = models.DateTimeField(db_index=True)
+    count = models.PositiveIntegerField(default=0)

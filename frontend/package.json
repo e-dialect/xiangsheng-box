@@ -76,8 +76,8 @@
     "@dcloudio/uni-quickapp-webview": "3.0.0-5030920261208003",
     "@dcloudio/uni-ui": "^1.4.24",
     "@rollup/plugin-alias": "^6.1.0",
-    "@tdesign/uniapp": "^1.0.0",
-    "marked": "^18.4.1",
+    "@tdesign/uniapp": "^1.1.0",
+    "marked": "^18.4.2",
     "postcss": "^8.5.35",
     "vue": "3.4.21"
   },
@@ -87,7 +87,7 @@
     "@dcloudio/uni-cli-shared": "3.0.0-5030920261208003",
     "@dcloudio/uni-stacktracey": "3.0.0-5030920261208003",
     "@dcloudio/vite-plugin-uni": "3.0.0-5030920261208003",
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "@vitejs/plugin-vue": "6.0.11",
     "@vue/compiler-dom": "3.5.45",
     "@vue/runtime-core": "3.5.45",
@@ -103,9 +103,9 @@
     "less": "^4.9.1",
     "mini-types": "*",
     "miniprogram-api-typings": "*",
-    "playwright": "^1.63.0",
-    "pngjs": "^3.3.3",
-    "rollup": "4.71.0",
+    "playwright": "^1.66.1",
+    "pngjs": "^7.0.0",
+    "rollup": "4.71.1",
     "sass": "^1.109.0",
     "start-server-and-test": "^3.0.13",
     "unplugin-auto-import": "^21.1.0",
@@ -115,7 +115,7 @@
     "wait-on": "^9.5.1"
   },
   "resolutions": {
-    "rollup": "4.71.0",
+    "rollup": "4.71.1",
     "vite": "5.4.21"
   }
 }

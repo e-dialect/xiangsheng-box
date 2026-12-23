@@ -46,3 +46,11 @@ smoke:
 	cd $(FRONTEND_DIR) && yarn test:e2e:h5
 
 check: backend-check frontend-check materials-check api-contract-check commit-messages-check docker-check
+
+.PHONY: backup restore upgrade_with_rollback
+backup:
+	PYTHON="$(PYTHON)" scripts/ops/backup.sh "$$SOURCE" "$$TARGET"
+restore:
+	PYTHON="$(PYTHON)" scripts/ops/restore.sh "$$SOURCE" "$$TARGET" --sha256 "$$SHA256"
+upgrade_with_rollback:
+	PYTHON="$(PYTHON)" scripts/ops/upgrade_with_rollback.sh "$$SOURCE" "$$TARGET"

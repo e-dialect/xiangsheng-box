@@ -22,7 +22,7 @@ import { searchHistory, rememberSearch, clearSearchHistory } from '@/services/en
 let storage;
 let user;
 beforeEach(() => {
-  vi.resetAllMocks(); storage = new Map(); user = 1;
+  vi.resetAllMocks(); storage = new Map([['token', 'active']]); user = 1;
   globalThis.uni = { getStorageSync: vi.fn((key) => key === 'id' ? user : storage.get(key)), setStorageSync: vi.fn((key, value) => storage.set(key, value)), removeStorageSync: vi.fn((key) => storage.delete(key)) };
 });
 const input = () => ({ form: { original_gloss: '甲禾', usage_dialect_id: 2 }, audio: { path: 'blob:audio' }, entryId: 3 });
@@ -297,6 +297,11 @@ describe('historical owned can draft recovery', () => {
     storage.set('recording_drafts:v2:user:1', 'broken');
     expect(await migrateLegacyRecordingDrafts()).toBe(0);
     expect(storage.get('recording_drafts:v2:user:1')).toBe('broken');
+    await expect(saveRecordingDraft(input())).rejects.toThrow('暂时读不到草稿');
+    expect(storage.get('recording_drafts:v2:user:1')).toBe('broken');
+    expect(storage.get('can_drafts:user:1')).toBe(raw);
+    // Simulate readable storage returning before testing a failed migration write.
+    storage.set('recording_drafts:v2:user:1', '[]');
     await saveRecordingDraft({ id: 'existing-v2', form: { original_gloss: 'existing' } });
     const current = storage.get('recording_drafts:v2:user:1');
     uni.setStorageSync.mockImplementationOnce(() => { throw new Error('quota'); });
@@ -339,5 +344,37 @@ it.each(['word', 'phrase', 'example', 'other'])('preserves explicit V2 %s drafts
   expect(listRecordingDrafts()[0]).toMatchObject({
     recordingType: type, entryId: 9,
     form: { original_gloss: 'compatible', usage_dialect_id: 2, recording_type: type },
+  });
+});
+
+describe('draft mutations require a readable, owned index', () => {
+  const key = 'recording_drafts:v2:user:1';
+  it.each(['{', '{}', '[null]', '[{"owner":"user:2"}]'])('leaves an unknown index untouched (%s)', async (raw) => {
+    storage.set(key, raw);
+    await expect(saveRecordingDraft(input())).rejects.toThrow('暂时读不到草稿');
+    await expect(deleteRecordingDraft('draft')).rejects.toThrow('暂时读不到草稿');
+    await expect(clearInvalidRecordingDraftAudio()).rejects.toThrow('暂时读不到草稿');
+    expect(storage.get(key)).toBe(raw);
+    expect(uni.setStorageSync).not.toHaveBeenCalled();
+    expect(persistDraftAudio).not.toHaveBeenCalled();
+    expect(removeDraftAudio).not.toHaveBeenCalled();
+  });
+
+  it.each(['saved-file', 'indexeddb'])('keeps the index if its second read fails after %s persistence', async (kind) => {
+    const original = JSON.stringify([{ owner: 'user:1', id: 'original' }]);
+    storage.set(key, original);
+    const audio = { persisted: true, storage: kind, mediaId: 'new', path: kind === 'saved-file' ? '/saved/audio' : '' };
+    persistDraftAudio.mockImplementationOnce(async () => {
+      uni.getStorageSync.mockImplementationOnce(() => { throw new Error('busy'); });
+      return audio;
+    });
+    const saving = saveRecordingDraft(input());
+    await expect(saving).rejects.toThrow('暂时读不到草稿');
+    expect(uni.setStorageSync).not.toHaveBeenCalled();
+    expect(storage.get(key)).toBe(original);
+    if (kind === 'saved-file') {
+      await expect(saving).rejects.toMatchObject({ persistedAudio: audio });
+      expect(removeDraftAudio).not.toHaveBeenCalled();
+    } else expect(removeDraftAudio).toHaveBeenCalledWith(audio);
   });
 });

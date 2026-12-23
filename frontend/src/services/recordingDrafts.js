@@ -1,13 +1,15 @@
 import {
   persistDraftAudio, restoreDraftAudio, removeDraftAudio, isDraftAudioAvailable,
 } from './recordingDraftAudio';
+import { draftOwner, endGuestDraftSession } from './guestDraftSession';
+
+export { draftOwner, endGuestDraftSession };
 
 export const RECORDING_DRAFT_SCHEMA_VERSION = 2;
 export const MAX_RECORDING_DRAFTS = 20;
 export const RECORDING_DRAFT_LIMIT_ERROR = 'recording-draft-limit';
 
 const STORAGE_PREFIX = 'recording_drafts:v2:';
-const GUEST_SESSION_KEY = 'recording_drafts:guest_session:v2';
 const LEGACY_PREFIX = 'can_drafts:';
 const LEGACY_UNSCOPED_KEY = 'can_drafts';
 
@@ -18,16 +20,6 @@ export function createRecordingDraftId() {
   return `draft_${Date.now()}_${Math.random().toString(36).slice(2)}`;
 }
 
-function createGuestSessionId() {
-  return `session_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-}
-
-export function endGuestDraftSession() {
-  if (typeof uni !== 'undefined' && typeof uni.removeStorageSync === 'function') {
-    uni.removeStorageSync(GUEST_SESSION_KEY);
-  }
-}
-
 function draftLimitError() {
   const error = new Error(`草稿箱已满（最多 ${MAX_RECORDING_DRAFTS} 条），请先到草稿箱删除不需要的草稿`);
   error.code = RECORDING_DRAFT_LIMIT_ERROR;
@@ -35,25 +27,21 @@ function draftLimitError() {
   return error;
 }
 
-export function draftOwner() {
-  const id = uni.getStorageSync('id');
-  if (id !== '' && id !== null && id !== undefined) return `user:${id}`;
-
-  // A shared `guest` bucket would expose one visitor's unfinished recording to
-  // the next visitor on the same device. Keep an anonymous scope in storage so
-  // guest drafts survive a refresh while remaining isolated from other guests.
-  let sessionId = uni.getStorageSync(GUEST_SESSION_KEY);
-  if (!sessionId) {
-    sessionId = createGuestSessionId();
-    uni.setStorageSync(GUEST_SESSION_KEY, sessionId);
-  }
-  return `guest:${sessionId}`;
+function isRecord(value) {
+  return value && typeof value === 'object' && !Array.isArray(value);
 }
 
 function parseItems(owner, { strict = false } = {}) {
+  if (owner.startsWith('guest:') && draftOwner() !== owner) {
+    if (strict) throw new Error('游客会话已结束');
+    return [];
+  }
   try {
     const items = JSON.parse(uni.getStorageSync(key(owner)) || '[]');
     if (!Array.isArray(items)) throw new Error('草稿列表格式异常');
+    if (strict && items.some((item) => !isRecord(item) || item.owner !== owner)) {
+      throw new Error('草稿归属异常');
+    }
     return items
       .filter((item) => item && typeof item === 'object' && item.owner === owner)
       .map((item) => ({
@@ -64,7 +52,7 @@ function parseItems(owner, { strict = false } = {}) {
         recordingType: item.recordingType || item.form?.recording_type || 'word',
       }));
   } catch (error) {
-    if (strict) throw error;
+    if (strict) throw new Error('暂时读不到草稿，请保留本页并重试');
     return [];
   }
 }
@@ -88,20 +76,29 @@ export async function saveRecordingDraft({
   recordingType,
 }, owner = draftOwner()) {
   const draftId = id || createRecordingDraftId();
-  const current = listRecordingDrafts(owner);
+  const current = parseItems(owner, { strict: true });
   const old = current.find((item) => item.id === draftId);
   if (!old && current.length >= MAX_RECORDING_DRAFTS) throw draftLimitError();
+  const revision = createRecordingDraftId();
+  // Only the existing draft can safely keep its key. An unindexed Blob
+  // may already be queued for deletion by another tab.
+  const copyAudio = audio?.persisted && audio.storage === 'indexeddb' && audio.mediaId
+    && (old?.audio?.storage !== 'indexeddb' || old.audio.mediaId !== audio.mediaId);
   let storedAudio = null;
   let audioError = false;
   try {
-    storedAudio = await persistDraftAudio(audio, `${owner}:${draftId}:${Date.now()}`);
+    const mediaId = `${owner}:${draftId}:${revision}:${Date.now()}`;
+    storedAudio = await persistDraftAudio(audio, mediaId, Boolean(copyAudio));
   } catch (error) {
+    if (error.persistedAudio) throw error;
+    if (copyAudio && !old?.audio) throw new Error('音频保存失败，请保留本页重试');
     if (old?.audio) throw new Error('音频保存失败，原草稿已保留，请保留本页重试');
     audioError = true;
   }
 
   const item = {
     id: draftId,
+    revision,
     ...(old?.legacySource ? { legacySource: old.legacySource } : {}),
     owner,
     schemaVersion: RECORDING_DRAFT_SCHEMA_VERSION,
@@ -117,28 +114,22 @@ export async function saveRecordingDraft({
   };
 
   // Re-read after async audio persistence so another draft's save is not overwritten.
-  const existing = listRecordingDrafts(owner).filter((draft) => draft.id !== draftId);
-  if (!old && existing.length >= MAX_RECORDING_DRAFTS) {
-    if (storedAudio?.storage === 'saved-file') {
-      const error = draftLimitError();
-      error.persistedAudio = storedAudio;
-      throw error;
-    }
-    await removeDraftAudio(storedAudio);
-    throw draftLimitError();
-  }
-  const next = [item, ...existing];
   try {
-    uni.setStorageSync(key(owner), JSON.stringify(next));
+    const latest = parseItems(owner, { strict: true });
+    const saved = latest.find((draft) => draft.id === draftId);
+    if (JSON.stringify(old) !== JSON.stringify(saved)) throw new Error('草稿已在别处修改，请重新打开');
+    const existing = latest.filter((draft) => draft.id !== draftId);
+    if (existing.length >= MAX_RECORDING_DRAFTS) throw draftLimitError();
+    try {
+      uni.setStorageSync(key(owner), JSON.stringify([item, ...existing]));
+    } catch (error) {
+      throw new Error('草稿空间不足，请保留本页并重试');
+    }
   } catch (error) {
     // saveFile moves the temporary file. Keep its new path available for retry.
-    if (storedAudio?.storage === 'saved-file') {
-      const failure = new Error('草稿空间不足，请保留本页并重试');
-      failure.persistedAudio = storedAudio;
-      throw failure;
-    }
-    if (!sameAudio(storedAudio, old?.audio)) await removeDraftAudio(storedAudio);
-    throw new Error('草稿空间不足，请保留本页并重试');
+    if (storedAudio?.storage === 'saved-file') error.persistedAudio = storedAudio;
+    else if (!sameAudio(storedAudio, old?.audio)) await removeDraftAudio(storedAudio);
+    throw error;
   }
   if (old?.audio && !sameAudio(old.audio, storedAudio)) await removeDraftAudio(old.audio);
   return item;
@@ -177,11 +168,13 @@ export async function restoreRecordingDraft(id, owner = draftOwner()) {
   };
 }
 
-export async function deleteRecordingDraft(id, owner = draftOwner()) {
-  const items = listRecordingDrafts(owner);
+export async function deleteRecordingDraft(id, owner = draftOwner(), revision = '') {
+  const items = parseItems(owner, { strict: true });
   const item = items.find((draft) => draft.id === id);
+  if (revision && item?.revision !== revision) return false;
   uni.setStorageSync(key(owner), JSON.stringify(items.filter((draft) => draft.id !== id)));
   await removeDraftAudio(item?.audio);
+  return true;
 }
 
 export async function listRecordingDraftsWithAudioStatus(owner = draftOwner()) {
@@ -197,7 +190,7 @@ export async function listRecordingDraftsWithAudioStatus(owner = draftOwner()) {
 
 /** Remove broken audio references while deliberately retaining the text draft. */
 export async function clearInvalidRecordingDraftAudio(owner = draftOwner()) {
-  const items = listRecordingDrafts(owner);
+  const items = parseItems(owner, { strict: true });
   const availability = await Promise.all(items.map((item) => (
     item.audio ? isDraftAudioAvailable(item.audio) : true
   )));
@@ -209,7 +202,7 @@ export async function clearInvalidRecordingDraftAudio(owner = draftOwner()) {
   const invalidAudio = new Map(invalid.map((item) => [item.id, item.audio]));
   const cleared = [];
   const updatedAt = Date.now();
-  const next = listRecordingDrafts(owner).map((item) => {
+  const next = parseItems(owner, { strict: true }).map((item) => {
     if (!sameAudio(item.audio, invalidAudio.get(item.id))) return item;
     cleared.push(item.audio);
     return {
@@ -255,7 +248,10 @@ function legacyKeys() {
  * records to the user when their fields cannot be mapped to Recording V2.
  */
 export function listLegacyRecordingDrafts() {
-  return [...legacyKeys()].flatMap((legacyKey) => (
+  const owner = draftOwner();
+  return [...legacyKeys()].filter((legacyKey) => (
+    legacyKey === LEGACY_UNSCOPED_KEY || legacyKey === `${LEGACY_PREFIX}${owner}`
+  )).flatMap((legacyKey) => (
     parseLegacy(uni.getStorageSync(legacyKey)).map((draft) => ({
       ...draft,
       legacyKey,
@@ -264,10 +260,6 @@ export function listLegacyRecordingDrafts() {
         : null,
     }))
   ));
-}
-
-function isRecord(value) {
-  return value && typeof value === 'object' && !Array.isArray(value);
 }
 
 function hasOnlyKeys(value, keys) {
@@ -383,6 +375,7 @@ function mapLegacyDraft(draft, owner) {
 
 /** Recover only unambiguous owned records; leave all other legacy bytes available. */
 export async function migrateLegacyRecordingDrafts(owner = draftOwner()) {
+  if (owner.startsWith('guest:') && owner !== draftOwner()) return 0;
   const legacyKey = `${LEGACY_PREFIX}${owner}`;
   let records;
   let current;
@@ -425,8 +418,11 @@ export function discardLegacyRecordingDrafts({
   if (includeUnscoped) keys.push(LEGACY_UNSCOPED_KEY);
   let removed = 0;
   keys.forEach((legacyKey) => {
-    const items = parseLegacy(uni.getStorageSync(legacyKey));
-    if (items.length) removed += items.length;
+    const raw = uni.getStorageSync(legacyKey);
+    const items = parseLegacy(raw);
+    // Never discard unreadable or partially decoded records alongside valid rows.
+    if (!items.length || JSON.parse(raw).length !== items.length) return;
+    removed += items.length;
     uni.removeStorageSync(legacyKey);
   });
   return removed;

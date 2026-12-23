@@ -272,12 +272,58 @@ describe('curation queue', () => {
     await vm.load();
     await flushPromises();
     const stale = vm.appendPage();
-    await vm.toggleQueue();
+    await vm.selectKind('recording');
     finish({ results: [pendingRecording(2)] });
     await stale;
     expect(governance.listCurationTasks).toHaveBeenLastCalledWith({ kind: 'recording', limit: 12 });
     expect(vm.tasks).toEqual([pendingRecording(3)]);
     expect(vm.prefetchBuffer).toBeNull();
+  });
+
+  it('waits for the permitted workbench summary before requesting tasks', async () => {
+    governance.getCurationSummary.mockRejectedValueOnce({ statusCode: 403 });
+    await vm.load();
+    expect(governance.listCurationTasks).not.toHaveBeenCalled();
+    expect(vm.summary).toBeNull();
+    expect(wrapper.find('[aria-label="筛选待办类型"]').exists()).toBe(false);
+  });
+
+  it('filters only authorized loaded rows while preserving a next page that can match', async () => {
+    const firstRegion = { id: 11, qualified_code: 'a.b', name: '甲片' };
+    const otherRegion = { id: 12, qualified_code: 'a.ba', name: '乙片' };
+    const recording = (id, dialect) => ({ ...pendingRecording(id), dialect });
+    governance.listCurationTasks.mockResolvedValueOnce({
+      results: [recording(1, firstRegion), recording(2, otherRegion)],
+      next_cursor: 'p2',
+    }).mockResolvedValueOnce({
+      results: [recording(3, { qualified_code: 'a.b.x', name: '甲地点' })],
+      next_cursor: null,
+    });
+    await vm.load();
+    await flushPromises();
+
+    await wrapper.get('[aria-label="a · 甲片"]').trigger('tap');
+    expect(vm.visibleTasks.map(({ id }) => id)).toEqual([1]);
+    expect(vm.nextCursor).toBe('p2');
+    await vm.appendPage();
+    expect(vm.visibleTasks.map(({ id }) => id)).toEqual([1, 3]);
+    await wrapper.get('[aria-label="清除方言筛选"]').trigger('tap');
+    expect(vm.visibleTasks.map(({ id }) => id)).toEqual([1, 2, 3]);
+  });
+
+  it('preserves an in-progress decision and prevents filter changes until it is resolved', async () => {
+    const dialect = { id: 11, qualified_code: 'a.b', name: '甲片' };
+    const candidate = { ...task, dialect };
+    governance.listCurationTasks.mockResolvedValueOnce({ results: [candidate] });
+    await vm.load();
+    vm.choose(candidate, 'rejected');
+    vm.reason = '请核对原始录音资料';
+    vm.selectPrefix('a.b');
+    await vm.selectKind('entry');
+    expect(vm.activePrefix).toBe('');
+    expect(vm.taskKind).toBe('');
+    expect(vm.reason).toBe('请核对原始录音资料');
+    expect(governance.createCurationAction).not.toHaveBeenCalled();
   });
 
   it('preserves the current page on network failure and retries the same cursor', async () => {

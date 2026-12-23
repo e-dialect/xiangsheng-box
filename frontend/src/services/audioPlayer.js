@@ -4,6 +4,7 @@ import {
 import { publicArticleClip, validEntryId } from '@/services/articleReferences';
 import { getRecording } from '@/services/entryRecording';
 import recordingAudio from '@/services/recordingMedia';
+import { playbackPeaks } from '@/utils/audioPeaks';
 import { cityPlanIpa } from '@/utils/cityReading';
 import { legacyIpaKey } from '@/utils/pronunciationAlignment';
 import {
@@ -122,7 +123,8 @@ async function recording(id, session) {
   if (!publicRecordingAvailable(row, id)) {
     throw Object.assign(new Error('录音暂未公开'), { code: 'NOT_PUBLIC' });
   }
-  return publicMedia(row);
+  const media = await publicMedia(row);
+  return session.waveform && row.media_id && media ? { ...media, waveform: true } : media;
 }
 
 async function articleRecording(entryId, session) {
@@ -222,7 +224,16 @@ async function start(item, options) {
       onError: finish,
       startAt: options.startAt,
       onTimeUpdate: (progress) => {
-        if (session === current) options.onTimeUpdate?.(progress);
+        if (session !== current) return;
+        if (media.waveform && !session.sampled && progress.duration > 0) {
+          session.sampled = true;
+          playbackPeaks(media.source, progress.duration, () => session === current)
+            .then((peaks) => {
+              if (session === current && peaks.length) session.peaks = peaks;
+            });
+        }
+        options.onTimeUpdate?.(session.peaks
+          ? { ...progress, waveform_peaks: session.peaks } : progress);
       },
     });
     if (session !== current) {
@@ -238,7 +249,9 @@ async function start(item, options) {
   }
 }
 
-function togglePlay(uid, input, onError, { onTimeUpdate, startAt, shared = false } = {}) {
+function togglePlay(uid, input, onError, {
+  onTimeUpdate, startAt, shared = false, waveform = false,
+} = {}) {
   if (!uid) return null;
   if (current?.uid === uid) {
     stop();
@@ -247,7 +260,7 @@ function togglePlay(uid, input, onError, { onTimeUpdate, startAt, shared = false
   const source = playableSource(input);
   if (!source) return null;
   start({ uid, source }, {
-    onError, onTimeUpdate, startAt, shared,
+    onError, onTimeUpdate, startAt, shared, waveform,
   });
   return current?.uid === uid ? current.cancel : null;
 }
@@ -266,11 +279,15 @@ function seek(uid, seconds) {
 
 // Queue entries are public human clips only. A user action or an external
 // stop cancels the whole tour. Only natural end or failure advances it.
-function playQueue(items, onError) {
+function playQueue(items, onError, { shared = false } = {}) {
   const queue = items.map((item) => ({
     uid: item.uid, source: humanSource(item),
   })).filter((item) => item.uid && item.source);
-  if (queue.length) start(queue[0], { queue, index: 0, onError });
+  if (queue.length) {
+    start(queue[0], {
+      queue, index: 0, onError, shared,
+    });
+  }
   return () => {
     if (current?.queue === queue) stop();
   };

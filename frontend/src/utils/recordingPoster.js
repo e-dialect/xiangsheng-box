@@ -1,6 +1,7 @@
 import { recordingShareMessage } from '@/services/contentShare';
 import { publicRecordingAvailable } from '@/services/sharedRecording';
 import { dialectBreadcrumb } from '@/utils/dialectTree';
+import { waveformPeaks } from './audioPeaks';
 import drawPoster, { posterUrl, shorten, wordFields } from './posterCanvas';
 import confirmedHeadword, { recordingAccent } from './recordingPresentation';
 
@@ -23,6 +24,7 @@ function cardFields(row, url) {
     url,
     title,
     units,
+    waveform: waveformPeaks(row.waveform_peaks),
     gloss: gloss === title ? '' : gloss,
     dialect: shorten(recordingAccent(row.usage_dialect, clip), 16),
     region: shorten(dialectBreadcrumb(row.usage_dialect), 28),

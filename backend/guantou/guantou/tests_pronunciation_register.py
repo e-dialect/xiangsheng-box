@@ -1,4 +1,6 @@
 from django.contrib.auth.models import User
+from unittest.mock import patch
+
 from django.test import TestCase
 from django.core.exceptions import ValidationError
 from lexicon.models import RegisterSuggestion
@@ -20,6 +22,8 @@ from .models import (
     EvidenceLink,
     EvidenceRecord,
     PronunciationVariant,
+    Recording,
+    RecordingEntryLink,
     WritingForm,
 )
 from .pronunciation_register import REGISTER_KEY, reading_register_annotations
@@ -151,6 +155,53 @@ class PronunciationRegisterTests(TestCase):
         self.assertEqual(
             atlas.json()["points"][0]["expressions"][0]["register_annotation"],
             expected,
+        )
+
+    def test_public_recording_card_uses_only_exact_reading_and_batches_marks(self):
+        self.assertEqual(self.patch(self.data()).status_code, 200)
+        clips = []
+        for suffix in ("a", "b"):
+            clip = Recording.objects.create(
+                usage_dialect=self.point,
+                recording_type="word",
+                audio_url=f"https://example.test/{suffix}.mp3",
+                status="published",
+                visibility=True,
+                publication_consent="public-display-v1",
+            )
+            RecordingEntryLink.objects.create(
+                entry=self.entry,
+                recording=clip,
+                role="primary",
+                is_current=True,
+                status="accepted",
+            )
+            clips.append(clip)
+        url = f"/recordings/{clips[0].pk}/"
+        self.assertIsNone(self.client.get(url).json()["pronunciation"])
+        self.second.status = "rejected"
+        self.second.save(update_fields=["status"])
+        expected = {"writing": self.writing, "units": self.data()["units"]}
+        match = self.client.get(url).json()["pronunciation"]
+        self.assertEqual(match["register_annotation"], expected)
+        with patch(
+            "guantou.v2_serializers.reading_register_annotations",
+            wraps=reading_register_annotations,
+        ) as marks:
+            rows = self.client.get("/recordings/").json()["results"]
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(marks.call_count, 1)
+            for row in rows:
+                self.assertEqual(row["pronunciation"]["register_annotation"], expected)
+        self.variant.ipa = "a33 d33"
+        self.variant.save(update_fields=["ipa"])
+        self.assertNotIn(
+            "register_annotation", self.client.get(url).json()["pronunciation"]
+        )
+        self.variant.reading_type = "literary"
+        self.variant.save(update_fields=["reading_type"])
+        self.assertEqual(
+            self.client.get(url).json()["pronunciation"]["reading_type"], "literary"
         )
 
     def test_changes_are_append_only_and_scoped_to_one_variant(self):

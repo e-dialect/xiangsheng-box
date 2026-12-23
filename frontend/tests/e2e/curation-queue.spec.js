@@ -126,3 +126,30 @@ test('an outdated decision refreshes the queue and a temporary failure allows a 
   expect(posts[2]).toEqual(posts[1]);
   expect(reads).toBe(2);
 });
+
+test('region filtering preserves authorized next-page tasks and supports keyboard reset', async ({ page }, testInfo) => {
+  const area = (id, code, name, path_names) => ({ id, qualified_code: code, name, path_names });
+  const regionA = area(11, 'tests.a', '甲片', ['测试话', '甲片']);
+  const regionB = area(12, 'tests.ab', '乙片', ['测试话', '乙片']);
+  const regionChild = area(13, 'tests.a.x', '测试点', ['测试话', '甲片', '测试点']);
+  await installVisualFixture(page, { persona: 'member' });
+  await page.route('http://localhost:8000/curation/tasks/**', (route) => {
+    const next = new URL(route.request().url()).searchParams.get('cursor');
+    const results = next
+      ? [{ ...recording(3), dialect: regionChild }]
+      : [{ ...recording(1), dialect: regionA }, { ...recording(2), dialect: regionB }];
+    return route.fulfill({ json: { results, next_cursor: next ? null : 'next' } });
+  });
+  await openVisualRoute(page, '/pages/curation/index', { persona: 'member' });
+  const filter = page.getByRole('group', { name: '按已加载待办的方言筛选' });
+  const region = filter.getByRole('button', { name: '测试话 · 甲片', exact: true });
+  await region.press('Enter');
+  await expect(filter.locator('[aria-current="true"]')).toBeFocused();
+  await expect(page.locator('.task-card')).toHaveCount(1);
+  await page.getByRole('button', { name: '加载更多待办' }).click();
+  await expect(page.locator('.task-card')).toHaveCount(2);
+  await expect(page.locator('.task-card').filter({ hasText: '月亮' })).toHaveCount(1);
+  await page.screenshot({ path: testInfo.outputPath('curation-dialect-filter.png') });
+  await filter.getByRole('button', { name: '清除方言筛选' }).press('Space');
+  await expect(page.locator('.task-card')).toHaveCount(3);
+});

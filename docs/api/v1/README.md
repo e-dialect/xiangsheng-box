@@ -10,6 +10,7 @@
 - `Concept`：WALK、RUN 等跨语言抽象概念，只用于关联发现。
 - `PronunciationVariant`：某一 Entry 在特定地区的读音变化。
 - `Recording`：音频、使用地区、录制者、类型和贡献者原始大意，不保存设备位置。
+- `GET /recordings/{recording_id}/` 仅向已登录的录音投稿人返回只读的 `publication_consent_version`。已记录的 `public-display-v1` 表示同意审核试听和审核通过后公开展示。旧记录无版本时返回 `null`。字段缺失时不推测是否授权。撤回后保留历史版本，以 `status` 和可见性判断投稿状态。
 - `RecordingEntryLink`：录音与词条的多对多关系，角色为 `primary / mention / competing`。
 - `EvidenceRecord`：贡献者原话或文献原文，不允许覆写。
 - `UsageAttestation`：“我这里也这么说”的地区范围补证。

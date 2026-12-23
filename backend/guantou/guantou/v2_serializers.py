@@ -806,6 +806,23 @@ def validate_recording_reading_type(value, recording_type):
     return value
 
 
+class RecordingCardListSerializer(serializers.ListSerializer):
+    def to_representation(self, data):
+        instances = list(data.all() if hasattr(data, "all") else data)
+        self.child.card_sources = {
+            obj.pk: self.child.card_source(obj) for obj in instances
+        }
+        variants = {
+            row.pk: row
+            for row in self.child.card_sources.values()
+            if isinstance(row, PronunciationVariant)
+        }
+        self.child.card_marks = (
+            reading_register_annotations(variants.values()) if variants else {}
+        )
+        return super().to_representation(instances)
+
+
 class RecordingSerializer(ProtectedScopeUpdateMixin, serializers.ModelSerializer):
     publication_state = serializers.CharField(read_only=True)
     recorded_place_id = serializers.PrimaryKeyRelatedField(
@@ -866,6 +883,7 @@ class RecordingSerializer(ProtectedScopeUpdateMixin, serializers.ModelSerializer
     reading_type_label = serializers.CharField(read_only=True)
 
     class Meta:
+        list_serializer_class = RecordingCardListSerializer
         model = Recording
         fields = [
             "id",
@@ -944,7 +962,9 @@ class RecordingSerializer(ProtectedScopeUpdateMixin, serializers.ModelSerializer
             return PlaceSerializer(obj.recorded_place).data
         return None
 
-    def get_pronunciation(self, obj):
+    @staticmethod
+    def card_source(obj):
+        """Prefer the clip's own transcription. Otherwise require exactly one public reading."""
         if (
             obj.recording_type != Recording.RecordingType.WORD
             or not obj.visibility
@@ -992,7 +1012,13 @@ class RecordingSerializer(ProtectedScopeUpdateMixin, serializers.ModelSerializer
             or matches[0].status != PronunciationVariant.Status.REVIEWED
         ):
             return None
-        row = matches[0]
+        return matches[0]
+
+    def get_pronunciation(self, obj):
+        sources = getattr(self, "card_sources", None)
+        row = sources.get(obj.pk) if sources is not None else self.card_source(obj)
+        if not isinstance(row, PronunciationVariant):
+            return row
         pinyin = (
             row.plan_romanization
             if row.plan_version
@@ -1002,6 +1028,17 @@ class RecordingSerializer(ProtectedScopeUpdateMixin, serializers.ModelSerializer
         if not (pinyin or row.ipa or contour):
             return None
         result = {"pinyin": pinyin, "ipa": row.ipa, "source": "entry"}
+        annotations = getattr(self, "card_marks", None)
+        if annotations is None:
+            annotations = reading_register_annotations([row])
+        annotation = annotations.get(row.pk)
+        if annotation:
+            result["register_annotation"] = {
+                "writing": annotation["writing"],
+                "units": annotation["units"],
+            }
+        elif row.reading_type in ("literary", "colloquial"):
+            result["reading_type"] = row.reading_type
         if row.plan_version:
             result.update(
                 status=row.status,

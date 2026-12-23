@@ -10,107 +10,105 @@
       class="shell-grain"
       aria-hidden="true"
     />
-    <view
+    <NavigationRail
       v-if="rail"
       class="shell-rail"
-    >
-      <NavigationRail
-        :active="active"
-        :scope-in-page="showScope"
-      />
-    </view>
+      :active="active"
+    />
     <HomeTabBar
       v-else-if="!pane"
       :active="active"
     />
-    <view
-      class="shell-topbar"
-      :class="{ 'shell-topbar--root': !showBack,
-                'shell-topbar--context': showScope || actionText || (pageShare && refreshable) }"
-    >
-      <BaseButton
-        v-if="showBack"
-        class="shell-back"
-        size="small"
-        variant="ghost"
-        toolbar
-        icon="arrow-left"
-        :title="fromSearch ? '返回查词条' : '返回'"
-        :aria-label="fromSearch ? '返回查词条' : '返回'"
-        @click="handleBack"
-      />
+    <view class="shell-main">
       <view
-        v-else
-        class="shell-back-placeholder"
-      />
-      <view class="shell-heading">
-        <text
-          class="shell-title"
-          role="heading"
-          aria-level="1"
-          :title="title"
-        >
-          {{ fromSearch && rail ? '查词条 › ' : '' }}{{ title }}
-        </text>
-        <DialectScopeChip
-          v-if="showScope"
-          class="shell-region"
-          compact-header
-        />
-      </view>
-      <view class="shell-actions">
+        class="shell-topbar"
+        :class="{ 'shell-topbar--root': !showBack,
+                  'shell-topbar--context': showScope || actionText || (pageShare && refreshable) }"
+      >
         <BaseButton
-          v-if="actionText"
-          size="small"
-          :text="actionIcon ? '' : actionText"
-          :toolbar="!!actionIcon"
-          :icon="actionIcon"
-          :title="actionText"
-          :aria-label="actionText"
-          @click="$emit('action')"
-        />
-        <BaseButton
-          v-else-if="refreshable"
+          v-if="showBack"
+          class="shell-back"
           size="small"
           variant="ghost"
           toolbar
-          icon="refresh"
-          title="刷新"
-          aria-label="刷新当前页面"
-          :loading="refreshing"
-          :disabled="refreshing"
-          @click="requestRefresh"
+          icon="arrow-left"
+          :title="backLabel"
+          :aria-label="backLabel"
+          @click="handleBack"
         />
-        <PublicShareButton
-          v-if="pageShare"
-          :message="pageShare"
-          :label="shareLabel"
+        <view
+          v-else
+          class="shell-back-placeholder"
         />
+        <view class="shell-heading">
+          <text
+            class="shell-title"
+            role="heading"
+            aria-level="1"
+            :title="title"
+          >
+            {{ fromSearch && rail ? '查词条 › ' : '' }}{{ title }}
+          </text>
+          <DialectScopeChip
+            v-if="showScope"
+            class="shell-region"
+            compact-header
+          />
+        </view>
+        <view class="shell-actions">
+          <BaseButton
+            v-if="actionText"
+            size="small"
+            :text="actionIcon ? '' : actionText"
+            :toolbar="!!actionIcon"
+            :icon="actionIcon"
+            :title="actionText"
+            :aria-label="actionText"
+            @click="$emit('action')"
+          />
+          <BaseButton
+            v-else-if="refreshable"
+            size="small"
+            variant="ghost"
+            toolbar
+            icon="refresh"
+            title="刷新"
+            aria-label="刷新当前页面"
+            :loading="refreshing"
+            :disabled="refreshing"
+            @click="requestRefresh"
+          />
+          <PublicShareButton
+            v-if="pageShare"
+            :message="pageShare"
+            :label="shareLabel"
+          />
+        </view>
       </view>
+      <slot name="before" />
+      <PlatformScroll
+        v-if="scroll"
+        variant="page-shell"
+        :lower-threshold="lowerThreshold ?? (pane ? 80 : 1)"
+        :refreshable="refreshable"
+        :refreshing="refreshing"
+        :scroll-into-view="scrollIntoView"
+        :container-class="contentClass"
+        @refresh="$emit('refresh')"
+        @scroll="onScroll"
+        @scrolltolower="reachBottom"
+      >
+        <slot />
+      </PlatformScroll>
+      <view
+        v-else
+        class="shell-content"
+        :class="contentClass"
+      >
+        <slot />
+      </view>
+      <FeedbackHost />
     </view>
-    <slot name="before" />
-    <PlatformScroll
-      v-if="scroll"
-      variant="page-shell"
-      :lower-threshold="lowerThreshold ?? (pane ? 80 : 1)"
-      :refreshable="refreshable"
-      :refreshing="refreshing"
-      :scroll-into-view="scrollIntoView"
-      :container-class="contentClass"
-      @refresh="$emit('refresh')"
-      @scroll="onScroll"
-      @scrolltolower="reachBottom"
-    >
-      <slot />
-    </PlatformScroll>
-    <view
-      v-else
-      class="shell-content"
-      :class="contentClass"
-    >
-      <slot />
-    </view>
-    <FeedbackHost />
   </view>
 </template>
 
@@ -193,7 +191,7 @@ export default {
   emits: ['action', 'back', 'scroll', 'scrolltolower', 'refresh'],
   data() {
     return {
-      active: axisForPage(this.pane?.path),
+      pageRoute: '',
       shareRoute: '',
       fromSearch: false,
       linkId: '',
@@ -204,7 +202,12 @@ export default {
     };
   },
   computed: {
+    active() { return axisForPage(this.pageRoute); },
     wide() { return layoutState.isSplitView; },
+    backLabel() {
+      if (this.pane && !this.wide && !this.interceptBack) return '返回列表';
+      return this.fromSearch ? '返回查词条' : '返回';
+    },
     rail() { return !this.pane && this.wide; },
     showScope() {
       return [ROUTES.collections, ROUTES.concepts, ROUTES.dialectAtlas, ROUTES.voiceLookup,
@@ -257,7 +260,9 @@ export default {
   mounted() {
     const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
     const current = pages[pages.length - 1];
-    const route = this.pane?.path || `/${String(current?.route || '').replace(/^\//u, '')}`;
+    const currentPath = current?.route || current?.$page?.route || '';
+    const route = this.pane?.path || `/${String(currentPath).replace(/^\//u, '')}`;
+    this.pageRoute = route;
     const previous = pages[pages.length - 2];
     const tools = [ROUTES.characterReadings, ROUTES.accents, ROUTES.phonologyFilter];
     this.fromSearch = !this.pane && tools.includes(route)
@@ -266,7 +271,12 @@ export default {
       this.shareRoute = route;
       this.linkId = this.pane?.params?.id || current?.options?.id || current?.$page?.options?.id || '';
     }
-    if (!this.pane) this.$nextTick(dockStandaloneDetail);
+    if (!this.pane && current) {
+      this.$nextTick(() => {
+        const stack = getCurrentPages();
+        if (stack[stack.length - 1] === current) dockStandaloneDetail();
+      });
+    }
     uni.$on('theme-change', this.handleThemeChange);
     hydrateOutfitStyle();
     this.handleThemeChange();
@@ -325,24 +335,24 @@ export default {
 
 .page-shell--pane { padding-inline: 0; }
 .page-shell--rail {
-  --rail-width: 72px;
-  padding-left: calc(var(--rail-width) + env(safe-area-inset-left));
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
 }
-.shell-rail {
-  position: fixed;
+.page-shell--rail > .shell-rail {
+  position: sticky;
+  align-self: start;
   top: 0;
-  bottom: 0;
-  left: env(safe-area-inset-left);
-  width: var(--rail-width);
+  height: 100vh;
+  height: 100dvh;
   z-index: 4;
 }
+.shell-main { min-width: 0; }
 .page-shell--wide { --axis-clearance: 0px; }
 @media (max-width: 767px) {
-  .page-shell--rail { --rail-width: 58px; }
   .page-shell--wide .shell-content { padding-inline: 12px; }
 }
 @media (min-width: 1200px) {
-  .page-shell--rail { --rail-width: 188px; }
+  .page-shell--rail .shell-region { display: none; }
 }
 
 @media (min-width: 560px) and (max-width: 767px) {
@@ -436,10 +446,17 @@ export default {
   height: 100vh;
   height: 100dvh;
 }
-.page-shell--scroll > .shell-topbar {
+.page-shell--scroll.page-shell--rail { display: grid; }
+.page-shell--scroll > .shell-main {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+}
+.page-shell--scroll > .shell-main > .shell-topbar {
   flex: none;
 }
-.page-shell--scroll > .shell-scroll {
+.page-shell--scroll > .shell-main > .shell-scroll {
   flex: 1 1 0;
   min-height: 0;
   height: auto;
@@ -478,7 +495,8 @@ export default {
 
 }
 @media print {
-  .shell-rail { display: none; }
+  .page-shell--rail > .shell-rail { display: none; }
+  .page-shell--rail { grid-template-columns: minmax(0, 1fr); }
   .page-shell {
     --axis-clearance: 0px;
     padding: 0;

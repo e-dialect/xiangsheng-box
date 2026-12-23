@@ -161,8 +161,18 @@ describe('entry detail information hierarchy', () => {
     expect(wrapper.get('.stage__mini').text()).toContain('行');
     await wrapper.get('[data-sheet="regions"]').trigger('click');
     expect(wrapper.find('.stage__mini').exists()).toBe(false);
+    expect(wrapper.get('.region-summary [role="tablist"]').attributes('aria-label')).toBe('各地读音');
     await wrapper.get('[data-sheet="senses"]').trigger('click');
     expect(common().text()).toContain('原话甲');
+    wrapper.unmount();
+  });
+
+  it('keeps the regions sheet useful with one or no documented readings', async () => {
+    const wrapper = mountPage();
+    await wrapper.setData({ sheet: 'regions', recordings: [] });
+    expect(wrapper.get('.region-summary').text()).toContain('giang');
+    await wrapper.setData({ entry: { ...entry, pronunciation_variants: [] } });
+    expect(wrapper.get('.region-summary').text()).toContain('暂无读音资料');
     wrapper.unmount();
   });
 
@@ -806,4 +816,43 @@ describe('entry pagination lifecycle', () => {
     if (reason === 'entry change') expect(wrapper.vm.recordingsLoading).toBe(false);
     wrapper.unmount();
   });
+});
+
+it('keeps the source readings and sense bindings while selecting a region without playback', async () => {
+  const page = mountPage();
+  const variants = ['样本.东.岸', '样本.西.岸', '样本.西.村', '样本.西侧'].map((code, i) => ({
+    id: 31 + i, dialect: { id: 71 + i, name: code.split('.').pop(), qualified_code: code },
+    status: 'reviewed', base_romanization: 'pa' + (i + 1),
+  }));
+  const item = {
+    ...entry, visibility: true, pronunciation_variants: variants,
+    senses: [
+      { id: 88, status: 'reviewed', gloss: '限定', bound_pronunciation_id: 31 },
+    ],
+  };
+  await page.setData({ entry: item, selectedReading: 31, pendingPlay: 'stale' });
+  expect(page.vm.canFilterRegions).toBe(true);
+  const play = vi.spyOn(page.vm, 'playCurrent');
+  page.vm.filterRegions('样本.西');
+  await page.vm.$nextTick();
+  expect(page.vm.regionalTabs.map((tab) => tab.value.variant.id)).toEqual([32, 33]);
+  expect(page.vm.activeReadingGroup.variant.id).toBe(32);
+  expect(page.vm.pendingPlay).toBeNull();
+  expect(page.vm.senseRows[0].binding.value.variant.id).toBe(31);
+  expect(page.vm.entryFamily.members).toHaveLength(4);
+  page.vm.filterRegions('未分配');
+  page.vm.selectMapDialect('未分配');
+  expect(page.vm.activePrefix).toBe('样本.西');
+  page.vm.chooseReading(page.vm.readingTabs.find((tab) => tab.value.variant.id === 33).value);
+  page.vm.selectMapDialect('样本.西.村');
+  expect(page.vm.regionalTabs.map((tab) => tab.value.variant.id)).toEqual([33]);
+  page.vm.pickSense(88);
+  expect(page.vm.activePrefix).toBe('');
+  expect(page.vm.activeReadingGroup.variant.id).toBe(31);
+  expect(play).not.toHaveBeenCalled();
+  await page.setData({ entry: { ...item, visibility: false } });
+  expect(page.vm.canFilterRegions).toBe(false);
+  page.vm.filterRegions('样本.西');
+  expect(page.vm.activePrefix).toBe('');
+  page.unmount();
 });

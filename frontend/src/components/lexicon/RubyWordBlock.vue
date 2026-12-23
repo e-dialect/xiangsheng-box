@@ -9,7 +9,7 @@
       v-if="!layout.aligned && spelling"
       class="headword__syllable headword__unaligned"
     >
-      {{ spelling }}
+      {{ displayedSpelling }}
     </text>
     <view
       v-if="showPairs"
@@ -26,6 +26,13 @@
           class="headword__syllable"
         >
           {{ unit.syllable === '□' ? '—' : unit.syllable }}
+        </text>
+        <text
+          v-if="joinPair && index === 0"
+          class="headword__join"
+          aria-hidden="true"
+        >
+          ⁀
         </text>
         <text class="headword__writing">
           {{ unit.char }}
@@ -53,6 +60,7 @@
 </template>
 
 <script>
+import { formatSpelling } from '@/utils/phoneticFormat';
 import { alignRuby } from '@/utils/rubyAligner';
 import ReadingStratumBadge from './ReadingStratumBadge.vue';
 
@@ -65,11 +73,20 @@ export default {
     marks: { type: Array, default: () => [] },
     compact: Boolean,
     inferred: Boolean,
+    sandhi: Boolean,
     unaligned: Boolean,
     hideUnalignedWriting: Boolean,
   },
   computed: {
-    layout() { return alignRuby(this.writing, this.spelling, this.marks, this.unaligned); },
+    displayedSpelling() { return formatSpelling(this.spelling); },
+    layout() {
+      return alignRuby(this.writing, this.displayedSpelling, this.marks, this.unaligned);
+    },
+    joinPair() {
+      // Word-level sandhi identifies a boundary only for one contiguous pair.
+      return this.sandhi && this.layout.aligned && this.layout.units.length === 2
+        && this.layout.units.every((unit) => unit.index >= 0 && unit.char !== '□');
+    },
     showPairs() {
       return this.layout.aligned || this.layout.units.some((unit) => (
         unit.stratumMark || (this.inferred && unit.index >= 0)
@@ -78,7 +95,10 @@ export default {
     accessibleReading() {
       const register = this.layout.units.filter((unit) => unit.stratumMark)
         .map((unit) => [unit.char, unit.stratumMark, '读'].join(''));
-      return [this.writing, this.spelling, ...register, this.inferred ? '推读' : ''].filter(Boolean).join(' ');
+      return [
+        this.writing, this.displayedSpelling, ...register,
+        this.joinPair ? '连读变调' : '', this.inferred ? '推读' : '',
+      ].filter(Boolean).join(' ');
     },
   },
 };
@@ -97,6 +117,7 @@ export default {
   gap: 0.35rem 0.65rem;
 }
 .headword__pair {
+  position: relative;
   display: inline-grid;
   flex: none;
   max-width: 100%;
@@ -104,6 +125,14 @@ export default {
   align-content: start;
   text-align: center;
   row-gap: 0.05em;
+}
+.headword__join {
+  position: absolute;
+  inset-inline-start: 100%;
+  top: 0;
+  width: 0.65rem;
+  font-size: 0.65rem;
+  color: var(--ruby-muted-color, var(--muted-color));
 }
 .headword__pair--punct:not(:first-child) { margin-inline-start: -0.48rem; }
 .headword__pair--punct:not(:last-child) { margin-inline-end: -0.38rem; }

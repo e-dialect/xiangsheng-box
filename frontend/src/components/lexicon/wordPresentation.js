@@ -54,14 +54,37 @@ function sourceLine(rows) {
   }))));
 }
 
+function uniqueExamples(items) {
+  const examples = new Map();
+  items.forEach((item) => {
+    const key = JSON.stringify([
+      glossKey(item.text || item.content), item.type, item.translation, item.note, item.explain,
+      item.romanization, item.pinyin, item.ipa, item.headword_ranges,
+    ]);
+    const previous = examples.get(key);
+    if (!previous) {
+      examples.set(key, { ...item });
+      return;
+    }
+    const links = [
+      ...(previous.sources || (previous.source ? [previous.source] : [])),
+      ...(item.sources || (item.source ? [item.source] : [])),
+    ];
+    if (links.length) {
+      previous.sources = unique(links, (link) => JSON.stringify([
+        link?.source?.id, link?.locator, link?.source_sense_number,
+      ]));
+    }
+  });
+  return [...examples.values()];
+}
+
 function definition(row) {
   const [first] = row.rows;
-  const examples = unique(
-    row.rows.flatMap((item) => item.indexed?.examples || item.sense.examples || []),
-    (x) => JSON.stringify([
-      glossKey(x.text || x.content), x.type, x.translation, x.note, x.explain,
-      x.romanization, x.pinyin, x.ipa,
-    ]),
+  const examples = uniqueExamples(
+    row.rows.flatMap((item) => item.indexed?.examples || item.sense.examples || [])
+      .map((item) => (typeof item === 'string' ? { text: item } : item))
+      .filter(Boolean),
   );
   let { text } = row;
   if (first.readingOnly && !first.indexed && text && text.includes('～')) {

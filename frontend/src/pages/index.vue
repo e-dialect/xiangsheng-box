@@ -20,8 +20,12 @@
         :tabs="channels"
         :scope-name="selectedScope?.name || defaultScopeName"
         :reset-label="selectedScope ? `回到${defaultScopeName}` : ''"
-        :scope-loading="scopeLoading"
+        :tree-code="treeCode"
+        :tree-root="treeRoot"
+        :browsing-prefix="!!treeCursor"
+        :tree-dialects="treeDialects"
         :local-circles="localCircles"
+        @choose-prefix="choosePrefix"
         @choose-scope="openScopePicker"
         @reset-scope="selectScope(null)"
         @change="switchTab"
@@ -100,7 +104,7 @@
         v-if="scopePickerVisible"
         v-model:visible="scopePickerVisible"
         title="听哪里的话"
-        :dialects="dialects"
+        :dialects="stationDialects"
         :default-dialect="pickerDefault"
         :value="selectedScope?.id || ''"
         :owner-scope="scopeOwner"
@@ -127,7 +131,8 @@ import { notify } from '@/services/feedback';
 import { layoutState, paneShareMessage } from '@/services/layoutState';
 import { defaultContentShareMessage } from '@/services/contentShare';
 import {
-  LISTEN_FEED_TABS, defaultListenName, listenScopeKey, readListenScope, saveListenScope,
+  LISTEN_FEED_TABS, defaultListenName, listenScopeKey, listenTreeDialects, readListenScope,
+  saveListenScope, stationListenDialects,
 } from '@/services/listenFeed';
 import {
   CAPABILITIES,
@@ -171,7 +176,8 @@ export default {
       activeTab: 'recommended',
       selectedScope: readListenScope(),
       scopeOwner: listenScopeKey(),
-      scopeLoading: false,
+      scopeGeneration: 0,
+      treeCursor: '',
       scopePickerVisible: false,
       dialects: [],
       /* 已挂载的 feed tab：访问过即常驻，切回不重建不重请求 */
@@ -187,6 +193,7 @@ export default {
       const { caps } = this;
       const available = {
         recommended: true,
+        following: true,
         circles: true,
         phrase: caps.hasHeritage,
         articles: caps.hasArticleRead,
@@ -203,10 +210,21 @@ export default {
     },
     defaultScopeName: defaultListenName,
     currentScopeOwner: listenScopeKey,
+    stationDialects() { return stationListenDialects(this.dialects); },
+    treeDialects() { return listenTreeDialects(this.stationDialects); },
+    treeRoot() { return this.localCircles ? productProfile.default_dialect : ''; },
+    treeCode() {
+      if (this.treeCursor) return this.treeCursor;
+      if (this.selectedScope) {
+        const selected = this.treeDialects.find((row) => row.id === this.selectedScope.id);
+        return selected?.qualified_code || '';
+      }
+      return '';
+    },
     pickerDefault() {
       // An empty object also suppresses the selector's personal accent shortcut.
-      return this.dialects.find((node) => node.qualified_code === productProfile.default_dialect)
-        || {};
+      const code = productProfile.default_dialect;
+      return this.stationDialects.find((node) => node.qualified_code === code) || {};
     },
   },
   watch: {
@@ -222,6 +240,7 @@ export default {
     this.ensureTabVisited(this.activeTab);
     /* 记录首次可见时的登录态指纹（非响应式），供 onShow 比对 */
     this.feedSession = membershipSession();
+    this.loadScopeCatalog();
     this.listenAvailable = ensureCapability(CAPABILITIES.LISTEN_FEED, 'listen');
     if (this.listenAvailable) this.trackListenView(this.activeTab);
   },
@@ -230,6 +249,7 @@ export default {
     this.syncChrome();
   },
   beforeUnmount() {
+    this.scopeGeneration += 1;
     uni.$off('theme-change', this.handleThemeChange);
   },
   onShow() {
@@ -267,6 +287,8 @@ export default {
         this.feedSession = account;
         this.scopePickerVisible = false;
         this.scopeOwner = listenScopeKey();
+        this.dialects = [];
+        this.loadScopeCatalog();
         this.activeTab = 'recommended';
         this.refreshScope(scope);
       } else if (scope?.id !== this.selectedScope?.id) {
@@ -290,28 +312,62 @@ export default {
     syncOutfitVars() {
       this.outfitVars = getAppliedOutfitVars(true);
     },
-    async openScopePicker() {
-      if (this.scopeLoading) return;
+    loadScopeCatalog() {
+      this.scopeGeneration += 1;
+      const generation = this.scopeGeneration;
       const account = membershipSession();
-      this.scopeLoading = true;
-      try {
-        const dialects = await listAllDialects();
-        if (account !== membershipSession()) return;
-        this.dialects = dialects;
-        this.scopePickerVisible = true;
-      } catch {
-        notify({ title: '地区列表加载失败，请重试' });
-      } finally {
-        this.scopeLoading = false;
+      const owner = listenScopeKey();
+      const current = () => generation === this.scopeGeneration
+        && account === membershipSession() && owner === listenScopeKey();
+      // This speculative load must not toast over another page. The explicit
+      // scope picker reports its own failure and the user can retry there.
+      this.scopeRequest = listAllDialects(current, { silent: true }).then((rows) => {
+        if (current()) this.dialects = rows;
+        return current();
+      }).catch(() => {
+        if (current()) this.scopeRequest = null;
+        return false;
+      });
+      return this.scopeRequest;
+    },
+    async openScopePicker() {
+      const account = membershipSession();
+      const owner = listenScopeKey();
+      if (!this.dialects.length) {
+        const request = this.scopeRequest || this.loadScopeCatalog();
+        const generation = this.scopeGeneration;
+        const ok = await request;
+        if (generation !== this.scopeGeneration) return;
+        if (account !== membershipSession() || owner !== listenScopeKey()) return;
+        if (!ok) {
+          notify({ title: '地区列表加载失败，请重试' });
+          return;
+        }
+      }
+      this.scopePickerVisible = true;
+    },
+    choosePrefix(code) {
+      if (!code || (this.localCircles && code === productProfile.default_dialect)) {
+        this.selectScope(null);
+        return;
+      }
+      const row = this.treeDialects.find((item) => item.qualified_code === code);
+      if (row) this.selectScope(row);
+      else if (this.treeDialects.some((item) => item.qualified_code.startsWith(`${code}.`))) {
+        // An intermediate breadcrumb may have no backend ID. Browse its
+        // children, keeping the actual feed on the last selectable scope.
+        this.treeCursor = code;
       }
     },
     selectScope(dialect) {
-      if (this.feedSession !== membershipSession()) return;
+      if (this.feedSession !== membershipSession() || this.scopeOwner !== listenScopeKey()) return;
+      if (dialect && !this.stationDialects.some((item) => item.id === dialect.id)) return;
       saveListenScope(dialect);
       this.scopePickerVisible = false;
       this.refreshScope(readListenScope());
     },
     refreshScope(scope) {
+      this.treeCursor = '';
       stopAudio();
       this.selectedScope = scope;
       this.visitedTabs = [this.activeTab];
@@ -503,7 +559,7 @@ export default {
   }
 }
 /* #endif */
-.home-page__body--wide { padding-bottom: 0; }
+.home-page__body--wide { width: 100%; max-width: none; padding-bottom: 0; }
 
 /* #ifdef H5 */
 /* 横屏分栏时，列表仍是窄栏。让操作按钮单独占行，避免说明被挤成竖排。 */

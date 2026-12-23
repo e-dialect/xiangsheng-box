@@ -2,6 +2,7 @@ import sqlite3
 import tempfile
 import json
 import hashlib
+from contextlib import closing
 from importlib import import_module
 from pathlib import Path
 from unittest.mock import patch
@@ -644,7 +645,7 @@ class LegacyImportTests(TestCase):
         self.assertEqual(recording_evidence.source_metadata["ipa"], " kiaŋ2 ")
 
     def test_public_clip_uses_only_its_own_evidence_on_the_original_word(self):
-        with sqlite3.connect(self.source_path) as db:
+        with closing(sqlite3.connect(self.source_path)) as db, db:
             db.execute("UPDATE word_word SET visibility=1 WHERE id=11")
             db.execute(
                 "UPDATE word_pronunciation SET pinyin=?, ipa=? WHERE id=20",
@@ -735,7 +736,7 @@ class LegacyImportTests(TestCase):
                 call_command("audit_hinghwa_recordings", stdout=StringIO(), **options)
             )
 
-        with sqlite3.connect(self.source_path) as db:
+        with closing(sqlite3.connect(self.source_path)) as db, db:
             db.execute("UPDATE word_word SET visibility=1 WHERE id=11")
         with open_legacy_database(self.source_path) as source:
             HinghwaImporter(source, apply=True).run()
@@ -777,6 +778,84 @@ class LegacyImportTests(TestCase):
         clip.entry_links.update(is_current=False)
         self.assertEqual(run()["missing_or_changed_claim"], 1)
 
+    def test_explicit_word_usage_does_not_relocate_the_real_recording(self):
+        with closing(sqlite3.connect(self.source_path)) as db, db:
+            db.execute("UPDATE word_word SET annotation='仙游说法。' WHERE id=11")
+        with open_legacy_database(self.source_path) as source:
+            HinghwaImporter(source, apply=True).run()
+        clip = Recording.objects.get()
+        entry = clip.entry_links.get().entry
+        self.assertEqual(entry.usage_dialect.qualified_code, "闽.莆仙.仙游.城关")
+        self.assertEqual(clip.usage_dialect.code, "枫亭")
+        self.assertEqual(
+            set(entry.pronunciation_variants.values_list("dialect__code", flat=True)),
+            {"城关", "枫亭"},
+        )
+
+    def test_word_scope_preview_keeps_the_clip_and_rejects_edits(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        from lexicon.importing import EditionImporter
+        from lexicon.management.commands.import_hinghwa_lexicon import dialects
+        from lexicon.sources import LEGACY
+
+        with closing(sqlite3.connect(self.source_path)) as db, db:
+            db.execute(
+                "UPDATE word_word SET annotation='仙游说法', visibility=1 WHERE id=11"
+            )
+        with open_legacy_database(self.source_path) as source, patch(
+            "guantou.legacy_import.is_xianyou_usage",
+            return_value=False,
+        ):
+            HinghwaImporter(source, apply=True).run()
+        edition, _ = EditionImporter(
+            LEGACY, "demo", Path(self.source_path), dialects(), publish=True
+        ).run()
+
+        def run(**options):
+            return json.loads(
+                call_command(
+                    "align_hinghwa_usage",
+                    edition_id=edition.pk,
+                    stdout=StringIO(),
+                    **options,
+                )
+            )
+
+        record = edition.records.get(source_key="11")
+        clip = Recording.objects.get()
+        entry = record.entry
+        standard = entry.pronunciation_variants.get(usage_note="仙游说法")
+        spoken = entry.pronunciation_variants.exclude(pk=standard.pk).get()
+        self.assertEqual(standard.dialect.code, "城里")
+        preview = run()
+        self.assertEqual([r["variant"] for r in preview["changes"]], [standard.pk])
+        entry.refresh_from_db()
+        self.assertEqual(entry.usage_dialect.code, "莆仙")
+        with self.assertRaises(CommandError):
+            run(apply=True, expect="stale")
+        original = standard.ipa
+        standard.ipa = "edited"
+        standard.save(update_fields=["ipa"])
+        self.assertEqual(run()["review"], [record.pk])
+        with self.assertRaises(CommandError):
+            run(apply=True, expect=preview["digest"])
+        standard.ipa = original
+        standard.save(update_fields=["ipa"])
+        run(apply=True, expect=preview["digest"])
+        for row in (entry, standard, clip, spoken, record):
+            row.refresh_from_db()
+        self.assertEqual(entry.usage_dialect.code, "城关")
+        self.assertEqual(standard.dialect_id, entry.usage_dialect_id)
+        self.assertEqual(spoken.dialect.code, "枫亭")
+        self.assertEqual(clip.usage_dialect_id, spoken.dialect_id)
+        self.assertEqual(clip.entry_links.get().entry_id, entry.pk)
+        self.assertEqual(record.raw["annotation"], "仙游说法")
+        self.assertEqual(run()["changes"], [])
+        self.assertEqual(run()["current"], [record.pk])
+
     def test_word_standard_uses_original_submission_not_publisher_or_clip_rules(self):
         from django.core.management import call_command
         from io import StringIO
@@ -786,7 +865,7 @@ class LegacyImportTests(TestCase):
                 call_command("audit_hinghwa_recordings", stdout=StringIO(), **options)
             )
 
-        with sqlite3.connect(self.source_path) as db:
+        with closing(sqlite3.connect(self.source_path)) as db, db:
             db.execute(
                 "UPDATE word_word SET standard_pinyin=' ba5 ',standard_ipa=' pa21 ' WHERE id=10"
             )

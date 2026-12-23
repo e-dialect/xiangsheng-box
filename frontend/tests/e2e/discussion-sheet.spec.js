@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { installVisualFixture, openVisualRoute } from './helpers/visualReviewFixture';
 
-async function openThread(page, target) {
-  await installVisualFixture(page);
+async function openThread(page, target, { empty = false, theme = 'light' } = {}) {
+  await installVisualFixture(page, { theme });
   const requested = [];
   const parent = {
-    id: 81, author_name: '甲', body: '这里怎样说？', reply_count: 16,
+    id: 81, author_name: '甲', body: '这里怎样说？', reply_count: empty ? 1 : 16,
   };
   await page.route('**/entry-comments/**', (route) => {
     const params = new URL(route.request().url()).searchParams;
@@ -14,6 +14,7 @@ async function openThread(page, target) {
     }
     const number = Number(params.get('page') || 1);
     requested.push(number);
+    if (empty) return route.fulfill({ json: { count: 0, next: null, results: [] } });
     const results = Array.from({ length: number === 1 ? 15 : 1 }, (_, index) => ({
       id: 100 + 15 * (number - 1) + index,
       author_name: '乙',
@@ -71,4 +72,16 @@ test('a mobile reply composer follows the visible viewport when the keyboard ope
     window.visualViewport.dispatchEvent(new Event('resize'));
   });
   await expect.poll(async () => (await panel.boundingBox()).height).toBeGreaterThan(740);
+});
+
+test('the empty reply panel is readable in dark mode and offers a way to focus the composer', async ({ page }) => {
+  await openThread(page, '/pages/entries/details?id=21', { empty: true, theme: 'dark' });
+  await page.locator('#comment-81').getByRole('button', { name: /查看全部回复/ }).click();
+  const panel = page.getByRole('dialog', { name: '全部回复' });
+  await expect(panel.getByText('还没有回复')).toBeVisible();
+  await expect(panel).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+  await panel.getByRole('button', { name: '写回复' }).click();
+  await expect(panel.getByRole('textbox')).toBeFocused();
+  await panel.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(panel).toBeHidden();
 });

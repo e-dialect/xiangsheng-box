@@ -182,6 +182,16 @@ describe('login page intent', () => {
     expect(loginWithPhone).not.toHaveBeenCalled();
   });
 
+  it.skipIf(!phoneCodeLoginEnabled)('shows a code only for explicit demo delivery', async () => {
+    const wrapper = mountLogin();
+    wrapper.vm.phone = '13' + '1'.repeat(9);
+    requestPhoneCode.mockResolvedValueOnce({ delivery: 'sms', demo_code: '123456', retry_after: 45 });
+    await wrapper.vm.sendPhoneCode();
+    expect(wrapper.vm.demoCode).toBe('');
+    expect(wrapper.vm.countdown).toBe(45);
+    wrapper.unmount();
+  });
+
   it.skipIf(!phoneCodeLoginEnabled)('clears stale password errors before a valid phone login when enabled', async () => {
     peekInterceptIntent.mockReturnValue(null);
     const wrapper = mountLogin();

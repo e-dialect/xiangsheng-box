@@ -43,6 +43,8 @@ def public_records(scope, *, with_credit=False):
         Exists(public_entries(scope).filter(pk=OuterRef("entry_id"))),
         edition__public=True,
     ).select_related("edition", "entry")
+    if scope is not None:
+        rows = rows.filter(edition__scope_id__in=scope)
     if not with_credit:
         return rows
     original = Q(book_credit__original__edition__public=True) & Q(
@@ -50,6 +52,8 @@ def public_records(scope, *, with_credit=False):
             public_entries(scope).filter(pk=OuterRef("book_credit__original__entry_id"))
         )
     )
+    if scope is not None:
+        original &= Q(book_credit__original__edition__scope_id__in=scope)
     return rows.annotate(
         credit_match=F("book_credit__match"),
         credit_edition=Case(

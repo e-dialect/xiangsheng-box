@@ -65,7 +65,11 @@ export const listLexiconTopics = (page, params = {}) => read('/lexicon/topics/',
   page, ...params, ...(String(params.shelf) === '1' ? soundPreviewParams() : {}),
 });
 export const getLexiconTopic = (id, page, q = '', dialect = '') => read(`/lexicon/topics/${id}/`, {
-  page, ...(page === 1 ? { shelf: 1 } : {}), ...(q ? { q } : {}), ...(dialect ? { dialect } : {}),
+  page,
+  ...soundPreviewParams(),
+  ...(page === 1 ? { shelf: 1 } : {}),
+  ...(q ? { q } : {}),
+  ...(dialect ? { dialect } : {}),
 });
 
 export const openConcept = (id, code) => {

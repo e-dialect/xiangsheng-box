@@ -13,25 +13,39 @@
       v-if="compact"
       class="stage__mini"
     >
-      <BaseButton
-        variant="text"
-        size="small"
-        class="stage__restore"
-        :aria-label="'展开读音 ' + title"
-        @click="$emit('restore')"
+      <view
+        class="stage__word"
+        :class="{ 'stage__word--sound': sound }"
       >
-        <view class="stage__word">
+        <BaseButton
+          variant="text"
+          size="small"
+          class="stage__restore"
+          :aria-label="'展开读音 ' + title"
+          @click="$emit('restore')"
+        >
           <text class="stage__title">
             {{ title }}
           </text>
-          <text
-            v-if="sound"
-            class="stage__sound"
-          >
+        </BaseButton>
+        <scroll-view
+          v-if="sound"
+          :key="sound"
+          scroll-x
+          class="stage__sound"
+          role="group"
+          tabindex="0"
+          :aria-label="'当前读音 ' + sound"
+          :scroll-left="scrollTo"
+          @scroll="soundOffset = $event.detail.scrollLeft"
+          @keydown.left.stop.prevent="moveSound(-1)"
+          @keydown.right.stop.prevent="moveSound(1)"
+        >
+          <text class="stage__transcription">
             {{ sound }}
           </text>
-        </view>
-      </BaseButton>
+        </scroll-view>
+      </view>
       <BaseButton
         v-if="region"
         variant="text"
@@ -72,6 +86,15 @@ export default {
     playable: Boolean,
   },
   emits: ['play', 'restore', 'regions'],
+  data: () => ({ soundOffset: 0, scrollTo: 0 }),
+  watch: {
+    sound() { this.soundOffset = 0; this.scrollTo = 0; },
+  },
+  methods: {
+    moveSound(direction) {
+      this.scrollTo = Math.max(0, this.soundOffset + direction * 72);
+    },
+  },
 };
 </script>
 
@@ -101,17 +124,21 @@ export default {
   padding-inline: 4px;
   height: 56px;
 }
-.stage__restore { min-width: 0; flex: 1; }
-.stage__word { display: grid; text-align: start; min-width: 0; }
+.stage__word { flex: 1; display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.stage__restore { min-width: 0; max-width: 100%; justify-self: start; margin: 0; }
+.stage__word--sound .stage__restore { min-height: 24px; height: 24px; }
+.stage__sound:focus-visible { outline: 2px solid var(--accent-color); outline-offset: -2px; }
 .stage__title,
-.stage__sound,
 .stage__region {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .stage__title { font-weight: 800; font-size: var(--font-size-lg); }
-.stage__sound { font-size: var(--font-size-sm); }
+.stage__sound {
+  width: 100%; white-space: nowrap; font-size: var(--font-size-sm); line-height: 20px;
+}
+.stage__transcription { display: inline-block; white-space: nowrap; }
 .stage__region { max-width: 38%; }
 .stage--compact { border-radius: 0 0 var(--radius-md) var(--radius-md); }
 /* #ifdef H5 */

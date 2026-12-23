@@ -140,9 +140,15 @@ def lookup_characters(text, public_entries, scope=None):
         spellings = list(
             dict.fromkeys(link.writing.text for link in entry.entry_writings.all())
         )
-        recordings_by_id = {
-            link.recording_id: link.recording for link in entry.recording_links.all()
-        }
+        # Accepted roles are unique per recording/entry/role, not per pair.
+        # Keep the public clip once but never guess a primary link on conflict.
+        recordings_by_id = {}
+        roles = {}
+        for link in entry.recording_links.all():
+            recordings_by_id[link.recording_id] = link.recording
+            roles[link.recording_id] = (
+                link.role if link.recording_id not in roles else ""
+            )
         item = {
             "id": entry.id,
             "summary": public_note(entry.summary),
@@ -183,6 +189,8 @@ def lookup_characters(text, public_entries, scope=None):
                     "id": recording.id,
                     "district": recording.usage_dialect.name,
                     "dialect": dict(DialectRefSerializer(recording.usage_dialect).data),
+                    "recording_type": recording.recording_type,
+                    "link_role": roles[recording.id],
                     "reading_type": recording.reading_type,
                     "reading_type_label": recording.reading_type_label,
                 }

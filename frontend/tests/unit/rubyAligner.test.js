@@ -75,3 +75,29 @@ it.each(['loan', '训读'])('describes the %s label in full', (stratum) => {
   expect(view.get('.reading-stratum').attributes('title')).toBe('训读 · 借义读本音');
   view.unmount();
 });
+
+it.each([
+  ['loan', '训', '训读 · 借义读本音'],
+  ['借读', '借', '借读'],
+  ['literary', '文', '文读'],
+  ['colloquial', '白', '白读'],
+])('shows only the short %s mark with full speech text', (stratum, text, description) => {
+  const view = mount(ReadingStratumBadge, { props: { stratum } });
+  expect(view.text()).toBe(text);
+  expect(view.get('.reading-stratum').attributes('aria-label')).toBe(description);
+  view.unmount();
+});
+
+it('marks sandhi only on an explicit, unambiguous two-syllable boundary', async () => {
+  const view = mount(RubyWordBlock, { props: { writing: '甲乙', spelling: 'ka2li3' } });
+  expect(view.findAll('.headword__syllable').map((node) => node.text())).toEqual(['ka2', 'li3']);
+  expect(view.find('.headword__join').exists()).toBe(false);
+  await view.setProps({ sandhi: true });
+  expect(view.get('.headword__join').text()).toBe('⁀');
+  expect(view.attributes('aria-label')).toContain('连读变调');
+  await view.setProps({ writing: '甲、乙' });
+  expect(view.find('.headword__join').exists()).toBe(false);
+  await view.setProps({ writing: '甲乙丙', spelling: 'ka2li3pa5' });
+  expect(view.find('.headword__join').exists()).toBe(false);
+  view.unmount();
+});

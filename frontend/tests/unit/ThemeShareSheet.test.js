@@ -85,8 +85,16 @@ describe('ThemeShareSheet', () => {
     expect(trackThemeShare).toHaveBeenCalledWith('theme', target.item, 'copy_link');
     expect(notifySuccess).toHaveBeenCalledTimes(2);
 
-    buttonByName(wrapper, '生成分享图片').vm.$emit('click');
+    const preview = buttonByName(wrapper, '生成分享图片');
+    const previewControl = preview.getComponent({ name: 'TDesignStub' });
+    const friendControl = buttonByName(wrapper, '分享给好友').getComponent({ name: 'TDesignStub' });
+    expect(previewControl.vm.$attrs['aria-expanded']).toBe('false');
+    expect(previewControl.vm.$attrs.class).not.toContain('base-button--expanded');
+    expect(friendControl.vm.$attrs['aria-expanded']).toBeUndefined();
+    preview.vm.$emit('click');
     await wrapper.vm.$nextTick();
+    expect(previewControl.vm.$attrs['aria-expanded']).toBe('true');
+    expect(previewControl.vm.$attrs.class).toContain('base-button--expanded');
     expect(wrapper.find('.poster').exists()).toBe(true);
     expect(wrapper.text()).toContain('保存到相册');
   });

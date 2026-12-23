@@ -1,13 +1,34 @@
 <template>
   <view
     class="phonetic-group"
-    :class="{ 'phonetic-group--compact': compact }"
+    :class="{ 'phonetic-group--compact': compact, 'phonetic-group--stage': readingOnly }"
     role="group"
     :aria-label="sectionLabel"
   >
     <view class="phonetic-group__header">
       <template v-if="group.variant">
+        <BreathingRubyBlock
+          v-if="stageReady"
+          ref="breathing"
+          :writing="group.writing"
+          :spelling="primarySpelling"
+          :marks="marks"
+          :unaligned="!!primary?.sentence"
+          :reading="group.variant"
+          :entry="entry"
+          :page-active="pageActive"
+          :recording="verified ? recording : null"
+          :progress="progress"
+          :allow-contribute-prompt="allowContributePrompt"
+          :alternate="!!alternative?.text"
+          :inferred="!!group.inferred"
+          @seek="seek"
+          @play="playHuman"
+          @request-record="$emit('request-record', group.variant)"
+          @practice-start="stopPlayback"
+        />
         <view
+          v-else
           class="phonetic-group__reading"
           :class="{ 'phonetic-group__reading--interactive': expandable }"
           :role="expandable ? 'button' : undefined"
@@ -47,9 +68,26 @@
             :class="{ 'phonetic-group__chevron--open': detailsOpen }"
           />
         </view>
+        <BaseButton
+          v-if="stageReady && expandable"
+          size="extra-small"
+          variant="text"
+          :icon="detailsOpen ? 'chevron-up' : 'chevron-down'"
+          :aria-label="readingAction"
+          :aria-expanded="String(detailsOpen)"
+          @click="toggleEvidence"
+        />
+        <text
+          v-if="stageReady && primaryIpa && !primary"
+          class="phonetic-group__ipa"
+        >
+          {{ visibleIpa }}
+        </text>
         <InlinePhonetic
           v-if="primary || primaryIpa || mainRecording || allowContributePrompt"
           ref="mainPlayer"
+          :key="`main-${group.key}`"
+          :waveform="readingOnly && !!mainRecording"
           :label="readingLabel"
           :romanization="primary?.text"
           :ipa="visibleIpa"
@@ -59,6 +97,8 @@
           :allow-contribute-prompt="allowContributePrompt && !connectedIpa"
           :size="compact ? 'sm' : 'md'"
           icon-only
+          @progress="updateProgress($event, false)"
+          @stop="updateProgress(null, false)"
           @availability="reportAvailability($event, false)"
           @request-record="$emit('request-record', group.variant)"
           @error="$emit('error', $event)"
@@ -105,6 +145,8 @@
       </text>
       <InlinePhonetic
         ref="connectedPlayer"
+        :key="`connected-${group.key}`"
+        :waveform="readingOnly && !!recording"
         icon-only
         :label="group.writing + ' · 实际连读'"
         :ipa="connectedIpa.text"
@@ -112,6 +154,8 @@
         :recording-count="playableRecordings.length"
         :allow-contribute-prompt="allowContributePrompt"
         size="sm"
+        @progress="updateProgress($event, true)"
+        @stop="updateProgress(null, true)"
         @availability="reportAvailability($event, true)"
         @request-record="$emit('request-record', group.variant)"
         @error="$emit('error', $event)"
@@ -228,6 +272,7 @@
 </template>
 
 <script>
+import BaseButton from '@/components/BaseButton.vue';
 import ReadingDoubt from '@/components/lexicon/ReadingDoubt.vue';
 import { alternateSpelling } from '@/services/puxianSpelling';
 import wordRegister, { readingMarks } from '@/utils/wordRegister';
@@ -240,6 +285,7 @@ import {
 } from '@/utils/entryPhoneticGrouper';
 import { formatIpa, readingText } from '@/utils/pronunciationAlignment';
 import { rubyCharacters } from '@/utils/rubyAligner';
+import BreathingRubyBlock from './BreathingRubyBlock.vue';
 import RubyWordBlock from './RubyWordBlock.vue';
 import InlinePhonetic from './InlinePhonetic.vue';
 import ReadingStratumBadge from './ReadingStratumBadge.vue';
@@ -260,9 +306,16 @@ function exampleItem(value, label) {
 
 export default {
   components: {
-    InlinePhonetic, ReadingDoubt, ReadingStratumBadge, RubyWordBlock,
+    BaseButton,
+    BreathingRubyBlock,
+    InlinePhonetic,
+    ReadingDoubt,
+    ReadingStratumBadge,
+    RubyWordBlock,
   },
   props: {
+    entry: { type: Object, default: null },
+    pageActive: { type: Boolean, default: true },
     contextDialect: { type: Object, default: null },
     group: { type: Object, required: true },
     compact: Boolean,
@@ -273,8 +326,13 @@ export default {
     ttsPayload: { type: Object, default: null },
   },
   emits: ['request-record', 'error', 'availability'],
-  data() { return { detailsOpen: false }; },
+  data() { return { detailsOpen: false, verified: false, progress: null }; },
   computed: {
+    stageReady() {
+      const item = this.group.variant;
+      return this.readingOnly && item?.status === 'reviewed' && !item.questionable
+        && !this.group.inferred && !this.group.stratumConflict;
+    },
     characters() { return rubyCharacters(this.group.writing); },
     register() { return wordRegister(this.group.writing, this.group.variant, this.characters); },
     marks() {
@@ -375,7 +433,11 @@ export default {
     mainRecording() { return this.connectedIpa ? null : this.recording; },
   },
   watch: {
-    'group.key': function closeEvidence() { this.detailsOpen = false; },
+    'group.key': function closeEvidence() {
+      this.detailsOpen = false;
+      this.verified = false;
+      this.progress = null;
+    },
   },
   methods: {
     formatIpa,
@@ -388,13 +450,25 @@ export default {
     reportAvailability(value, connected) {
       if (!this.readingOnly || connected !== Boolean(this.connectedIpa)) return;
       const available = this.recording?.id ? value : false;
+      this.verified = available === true;
+      if (!this.verified) this.progress = null;
       this.$emit('availability', { key: this.group.key, available });
+    },
+    updateProgress(progress, connected) {
+      if (this.readingOnly && connected === Boolean(this.connectedIpa)) {
+        this.progress = this.verified ? progress : null;
+      }
+    },
+    seek(seconds) {
+      const player = this.connectedIpa ? this.$refs.connectedPlayer : this.$refs.mainPlayer;
+      if (this.verified && player?.kind === 'human') player.seek(seconds);
     },
     playHuman() {
       const player = this.connectedIpa ? this.$refs.connectedPlayer : this.$refs.mainPlayer;
       if (player?.kind === 'human' && player.playable) player.activate();
     },
     stopPlayback() {
+      this.progress = null;
       this.$refs.mainPlayer?.stopPlayback?.();
       this.$refs.connectedPlayer?.stopPlayback?.();
     },
@@ -514,4 +588,16 @@ export default {
 .phonetic-group__disputed {
   color: var(--danger-color);
 }
+
+.phonetic-group--stage {
+  padding: 0;
+  gap: 4px;
+  border: 0;
+}
+.phonetic-group--stage .phonetic-group__header,
+.phonetic-group--stage .phonetic-group__form {
+  justify-content: center;
+  row-gap: 2px;
+}
+.phonetic-group--stage .phonetic-group__header > :first-child { flex-basis: 100%; }
 </style>

@@ -57,8 +57,13 @@ describe('BaseButton', () => {
     });
     expect(ghost.getComponent({ name: 'TDesignStub' }).props()).toMatchObject({
       block: true,
-      theme: 'primary',
+      theme: 'default',
       variant: 'outline',
+    });
+
+    const light = mount(BaseButton, { props: { variant: 'light' } });
+    expect(light.getComponent({ name: 'TDesignStub' }).props()).toMatchObject({
+      theme: 'default', variant: 'base',
     });
 
     const danger = mount(BaseButton, {
@@ -105,13 +110,13 @@ describe('BaseButton', () => {
       'utf8',
     );
     expect(source).toContain(
-      '--td-button-primary-outline-active-bg-color: var(--accent-subtle-color);',
+      '--td-button-default-outline-active-bg-color: var(--surface-subtle-color);',
     );
     expect(source).toContain(
-      '--td-button-primary-outline-active-border-color: var(--accent-color);',
+      '--td-button-default-outline-active-border-color: var(--border-color);',
     );
     expect(source).toContain(
-      '.base-button--ghost.t-button--outline.t-button--primary.t-button--hover',
+      '.base-button--ghost.t-button--outline.t-button--default.t-button--hover',
     );
     expect(source).toContain('color: var(--text-color);');
   });
@@ -190,6 +195,11 @@ describe('BaseButton', () => {
       'base-button--look-filled',
       'base-button--effect-lift',
     ]));
+
+    const light = mount(BaseButton, { props: { variant: 'light' } });
+    expect(light.getComponent({ name: 'TDesignStub' }).props()).toMatchObject({
+      theme: 'default', variant: 'base',
+    });
 
     const danger = mount(BaseButton, { props: { variant: 'danger', text: '退出' } });
     danger.vm.handleThemeChange({

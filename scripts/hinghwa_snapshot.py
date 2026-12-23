@@ -32,11 +32,15 @@ RECORDINGS = "word_pronunciation"
 
 
 @contextmanager
-def readonly(path):
+def readonly(path, *, frozen=False):
     path = Path(path).resolve(strict=True)
-    if any(Path(str(path) + suffix).exists() for suffix in ("-wal", "-journal")):
+    suffixes = ("-wal", "-journal", "-shm") if frozen else ("-wal", "-journal")
+    if any(os.path.lexists(str(path) + suffix) for suffix in suffixes):
         raise ValueError("请用 SQLite Backup API 生成独立的一致性备份")
-    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as conn:
+    # SQLite may create WAL sidecars even with mode=ro. Only a closed, frozen
+    # standalone copy can be inspected without locking or looking for journals.
+    query = "?mode=ro&immutable=1" if frozen else "?mode=ro"
+    with closing(sqlite3.connect(path.as_uri() + query, uri=True)) as conn:
         conn.execute("PRAGMA query_only=ON")
         conn.execute("PRAGMA trusted_schema=OFF")
         conn.execute("BEGIN")

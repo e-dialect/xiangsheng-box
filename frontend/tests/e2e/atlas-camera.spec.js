@@ -144,6 +144,9 @@ test('a concept pin reveals its late page and keeps the tour separate from text'
   await page.goto('/pages/concepts/details?id=7&place=point-0&layer=dialect');
   await expect(page.locator('.atlas-selection')).toContainText('末');
   await expect(page.locator('.matrix__row--selected')).toContainText('末');
+  await expect(map.locator('.dialect-map__spot--playing')).toHaveCount(0);
+  await map.locator(pin).press('Enter');
+  await expect(map.locator('.dialect-map__spot--playing')).toHaveCount(1);
 });
 
 test('crowded phone markers do not obscure each other or lose the location chooser', async ({ page }) => {

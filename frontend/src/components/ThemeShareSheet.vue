@@ -69,6 +69,7 @@
         variant="ghost"
         shape="rectangle"
         aria-label="生成分享图片"
+        :expanded="posterOpen"
         block
         @click="posterOpen = true"
       >
