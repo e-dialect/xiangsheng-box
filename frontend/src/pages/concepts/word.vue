@@ -111,13 +111,22 @@
           :aria-labelledby="activeReadingTab"
           class="word-reading-panel"
         >
-          <BaseButton
-            v-if="detailDialect && caps.hasReadingScheme"
-            size="small"
-            variant="ghost"
-            text="查看拼音方案"
-            @click="openReadingScheme"
-          />
+          <view
+            v-if="showReadingActions"
+            class="word-reading-panel__actions"
+          >
+            <PuxianSpellingToggle
+              :writing="writing"
+              :variants="spellingVariants"
+            />
+            <BaseButton
+              v-if="detailDialect && caps.hasReadingScheme"
+              size="small"
+              variant="ghost"
+              text="查看拼音方案"
+              @click="openReadingScheme"
+            />
+          </view>
           <view
             v-for="card in phoneticCards"
             :key="card.key"
@@ -380,6 +389,7 @@ import ReadingLanguages from '@/components/lexicon/ReadingLanguages.vue';
 import { readingFamilies, readingNavigator } from '@/utils/readingFamilies';
 import { selectionPriority } from '@/utils/regionalReadings';
 import ReadingTabs from '@/components/lexicon/ReadingTabs.vue';
+import PuxianSpellingToggle, { canUsePuxianBuc } from '@/components/lexicon/PuxianSpellingToggle.vue';
 import readingTab from '@/components/lexicon/readingTab';
 import { writingTabs } from '@/services/writingTabs';
 import replaceReadingLink from '@/services/readingSelectionLink';
@@ -455,6 +465,7 @@ export default {
     ReadingSeries,
     ReadingLanguages,
     ReadingFamilyAtlas,
+    PuxianSpellingToggle,
     RegisterSuggestion,
     SenseExamples,
   },
@@ -541,6 +552,18 @@ export default {
     },
     canCompareAccents() {
       return Boolean(this.caps.hasAccents || this.browseCaps.hasAccents);
+    },
+    spellingVariants() {
+      return this.navigatorState.families
+        .flatMap(({ members }) => members)
+        .filter((sound) => sound?.variant && !sound.questionable)
+        .map((sound) => sound.variant);
+    },
+    showReadingActions() {
+      return Boolean(
+        (this.detailDialect && this.caps.hasReadingScheme)
+        || canUsePuxianBuc(this.writing, this.spellingVariants),
+      );
     },
     expectedIpa() {
       const variant = this.active?.variant;
@@ -1022,6 +1045,13 @@ export default {
 .word-standard__sound { color: var(--text-color); font-weight: 650; }
 .word-reading-panel,
 .word-reading-card { display: grid; gap: var(--space-2); min-width: 0; }
+.word-reading-panel__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.word-reading-panel__actions :deep(.base-button) { margin: 0; }
 .word-meaning__body { display: grid; gap: 6px; }
 .word-head__line { align-items: flex-start; }
 .word-page :deep(.word-meaning__body .accent-recordings) { margin-block: 4px; }

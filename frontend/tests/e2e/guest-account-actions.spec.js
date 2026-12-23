@@ -43,7 +43,7 @@ VIEWPORTS.forEach((viewport) => {
     await expect(page.locator('.account-settings .t-cell')).toHaveCount(1);
     await expect(page.getByRole('button', { name: '先去听乡音' })).toBeVisible();
     await expect(page.getByRole('button', { name: '先去查词条' })).toBeVisible();
-    await expect(page.getByRole('button', { name: '外观设置，调整明暗、配色、字号和主题' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '外观设置，调整明暗、配色、字号、主题与拼音' })).toBeVisible();
 
     const actionRegion = page.locator('.guest-shortcuts, .account-settings');
     const cells = await actionRegion.locator('.t-cell').evaluateAll((elements) => elements.map((element) => {
@@ -85,7 +85,7 @@ test('guest account keeps keyboard access to all three secondary destinations', 
   await expect(page).toHaveURL(/\/pages\/search$/);
 
   await openGuestAccount(page);
-  const appearance = page.getByRole('button', { name: '外观设置，调整明暗、配色、字号和主题' });
+  const appearance = page.getByRole('button', { name: '外观设置，调整明暗、配色、字号、主题与拼音' });
   await appearance.focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/pages\/users\/settings\/appearance$/);
