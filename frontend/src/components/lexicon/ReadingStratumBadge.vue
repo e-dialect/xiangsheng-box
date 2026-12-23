@@ -11,8 +11,13 @@
       class="reading-stratum"
       :class="['reading-stratum--' + badge.kind,
                { 'reading-stratum--wide': badge.label.length > 1 }]"
+      :role="badge.kind === 'inferred' ? 'button' : undefined"
+      :tabindex="badge.kind === 'inferred' ? 0 : undefined"
       :aria-label="badge.description"
       :title="badge.description"
+      @tap="handleBadgeActivate(badge, $event)"
+      @click="handleBadgeActivate(badge, $event)"
+      @keydown="handleBadgeKeydown(badge, $event)"
     >
       {{ badge.label }}
     </text>
@@ -20,6 +25,11 @@
 </template>
 
 <script>
+import { notify } from '@/services/feedback';
+
+const INFERRED_HINT_TITLE = '「推」为按音系规律推算，暂缺当地实录';
+const INFERRED_HINT_LOCK_MS = 120;
+
 const LABELS = new Map([
   ['colloquial', '白'], ['白读', '白'], ['白', '白'],
   ['literary', '文'], ['文读', '文'], ['文', '文'],
@@ -41,12 +51,25 @@ const DESCRIPTIONS = {
   借: '借读',
 };
 
+function safeNotify(options) {
+  try {
+    notify(options);
+  } catch {
+    // Ignore missing native toast bindings in isolated unit tests.
+  }
+}
+
 export function stratumDescription(stratum) {
   return DESCRIPTIONS[LABELS.get(stratum)] || '';
 }
 
 export default {
   props: { stratum: { type: String, default: '' }, inferred: Boolean },
+  data() {
+    return {
+      lastInferredHintAt: null,
+    };
+  },
   computed: {
     labels() {
       const label = LABELS.get(this.stratum);
@@ -57,6 +80,31 @@ export default {
       }));
     },
     description() { return this.labels.map((item) => item.description).join('，'); },
+  },
+  methods: {
+    handleBadgeActivate(badge, event) {
+      if (badge.kind !== 'inferred') return;
+      event?.stopPropagation?.();
+      event?.preventDefault?.();
+      const now = Date.now();
+      if (this.lastInferredHintAt !== null
+        && now >= this.lastInferredHintAt
+        && now - this.lastInferredHintAt < INFERRED_HINT_LOCK_MS) {
+        return;
+      }
+      this.lastInferredHintAt = now;
+      safeNotify({ title: INFERRED_HINT_TITLE, duration: 2200 });
+    },
+    handleBadgeKeydown(badge, event) {
+      if (badge.kind !== 'inferred') return;
+      if (event?.key !== 'Enter' && event?.key !== ' ') return;
+      if (event.repeat) {
+        event.preventDefault?.();
+        event.stopPropagation?.();
+        return;
+      }
+      this.handleBadgeActivate(badge, event);
+    },
   },
 };
 </script>
@@ -95,5 +143,12 @@ export default {
   color: var(--gilt-color);
 }
 .reading-stratum--loan { border: 1px dashed var(--muted-color); }
-.reading-stratum--inferred { color: var(--text-color); }
+.reading-stratum--inferred {
+  color: var(--text-color);
+  cursor: pointer;
+}
+.reading-stratum--inferred:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 1px;
+}
 </style>
