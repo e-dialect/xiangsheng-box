@@ -61,6 +61,27 @@ describe('character reading index', () => {
     const wrapper = mount(ReadingIndex, { props: { sounds } });
     expect(wrapper.get('.reading-index__phonetic').text()).toBe('gia2');
     expect(wrapper.get('.reading-index__hint').text()).toBe('走');
+    expect(wrapper.get('.reading-index__ipa').text()).toBe('/kia13/');
+    wrapper.unmount();
+  });
+
+  it.each([
+    [{}, {}, true],
+    [{ inferred: true }, {}, false],
+    [{ status: 'draft' }, {}, false],
+    [{ plan_note: '跨书异注' }, {}, false],
+    [{ plan_note: '推导' }, {}, false],
+    [{}, { disputed: true }, false],
+    [{}, { questionable: true }, false],
+  ])('limits plan IPA to substantiated readings (%j, %j)', (patch, flags, visible) => {
+    const variant = {
+      status: 'reviewed', plan_version: 'v1', plan_romanization: 'pa2',
+      ipa_context: 'connected', ipa: 'pɑ²˥', ...patch,
+    };
+    const wrapper = mount(ReadingIndex, { props: { sounds: [{
+      key: 'a', reading: 'pa2', region: '示例点', variant, ...flags,
+    }] } });
+    expect(wrapper.text().includes('连读 /pɑ²˥/')).toBe(visible);
     wrapper.unmount();
   });
 

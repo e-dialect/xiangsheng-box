@@ -215,3 +215,39 @@ describe('reading family accent map', () => {
     expect(new Set(points.map((point) => point.code)).size).toBe(points.length);
   });
 });
+
+it('narrows shared map points and tour members without starting audio or requesting a recording', async () => {
+  vi.clearAllMocks();
+  const area = sound(6, '示例.北.东', 'pa1');
+  const nearby = sound(7, '示例.北侧', 'pa2');
+  const voice = {
+    id: 55, region: area.dialect, recording_type: 'word', link_role: 'primary',
+    pronunciation: { source: 'legacy_recording', pinyin: 'pa1' },
+  };
+  const spoken = { ...area, recordings: [voice] };
+  getDialectAtlas.mockResolvedValueOnce(atlas([place(2, spoken, nearby), place(3, south)]));
+  canPlayRecording.mockResolvedValue(true);
+  const page = render([spoken, nearby, south]);
+  await expand(page);
+  await page.setProps({ activePrefix: '示例.北', activeKey: spoken.key });
+  const map = page.getComponent({ name: 'DialectMap' });
+  expect(map.props('points')).toHaveLength(1);
+  expect(map.props('points')[0].accentLabels).toEqual(['示例.北.东']);
+  expect(page.vm.queue.map((row) => row.recordingId)).toEqual([55]);
+  expect(map.props('selectedId')).toBe('p-2');
+  expect(page.emitted('choose')).toBeUndefined();
+  expect(page.emitted('request-record')).toBeUndefined();
+  expect(audioPlayer.togglePlay).not.toHaveBeenCalled();
+  expect(audioPlayer.playQueue).not.toHaveBeenCalled();
+  map.vm.$emit('select', place(2));
+  expect(page.emitted('select-dialect')).toEqual([['示例.北.东']]);
+  expect(audioPlayer.togglePlay).toHaveBeenCalledTimes(1);
+  await page.setProps({ activePrefix: '示例.南' });
+  expect(page.vm.queue).toEqual([]);
+  expect(map.props('points').map((point) => point.code)).toEqual(['p-3']);
+  expect(map.props('selectedId')).toBe('');
+  await page.setProps({ activePrefix: '' });
+  expect(map.props('points')).toHaveLength(2);
+  expect(getDialectAtlas).toHaveBeenCalledTimes(1);
+  page.unmount();
+});

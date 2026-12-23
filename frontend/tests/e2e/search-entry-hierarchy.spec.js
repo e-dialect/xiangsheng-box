@@ -169,6 +169,73 @@ test('search failures and empty results each provide a clear next step', async (
   await expect(page.getByRole('button', { name: '录一段，让大家帮忙整理' })).toBeVisible();
 });
 
+test('scoped results keep the matching reading, consume prefetched pages once and restore the list', async ({ page }, testInfo) => {
+  await routeCapabilities(page);
+  await routeBackgroundRequests(page);
+  const a = { id: 31, name: '甲片', qualified_code: '测试话.甲', path_names: ['测试话', '甲片'] };
+  const b = { id: 32, name: '乙片', qualified_code: '测试话.甲乙', path_names: ['测试话', '乙片'] };
+  const makeEntry = (id, name, dialect, voices = [dialect]) => ({
+    id,
+    display_writing: name,
+    summary: '合成搜索释义',
+    status: 'reviewed',
+    usage_dialect: dialect,
+    pronunciation_variants: voices.map((accent) => ({
+      id: id * 100 + accent.id, dialect: accent, ipa: accent === a ? 'ta¹' : 'ta³',
+    })),
+  });
+  const first = makeEntry(201, '同词异音', b, [a, b]);
+  const districtB = makeEntry(202, '仅乙片', b);
+  const inScope = Array.from({ length: 11 }, (_, index) => makeEntry(210 + index, `甲片例词${index + 1}`, a));
+  const final = makeEntry(229, '第三页甲片词', a);
+  const reads = [];
+  await page.route(/\/entries\/(?:\?.*)?$/, async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('search') !== '合成地区筛选') return route.fallback();
+    const number = Number(params.get('page'));
+    reads.push(number);
+    const rows = number === 1 ? [first, districtB, ...inScope] : (number === 2 ? [districtB] : [final]);
+    return route.fulfill({
+      json: { results: rows, next: number < 3 ? `/entries/?page=${number + 1}` : null },
+    });
+  });
+  await page.route('**/entries/229/**', (route) => route.fulfill({ json: {
+    ...final, senses: [{ id: 71, sense_number: 1, gloss: '第三页合成详情' }],
+  } }));
+  await page.goto(`/pages/search?mode=literal&dialect=all&keywords=${encodeURIComponent('合成地区筛选')}`);
+  await expect.poll(() => reads).toEqual([1, 2]);
+  const filters = page.getByRole('group', { name: '按已加载词条的方言筛选' });
+  await filters.getByRole('button', { name: '测试话 · 甲片' }).click();
+  await expect(page.getByRole('link', { name: '查看词条：仅乙片' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '查看词条：第三页甲片词' })).toHaveCount(0);
+  const more = page.getByRole('button', { name: '加载更多词条' });
+  async function loadWithKeyboard() {
+    // Focusing without scrolling keeps the keyboard action separate from
+    // PlatformScroll's independent bottom-triggered pagination.
+    await more.evaluate((element) => element.focus({ preventScroll: true }));
+    await page.keyboard.press('Enter');
+  }
+  await loadWithKeyboard();
+  expect(reads).toEqual([1, 2]);
+  await loadWithKeyboard();
+  const detail = page.getByRole('link', { name: '查看词条：第三页甲片词' });
+  await expect(detail).toBeVisible();
+  expect(reads).toEqual([1, 2, 3]);
+
+  await detail.scrollIntoViewIfNeeded();
+  const scroll = page.locator('.app-shell__scroll:visible').last();
+  const top = () => scroll.evaluate((node) => node.scrollTop);
+  const position = await top();
+  expect(position).toBeGreaterThan(0);
+  await page.screenshot({ path: testInfo.outputPath('search-dialect-filter.png') });
+  await detail.click();
+  await expect(page).toHaveURL(/entries\/details\?id=229&reading=22931/);
+  await page.goBack();
+  await expect(filters.locator('[aria-current="true"]')).toHaveText('甲片');
+  await expect.poll(top).toBe(position);
+  expect(reads).toEqual([1, 2, 3]);
+});
+
 test('the search box looks up a question and opens a sourced entry', async ({ page }, testInfo) => {
   await routeCapabilities(page);
   await routeBackgroundRequests(page);

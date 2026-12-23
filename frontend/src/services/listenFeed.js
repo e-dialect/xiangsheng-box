@@ -1,14 +1,25 @@
+import { matchesDialect } from '@/utils/dialectTreeAggregation';
 import { productProfile } from '@/services/productProfile';
 import { readAppSession } from '@/services/session';
-import { canonicalDialectCode, naturalDialectName, readingLocation } from '@/utils/dialectTree';
+import {
+  canonicalDialectCode, naturalDialectName, publicDialectBranches, readingLocation,
+} from '@/utils/dialectTree';
 
 export const LISTEN_FEED_TABS = Object.freeze([
   { key: 'recommended', label: '推荐乡音', shortLabel: '推荐' },
+  { key: 'following', label: '关注动态', shortLabel: '关注' },
   { key: 'phrase', label: '日常短语', shortLabel: '短语' },
   { key: 'articles', label: '乡土专栏', shortLabel: '专栏' },
   { key: 'circles', label: '方言圈' },
   { key: 'challenge', label: '趣味挑战', shortLabel: '挑战' },
 ]);
+
+export function stationListenDialects(rows, root = productProfile.default_dialect) {
+  return rows.filter((row) => Number.isSafeInteger(row?.id) && row.id > 0
+    && row.qualified_code && matchesDialect(row, root === 'all' ? '' : root));
+}
+
+export const listenTreeDialects = publicDialectBranches;
 
 export function listenScopeKey() {
   const session = readAppSession();

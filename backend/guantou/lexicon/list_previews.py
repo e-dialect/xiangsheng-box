@@ -199,4 +199,21 @@ def public_audio_previews(scope, concept_ids, *, accent=(None, ())):
             "ipa": ipa,
             "featured_recording_id": clip,
         }
+    if selected:
+        # The public directory is a tree of arbitrary depth. Hydrate the
+        # parent links once per page so qualified_code makes no per-clip
+        # queries. Only points with a selected in-scope clip are projected.
+        directory = {
+            node.pk: node for node in Dialect.objects.only("code", "parent_id")
+        }
+        for node in directory.values():
+            node.parent = directory.get(node.parent_id)
+        for regions in selected.values():
+            for pk, item in regions.items():
+                if pk in directory:
+                    item["dialect"] = {
+                        "id": pk,
+                        "name": item["place_label"],
+                        "qualified_code": directory[pk].qualified_code,
+                    }
     return {key: list(regions.values()) for key, regions in selected.items()}

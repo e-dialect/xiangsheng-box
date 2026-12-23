@@ -193,9 +193,16 @@
         v-if="(dualEntry || sheet === 'regions') && (showReadingTree || canCompareAccents)"
         class="entry-sheet detail-section"
       >
+        <DialectTreeFilterBar
+          v-if="canFilterRegions"
+          :model-value="activePrefix"
+          :dialects="regionalDialects"
+          label="筛选各地读音和地图"
+          @update:model-value="filterRegions"
+        />
         <ReadingPointTabs
           v-if="showReadingTree"
-          :rows="readingTabs"
+          :rows="regionalTabs"
           :active-key="activeReadingGroup?.key"
           id-prefix="region-reading"
           panel-id="entry-reading-panel"
@@ -233,10 +240,13 @@
         </view>
         <ReadingFamilyAtlas
           v-if="atlasVisible"
+          ref="familyAtlas"
           :family="entryFamily"
+          :active-prefix="activePrefix"
           :active-key="activeReadingGroup?.key"
           :active="routeActive"
           expanded
+          @select-dialect="selectMapDialect"
           @choose="chooseReading"
           @request-record="recordReading($event.variant)"
         />
@@ -525,6 +535,8 @@ import {
 import { isHinghwaDialect } from '@/utils/dialectTree';
 import { readingPlace } from '@/utils/readingContext';
 import { bookSourceLine, briefBookGloss, publicConceptNote } from '@/utils/lexiconPresentation';
+import DialectTreeFilterBar from '@/components/DialectTreeFilterBar.vue';
+import { matchesDialect } from '@/utils/dialectTreeAggregation';
 import ReadingFamilyAtlas from '@/components/lexicon/ReadingFamilyAtlas.vue';
 import EntryLexicon from '@/components/lexicon/EntryLexicon.vue';
 // #ifdef H5
@@ -596,6 +608,7 @@ export default {
     EntrySenseList,
     ReadingPointTabs,
     ReadingFamilyAtlas,
+    DialectTreeFilterBar,
     EntryLexicon,
     ReaderText,
     SourceCitations,
@@ -628,6 +641,7 @@ export default {
     return {
       id: null,
       selectedReading: 0,
+      activePrefix: '',
       sheet: 'senses',
       wideEntry: false,
       evidenceId: null,
@@ -776,7 +790,23 @@ export default {
       return this.entry?.status === 'reviewed' && this.entry.visibility === true
         && !this.entry.revision?.questionable;
     },
-    showReadingTree() { return this.readingTabs.length > (this.dualEntry ? 1 : 3); },
+    regionalDialects() {
+      // Filter the source group, never a projected local pronunciation or a recording address.
+      return this.readingTabs.map(({ value }) => value.dialect)
+        .filter((dialect) => dialect?.qualified_code
+          && matchesDialect(dialect, dialect.qualified_code));
+    },
+    canFilterRegions() {
+      return this.publicExplorer
+        && new Set(this.regionalDialects.map((point) => point.qualified_code)).size > 1;
+    },
+    regionalTabs() {
+      return this.readingTabs
+        .filter(({ value }) => matchesDialect(value.dialect, this.activePrefix));
+    },
+    showReadingTree() {
+      return this.canFilterRegions || this.readingTabs.length > (this.dualEntry ? 1 : 3);
+    },
     dualEntry() {
       return this.wideEntry && this.publicExplorer && this.readingTabs.length > 0;
     },
@@ -952,6 +982,7 @@ export default {
       this.evidenceId = Number(options.proof_id) || null;
       this.stageCompact = false;
       this.selectedReading = 0;
+      this.activePrefix = '';
       this.anchorSenseId = null;
       this.senseAnchor = '';
       this.id = Number(options.id) || null;
@@ -1068,6 +1099,24 @@ export default {
         }
       }
     },
+    filterRegions(prefix) {
+      if (prefix && !this.canFilterRegions) return;
+      const rows = this.readingTabs.filter(({ value }) => matchesDialect(value.dialect, prefix));
+      if (!rows.length) return;
+      this.stopRecordingPlayback();
+      this.$refs.familyAtlas?.stopPlayback?.();
+      this.activePrefix = prefix;
+      if (prefix) {
+        const row = rows.find((tab) => tab.key === this.activeReadingGroup?.key) || rows[0];
+        this.chooseReading(row.value);
+      }
+    },
+    selectMapDialect(code) {
+      // Only explicit marker choices narrow the tree. A tour can visit multiple branches.
+      if (this.canFilterRegions && this.regionalDialects.some((d) => d.qualified_code === code)) {
+        this.activePrefix = code;
+      }
+    },
     selectAndPlay(group) {
       if (!group?.variant) return;
       const same = this.activeReadingGroup?.key === group.key;
@@ -1080,6 +1129,8 @@ export default {
     },
     chooseReading(group) {
       this.stopRecordingPlayback();
+      // The headword and sense bindings always retain the full set of readings.
+      if (!matchesDialect(group.dialect, this.activePrefix)) this.activePrefix = '';
       if (group.key !== this.activeReadingGroup?.key) this.humanAvailable = false;
       this.selectedReading = group.variant.id;
       this.senseAnchor = '';
@@ -1225,6 +1276,10 @@ export default {
         const entry = await getEntry(this.id, { include_writing_index: 1 });
         if (version !== this.loadVersion) return;
         this.entry = entry;
+        if (!this.canFilterRegions
+          || !matchesDialect(this.activeReadingGroup?.dialect, this.activePrefix)) {
+          this.activePrefix = '';
+        }
         // #ifdef H5
         if (entry.admin_url) this.adminViewer = viewer;
         // #endif

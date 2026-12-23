@@ -8,7 +8,7 @@
     @click.stop
     @keydown.stop
   >
-    <view
+    <UniversalLexiconRow
       v-for="row in rows"
       :key="row.featured_recording_id"
       class="regional-previews__sample"
@@ -22,7 +22,7 @@
         </text>
         <RubyWordBlock
           :writing="row.headword"
-          :spelling="row.pinyin || ''"
+          :spelling="formatSpelling(row.pinyin)"
           compact
         />
         <text
@@ -32,25 +32,30 @@
           {{ formatIpa(row.ipa) }}
         </text>
       </view>
-      <InlinePhonetic
-        icon-only
-        shared
-        size="sm"
-        :label="[row.place_label, row.headword, row.pinyin].filter(Boolean).join(' ')"
-        :recording-id="row.featured_recording_id"
-      />
-    </view>
+      <template #actions>
+        <InlinePhonetic
+          icon-only
+          shared
+          size="sm"
+          :label="[row.place_label, row.headword, row.pinyin].filter(Boolean).join(' ')"
+          :recording-id="row.featured_recording_id"
+        />
+      </template>
+    </UniversalLexiconRow>
   </view>
 </template>
 
 <script>
+import UniversalLexiconRow from '@/components/lexicon/UniversalLexiconRow.vue';
 import { validRecordingId } from '@/services/sharedRecording';
-import { formatIpa } from '@/utils/pronunciationAlignment';
+import { formatIpa, formatSpelling } from '@/utils/phoneticFormat';
 import RubyWordBlock from './RubyWordBlock.vue';
 import InlinePhonetic from './InlinePhonetic.vue';
 
 export default {
-  components: { InlinePhonetic, RubyWordBlock },
+  components: {
+    UniversalLexiconRow, InlinePhonetic, RubyWordBlock,
+  },
   props: { variants: { type: Array, default: () => [] } },
   computed: {
     rows() {
@@ -59,7 +64,7 @@ export default {
       )).slice(0, 3);
     },
   },
-  methods: { formatIpa },
+  methods: { formatIpa, formatSpelling },
 };
 </script>
 

@@ -1,9 +1,11 @@
-import { mount } from '@vue/test-utils';
-import { describe, expect, it } from 'vitest';
+import { flushPromises, mount } from '@vue/test-utils';
+import { describe, expect, it, vi } from 'vitest';
 import LocalQuiz from '@/components/localtools/LocalQuiz.vue';
 import SoundLookup from '@/components/localtools/SoundLookup.vue';
 import LocalToolsPage from '@/pages/phonology/filter.vue';
 import { quizShareMessage, resolveLocalDialect } from '@/services/localTools';
+import * as dialectService from '@/services/guantou';
+import * as localToolsService from '@/services/localTools';
 import { createKinshipEngine } from '@/utils/localtools/kinshipEngine.mjs';
 import quiz from '../../../backend/guantou/localtools/examples/quiz.json';
 import kinship from '../../../backend/guantou/localtools/examples/kinship.json';
@@ -36,6 +38,49 @@ describe('local materials', () => {
     expect(resolveLocalDialect(values)).toBe('other');
     expect(resolveLocalDialect({ ...values, chosen: '' })).toBe('share');
     expect(resolveLocalDialect({ ...values, chosen: '', shared: '' })).toBe('profile');
+  });
+
+  it('drills through dialect branches without fetching other places or replacing the open material', async () => {
+    const dialects = [
+      { qualified_code: 'a.x', name: '甲片', path_names: ['测试话', '甲片'] },
+      ...Array.from({ length: 8 }, (_, index) => {
+        const area = index < 4 ? 'x' : 'y';
+        const name = `测试点${index + 1}`;
+        return {
+          qualified_code: `a.${area}.p${index}`,
+          name,
+          path_names: ['测试话', area === 'x' ? '甲片' : '乙片', name],
+        };
+      }),
+    ];
+    const catalog = vi.spyOn(dialectService, 'listAllDialects').mockResolvedValue(dialects);
+    const load = vi.spyOn(localToolsService, 'loadLocalMaterials').mockResolvedValue({
+      dialect: dialects[1], packs: {},
+    });
+    const wrapper = mount(LocalToolsPage, {
+      global: { stubs: { PageShell: { template: '<main><slot /></main>' } } },
+    });
+    try {
+      await wrapper.setData({
+        routeDialect: 'old.dialect', selectedDialect: 'old.dialect', quizVersion: 'pinned',
+      });
+      await wrapper.vm.openSelector();
+      await wrapper.get('[aria-label="测试话 · 甲片"]').trigger('tap');
+      expect(load).not.toHaveBeenCalled();
+      expect(wrapper.vm.selectedDialect).toBe('old.dialect');
+      expect(wrapper.vm.quizVersion).toBe('pinned');
+      expect(wrapper.text()).toContain('查看甲片资料');
+
+      await wrapper.get('[aria-label="测试话 · 甲片 · 测试点1"]').trigger('tap');
+      await flushPromises();
+      expect(load.mock.calls).toEqual([['a.x.p0', '']]);
+      expect(wrapper.vm.selectorVisible).toBe(false);
+      expect(wrapper.vm.currentDialect).toEqual(dialects[1]);
+    } finally {
+      wrapper.unmount();
+      load.mockRestore();
+      catalog.mockRestore();
+    }
   });
 
   it('intersects sound conditions on one row and distinguishes zero onset from no filter', async () => {

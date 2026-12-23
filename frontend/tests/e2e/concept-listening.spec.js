@@ -33,14 +33,14 @@ const unavailable = expression(24, '月姬', missingRegion, 'goeh8 gi1', 'ɡœʔ
 const privateClip = expression(25, '月影', missingRegion, 'goeh8 ing2', 'ɡœʔ˥ iŋ˧', 85);
 privateClip.recordings[0].visibility = false;
 
-async function openConcept(page, { width, theme = 'light' }) {
+async function openConcept(page, { width, theme = 'light', expressions }) {
   await page.setViewportSize({ width, height: 844 });
   await installVisualFixture(page, { theme });
   await page.route('**/lexicon/capabilities/**', (route) => route.fulfill({ json: { hasAtlas: false } }));
   await page.route('**/lexicon/concepts/91/**', (route) => route.fulfill({ json: concept }));
   await page.route('**/concepts/91/expressions/**', (route) => route.fulfill({
     json: {
-      results: [first, second, third, unavailable, privateClip, { ...first, id: 99 }],
+      results: expressions || [first, second, third, unavailable, privateClip, { ...first, id: 99 }],
       next: null,
     },
   }));
@@ -94,7 +94,7 @@ test('concept details expose each reading, play in place and tour every availabl
   await expect(page.locator('.matrix__contour .pitch')).toHaveAttribute('aria-label', '月实读5，娘实读3');
   await expect.poll(() => requests.media).toContain('/concept-fixture-81.wav');
   await expect(page).toHaveURL(/\/pages\/concepts\/details\?id=91$/u);
-  await controls.getByRole('button', { name: '城厢', exact: true }).click();
+  await controls.getByRole('button', { name: '闽语 · 莆仙方言 · 城厢', exact: true }).click();
   await expect(rows).toHaveCount(2);
   await expect(page.locator('.matrix__row--playing')).toHaveCount(0);
 
@@ -106,7 +106,7 @@ test('concept details expose each reading, play in place and tour every availabl
   await expect(tour).toBeVisible();
   await expect(page.locator('.matrix__row--playing')).toHaveCount(0);
 
-  await controls.getByRole('button', { name: '仙游', exact: true }).click();
+  await controls.getByRole('button', { name: '闽语 · 莆仙方言 · 仙游', exact: true }).click();
   await expect(rows).toHaveCount(1);
   await xianyouMoon.getByRole('button', { name: /播放真人录音/ }).click();
   await expect(xianyouMoon.getByRole('button', { name: /播放真人录音/ })).toHaveCount(0);
@@ -159,4 +159,18 @@ test('concept diagram and star reuse the public clip and keep keyboard controls 
   await chart.getByRole('button', { name: '返回原词' }).click();
   await expect(chart.locator('.star__center')).toHaveText('月亮');
   expect(requests.detail).not.toContain(85);
+});
+
+test('a complete matching pair opens its two original rows and separate voice controls', async ({ page }, testInfo) => {
+  const same = expression(22, '月娘', xianyou, 'goeh8 niu2', 'ɡœʔ˥ niu˧', 82);
+  await openConcept(page, { width: 390, expressions: [first, same] });
+  const summary = page.locator('.matrix__summary');
+  await expect(summary).toContainText('城厢、仙游同音');
+  await expect(page.locator('.matrix__row')).toHaveCount(0);
+  await summary.click();
+  await expect(page.locator('.matrix__row')).toHaveCount(2);
+  await expect(page.locator('.matrix__row').getByRole('button', { name: /播放真人录音/ })).toHaveCount(2);
+  await page.screenshot({ path: testInfo.outputPath('verified-voices-390.png') });
+  await summary.click();
+  await expect(page.locator('.matrix__row')).toHaveCount(0);
 });

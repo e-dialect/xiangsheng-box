@@ -78,9 +78,9 @@ import { canPlayRecording, forgetUnavailable } from '@/services/playbackAvailabi
 import { CAPABILITIES, isCapabilityEnabled } from '@/services/capabilities';
 import { productProfile } from '@/services/productProfile';
 import { atlasPointId, projectAtlasPoints } from '@/utils/dialectAtlas';
-import { canonicalDialectCode, readingLocation } from '@/utils/dialectTree';
+import { matchesDialect } from '@/utils/dialectTreeAggregation';
+import { atlasAccentLabel, canonicalDialectCode } from '@/utils/dialectTree';
 import { isPublicWordRecording, recordedDraft, sameRecordingDialect } from '@/utils/entryPhoneticGrouper';
-import { taxonomyFor } from '@/utils/puxianTaxonomy';
 import { readingRoot } from '@/utils/regionalReadings';
 import DialectMap from './DialectMap.vue';
 import readingTab from './readingTab';
@@ -160,8 +160,9 @@ export default {
     expanded: Boolean,
     active: { type: Boolean, default: true },
     activeKey: { type: String, default: '' },
+    activePrefix: { type: String, default: '' },
   },
-  emits: ['choose', 'request-record'],
+  emits: ['choose', 'request-record', 'select-dialect'],
   data() {
     instance += 1;
     return {
@@ -190,7 +191,7 @@ export default {
     probeKey() {
       return this.visible ? JSON.stringify(this.originals.map(({ uid, ids }) => [uid, ids])) : '';
     },
-    candidates() {
+    allCandidates() {
       const result = [];
       this.originals.forEach(({ sound, ids, uid }) => {
         const recordingId = ids.find((id) => this.available[id]);
@@ -198,13 +199,16 @@ export default {
         const tab = readingTab({ ...sound, projection: null });
         const label = tab.units.map((unit) => unit.text).filter(Boolean).join(' ');
         if ((!label || label === '读音待核') && !recordingId) return;
-        const location = taxonomyFor(sound.dialect)
-          ? readingLocation(sound.dialect, true) : sound.region || readingLocation(sound.dialect);
+        const location = atlasAccentLabel(sound.dialect, sound.region);
         result.push({
           sound, label: label || '实录', location, recordingId, uid, silent: !ids.length,
         });
       });
       return result;
+    },
+    candidates() {
+      return this.allCandidates
+        .filter(({ sound }) => matchesDialect(sound.dialect, this.activePrefix));
     },
     queue() { return this.candidates.filter((row) => row.recordingId); },
     playingId() {
@@ -250,8 +254,8 @@ export default {
           sameRecordingDialect(dialect, sound.dialect)
         ))));
       });
-      this.candidates.forEach(({ sound, uid }, index) => {
-        if (mapped.has(uid)) return;
+      this.allCandidates.forEach(({ sound, uid }, index) => {
+        if (mapped.has(uid) || !matchesDialect(sound.dialect, this.activePrefix)) return;
         add({ code: `local:${index}` }, this.candidates.filter((item) => (
           !mapped.has(item.uid) && sameRecordingDialect(sound.dialect, item.sound.dialect)
         )));
@@ -280,6 +284,10 @@ export default {
       this.stopPlayback();
       this.opened = this.expanded;
       this.focus = '';
+    },
+    activePrefix() {
+      this.focus = '';
+      if (this.tour || !this.queue.some(({ uid }) => uid === this.playing)) this.stopPlayback();
     },
     activeKey(key) {
       if (!this.choices.some(({ sound }) => sound.key === key)) this.focus = '';
@@ -350,6 +358,7 @@ export default {
       if (!this.active) return;
       this.failure = false;
       this.$emit('choose', sound);
+      if (sound.dialect?.qualified_code) this.$emit('select-dialect', sound.dialect.qualified_code);
       if (recordingId) {
         audioPlayer.togglePlay(uid, { recordingId }, () => this.unavailable(recordingId), {
           shared: true,
