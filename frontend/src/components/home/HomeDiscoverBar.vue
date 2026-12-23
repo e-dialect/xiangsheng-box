@@ -81,6 +81,7 @@
 <script>
 import TIcon from '@tdesign/uniapp/icon/icon.vue';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
+import { notify } from '@/services/feedback';
 import { listAllDialects } from '@/services/guantou';
 import {
   goCollectionDetail, goCollections, openPage, ROUTES,
@@ -190,11 +191,19 @@ export default {
         openPage(ROUTES.concepts);
         return;
       }
-      if (!this.scope && this.listenScope?.id != null && !this.listenScope?.qualified_code
-        && !findDialectById(this.listenScope.id)) {
-        await listAllDialects(() => true, { silent: true }).catch(() => []);
+      const id = this.listenScope?.id;
+      const requiresLookup = () => !normalizeDialect(this.scope)
+        && !normalizeDialect(this.listenScope?.qualified_code) && id != null && id !== '';
+      if (requiresLookup() && !normalizeDialect(findDialectById(id)?.qualified_code)) {
+        await listAllDialects(() => this.listenScope?.id === id, { silent: true }).catch(() => []);
       }
-      const dialect = this.dialectParam;
+      if (this.listenScope?.id !== id) return;
+      const dialect = requiresLookup()
+        ? normalizeDialect(findDialectById(id)?.qualified_code) : this.dialectParam;
+      if (requiresLookup() && !dialect) {
+        notify({ title: '暂时无法确认所选地区，请重试' });
+        return;
+      }
       const dialectQuery = dialect ? { dialect } : {};
       if (item.id === 'topics') {
         goCollections({ shelf: 'official', ...dialectQuery });

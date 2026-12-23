@@ -16,6 +16,8 @@ import { request } from '@/utils/httpClient';
 
 vi.mock('station-materials.json', () => import('../fixtures/stationExample'));
 
+vi.mock('@/services/feedback', () => ({ notify: vi.fn() }));
+
 vi.mock('@/utils/request', () => ({
   default: {
     get: vi.fn(async () => ({ results: [] })),
@@ -178,6 +180,22 @@ describe('HomeDiscoverBar', () => {
       '打开各地说法图鉴',
     ]);
     full.unmount();
+  });
+
+  it.each(['offline', 'missing'])('never substitutes a default for a selected region (%s)', async (state) => {
+    const { notify } = await import('@/services/feedback');
+    productProfile.default_dialect = '闽.莆仙';
+    const wrapper = mountDiscoverBar({ listenScope: { id: 931, name: '回归地区' } });
+    if (state === 'offline') requestClient.get.mockRejectedValueOnce(new Error('offline'));
+    else requestClient.get.mockResolvedValueOnce({ results: [] });
+    await wrapper.get('[aria-label="打开主题集盒图鉴"]').trigger('tap');
+    await flushPromises();
+    expect(goCollections).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith({ title: expect.stringContaining('重试') });
+    registerDialectCatalog([{ id: 931, name: '回归地区', qualified_code: '闽.莆仙.莆田.回归地区' }]);
+    await wrapper.get('[aria-label="打开主题集盒图鉴"]').trigger('tap');
+    expect(goCollections).toHaveBeenCalledWith({ shelf: 'official', dialect: '闽.莆仙.莆田.回归地区' });
+    wrapper.unmount();
   });
 
   it('resolves production { id, name } listenScope from registered dialect catalog without leaking search browsingCode', async () => {
