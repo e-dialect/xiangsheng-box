@@ -5,7 +5,8 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from django.contrib.auth import get_user_model
-from django.core.exceptions import ValidationError
+from django.contrib import admin
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, connection, transaction
 from django.test import RequestFactory, TestCase, override_settings
@@ -643,6 +644,39 @@ class CulturalIllustrationTests(TestCase):
             self.client.get(urlsplit(replaced.data["media"]["url"]).path).status_code,
             404,
         )
+
+    def test_admin_station_boundary_applies_to_superusers_and_bulk_actions(self):
+        asset, _ = self._upload_image(self.owner)
+        ill = bind_illustration(
+            target_kind=MediaReference.Kind.TOPIC,
+            target_id=self.topic.pk,
+            asset_id=asset.pk,
+            alt_text="站外图",
+            credit="管理员",
+            license_code=MediaIllustration.LicenseCode.AUTHORIZED_DISPLAY_V1,
+            dialect_id=self.other_station.pk,
+        )
+        request = RequestFactory().post("/")
+        request.user = self.admin
+        request.station_scope_ids = {self.station.pk}
+        panel = admin.site._registry[MediaIllustration]
+        self.assertFalse(panel.get_queryset(request).filter(pk=ill.pk).exists())
+        self.assertFalse(panel.has_view_permission(request, ill))
+        self.assertFalse(panel.has_change_permission(request, ill))
+        self.assertFalse(panel.has_delete_permission(request, ill))
+        field = panel.get_form(request).base_fields["asset"]
+        self.assertFalse(field.queryset.filter(pk=asset.pk).exists())
+        with self.assertRaises(PermissionDenied):
+            panel.save_model(request, ill, None, True)
+        rows = MediaIllustration.objects.filter(pk=ill.pk)
+        with patch.object(panel, "message_user"):
+            panel.deactivate_selected(request, rows)
+        panel.delete_queryset(request, rows)
+        ill.refresh_from_db()
+        self.assertTrue(ill.is_active)
+        request.station_scope_ids = {self.other_station.pk}
+        self.assertTrue(panel.has_change_permission(request, ill))
+        self.assertTrue(panel.get_queryset(request).filter(pk=ill.pk).exists())
 
     def test_unbind_helper_and_admin_deactivate_action(self):
         asset, url = self._upload_image(self.owner, color="brown")

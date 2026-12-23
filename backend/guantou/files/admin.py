@@ -1,4 +1,5 @@
 from django.contrib import admin, messages
+from django.core.exceptions import PermissionDenied
 from django.urls import reverse
 from django.utils.html import format_html
 from utils.admin.audio import audio_player
@@ -171,7 +172,49 @@ class MediaUsageDailyAdmin(ScopedAdmin):
 
 
 @admin.register(MediaIllustration)
-class MediaIllustrationAdmin(admin.ModelAdmin):
+class MediaIllustrationAdmin(ScopedAdmin):
+    allows_actions = True
+
+    def model_scope(self, request, *, write=False):
+        return media_scope(
+            request, self.model._meta.model_name, write=write, allow_regional=False
+        )
+
+    def has_add_permission(self, request):
+        return admin.ModelAdmin.has_add_permission(self, request) and self.allows(
+            self.model_scope(request, write=True), None
+        )
+
+    def has_change_permission(self, request, obj=None):
+        return admin.ModelAdmin.has_change_permission(
+            self, request, obj
+        ) and super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return admin.ModelAdmin.has_delete_permission(
+            self, request, obj
+        ) and self.allows(self.model_scope(request, write=True), obj)
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "asset":
+            assets = MediaAsset.objects.filter(kind=MediaAsset.Kind.IMAGE)
+            scope = self.model_scope(request, write=True)
+            if scope is not None:
+                assets = assets.filter(dialect_id__in=scope)
+            kwargs["queryset"] = assets
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def writable(self, request, queryset):
+        return self.restrict(queryset, self.model_scope(request, write=True))
+
+    def delete_queryset(self, request, queryset):
+        super().delete_queryset(request, self.writable(request, queryset))
+
+    def delete_model(self, request, obj):
+        if not self.has_delete_permission(request, obj):
+            raise PermissionDenied
+        super().delete_model(request, obj)
+
     list_display = (
         "target_kind",
         "target_id",
@@ -205,20 +248,30 @@ class MediaIllustrationAdmin(admin.ModelAdmin):
         )
 
     def save_model(self, request, obj, form, change):
+        scope = self.model_scope(request, write=True)
+        if not self.allows(scope, obj):
+            raise PermissionDenied
+        if (
+            change
+            and not self.writable(request, self.model.objects)
+            .filter(pk=obj.pk)
+            .exists()
+        ):
+            raise PermissionDenied
         if not change and obj.created_by_id is None:
             obj.created_by = request.user
         super().save_model(request, obj, form, change)
 
     def deactivate_selected(self, request, queryset):
         changed = 0
-        for pk in queryset.values_list("pk", flat=True):
+        for pk in self.writable(request, queryset).values_list("pk", flat=True):
             changed += int(deactivate_illustration(pk))
         self.message_user(request, f"已停用 {changed} 张风物配图", messages.SUCCESS)
 
     def activate_selected(self, request, queryset):
         changed = 0
         blocked = 0
-        for pk in queryset.values_list("pk", flat=True):
+        for pk in self.writable(request, queryset).values_list("pk", flat=True):
             try:
                 changed += int(activate_illustration(pk))
             except AssetConflict:

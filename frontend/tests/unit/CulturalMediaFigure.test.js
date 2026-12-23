@@ -1,8 +1,11 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
+import { downloadMediaPreview } from '@/services/media';
 import CulturalMediaFigure from '@/components/lexicon/CulturalMediaFigure.vue';
+
+vi.mock('@/services/media', () => ({ downloadMediaPreview: vi.fn() }));
 
 const sampleMedia = {
   url: 'https://media.example.test/files/assets/11111111-1111-1111-1111-111111111111/',
@@ -30,6 +33,44 @@ const stubs = {
 describe('CulturalMediaFigure', () => {
   beforeEach(() => {
     globalThis.uni = { previewImage: vi.fn() };
+  });
+
+  it('uses authenticated temporary images and releases both when leaving a private box', async () => {
+    const thumb = { source: 'blob:thumb', release: vi.fn() };
+    const full = { source: 'blob:full', release: vi.fn() };
+    downloadMediaPreview.mockResolvedValueOnce(thumb).mockResolvedValueOnce(full);
+    const wrapper = mount(CulturalMediaFigure, {
+      props: { media: sampleMedia, restricted: true }, global: { stubs },
+    });
+    await flushPromises();
+    const item = { kind: 'image', id: '11111111-1111-1111-1111-111111111111' };
+    expect(downloadMediaPreview).toHaveBeenCalledWith(item, { thumb: true });
+    expect(wrapper.get('image').attributes('src')).toBe(thumb.source);
+    await wrapper.get('.cultural-media__trigger').trigger('click');
+    await flushPromises();
+    expect(downloadMediaPreview).toHaveBeenCalledWith(item, { thumb: false });
+    expect(wrapper.get('.cultural-media__full').attributes('src')).toBe(full.source);
+    await wrapper.get('button').trigger('click');
+    expect(uni.previewImage).toHaveBeenCalledWith({ current: full.source, urls: [full.source] });
+    await wrapper.setProps({ media: null });
+    expect(thumb.release).toHaveBeenCalledOnce();
+    expect(full.release).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+
+  it('discards a late private download after switching to a public image', async () => {
+    let finish;
+    downloadMediaPreview.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const wrapper = mount(CulturalMediaFigure, {
+      props: { media: sampleMedia, restricted: true }, global: { stubs },
+    });
+    await wrapper.setProps({ restricted: false });
+    const release = vi.fn();
+    finish({ source: 'blob:old', release });
+    await flushPromises();
+    expect(release).toHaveBeenCalledOnce();
+    expect(wrapper.get('image').attributes('src')).toBe(sampleMedia.thumb_url);
+    wrapper.unmount();
   });
 
   it('renders nothing when media or url is missing', () => {

@@ -36,6 +36,7 @@
           v-if="box.media?.url"
           class="case__media"
           :media="box.media"
+          :restricted="box.is_public === false"
           variant="thumb"
         />
       </view>

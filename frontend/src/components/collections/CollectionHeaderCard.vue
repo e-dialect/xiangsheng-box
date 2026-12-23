@@ -24,6 +24,7 @@
       <CulturalMediaFigure
         v-if="media?.url"
         :media="media"
+        :restricted="restricted"
         variant="banner"
       />
       <text

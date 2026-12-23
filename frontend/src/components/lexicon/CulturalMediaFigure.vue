@@ -62,7 +62,7 @@
         @keydown.esc.stop="close"
       >
         <image
-          v-if="!fullFailed"
+          v-if="fullSrc && !fullFailed"
           class="cultural-media__full"
           :src="fullSrc"
           mode="aspectFit"
@@ -70,7 +70,7 @@
           @error="fullFailed = true"
         />
         <text
-          v-else
+          v-else-if="fullFailed"
           class="cultural-media__unavailable"
         >
           图片暂时无法显示
@@ -100,7 +100,7 @@
         </view>
         <view class="cultural-media__actions">
           <BaseButton
-            v-if="!fullFailed"
+            v-if="fullSrc && !fullFailed"
             size="small"
             text="查看原图"
             @click="previewOriginal"
@@ -119,12 +119,14 @@
 
 <script>
 import TPopup from '@tdesign/uniapp/popup/popup.vue';
+import { downloadMediaPreview } from '@/services/media';
 import BaseButton from '@/components/BaseButton.vue';
 
 export default {
   name: 'CulturalMediaFigure',
   components: { BaseButton, TPopup },
   props: {
+    restricted: Boolean,
     media: { type: Object, default: null },
     variant: {
       type: String,
@@ -133,21 +135,27 @@ export default {
     },
   },
   data: () => ({
+    loadingFull: false,
+    imageGeneration: 0,
+    privateThumb: null,
+    privateFull: null,
     failed: false,
     fullFailed: false,
     dialogOpen: false,
   }),
   computed: {
     mediaKey() {
-      return `${this.media?.url || ''}|${this.media?.thumb_url || ''}`;
+      return `${this.restricted}|${this.media?.url || ''}|${this.media?.thumb_url || ''}`;
     },
     visible() {
-      return Boolean(this.media?.url && !this.failed);
+      return Boolean(this.thumbSrc && !this.failed);
     },
     thumbSrc() {
+      if (this.restricted) return this.privateThumb?.source || '';
       return this.media?.thumb_url || this.media?.url || '';
     },
     fullSrc() {
+      if (this.restricted) return this.privateFull?.source || '';
       return this.media?.url || this.thumbSrc;
     },
     altText() {
@@ -177,15 +185,53 @@ export default {
     },
   },
   watch: {
-    mediaKey() {
-      this.failed = false;
-      this.fullFailed = false;
-      this.dialogOpen = false;
+    mediaKey: {
+      immediate: true,
+      handler() {
+        this.releaseImages();
+        this.failed = false;
+        this.fullFailed = false;
+        this.dialogOpen = false;
+        if (this.restricted && this.media?.url) this.loadImage(true);
+      },
     },
   },
+  beforeUnmount() {
+    this.releaseImages();
+  },
   methods: {
+    releaseImages() {
+      this.privateThumb?.release();
+      this.privateFull?.release();
+      this.privateThumb = null;
+      this.privateFull = null;
+      this.loadingFull = false;
+      this.imageGeneration += 1;
+    },
+    async loadImage(thumb) {
+      const generation = this.imageGeneration;
+      // Rebuild the URL on the configured API host. Never send credentials to a supplied URL.
+      const id = this.media.url.match(/\/files\/assets\/([a-f0-9-]{36})\/$/i)?.[1];
+      try {
+        const file = await downloadMediaPreview({ kind: 'image', id }, { thumb });
+        if (generation !== this.imageGeneration) file.release();
+        else if (thumb) this.privateThumb = file;
+        else this.privateFull = file;
+      } catch {
+        if (generation !== this.imageGeneration) return;
+        if (thumb) this.handleThumbError();
+        else this.fullFailed = true;
+      }
+    },
     open() {
-      if (!this.visible) return;
+      if (!this.visible || this.dialogOpen) return;
+      if (this.restricted && !this.privateFull && !this.loadingFull) {
+        this.loadingFull = true;
+        const generation = this.imageGeneration;
+        this.loadImage(false).finally(() => {
+          if (generation === this.imageGeneration) this.loadingFull = false;
+        });
+      }
       this.fullFailed = false;
       this.dialogOpen = true;
     },
