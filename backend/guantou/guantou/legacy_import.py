@@ -19,7 +19,6 @@ from user.models import UserInfo
 from user.verification import normalize_email, normalize_phone
 
 from .dialect_codes import resolve_dialect
-from .orthography import neutral_type
 from .models import (
     Can,
     Entry,
@@ -39,6 +38,7 @@ from .models import (
     RecordingEntryLink,
     WritingForm,
 )
+from .orthography import neutral_type
 
 SOURCE_SYSTEM = "hinghwa-dict-backend"
 DEMO_DIALECT_CODES = (
