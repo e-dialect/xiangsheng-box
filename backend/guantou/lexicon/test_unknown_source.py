@@ -7,6 +7,7 @@ from django.core.management.base import CommandError
 from django.test import TestCase
 from guantou.v2_serializers import EvidenceRecordSerializer
 from .models import BookDisplay, SourceRecord, SourceSenseAnchor
+from .reader import ReaderPage
 from .testing import add_test_localities
 from .views import citation
 
@@ -34,6 +35,16 @@ class UnknownSourceTests(TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json()["summary"], gloss)
             self.assertEqual(response.json()["senses"][0]["gloss"], gloss)
+        with self.subTest("reader"):
+            page = ReaderPage(None, "entry", row.entry_id, 1, 20, None)
+            fields, passage, examples = page.sense_data(
+                sense, [row], row.headword, set()
+            )
+            self.assertEqual(passage.text, gloss)
+            self.assertEqual(
+                fields["sources"], [{"source_sense_number": 1, **citation(row)}]
+            )
+            self.assertEqual(examples, [])
         with self.subTest("anchor"):
             anchor = SourceSenseAnchor.objects.get(record=row)
             self.assertEqual(anchor.gloss, gloss)

@@ -21,7 +21,7 @@ from .parsing import (
     RELATION,
     SCOPE,
     definition_sections,
-    parse_definition,
+    parse_source_definition,
 )
 from .presentation import (
     book_body,
@@ -776,7 +776,7 @@ class ReaderPage:
                             remaining = remaining.replace(sample.fragment, "", 1)
                         adapted_gloss = remaining.strip(" ，,。；;、：:")
                 continue
-            parsed = parse_definition(original)
+            parsed = parse_source_definition(record.edition.source, original)
             source_examples = documented_examples(record)
             for item in parsed.senses:
                 exact = (
