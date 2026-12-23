@@ -125,6 +125,19 @@ describe('PitchContourTrack', () => {
     expect(full.find('.phonetic-group__reading').attributes('aria-expanded')).toBe('false');
     full.unmount();
 
+    const stage = () => mount(EntryPhoneticGroup, {
+      props: { group: withPitch, readingOnly: true },
+      global: { stubs: { BreathingRubyBlock: true, PitchContourTrack: true } },
+    });
+    const browser = stage();
+    expect(browser.findComponent(PitchContourTrack).exists()).toBe(false);
+    browser.unmount();
+
+    vi.spyOn(platform, 'isWechatMiniProgram').mockReturnValue(true);
+    const mini = stage();
+    expect(mini.getComponent(PitchContourTrack).props('columns')[0].citationTone).toEqual([2, 4]);
+    mini.unmount();
+
     const compact = mount(EntryPhoneticGroup, {
       props: { group: withPitch, compact: true },
       global: { stubs: { InlinePhonetic: true } },

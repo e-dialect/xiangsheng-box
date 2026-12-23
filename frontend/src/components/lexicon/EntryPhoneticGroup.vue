@@ -289,6 +289,7 @@ import {
 } from '@/utils/entryPhoneticGrouper';
 import { formatIpa, readingText } from '@/utils/pronunciationAlignment';
 import { rubyCharacters } from '@/utils/rubyAligner';
+import { isWechatMiniProgram } from '@/services/platform';
 import { rubyColumns } from '@/utils/rubyTone';
 import BreathingRubyBlock from './BreathingRubyBlock.vue';
 import RubyWordBlock from './RubyWordBlock.vue';
@@ -405,7 +406,9 @@ export default {
       return form?.syllables?.length ? form.syllables.join(' ') : form?.text || '';
     },
     pitchColumns() {
-      if (this.compact || this.stageReady || !this.group.variant) return [];
+      if (this.compact || !this.group.variant) return [];
+      // The reading stage draws its own curves on H5, but only text on WeChat.
+      if (this.stageReady && !isWechatMiniProgram()) return [];
       const columns = rubyColumns({
         entry: { display_writing: this.group.writing },
         writing: this.group.writing,
