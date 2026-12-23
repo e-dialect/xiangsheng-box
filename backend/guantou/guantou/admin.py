@@ -60,6 +60,7 @@ class EntryWritingInline(admin.TabularInline):
 
 class EntrySenseInline(admin.TabularInline):
     model = EntrySense
+    exclude = ("bound_pronunciation",)
     extra = 0
     raw_id_fields = ("created_by",)
 
@@ -291,7 +292,18 @@ class EntrySenseAdmin(admin.ModelAdmin):
     list_display = ("id", "entry", "sense_number", "gloss", "status")
     list_filter = ("status",)
     search_fields = ("gloss", "usage_note", "entry__summary")
-    raw_id_fields = ("entry", "created_by")
+    raw_id_fields = ("entry", "created_by", "bound_pronunciation")
+
+    def get_exclude(self, request, obj=None):
+        # Binding is an editorial decision on both objects. A scoped editor
+        # should not see (or clear) another region's reading in the raw-ID widget.
+        readings = self.admin_site.get_model_admin(PronunciationVariant)
+        if (
+            not readings.has_change_permission(request)
+            or getattr(request, "station_scope_ids", None) is not None
+        ):
+            return ("bound_pronunciation",)
+        return super().get_exclude(request, obj)
 
 
 @admin.register(Concept)

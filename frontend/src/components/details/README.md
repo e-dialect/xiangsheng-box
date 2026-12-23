@@ -9,6 +9,13 @@
 | [文章](../../pages/articles/details.vue) | [ArticleDetailBody](ArticleDetailBody.vue) | [阅读内容](ArticleReader.vue)和留言分页 |
 | [集盒](../../pages/collections/details.vue) | [CollectionDetailBody](CollectionDetailBody.vue) | 当前集盒及目录中的选中项 |
 
+## 词形、读音和释义
+
+- [EntryStickyStage](EntryStickyStage.vue)保留一个播放器，上滑后缩成词头。标签选择和分享都使用已核对的读音及义项编号。展开位置只保留公开编号，不复制摘录或资源地址。
+- [EntrySenseList](EntrySenseList.vue)以同一条已整理义项为主干，多个来源在[出处抽屉](SenseEvidenceDrawer.vue)中逐项保留。分歧单列。不同编号的近义释义由编辑核对，界面不根据字面相似度改写资料。
+- `bound_pronunciation_id` 为空时通用，旧接口缺少字段时保留原先的疑读提示。只有同条、可显示的显式绑定才能产生限定签。义项例句录音不自动配到某行文字上。
+- 补充例句或来源走已有纠错队列，义项编号只作可编辑的审核线索。原始快照与读者建议分开，前端不能直接增改证据或改变署名。
+
 ## 排查方式
 
 - 单独打开正常，右栏失效时，检查 [DetailHost](../layout/DetailHost.vue) 是否收到当前目标和可见性，再查[生命周期转发](detailLifecycle.js)。只有当前可见正文能继续翻页。迟到的请求不应切换正文或恢复上一段声音。

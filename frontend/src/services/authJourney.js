@@ -85,6 +85,8 @@ export function resolveAuthDestination(intent) {
     if (['write', 'correct'].includes(context.section)) {
       return routeDestination(ROUTES.record, {
         tab: context.section,
+        sense_id: context.section === 'correct' && validGuestObjectId(context.entryId)
+          && validGuestObjectId(context.senseId) ? context.senseId : undefined,
         entry_id: context.section === 'correct' && validGuestObjectId(context.entryId) ? context.entryId : undefined,
       });
     }
