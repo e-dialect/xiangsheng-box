@@ -120,6 +120,7 @@
 import ReadingDoubt from '@/components/lexicon/ReadingDoubt.vue';
 import ReadingLanguages from '@/components/lexicon/ReadingLanguages.vue';
 import { readingPlace } from '@/utils/readingContext';
+import readingLabels from '@/utils/readingLabels';
 import { readingFamilies, readingNavigator } from '@/utils/readingFamilies';
 import { alternateSpelling } from '@/services/puxianSpelling';
 import { correctedSpelling } from '@/components/lexicon/wordPresentation';
@@ -238,11 +239,17 @@ export default {
       });
       return [...first, ...repeats];
     },
-    visible() {
+    windowRows() {
       if (this.expanded) return this.rows;
       const selected = this.rows.findIndex((item) => item.key === (this.chosen || this.activeKey));
       if (selected < this.limit) return this.rows.slice(0, this.limit);
       return [...this.rows.slice(0, this.limit - 1), this.rows[selected]];
+    },
+    visible() {
+      const point = (row) => (row.region && (row.sound.variant || row.selection.inferred)
+        ? row.selection.dialect : null);
+      const label = readingLabels(this.windowRows.map(point));
+      return this.windowRows.map((row) => ({ ...row, region: label(point(row)) || row.region }));
     },
   },
   watch: {
