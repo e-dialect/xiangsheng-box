@@ -26,11 +26,12 @@ from .models import (
     SourceIssue,
     SourceRecord,
 )
-from .parsing import ParsedDefinition, ParsedSense, parse_definition
+from .parsing import ParsedDefinition, parse_source_definition
 from .sources import (
     DICTIONARY,
     LEGACY,
     LITERARY,
+    UNKNOWN,
     READERS,
     SOURCES,
     checksum,
@@ -86,7 +87,7 @@ class EditionImporter:
         )
         if self.edition.checksum != digest:
             raise ValueError(f"{self.edition} 的校验和已变化，请为新快照另选版次")
-        if self.source != LEGACY:
+        if self.source not in (LEGACY, UNKNOWN):
             BookDisplay.objects.get_or_create(
                 scope=self.edition.scope,
                 source=self.source,
@@ -120,7 +121,7 @@ class EditionImporter:
             self.words[normalized(row.headword)].append(item)
             if self.source == DICTIONARY and row.raw["拼音"].strip():
                 self.readings[normalized(row.raw["拼音"])].append(item)
-        if self.source != LITERARY:
+        if self.source not in (LITERARY, UNKNOWN):
             for items in self.words.values():
                 for item in items:
                     self.import_references(item)
@@ -154,13 +155,7 @@ class EditionImporter:
             if "待复核" in row.comparison_status
             else PronunciationVariant.Status.REVIEWED
         )
-        parsed = (
-            ParsedDefinition(
-                senses=[ParsedSense(1, row.definition.strip(), usage_note=row.note)]
-            )
-            if self.source == LITERARY
-            else parse_definition(row.definition)
-        )
+        parsed = parse_source_definition(self.source, row.definition, row.note)
         scope_codes = {reading[0] for reading in row.readings}
         scope = (
             self.regions[next(iter(scope_codes))]
@@ -202,9 +197,10 @@ class EditionImporter:
                 )
         evidence = EvidenceRecord.objects.create(
             source_type=(
-                EvidenceRecord.SourceType.LEGACY
-                if self.source == LEGACY
-                else EvidenceRecord.SourceType.BOOK
+                {
+                    LEGACY: EvidenceRecord.SourceType.LEGACY,
+                    UNKNOWN: EvidenceRecord.SourceType.ARCHIVE,
+                }.get(self.source, EvidenceRecord.SourceType.BOOK)
             ),
             original_text=row.definition,
             original_writing=row.headword,
@@ -212,7 +208,11 @@ class EditionImporter:
             original_pronunciation="；".join(
                 " / ".join(filter(None, reading[1:3])) for reading in row.readings
             )[:240],
-            citation=f"{self.edition} · {row.locator}",
+            citation=(
+                SOURCES[UNKNOWN]
+                if self.source == UNKNOWN
+                else f"{self.edition} · {row.locator}"
+            ),
             source_metadata={
                 "dictionary_source": self.source,
                 "edition": self.edition.edition,
