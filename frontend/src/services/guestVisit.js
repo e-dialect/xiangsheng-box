@@ -53,6 +53,8 @@ export function ensureGuestVisit() {
     visitAvailable.value = true;
     return null;
   }
+  visitAvailable.value = false;
+  selectTransfer(false);
   if (opening) return opening;
   if (attempted) return null;
   const epoch = generation;
@@ -63,6 +65,7 @@ export function ensureGuestVisit() {
         || !(Date.parse(value.expires_at) > Date.now())) return;
     uni.setStorageSync(KEY, value);
     uni.setStorageSync('visitor_id', value.visitor_id);
+    attempted = false;
     visitAvailable.value = true;
   }).catch(() => {
     // A visit tracking outage must never prevent reading or signing in.

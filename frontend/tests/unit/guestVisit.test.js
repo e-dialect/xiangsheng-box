@@ -3,7 +3,7 @@ import {
 } from 'vitest';
 import {
   detachVisitForLogin, ensureGuestVisit, finishGuestVisit, installGuestVisits, pendingVisit,
-  selectTransfer, transferVisit, verifiedVisitorHeaders,
+  selectTransfer, transferVisit, verifiedVisitorHeaders, visitAvailable, transferSelected,
 } from '@/services/guestVisit';
 
 let storage;
@@ -125,4 +125,18 @@ it('does not retry failed or non-matching bootstrap until the visit is ended', a
   expect(verifiedVisitorHeaders()).toEqual({
     'X-Visitor-ID': visit.visitor_id, 'X-Visitor-Proof': visit.proof,
   });
+});
+
+it('renews an expired visit once without inheriting a transfer choice', async () => {
+  await installGuestVisits(send);
+  selectTransfer(true);
+  storage.set('guest_visit_v1', { ...visit, expires_at: new Date(0).toISOString() });
+  send.mockResolvedValueOnce({ ...visit, visitor_id: 'new' });
+  const renewal = ensureGuestVisit();
+  expect(visitAvailable.value).toBe(false);
+  expect(transferSelected.value).toBe(false);
+  expect(ensureGuestVisit()).toBe(renewal);
+  await renewal;
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(verifiedVisitorHeaders()['X-Visitor-ID']).toBe('new');
 });

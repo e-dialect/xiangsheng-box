@@ -115,6 +115,17 @@ class PurposeTests(TestCase):
         with self.assertRaises(PermissionDenied):
             require_recording_purpose(self.recording.pk, "training")
 
+    def test_partial_withdrawal_preserves_paused_choice_without_enabling_it(self):
+        response = self.post(["training", "research"])
+        self.revision = response.data["revision"]
+        with override_settings(RECORDING_OPTIONAL_PURPOSES=["research"]):
+            response = self.post(["training"])
+            self.assertEqual(response.data["selected"], ["training"])
+            self.assertEqual(response.data["effective"], [])
+            self.revision = response.data["revision"]
+            self.revision = self.post([]).data["revision"]
+            self.assertEqual(self.post(["training"]).status_code, 403)
+
     def test_legal_gate_and_delegated_speaker_never_acquire_extra_permissions(self):
         for purpose in ("commercial", "derivatives", "synthesis"):
             self.assertEqual(self.post([purpose]).status_code, 403)

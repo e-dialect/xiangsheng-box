@@ -86,7 +86,8 @@ test('purpose selection is separate from public access and supports partial with
     expect(body.version).toBe(receipt.version);
     expect(body.revision).toBe(receipt.revision);
     receipt.selected = body.selected;
-    receipt.effective = body.selected;
+    if (body.selected.includes('training')) receipt.offered = ['research'];
+    receipt.effective = body.selected.filter((key) => receipt.offered.includes(key));
     receipt.revision += 1;
     return route.fulfill({ json: receipt });
   });
@@ -99,8 +100,14 @@ test('purpose selection is separate from public access and supports partial with
   await expect(page.getByText('内部研究 · 已同意')).toBeVisible();
   await expect(page.getByText('模型训练 · 未同意')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('purposes.png') });
+  await click('同意模型训练');
+  await expect(page.getByText('模型训练 · 已选择，当前停用')).toBeVisible();
   await click('撤回内部研究');
   await expect(page.getByText('内部研究 · 未同意')).toBeVisible();
+  expect(receipt.selected).toEqual(['training']);
+  expect(receipt.effective).toEqual([]);
+  await click('撤回模型训练');
+  await expect(page.getByText('模型训练 · 未开放')).toBeVisible();
   expect(receipt.selected).toEqual([]);
-  expect(receipt.revision).toBe(3);
+  expect(receipt.revision).toBe(5);
 });

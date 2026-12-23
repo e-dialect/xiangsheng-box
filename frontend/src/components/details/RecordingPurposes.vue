@@ -71,9 +71,8 @@ async function save(option) {
     && props.recordingId === recordingId && String(readAppSession().id) === String(props.owner);
   if (!current()) return;
   const enabled = Boolean(option && !selected(option.key));
-  const retained = receipt.selected.filter((key) => (
-    option && option.key !== key && receipt.offered.includes(key)
-  ));
+  if (enabled && !receipt.offered.includes(option.key)) return;
+  const retained = receipt.selected.filter((key) => option && option.key !== key);
   if (enabled) retained.push(option.key);
   busy.value = true;
   try {

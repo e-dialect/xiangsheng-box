@@ -97,7 +97,7 @@ def change_purposes(request, pk):
     if data["version"] != VERSION or data["revision"] != prior["revision"]:
         return Response({"detail": "授权或说明已变化，请刷新后重新确认"}, status=409)
     if recording.status == Recording.Status.WITHDRAWN or not set(selected).issubset(
-        prior["offered"]
+        set(prior["offered"]) | (REVIEWABLE & set(prior["selected"]))
     ):
         raise PermissionDenied("用途尚未开放或发声人未独立授权")
     record_decision(
