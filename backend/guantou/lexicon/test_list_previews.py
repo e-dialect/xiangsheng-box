@@ -18,7 +18,7 @@ from guantou.models import (
 )
 
 from .models import Topic
-from .views import concept_search, topic_list
+from .views import concept_search, topic_detail, topic_list
 
 
 class ListPreviewTests(TestCase):
@@ -127,11 +127,31 @@ class ListPreviewTests(TestCase):
             sounds[0],
             {
                 "place_label": "样本3",
+                "dialect": {
+                    "id": self.points[3].pk,
+                    "name": "样本3",
+                    "qualified_code": self.points[3].qualified_code,
+                },
                 "headword": "月娘3",
                 "pinyin": "ngu1",
                 "ipa": "ŋu˥",
                 "featured_recording_id": self.public[3].pk,
             },
+        )
+
+    def test_topic_previews_use_real_paths_on_each_page_and_stay_in_scope(self):
+        def detail(request):
+            return topic_detail(request, self.root.pk)
+
+        path = f"/lexicon/topics/{self.root.pk}/"
+        self.assertNotIn("preview_variants", self.get(detail, path)[0])
+        previews = []
+        for page in (1, 2):
+            row = self.get(detail, path, page_size=1, page=page, audio_previews=1)[0]
+            previews.extend(row["preview_variants"])
+        self.assertEqual(
+            [item["dialect"]["qualified_code"] for item in previews],
+            [point.qualified_code for point in self.points[:3]],
         )
 
     def test_preview_keeps_unresolved_source_notation_out_of_pinyin(self):

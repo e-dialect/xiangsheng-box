@@ -309,6 +309,7 @@ export function comparisonRows(points, expressions, prefix) {
         register: item.register_annotation,
         variant: { ...item, dialect },
         disputed: false,
+        comparable: true,
         pinyin,
         ipa: item.ipa,
         planned: !!item.plan_version?.startsWith('pxm-'),
@@ -324,6 +325,12 @@ export function comparisonRows(points, expressions, prefix) {
       });
     }
     const row = rows.get(key);
+    // All contributing records must be comparable. A more certain duplicate
+    // must never vouch for a disputed, inferred or ambiguously labelled one.
+    if (!confirmed || item.status !== 'reviewed' || !item.variant_id || !item.ipa
+      || !['citation', 'connected'].includes(item.ipa_context)
+      || row.variant.ipa_context !== item.ipa_context || row.ipa !== item.ipa
+      || /推导|推测|拟音|待核|未核|跨书异注/u.test(item.plan_note || '')) row.comparable = false;
     if (item.gloss) row.glosses.add(item.gloss);
     if (pointId && !row.pointIds.includes(pointId)) row.pointIds.push(pointId);
     if (item.status === 'disputed') row.disputed = true;

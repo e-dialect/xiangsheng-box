@@ -7,6 +7,7 @@ from rest_framework.views import APIView
 from guantou.legacy_import import resolve_dialect
 
 from .models import MaterialPack, MaterialRevision
+from .pinyin_coverage import shared_pinyin_code
 from .public import public_material
 
 
@@ -28,13 +29,14 @@ def ancestor_materials(dialect, kind):
     return (published[pk] for pk in ancestors if pk in published)
 
 
-def parent_pinyin_for(dialect):
-    # A guide may name specific dialect points served by the same revision.
-    code = dialect.qualified_code
+def parent_pinyin_for(dialect, scope):
+    """Match the approved point, including its unambiguous pre-move code."""
     for revision in ancestor_materials(dialect, MaterialPack.Kind.PINYIN):
-        coverage = revision.payload.get("also_for")
-        if isinstance(coverage, list) and code in coverage:
-            return revision
+        matched = shared_pinyin_code(
+            dialect, revision.payload.get("also_for"), revision.pack.dialect_id, scope
+        )
+        if matched is not None:
+            return revision, matched
     return None
 
 
@@ -85,9 +87,13 @@ class LocalToolPacks(APIView):
             if revision:
                 packs[pack.kind] = public_material(revision, scope)
         if MaterialPack.Kind.PINYIN not in packs:
-            guide = parent_pinyin_for(dialect)
-            if guide:
-                packs[MaterialPack.Kind.PINYIN] = public_material(guide)
+            shared = parent_pinyin_for(dialect, scope)
+            if shared:
+                guide, matched_code = shared
+                packs[MaterialPack.Kind.PINYIN] = {
+                    **public_material(guide, scope),
+                    "reference_for": matched_code,
+                }
         if MaterialPack.Kind.KINSHIP not in packs:
             reference = parent_kinship_for(dialect, scope)
             if reference:

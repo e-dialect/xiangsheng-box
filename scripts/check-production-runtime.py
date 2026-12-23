@@ -229,6 +229,7 @@ def main():
              for service in ('backend', 'frontend', 'frontend-pxm', 'frontend-box')}
     regional = {'frontend-pxm': ('pxm', 'https://api.pxm-runtime.example.invalid'),
                 'frontend-box': ('box', 'https://api.box-runtime.example.invalid')}
+    audio = {'frontend-pxm': 'https://audio.example.invalid/pinyin/demo/'}
     receipt = {'fixture': nonce, 'checks': {}, 'network': 'none', 'data': 'synthetic tmpfs only',
                'phase': 'validate-local-context'}
     created = {}
@@ -262,6 +263,8 @@ def main():
             else:
                 station, origin = regional.get(service, ('', ''))
                 command += ['--env', 'VITE_BACKEND_URL=' + origin, '--env', 'H5_STATION=' + station]
+                if service in audio:
+                    command += ['--env', 'VITE_PINYIN_AUDIO_BASE_URL=' + audio[service]]
             image = images['backend' if service == 'backend' else 'frontend']
             created[service] = docker.call(command + [image]).stdout.decode().strip()
         receipt['phase'] = 'wait-backend'
@@ -294,8 +297,9 @@ def main():
             assert wait_for(docker, command + ['-qO-', 'http://127.0.0.1:8080/']) == html
             assert docker.call(command + ['-qO-', 'http://127.0.0.1:8080' + path]).stdout == javascript
             config = docker.call(command + ['-SO-', 'http://127.0.0.1:8080/box-runtime-config.js'])
+            media = f',"pinyinAudioBase":"{audio[service]}"' if service in audio else ''
             assert config.stdout == (f'window.__BOX_PUBLIC_CONFIG__=Object.freeze('
-                                     f'{{apiOrigin:"{origin}",station:"{station}"}});\n').encode()
+                                     f'{{apiOrigin:"{origin}",station:"{station}"{media}}});\n').encode()
             assert b'cache-control: no-store' in config.stderr.lower()
             assert docker.inspect(names[service])['Image'] == images['frontend']
         receipt['checks']['sameReadOnlyFrontendImageTwoRuntimeOrigins'] = True

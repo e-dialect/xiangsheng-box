@@ -14,6 +14,8 @@ export function listPublicEntries(params) {
 
 Django 的 DRF 资源使用 [BearerTokenAuthentication](../../backend/guantou/guantou/authentication.py)。旧式 Django view 使用 [get_request_user 或 check_request_user](../../backend/guantou/user/tokens.py)。客户端游客标识仅用于记录访问，账号权限以令牌和后端校验为准。
 
+手机号登录的开关、密钥、发送与校验限制见[短信部署说明](sms.md)。
+
 ## 资源权限
 
 [V2ResourcePermission](../../backend/guantou/guantou/v2_permissions.py)允许读取端点已授权公开的内容。具体查询与序列化负责限制可见数据。写入先验证账号，再按资源、归属和整理员有效授权检查。词条整理权限与地区整理权限范围不同。临时授权到期或撤销后不再提供相应能力。特殊 action 应声明自身权限，并校验目标对象、站点范围与需要的业务状态。

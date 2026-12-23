@@ -75,6 +75,7 @@ function renderedPronunciation(entry, variant, writing) {
 }
 
 function pronunciationIds(row) {
+  if (row.bound_pronunciation_id != null) return [keyOf(row.bound_pronunciation_id)];
   return [row.pronunciation_id, row.pronunciation_variant_id, row.pronunciation?.id]
     .map(keyOf).filter(Boolean);
 }
@@ -197,6 +198,7 @@ export function withinSenseRegion(sense, group, allowUnknown = true) {
 }
 
 function possibleReadings(sense, original, groups) {
+  if (sense.bound_pronunciation_id === null) return [];
   // A reference that points outside this result is not a missing reference.
   if (pronunciationIds(sense).length || pronunciationKeys(sense).length) return [];
   const mark = glossMark(sense.gloss);
@@ -379,7 +381,12 @@ export function groupEntryPhonetics(entry, options = {}) {
     const direct = exactReference(sense, groups);
     let group = direct;
     if (group === undefined) {
-      group = groups.length === 1 ? groups[0] : inferredSenseGroup(sense, groups, writing);
+      // Explicit null means the sense applies to the whole entry. Only older
+      // payloads without this field can use the legacy inferred association.
+      if (groups.length === 1) [group] = groups;
+      else if (sense.bound_pronunciation_id !== null) {
+        group = inferredSenseGroup(sense, groups, writing);
+      }
     }
     (group || unassigned).senses.push(sense);
     if (group && !sense.readingUncertain && (direct || groups.length === 1) && sense.id != null) {

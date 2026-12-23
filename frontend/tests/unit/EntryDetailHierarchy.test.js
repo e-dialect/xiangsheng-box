@@ -91,7 +91,7 @@ function mountPage() {
         BaseButton: {
           props: ['text'],
           emits: ['click'],
-          template: '<button @click="$emit(\'click\')">{{ text }}</button>',
+          template: '<button @click="$emit(\'click\')">{{ text }}<slot /></button>',
         },
         BaseLoading: true,
         DiscussionThread: true,
@@ -116,6 +116,66 @@ function mountPage() {
 }
 
 describe('entry detail information hierarchy', () => {
+  it('keeps meanings independent of sound, with scoped claims, examples and explicit bindings', async () => {
+    const wrapper = mountPage();
+    const variants = [31, 32].map((id) => ({
+      id, dialect: { id, name: '地方' + id }, status: 'reviewed', base_romanization: 'a' + id,
+    }));
+    await wrapper.setData({
+      entry: {
+        ...entry, visibility: true, pronunciation_variants: variants,
+        senses: [
+          {
+            id: 70, sense_number: 1, gloss: '通用', status: 'reviewed', bound_pronunciation_id: null,
+            public_example_recording_ids: [88],
+            evidence_summary: {
+              supports: [{ id: 41, citation: '示例资料', source_type: 'book', original_text: '原话甲' }],
+              disputes: [{ id: 42, source_type: 'oral', original_text: '原话乙' }],
+            },
+          },
+          { id: 71, sense_number: 2, gloss: '限定', status: 'reviewed', bound_pronunciation_id: 32 },
+        ],
+      },
+    });
+    const common = () => wrapper.get('#entry-sense-70');
+    expect(common().find('.sense-row__binding').exists()).toBe(false);
+    expect(common().findComponent(ReadingDoubt).exists()).toBe(false);
+    expect(common().getComponent({ name: 'InlinePhonetic' }).props('recordingId')).toBe(88);
+    expect(common().text()).not.toContain('原话');
+    expect(common().text()).toContain('1 处依据 · 1 条差异');
+    await common().get('.proof__toggle').trigger('click');
+    expect(common().text()).toContain('示例资料');
+    expect(common().text()).toContain('原话甲');
+    expect(common().get('.proof__differences').text()).toContain('原话乙');
+    expect(wrapper.get('#entry-sense-71').text()).not.toContain('原话');
+    await common().get('.sense-row__choice').trigger('click');
+    await wrapper.get('.sense-row__binding').trigger('click');
+    expect(wrapper.vm.activeReadingGroup.variant.id).toBe(32);
+    expect(common().text()).toContain('原话甲');
+    expect(wrapper.vm.shareMessage.query).toBe('id=21&sense=70');
+    expect(wrapper.findAll('.sense-row')).toHaveLength(2);
+    await wrapper.get('#entry-sense-71 .sense-row__choice').trigger('click');
+    expect(wrapper.vm.shareMessage.query).toBe('id=21&reading=32&sense=71');
+    wrapper.vm.onEntryScroll({ scrollTop: 121 });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get('.stage__mini').text()).toContain('行');
+    await wrapper.get('[data-sheet="regions"]').trigger('click');
+    expect(wrapper.find('.stage__mini').exists()).toBe(false);
+    expect(wrapper.get('.region-summary [role="tablist"]').attributes('aria-label')).toBe('各地读音');
+    await wrapper.get('[data-sheet="senses"]').trigger('click');
+    expect(common().text()).toContain('原话甲');
+    wrapper.unmount();
+  });
+
+  it('keeps the regions sheet useful with one or no documented readings', async () => {
+    const wrapper = mountPage();
+    await wrapper.setData({ sheet: 'regions', recordings: [] });
+    expect(wrapper.get('.region-summary').text()).toContain('giang');
+    await wrapper.setData({ entry: { ...entry, pronunciation_variants: [] } });
+    expect(wrapper.get('.region-summary').text()).toContain('暂无读音资料');
+    wrapper.unmount();
+  });
+
   it('names the documented accent and keeps its sound available when local data is missing', async () => {
     const city = { id: 21, name: '城里', qualified_code: '闽.莆仙.莆田.城里' };
     const local = { id: 22, name: '枫亭', qualified_code: '闽.莆仙.仙游.枫亭' };
@@ -231,7 +291,8 @@ describe('entry detail information hierarchy', () => {
     });
     expect(wrapper.vm.senseAnchor).toBe('');
     const selectedReading = wrapper.get('.phonetic-group');
-    expect(selectedReading.text()).toContain('月份');
+    expect(selectedReading.text()).not.toContain('月份');
+    expect(wrapper.get('#entry-sense-71').text()).toContain('月份');
     expect(selectedReading.text()).toContain('guoi2');
     expect(wrapper.text()).not.toContain('大词典');
     expect(wrapper.findAll('.citation')).toHaveLength(0);
@@ -326,14 +387,14 @@ describe('entry detail information hierarchy', () => {
     expect(sense(73).findComponent(ReadingDoubt).exists()).toBe(true);
     expect(sense(73).find('button.sense-row__choice').exists()).toBe(false);
     expect(sense(74).findComponent(ReadingDoubt).exists()).toBe(false);
-    const uncertain = wrapper.vm.visiblePhoneticGroups[0].senses.find(({ id }) => id === 72);
+    const uncertain = wrapper.vm.senseRows.find(({ sense }) => sense.id === 72).sense;
     expect(uncertain.revision).toEqual(ambiguous.revision);
     expect(wrapper.vm.phoneticGroups[0].senses.some(({ id }) => id === 72)).toBe(false);
 
     await sense(72).get('.sense-row__choice').trigger('click');
     expect(wrapper.vm.shareMessage.query).toBe('id=21&sense=72');
     await wrapper.get('[role=tablist] [aria-selected=false]').trigger('click');
-    expect(wrapper.find('#entry-sense-71').exists()).toBe(false);
+    expect(wrapper.get('#entry-sense-71').isVisible()).toBe(true);
     expect(wrapper.vm.availableRecordings).toEqual([]);
     expect(sense(72).findComponent(ReadingDoubt).exists()).toBe(true);
     expect(sense(72).classes()).toContain('sense-row--highlight');
@@ -433,7 +494,7 @@ describe('entry detail information hierarchy', () => {
     expect(wrapper.find('[data-detail-section="actions"] [aria-label="收藏词条"]').exists()).toBe(true);
   });
 
-  it('shows the single meaning in its phonetic group and folds book details separately', async () => {
+  it('shows the single meaning below the phonetic group and folds book details separately', async () => {
     const wrapper = mountPage();
     const regionalEntry = {
       ...entry,
@@ -755,4 +816,43 @@ describe('entry pagination lifecycle', () => {
     if (reason === 'entry change') expect(wrapper.vm.recordingsLoading).toBe(false);
     wrapper.unmount();
   });
+});
+
+it('keeps the source readings and sense bindings while selecting a region without playback', async () => {
+  const page = mountPage();
+  const variants = ['样本.东.岸', '样本.西.岸', '样本.西.村', '样本.西侧'].map((code, i) => ({
+    id: 31 + i, dialect: { id: 71 + i, name: code.split('.').pop(), qualified_code: code },
+    status: 'reviewed', base_romanization: 'pa' + (i + 1),
+  }));
+  const item = {
+    ...entry, visibility: true, pronunciation_variants: variants,
+    senses: [
+      { id: 88, status: 'reviewed', gloss: '限定', bound_pronunciation_id: 31 },
+    ],
+  };
+  await page.setData({ entry: item, selectedReading: 31, pendingPlay: 'stale' });
+  expect(page.vm.canFilterRegions).toBe(true);
+  const play = vi.spyOn(page.vm, 'playCurrent');
+  page.vm.filterRegions('样本.西');
+  await page.vm.$nextTick();
+  expect(page.vm.regionalTabs.map((tab) => tab.value.variant.id)).toEqual([32, 33]);
+  expect(page.vm.activeReadingGroup.variant.id).toBe(32);
+  expect(page.vm.pendingPlay).toBeNull();
+  expect(page.vm.senseRows[0].binding.value.variant.id).toBe(31);
+  expect(page.vm.entryFamily.members).toHaveLength(4);
+  page.vm.filterRegions('未分配');
+  page.vm.selectMapDialect('未分配');
+  expect(page.vm.activePrefix).toBe('样本.西');
+  page.vm.chooseReading(page.vm.readingTabs.find((tab) => tab.value.variant.id === 33).value);
+  page.vm.selectMapDialect('样本.西.村');
+  expect(page.vm.regionalTabs.map((tab) => tab.value.variant.id)).toEqual([33]);
+  page.vm.pickSense(88);
+  expect(page.vm.activePrefix).toBe('');
+  expect(page.vm.activeReadingGroup.variant.id).toBe(31);
+  expect(play).not.toHaveBeenCalled();
+  await page.setData({ entry: { ...item, visibility: false } });
+  expect(page.vm.canFilterRegions).toBe(false);
+  page.vm.filterRegions('样本.西');
+  expect(page.vm.activePrefix).toBe('');
+  page.unmount();
 });

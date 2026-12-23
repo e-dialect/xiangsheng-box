@@ -15,6 +15,7 @@ from guantou.reading_scope import reading_zone
 
 from lexicon.reference_index import direct_index
 from lexicon.anchors import prepare_anchors
+from lexicon.example_index import SUPPORTED, rebuild_source_examples
 from lexicon.editorial import install_editorial_index
 from lexicon.importing import EditionImporter
 from lexicon.models import DictionaryEdition
@@ -177,11 +178,19 @@ class Command(BaseCommand):
                         DictionaryEdition.objects.filter(edition=edition_label),
                         regions["莆仙"],
                     )
-                report["new_source_sense_ids"] = prepare_anchors(
-                    DictionaryEdition.objects.filter(
-                        edition=edition_label, scope=regions["莆仙"]
+                selected_editions = DictionaryEdition.objects.filter(
+                    edition=edition_label, scope=regions["莆仙"]
+                )
+                report["new_source_sense_ids"] = prepare_anchors(selected_editions)
+                example_editions = list(
+                    selected_editions.filter(source__in=SUPPORTED).values_list(
+                        "pk", flat=True
                     )
                 )
+                if example_editions:
+                    report["source_examples"] = rebuild_source_examples(
+                        example_editions, apply=options["apply"]
+                    )
                 if not options["apply"]:
                     transaction.set_rollback(True)
         except (

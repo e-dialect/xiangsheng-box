@@ -46,7 +46,7 @@ async function fixture(page, theme, enabled) {
     const action = await first.boundingBox();
     expect(action.width).toBeGreaterThanOrEqual(card.width - 3);
     expect(action.height).toBeGreaterThanOrEqual(card.height - 3);
-    await Promise.all(['各地说法', '方言地图', '主题集盒', '听音找字', '方言自测'].map(
+    await Promise.all(['各地说法', '各地读音 & 有声地图', '主题集盒', '听音找字', '方言自测'].map(
       (name) => expect(grid.getByRole('button', { name, exact: true })).toBeVisible(),
     ));
     expect(await horizontalOverflow(page)).toBe(0);
@@ -65,4 +65,22 @@ test('a station can withhold the calculator shortcut even with an official colle
   await expect(page.locator('.shelf__grid')).toContainText('亲属关系');
   await expect(page.getByRole('group', { name: '查词工具' })
     .getByRole('button', { name: '亲属称谓计算器' })).toHaveCount(0);
+});
+
+test('the second shortcut opens a selectable accent diagram without a basemap', async ({ page }, testInfo) => {
+  await fixture(page, 'dark', false);
+  await page.route('**/lexicon/capabilities/**', (route) => route.fulfill({ json: { hasAtlas: false } }));
+  await page.route('**/lexicon/atlas/**', (route) => route.fulfill({
+    json: { points: [{ code: 'zone-1', name: '甲地', dialects: [{ id: 8, name: '甲地' }] }] },
+  }));
+  await page.goto('/pages/search');
+  const grid = page.getByRole('group', { name: '查词工具' });
+  const atlas = grid.getByRole('button', { name: '各地读音 & 有声地图', exact: true });
+  await expect(atlas).toBeInViewport();
+  await atlas.press('Enter');
+  await expect(page.getByText(/口音关系示意/)).toBeVisible();
+  await page.locator('.dialect-map__reading').press('Enter');
+  await expect(page.locator('.atlas-point-summary')).toContainText('甲地');
+  expect(await horizontalOverflow(page)).toBe(0);
+  await page.screenshot({ path: testInfo.outputPath('atlas-directory-390.png') });
 });

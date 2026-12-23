@@ -11,6 +11,7 @@ from .models import (
     EvidenceRecord,
     PronunciationVariant,
     Recording,
+    RecordingEntryLink,
     RecordingMedia,
     WritingForm,
 )
@@ -94,7 +95,37 @@ class RecordingReadingTypeTests(TestCase):
             "/entries/character-readings/", {"text": "甲"}
         ).json()
         entries = reading_data[0]["entries"]
-        self.assertEqual(entries[0]["recordings"][0]["reading_type_label"], "白读")
+        clip = entries[0]["recordings"][0]
+        self.assertEqual(clip["reading_type_label"], "白读")
+        self.assertEqual(clip["recording_type"], "word")
+        self.assertEqual(clip["link_role"], "primary")
+
+    def test_character_clip_describes_the_current_role_for_this_entry(self):
+        item, _ = self.new_recording()
+        Recording.objects.filter(pk=item.pk).update(
+            status=Recording.Status.PUBLISHED, visibility=True
+        )
+
+        def clips():
+            data = self.client.get(
+                "/entries/character-readings/", {"text": "甲"}
+            ).json()
+            return data[0]["entries"][0]["recordings"]
+
+        item.entry_links.create(
+            entry=self.entry,
+            role=RecordingEntryLink.Role.MENTION,
+            status=RecordingEntryLink.Status.ACCEPTED,
+        )
+        self.assertEqual([clip["link_role"] for clip in clips()], [""])
+        item.entry_links.filter(role=RecordingEntryLink.Role.PRIMARY).update(
+            is_current=False
+        )
+        self.assertEqual([clip["link_role"] for clip in clips()], ["mention"])
+        Recording.objects.filter(pk=item.pk).update(
+            status=Recording.Status.WITHDRAWN, visibility=False
+        )
+        self.assertEqual(clips(), [])
 
     def test_old_and_invalid_inputs_can_never_be_inferred_from_the_written_form(self):
         item, result = self.new_recording()

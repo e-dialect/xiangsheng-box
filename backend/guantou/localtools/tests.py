@@ -12,6 +12,7 @@ from guantou.models import Dialect, Entry, LegacyImportRecord, Recording
 
 from lexicon.testing import add_test_localities
 from .models import MaterialPack, MaterialRevision
+from .views import parent_pinyin_for
 
 EXAMPLES = Path(__file__).parent / "examples"
 
@@ -140,6 +141,53 @@ class LocalMaterialTests(TestCase):
         self.assertEqual(self.load(dialect="闽.莆仙.仙游")["packs"], {})
         guide.withdraw()
         self.assertEqual(self.load(dialect=city)["packs"], {})
+
+    def test_shared_pinyin_follows_a_moved_point_only_by_confirmed_alias(self):
+        guide = self.import_example("pinyin")
+        guide.publish()
+        original = "闽.莆仙.莆田.城里"
+        city = resolve_dialect(original)
+        old_parent = city.parent
+        zone = Dialect.objects.create(parent=self.dialect, code="新区", name="新区")
+        city.parent = zone
+        city.aliases = [original]
+        city.save()
+        current = city.qualified_code
+        self.assertIsNone(parent_pinyin_for(city, {zone.pk, city.pk}))
+        self.assertEqual(
+            parent_pinyin_for(city, {self.dialect.pk, zone.pk, city.pk}),
+            (guide, original),
+        )
+
+        def has_guide(code):
+            return self.client.get("/lexicon/capabilities/", {"dialect": code}).json()[
+                "hasReadingScheme"
+            ]
+
+        for code in (original, current):
+            self.assertTrue(has_guide(code))
+            payload = self.load(dialect=code)
+            self.assertEqual(payload["dialect"]["id"], city.pk)
+            self.assertEqual(payload["dialect"]["qualified_code"], current)
+            self.assertEqual(payload["packs"]["pinyin"]["reference_for"], original)
+        self.assertFalse(has_guide(zone.qualified_code))
+        self.assertEqual(self.load(dialect=zone.qualified_code)["packs"], {})
+        other = Dialect.objects.create(parent=zone, code="旁站", name=city.name)
+        self.assertEqual(self.load(dialect=other.qualified_code)["packs"], {})
+        other.aliases = [original]
+        other.save()
+        self.assertFalse(has_guide(current))
+        self.assertEqual(self.load(dialect=current)["packs"], {})
+        other.aliases = []
+        other.save()
+        replacement = Dialect.objects.create(
+            parent=old_parent, code="城里", name="城里"
+        )
+        self.assertEqual(self.load(dialect=current)["packs"], {})
+        self.assertIn("pinyin", self.load(dialect=replacement.qualified_code)["packs"])
+        guide.withdraw()
+        self.assertFalse(has_guide(replacement.qualified_code))
+        self.assertEqual(self.load(dialect=replacement.qualified_code)["packs"], {})
 
     def test_city_specific_guide_precedes_explicitly_shared_guide(self):
         broad = self.import_example("pinyin")

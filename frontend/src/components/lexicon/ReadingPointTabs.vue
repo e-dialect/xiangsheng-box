@@ -43,24 +43,26 @@
         @click="choose(node)"
         @keydown.enter.space.stop.prevent="choose(node)"
       >
-        <text class="point-series__label">
-          {{ node.label || node.item.region }}
-        </text>
-        <view
-          v-for="(unit, i) in node.item.units"
-          :key="i"
-          class="point-series__unit"
-        >
-          <text>{{ unit.text }}</text>
-          <ReadingStratumBadge
-            v-if="unit.mark || unit.inferred"
-            :stratum="unit.mark"
-            :inferred="unit.inferred"
-          />
-        </view>
-        <text aria-hidden="true">
-          {{ node.selected ? '✓' : '›' }}
-        </text>
+        <UniversalLexiconRow>
+          <text class="point-series__label">
+            {{ node.label || node.item.region }}
+          </text>
+          <view
+            v-for="(unit, i) in node.item.units"
+            :key="i"
+            class="point-series__unit"
+          >
+            <text>{{ unit.text }}</text>
+            <ReadingStratumBadge
+              v-if="unit.mark || unit.inferred"
+              :stratum="unit.mark"
+              :inferred="unit.inferred"
+            />
+          </view>
+          <text aria-hidden="true">
+            {{ node.selected ? '✓' : '›' }}
+          </text>
+        </UniversalLexiconRow>
       </view>
     </view>
   </view>
@@ -76,13 +78,16 @@
 </template>
 
 <script>
+import UniversalLexiconRow from '@/components/lexicon/UniversalLexiconRow.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import readingTree from '@/utils/readingTree';
 import ReadingTabs from './ReadingTabs.vue';
 import ReadingStratumBadge from './ReadingStratumBadge.vue';
 
 export default {
-  components: { BaseButton, ReadingTabs, ReadingStratumBadge },
+  components: {
+    UniversalLexiconRow, BaseButton, ReadingTabs, ReadingStratumBadge,
+  },
   props: {
     rows: { type: Array, required: true },
     activeKey: { type: String, default: '' },

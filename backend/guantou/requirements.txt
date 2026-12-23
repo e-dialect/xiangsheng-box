@@ -26,6 +26,7 @@ audioop-lts; python_version >= "3.13"
 
 # Cloud Storage
 cos-python-sdk-v5
+tencentcloud-sdk-python-sms==3.1.226
 pycryptodome>=4.8.0,<5
 
 # Development Tools

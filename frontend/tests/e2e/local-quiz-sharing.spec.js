@@ -66,3 +66,39 @@ test('a finished local quiz shares just the version for a fresh reader', async (
     await expect(page.getByRole('button', { name: '分享这组题' })).toHaveCount(0);
   });
 });
+
+test('phonology selector drills into the scoped directory and fetches only the selected point', async ({ page }, testInfo) => {
+  const points = Array.from({ length: 8 }, (_, index) => {
+    const region = index < 4 ? 'a' : 'b';
+    const name = `测试点${index + 1}`;
+    return {
+      id: 100 + index,
+      qualified_code: `tests.${region}.p${index}`,
+      name,
+      path_names: ['测试话', region === 'a' ? '甲片' : '乙片', name],
+    };
+  });
+  const queried = [];
+  await installVisualFixture(page);
+  await page.route('**/dialects/**', (route) => route.fulfill({
+    json: { results: points, next: null },
+  }));
+  await page.route('**/local-tools/**', (route) => {
+    const code = new URL(route.request().url()).searchParams.get('dialect');
+    queried.push(code);
+    return route.fulfill({
+      json: { dialect: points.find((point) => point.qualified_code === code), packs: {} },
+    });
+  });
+  await page.goto('/pages/phonology/filter?tool=sounds&dialect=tests.b.p7');
+  await expect(page.locator('.tools-region')).toHaveText('测试点8');
+  await page.getByRole('button', { name: '选择方言' }).click();
+  const filter = page.getByRole('group', { name: '选择查音方言' });
+  await filter.getByRole('button', { name: '测试话 · 甲片', exact: true }).press('Enter');
+  await expect(filter.getByRole('button', { name: '测试话 · 甲片 · 测试点1' })).toBeVisible();
+  expect(queried).toEqual(['tests.b.p7']);
+  await page.screenshot({ path: testInfo.outputPath('phonology-dialect-filter.png') });
+  await filter.getByRole('button', { name: '测试话 · 甲片 · 测试点1' }).click();
+  await expect(page.locator('.tools-region')).toHaveText('测试点1');
+  expect(queried).toEqual(['tests.b.p7', 'tests.a.p0']);
+});

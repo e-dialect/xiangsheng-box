@@ -82,6 +82,12 @@
         </template>
       </CollectionHeaderCard>
 
+      <DialectTreeFilterBar
+        v-if="dialects.length"
+        v-model="activePrefix"
+        :dialects="dialects"
+        label="筛选集盒内已确认的录音口音"
+      />
       <view
         v-if="readingSection"
         class="box-reading"
@@ -94,7 +100,7 @@
           :scroll-into-view="'section-' + readingSection.id"
         >
           <view
-            v-for="(section, index) in box.sections"
+            v-for="(section, index) in visibleSections"
             :id="'section-' + section.id"
             :key="section.id"
           >
@@ -116,7 +122,7 @@
                 role="status"
                 aria-live="polite"
               >
-                第 {{ readingIndex + 1 }} / {{ box.sections.length }} 个词
+                第 {{ readingIndex + 1 }} / {{ visibleSections.length }} 个词
               </text>
               <BaseButton
                 v-if="!wideReader"
@@ -130,7 +136,7 @@
               />
             </view>
             <scroll-view
-              v-if="!wideReader && box.sections.length > 1"
+              v-if="!wideReader && visibleSections.length > 1"
               scroll-x
               :show-scrollbar="false"
               :scroll-into-view="'box-word-' + readingSection.id"
@@ -141,7 +147,7 @@
                 aria-label="切换集盒词条"
               >
                 <view
-                  v-for="(section, index) in box.sections"
+                  v-for="(section, index) in visibleSections"
                   :id="'box-word-' + section.id"
                   :key="section.id"
                 >
@@ -192,7 +198,7 @@
             本集盒暂未收录这个词的真人录音。
           </text>
           <CollectionReaderNav
-            :multiple="box.sections.length > 1"
+            :multiple="visibleSections.length > 1"
             can-record
             @turn="turnWord"
             @open="openReadingEntry"
@@ -291,7 +297,7 @@
           description="从一个词开始，慢慢收集不同地方的声音。"
         />
         <view
-          v-for="(section, index) in box.sections"
+          v-for="(section, index) in visibleSections"
           :key="section.id"
           class="box-panel box-section-panel"
         >
@@ -537,6 +543,8 @@ import EmptyState from '@/components/EmptyState.vue';
 import UnavailableContent from '@/components/UnavailableContent.vue';
 import CollectionHeaderCard from '@/components/collections/CollectionHeaderCard.vue';
 import CollectionReaderNav from '@/components/collections/CollectionReaderNav.vue';
+import DialectTreeFilterBar from '@/components/DialectTreeFilterBar.vue';
+import { matchesDialect } from '@/utils/dialectTreeAggregation';
 import CollectionSectionRow from '@/components/collections/CollectionSectionRow.vue';
 import { layoutState, rememberCollectionSection } from '@/services/layoutState';
 import CollectionBoxView from '@/components/collections/CollectionBoxView.vue';
@@ -576,6 +584,7 @@ export default {
     CollectionBoxView,
     CollectionHeaderCard,
     CollectionSectionRow,
+    DialectTreeFilterBar,
     CollectionReaderNav,
     CompactReadings,
     PageShell,
@@ -613,6 +622,7 @@ export default {
       }],
     },
     readingSectionId: null,
+    activePrefix: '',
     readerRoute: false,
     expanded: {},
     pendingOpen: false,
@@ -640,6 +650,24 @@ export default {
         this.box.recording_count != null && `${this.box.recording_count} 段乡音`]
         .filter(Boolean).join(' · ');
     },
+    dialects() {
+      if (this.pendingRoute || this.organizing || this.editing) return [];
+      return (this.box?.sections || []).flatMap((section) => (section.recordings || [])
+        .filter((item) => !item.needs_review)
+        .map((item) => item.recording?.usage_dialect)
+        .filter((dialect) => dialect?.qualified_code));
+    },
+    visibleSections() {
+      const sections = this.box?.sections || [];
+      // Management actions depend on the original, complete ordering.
+      if (!this.activePrefix || !this.dialects.length) return sections;
+      return sections.flatMap((section) => {
+        const recordings = (section.recordings || []).filter((item) => !item.needs_review
+          && matchesDialect(item.recording?.usage_dialect, this.activePrefix));
+        if (!recordings.length) return [];
+        return [{ ...section, recordings, recording_count: recordings.length }];
+      });
+    },
     recordedSections() {
       return this.box.sections.filter((section) => section.recordings
         ?.some((item) => !item.needs_review && item.recording)).length;
@@ -653,10 +681,10 @@ export default {
       return '集盒目录';
     },
     readingIndex() {
-      return this.box?.sections?.findIndex((section) => section.id === this.readingSectionId) ?? -1;
+      return this.visibleSections.findIndex((section) => section.id === this.readingSectionId);
     },
     readingSection() {
-      return this.box?.sections?.[this.readingIndex];
+      return this.visibleSections[this.readingIndex];
     },
     readingEntry() {
       if (!this.readingSection) return null;
@@ -692,8 +720,14 @@ export default {
     wideReader: {
       immediate: true,
       handler(wide) {
-        if (wide && !this.readingSection) this.readingSectionId = this.box.sections[0].id;
+        if (wide && !this.readingSection) this.readingSectionId = this.visibleSections[0]?.id;
       },
+    },
+    activePrefix() {
+      this.stopRecordingPlayback();
+      if (this.box && (this.wideReader || this.readingSectionId) && !this.readingSection) {
+        this.readSection(this.visibleSections[0]?.id || null);
+      }
     },
     viewerId() {
       if (!this.official && this.id) this.load();
@@ -751,6 +785,10 @@ export default {
       this.stopRecordingPlayback();
     },
     openSection(section) {
+      if (this.activePrefix) {
+        this.readSection(section);
+        return;
+      }
       openPage(ROUTES.collectionDetail, { id: this.id, section });
     },
     exitReader() {
@@ -781,9 +819,9 @@ export default {
       rememberCollectionSection(this.id, sectionId);
     },
     turnWord(step) {
-      const count = this.box.sections.length;
+      const count = this.visibleSections.length;
       const next = (this.readingIndex + step + count) % count;
-      this.readSection(this.box.sections[next].id);
+      this.readSection(this.visibleSections[next].id);
     },
     stopRecordingPlayback() {
       [
@@ -846,6 +884,7 @@ export default {
       const request = this.loadRequest;
       this.stopRecordingPlayback();
       this.box = null;
+      this.activePrefix = '';
       this.form = {};
       this.candidates = [];
       this.keyword = '';
