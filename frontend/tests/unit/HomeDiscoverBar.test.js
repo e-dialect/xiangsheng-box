@@ -5,20 +5,32 @@ import {
   afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 
+import BaseField from '@/components/BaseField.vue';
 import HomeDiscoverBar from '@/components/home/HomeDiscoverBar.vue';
 import RecordingFeed from '@/components/home/RecordingFeed.vue';
+import SearchPage from '@/pages/search.vue';
 import { selectBrowsingDialect } from '@/services/dialectCapabilities';
 import { productProfile } from '@/services/productProfile';
+import { registerDialectCatalog } from '@/utils/dialectTree';
 import { request } from '@/utils/httpClient';
+
+vi.mock('station-materials.json', () => import('../fixtures/stationExample'));
+
+vi.mock('@/utils/request', () => ({
+  default: {
+    get: vi.fn(async () => ({ results: [] })),
+    post: vi.fn(async () => ({})),
+  },
+}));
 
 vi.mock('@/utils/httpClient', () => ({
   request: vi.fn(async () => ({ hasHeritage: true, hasKinship: true })),
 }));
 
-vi.mock('@/services/entryRecording', () => ({
+vi.mock('@/services/entryRecording', async (importOriginal) => ({
+  ...await importOriginal(),
+  listEntries: vi.fn(async () => ({ results: [], next: null })),
   listRecordings: vi.fn(async () => ({ results: [], next: null })),
-  pageResults: vi.fn((response) => response?.results || []),
-  primaryEntryLink: vi.fn(() => null),
 }));
 
 vi.mock('@/services/navigation', async (importOriginal) => ({
@@ -28,6 +40,7 @@ vi.mock('@/services/navigation', async (importOriginal) => ({
   openPage: vi.fn(),
 }));
 
+const requestClient = (await import('@/utils/request')).default;
 const {
   ROUTES, goCollections, goCollectionDetail, openPage,
 } = await import('@/services/navigation');
@@ -62,6 +75,7 @@ describe('HomeDiscoverBar', () => {
     productProfile.default_dialect = '';
     productProfile.enabled_tools = [...originalEnabledTools];
     selectBrowsingDialect(null);
+    registerDialectCatalog([]);
     globalThis.uni = {
       getStorageSync: vi.fn(() => ''),
       navigateTo: vi.fn(),
@@ -74,6 +88,7 @@ describe('HomeDiscoverBar', () => {
     productProfile.default_dialect = originalDefaultDialect;
     productProfile.enabled_tools = [...originalEnabledTools];
     selectBrowsingDialect(null);
+    registerDialectCatalog([]);
   });
 
   it('opens the search page with focus=1 on tap and keyboard activation without colliding labels', async () => {
@@ -98,6 +113,33 @@ describe('HomeDiscoverBar', () => {
     expect(openPage).toHaveBeenNthCalledWith(2, ROUTES.search, { focus: '1' });
     expect(openPage).toHaveBeenNthCalledWith(3, ROUTES.search, { focus: '1' });
     wrapper.unmount();
+  });
+
+  it('focuses the search input on search.vue when opened with focus=1 and skips focus on keyword deep links', async () => {
+    const appShellStub = { template: '<main><slot /></main>' };
+
+    const focused = shallowMount(SearchPage, {
+      global: { stubs: { AppShell: appShellStub } },
+    });
+    expect(focused.vm.focusSearch).toBe(false);
+    expect(focused.findComponent(BaseField).props('focus')).toBe(false);
+
+    await SearchPage.onLoad.call(focused.vm, { focus: '1' });
+    await focused.vm.$nextTick();
+
+    expect(focused.vm.focusSearch).toBe(true);
+    expect(focused.findComponent(BaseField).props('focus')).toBe(true);
+    focused.unmount();
+
+    const deepLinked = shallowMount(SearchPage, {
+      global: { stubs: { AppShell: appShellStub } },
+    });
+    await SearchPage.onLoad.call(deepLinked.vm, { key: '落大雨', focus: '1' });
+    await flushPromises();
+
+    expect(deepLinked.vm.focusSearch).toBe(false);
+    expect(deepLinked.findComponent(BaseField).props('focus')).toBe(false);
+    deepLinked.unmount();
   });
 
   it('gates daily expressions and kinship cards on capabilities and enabled station tools', async () => {
@@ -138,10 +180,11 @@ describe('HomeDiscoverBar', () => {
     full.unmount();
   });
 
-  it('omits dialect query when scope is all and forwards dialect when a region is active', async () => {
+  it('resolves production { id, name } listenScope from registered dialect catalog without leaking search browsingCode', async () => {
+    selectBrowsingDialect({ id: 90, name: '广州', qualified_code: '粤.广府' });
+
     const globalWrapper = mountDiscoverBar({
       caps: { hasHeritage: true, hasKinship: true },
-      scope: 'all',
     });
 
     await globalWrapper.get('[aria-label="打开主题集盒图鉴"]').trigger('tap');
@@ -162,9 +205,27 @@ describe('HomeDiscoverBar', () => {
 
     vi.clearAllMocks();
     const scopedWrapper = mountDiscoverBar({
-      caps: { hasHeritage: true, hasKinship: true },
-      listenScope: { id: 7, name: '江口', qualified_code: '闽.莆仙.莆田.江口' },
+      listenScope: { id: 31, name: '城厢' },
     });
+    await flushPromises();
+
+    // Zero /dialects/ fetch on mount from HomeDiscoverBar itself.
+    expect(requestClient.get).not.toHaveBeenCalledWith('/dialects/', expect.anything(), expect.anything(), expect.anything());
+
+    // Register catalog asynchronously after mount (matching pages/index.vue loadScopeCatalog).
+    registerDialectCatalog([
+      { id: 3, name: '莆仙方言', qualified_code: '闽.莆仙' },
+      { id: 31, name: '城厢', qualified_code: '闽.莆仙.莆田.城厢' },
+    ]);
+    await flushPromises();
+
+    expect(request).toHaveBeenCalledWith(
+      'GET',
+      '/lexicon/capabilities/',
+      { dialect: '闽.莆仙.莆田.城厢' },
+      expect.any(Object),
+    );
+    expect(scopedWrapper.vm.scopeCode).toBe('闽.莆仙.莆田.城厢');
 
     await scopedWrapper.get('[aria-label="打开主题集盒图鉴"]').trigger('tap');
     await scopedWrapper.get('[aria-label="打开日常短语图鉴"]').trigger('tap');
@@ -172,16 +233,16 @@ describe('HomeDiscoverBar', () => {
 
     expect(goCollections).toHaveBeenCalledWith({
       shelf: 'official',
-      dialect: '闽.莆仙.莆田.江口',
+      dialect: '闽.莆仙.莆田.城厢',
     });
     expect(goCollectionDetail).toHaveBeenNthCalledWith(1, {
       preset: 'daily-expressions',
-      dialect: '闽.莆仙.莆田.江口',
+      dialect: '闽.莆仙.莆田.城厢',
     });
     expect(goCollectionDetail).toHaveBeenNthCalledWith(2, {
       preset: 'kinship',
       mode: 'calculator',
-      dialect: '闽.莆仙.莆田.江口',
+      dialect: '闽.莆仙.莆田.城厢',
     });
     scopedWrapper.unmount();
   });

@@ -80,15 +80,27 @@
 
 <script>
 import TIcon from '@tdesign/uniapp/icon/icon.vue';
-import { browsingCode, useDialectCapabilities } from '@/services/dialectCapabilities';
+import { useDialectCapabilities } from '@/services/dialectCapabilities';
+import { listAllDialects } from '@/services/guantou';
 import {
   goCollectionDetail, goCollections, openPage, ROUTES,
 } from '@/services/navigation';
 import { enabledLocalTools, productProfile } from '@/services/productProfile';
+import { findDialectById } from '@/utils/dialectTree';
 
 function normalizeDialect(value) {
   const code = typeof value === 'string' ? value.trim() : '';
   return code && code !== 'all' ? code : '';
+}
+
+function resolveListenScopeCode(explicitScope, listenScope) {
+  const direct = String(explicitScope || listenScope?.qualified_code || '').trim();
+  if (direct) return direct;
+  if (listenScope?.id != null && listenScope.id !== '') {
+    const matched = findDialectById(listenScope.id);
+    if (matched?.qualified_code) return matched.qualified_code.trim();
+  }
+  return String(productProfile.default_dialect || '').trim() || 'all';
 }
 
 export default {
@@ -102,13 +114,7 @@ export default {
   setup(props) {
     const liveCaps = props.caps
       ? null
-      : useDialectCapabilities(() => (
-        props.scope
-        || props.listenScope?.qualified_code
-        || browsingCode.value
-        || productProfile.default_dialect
-        || 'all'
-      ));
+      : useDialectCapabilities(() => resolveListenScopeCode(props.scope, props.listenScope));
     return { liveCaps };
   },
   computed: {
@@ -116,12 +122,7 @@ export default {
       return this.caps || this.liveCaps || {};
     },
     scopeCode() {
-      const raw = this.scope
-        || this.listenScope?.qualified_code
-        || browsingCode.value
-        || productProfile.default_dialect
-        || 'all';
-      return String(raw).trim() || 'all';
+      return resolveListenScopeCode(this.scope, this.listenScope);
     },
     dialectParam() {
       return normalizeDialect(this.scopeCode);
@@ -181,7 +182,19 @@ export default {
     openSearch() {
       openPage(ROUTES.search, { focus: '1' });
     },
-    openShowcase(item) {
+    async openShowcase(item) {
+      if (item.id === 'atlas') {
+        openPage(ROUTES.dialectAtlas);
+        return;
+      }
+      if (item.id === 'concepts') {
+        openPage(ROUTES.concepts);
+        return;
+      }
+      if (!this.scope && this.listenScope?.id != null && !this.listenScope?.qualified_code
+        && !findDialectById(this.listenScope.id)) {
+        await listAllDialects(() => true, { silent: true }).catch(() => []);
+      }
       const dialect = this.dialectParam;
       const dialectQuery = dialect ? { dialect } : {};
       if (item.id === 'topics') {
@@ -194,14 +207,6 @@ export default {
       }
       if (item.id === 'kinship') {
         goCollectionDetail({ preset: 'kinship', mode: 'calculator', ...dialectQuery });
-        return;
-      }
-      if (item.id === 'atlas') {
-        openPage(ROUTES.dialectAtlas);
-        return;
-      }
-      if (item.id === 'concepts') {
-        openPage(ROUTES.concepts);
       }
     },
   },
