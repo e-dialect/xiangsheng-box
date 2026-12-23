@@ -2,6 +2,7 @@ import csv
 import hashlib
 import re
 import sqlite3
+from contextlib import closing
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -307,8 +308,8 @@ def read_jmch(path):
 def read_legacy(path):
     # Read the lexical view only. No users, media URLs, comments, or private
     # submissions are selected or included in the edition snapshot.
-    with sqlite3.connect(
-        path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True
+    with closing(
+        sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
     ) as connection:
         connection.row_factory = sqlite3.Row
         for result in connection.execute("""

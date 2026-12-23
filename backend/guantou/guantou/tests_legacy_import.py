@@ -2,6 +2,7 @@ import sqlite3
 import tempfile
 import json
 import hashlib
+from contextlib import closing
 from importlib import import_module
 from pathlib import Path
 from unittest.mock import patch
@@ -644,7 +645,7 @@ class LegacyImportTests(TestCase):
         self.assertEqual(recording_evidence.source_metadata["ipa"], " kiaŋ2 ")
 
     def test_public_clip_uses_only_its_own_evidence_on_the_original_word(self):
-        with sqlite3.connect(self.source_path) as db:
+        with closing(sqlite3.connect(self.source_path)) as db, db:
             db.execute("UPDATE word_word SET visibility=1 WHERE id=11")
             db.execute(
                 "UPDATE word_pronunciation SET pinyin=?, ipa=? WHERE id=20",
@@ -735,7 +736,7 @@ class LegacyImportTests(TestCase):
                 call_command("audit_hinghwa_recordings", stdout=StringIO(), **options)
             )
 
-        with sqlite3.connect(self.source_path) as db:
+        with closing(sqlite3.connect(self.source_path)) as db, db:
             db.execute("UPDATE word_word SET visibility=1 WHERE id=11")
         with open_legacy_database(self.source_path) as source:
             HinghwaImporter(source, apply=True).run()
@@ -778,7 +779,7 @@ class LegacyImportTests(TestCase):
         self.assertEqual(run()["missing_or_changed_claim"], 1)
 
     def test_explicit_word_usage_does_not_relocate_the_real_recording(self):
-        with sqlite3.connect(self.source_path) as db:
+        with closing(sqlite3.connect(self.source_path)) as db, db:
             db.execute("UPDATE word_word SET annotation='仙游说法。' WHERE id=11")
         with open_legacy_database(self.source_path) as source:
             HinghwaImporter(source, apply=True).run()
@@ -800,7 +801,7 @@ class LegacyImportTests(TestCase):
         from lexicon.management.commands.import_hinghwa_lexicon import dialects
         from lexicon.sources import LEGACY
 
-        with sqlite3.connect(self.source_path) as db:
+        with closing(sqlite3.connect(self.source_path)) as db, db:
             db.execute(
                 "UPDATE word_word SET annotation='仙游说法', visibility=1 WHERE id=11"
             )
@@ -864,7 +865,7 @@ class LegacyImportTests(TestCase):
                 call_command("audit_hinghwa_recordings", stdout=StringIO(), **options)
             )
 
-        with sqlite3.connect(self.source_path) as db:
+        with closing(sqlite3.connect(self.source_path)) as db, db:
             db.execute(
                 "UPDATE word_word SET standard_pinyin=' ba5 ',standard_ipa=' pa21 ' WHERE id=10"
             )
