@@ -269,9 +269,14 @@ export default {
   computed: {
     candidates() { return comparisonRows(this.points, this.expressions, this.prefix); },
     comparisonLabel() {
-      const visible = readingLabels(this.matchedRows.map((row) => row.variant.dialect));
+      const points = this.matchedRows.map((row) => row.variant.dialect);
+      const visible = readingLabels(points);
+      if (points.length === this.rows.length) return visible;
+      // Only hidden filter options need the full set. A single visible
+      // accent keeps its normal place label, independent of hidden rows.
+      const shown = new Set(points);
       const all = readingLabels(this.rows.map((row) => row.variant.dialect));
-      return (dialect) => visible(dialect) || all(dialect);
+      return (dialect) => (shown.has(dialect) ? visible(dialect) : all(dialect));
     },
     rows() {
       const usable = (id) => this.available[id] === true;
