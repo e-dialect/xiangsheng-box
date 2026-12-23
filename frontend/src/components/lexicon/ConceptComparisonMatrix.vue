@@ -269,7 +269,9 @@ export default {
   computed: {
     candidates() { return comparisonRows(this.points, this.expressions, this.prefix); },
     comparisonLabel() {
-      return readingLabels(this.matchedRows.map((row) => row.variant.dialect));
+      const visible = readingLabels(this.matchedRows.map((row) => row.variant.dialect));
+      const all = readingLabels(this.rows.map((row) => row.variant.dialect));
+      return (dialect) => visible(dialect) || all(dialect);
     },
     rows() {
       const usable = (id) => this.available[id] === true;
@@ -290,11 +292,8 @@ export default {
     writings() { return [...new Set(this.rows.map((row) => row.writing).filter(Boolean))]; },
     filters() {
       const places = new Map();
-      const filterLabel = readingLabels(this.rows.map((row) => row.variant.dialect));
       this.rows.forEach((row) => {
-        if (row.place && !places.has(row.place)) {
-          places.set(row.place, filterLabel(row.variant.dialect) || this.pointLabel(row));
-        }
+        if (row.place && !places.has(row.place)) places.set(row.place, this.pointLabel(row));
       });
       return [{ place: '', label: '全部地区' }, ...Array.from(places, ([place, label]) => ({
         place, label,
