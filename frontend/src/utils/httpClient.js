@@ -1,3 +1,4 @@
+import { endGuestDraftSession } from '@/services/guestDraftSession';
 import { compiledStation } from '@/const/branding';
 import { isWechatMiniProgram } from '@/services/platform';
 import { BASE_URL } from '@/const/urls';
@@ -137,6 +138,7 @@ function notifyError(error, options) {
     if (!stillCurrent()) return;
     const latest = options.authIntent ? task : currentEditorIntent() || task;
     saveInterceptIntent({ ...latest, ownerId });
+    endGuestDraftSession();
     uni.removeStorageSync('token');
     uni.removeStorageSync('id');
     const state = typeof getApp === 'function' ? getApp()?.globalData : null;

@@ -48,7 +48,18 @@ class DialectRefSerializer(serializers.ModelSerializer):
         data = super().to_representation(instance)
         # Some sparse relations deliberately omit external_refs. Do not
         # trigger a query per sound just to recover optional labels.
-        data.update(public_display_names(instance.__dict__.get("external_refs")))
+        refs = instance.__dict__.get("external_refs")
+        data.update(public_display_names(refs))
+        # A shared link can load before the directory. Supply just the public
+        # short labels and zone codes used by the compact reading display.
+        if refs and "taxonomy_v2" not in data:
+            tags = {
+                key: value
+                for key, value in public_taxonomy_v2(refs).items()
+                if key.endswith(("_code", "_2char"))
+            }
+            if tags:
+                data["taxonomy_v2"] = tags
         return data
 
     def get_path_names(self, obj):

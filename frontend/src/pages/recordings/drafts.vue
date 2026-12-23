@@ -6,18 +6,35 @@
     @refresh="refresh"
   >
     <view class="box-stack">
-      <text class="draft-storage-note">
+      <view
+        v-if="guest"
+        class="draft-notice"
+      >
+        <text class="box-heading">
+          正在使用游客空间
+        </text>
+        <text>本次访问最多保留 24 小时。登录或结束访问后，这些草稿会被隔离，无法再打开，也不会并入账号。借出设备前请结束访问。</text>
+        <BaseButton
+          variant="ghost"
+          text="结束本次游客访问"
+          @click="endVisit"
+        />
+      </view>
+      <text
+        v-else
+        class="draft-storage-note"
+      >
         草稿仅保存在当前设备，退出账号后仍会保留。
       </text>
       <view
-        v-if="legacyWarnings.length"
+        v-if="legacyCount"
         class="draft-notice draft-notice--legacy"
       >
         <text class="box-heading">
           发现旧版草稿
         </text>
         <text>
-          有 {{ legacyWarnings.length }} 条旧版录音草稿格式不同，暂未导入。清理旧版草稿不会影响当前的录音草稿。
+          有 {{ legacyCount }} 条旧版录音草稿格式不同，暂未导入。清理旧版草稿不会影响当前的录音草稿。
         </text>
         <BaseButton
           variant="ghost"
@@ -84,10 +101,32 @@
           />
         </view>
       </view>
+      <view
+        v-if="!loading && !loadFailed && (cleanup.sessions || cleanup.files || cleanup.blocked)"
+        class="draft-notice"
+      >
+        <text class="box-heading">
+          本机空间
+        </text>
+        <text v-if="cleanup.sessions || cleanup.files">
+          已结束的游客访问有 {{ cleanup.drafts }} 条草稿，另有 {{ cleanup.files }} 份超过一天未关联草稿的录音。
+        </text>
+        <text v-if="cleanup.blocked">
+          部分存储无法核实，已保留未识别的资料并暂停清理音频。
+        </text>
+        <BaseButton
+          v-if="cleanup.sessions || cleanup.files"
+          variant="danger-ghost"
+          text="清理本机残留"
+          :loading="cleaningStorage"
+          @click="clearStorage"
+        />
+      </view>
     </view>
   </PageShell>
 </template>
 <script>
+import planDraftCleanup from '@/services/draftMaintenance';
 import PageShell from '@/components/PageShell.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import BaseButton from '@/components/BaseButton.vue';
@@ -97,6 +136,7 @@ import {
   deleteRecordingDraft,
   discardLegacyRecordingDrafts,
   draftOwner,
+  endGuestDraftSession,
   listLegacyRecordingDrafts,
   listRecordingDraftsWithAudioStatus,
   migrateLegacyRecordingDrafts,
@@ -116,12 +156,15 @@ export default {
     loading: false,
     loadFailed: false,
     owner: '',
+    cleanup: {},
+    cleaningStorage: false,
     generation: 0,
-    legacyWarnings: [],
+    legacyCount: 0,
     cleaningAudio: false,
     cleaningLegacy: false,
   }),
   computed: {
+    guest() { return this.owner.startsWith('guest:'); },
     invalidAudioCount() {
       return this.items.filter((item) => item.audio && item.audio.available === false).length;
     },
@@ -129,23 +172,85 @@ export default {
   onShow() {
     this.load();
   },
+  onHide() {
+    this.generation += 1;
+    this.items = [];
+    this.legacyCount = 0;
+    this.owner = '';
+    this.stopWatching();
+  },
+  onUnload() { this.stopWatching(); },
   methods: {
-    goRecord,
+    stopWatching() {
+      clearTimeout(this.expiryTimer);
+      // #ifdef H5
+      window.removeEventListener('storage', this.checkOwner);
+      // #endif
+    },
+    checkOwner() {
+      if (this.owner && this.owner !== draftOwner()) this.load();
+    },
+    goRecord(options) {
+      if (this.owner !== draftOwner()) { this.load(); return; }
+      goRecord(options?.draft_id ? options : {});
+    },
+    async endVisit() {
+      const { owner } = this;
+      if (!this.guest || !(await confirm({
+        title: '结束本次游客访问？',
+        content: '将开始新的游客访问，当前草稿和查词历史将无法再打开。账号草稿不受影响。',
+        danger: true,
+      }))) return;
+      if (owner === draftOwner()) endGuestDraftSession();
+      await this.load();
+    },
+    async clearStorage() {
+      if (this.cleaningStorage) return;
+      this.cleaningStorage = true;
+      const { owner } = this;
+      try {
+        const { summary, clean } = await planDraftCleanup(owner);
+        if (!(summary.sessions || summary.files)) return;
+        if (!(await confirm({
+          title: '清理本机残留？',
+          content: `将删除已结束的游客访问中的 ${summary.drafts} 条草稿和可安全清理的录音，以及 ${summary.files} 份未关联录音。账号草稿与本次访问不受影响，删除后无法撤销。`,
+          danger: true,
+        }))) return;
+        if (owner !== this.owner) return;
+        const failed = await clean();
+        notify({ title: failed ? '部分录音未能清理，请稍后重试' : '本机清理完成' });
+      } catch {
+        notify({ title: '存储或身份已变化，请重新检查' });
+      } finally {
+        this.cleaningStorage = false;
+        if (this.owner) await this.load();
+      }
+    },
     refresh() {
       if (this.loading || this.cleaningAudio || this.cleaningLegacy) return;
       this.load();
     },
     async load() {
+      this.stopWatching();
+      this.cleanup = {};
       this.generation += 1;
       const { generation } = this;
       this.loading = true;
       this.loadFailed = false;
       this.items = [];
-      this.legacyWarnings = [];
+      this.legacyCount = 0;
       this.owner = '';
       try {
         const owner = draftOwner();
         this.owner = owner;
+        // #ifdef H5
+        window.addEventListener('storage', this.checkOwner);
+        // #endif
+        if (this.guest) {
+          const created = Number(owner.split('_')[1]);
+          const delay = Math.max(1, created + 86400000 - Date.now());
+          this.expiryTimer = setTimeout(this.checkOwner, delay);
+        }
         await migrateLegacyRecordingDrafts(owner);
         const items = await listRecordingDraftsWithAudioStatus(owner);
         const legacyWarnings = listLegacyRecordingDrafts().filter(
@@ -153,14 +258,18 @@ export default {
         );
         if (generation === this.generation && draftOwner() === owner) {
           this.items = items;
-          this.legacyWarnings = legacyWarnings;
+          this.legacyCount = legacyWarnings.length;
+          const plan = await planDraftCleanup(owner).catch(() => null);
+          if (generation === this.generation && draftOwner() === owner) {
+            this.cleanup = plan?.summary || { blocked: true };
+          }
         }
       } catch (error) {
         if (generation === this.generation) this.loadFailed = true;
       } finally { if (generation === this.generation) this.loading = false; }
     },
     async clearInvalidAudio() {
-      if (this.cleaningAudio) return;
+      if (this.cleaningAudio || this.owner !== draftOwner()) return;
       this.cleaningAudio = true;
       try {
         const count = await clearInvalidRecordingDraftAudio(this.owner);
@@ -172,11 +281,13 @@ export default {
     },
     async clearLegacy() {
       if (this.cleaningLegacy) return;
+      const { owner } = this;
       if (!(await confirm({
         title: '清理旧版草稿',
         content: '将删除这些未导入的旧版录音草稿。当前的录音草稿会保留。',
         danger: true,
       }))) return;
+      if (owner !== this.owner || owner !== draftOwner()) { await this.load(); return; }
       this.cleaningLegacy = true;
       try {
         const count = discardLegacyRecordingDrafts({ owner: this.owner, includeUnscoped: true });

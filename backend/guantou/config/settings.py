@@ -37,12 +37,25 @@ AUDIT_VISITOR_LAST_SEEN_THROTTLE_SECONDS = env.int(
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env.bool("DEBUG", False)
 
-# The current public build is an intentionally passwordless demo.  Keep the
-# verification code visible until an SMS provider is configured, then set this
-# to false before accepting real user phone numbers.
-PHONE_CODE_DEMO_MODE = env.bool("PHONE_CODE_DEMO_MODE", True)
+# An unconfigured backend must not issue any phone credentials.
+PHONE_CODE_DEMO_MODE = env.bool("PHONE_CODE_DEMO_MODE", False)
+SMS_TRUSTED_PROXY_IPS = env.list("SMS_TRUSTED_PROXY_IPS", default=[])
+SMS_ENABLED = env.bool("SMS_ENABLED", False)
+SMS_SECRET_ID = env.str("SMS_SECRET_ID", "").strip()
+SMS_SECRET_KEY = env.str("SMS_SECRET_KEY", "").strip()
+SMS_APP_ID = env.str("SMS_APP_ID", "").strip()
+SMS_SIGN_NAME = env.str("SMS_SIGN_NAME", "").strip()
+SMS_TEMPLATE_ID = env.str("SMS_TEMPLATE_ID", "").strip()
+SMS_DAY_LIMIT = env.int("SMS_DAY_LIMIT", 100)
+SMS_PHONE_DAY_LIMIT = env.int("SMS_PHONE_DAY_LIMIT", 5)
+SMS_IP_HOUR_LIMIT = env.int("SMS_IP_HOUR_LIMIT", 30)
+SMS_DEVICE_HOUR_LIMIT = env.int("SMS_DEVICE_HOUR_LIMIT", 10)
 PHONE_CODE_TTL_SECONDS = env.int("PHONE_CODE_TTL_SECONDS", 300)
 PHONE_CODE_THROTTLE_SECONDS = env.int("PHONE_CODE_THROTTLE_SECONDS", 60)
+if not (1 <= PHONE_CODE_TTL_SECONDS <= 600 and PHONE_CODE_THROTTLE_SECONDS >= 1):
+    raise ImproperlyConfigured("Invalid phone verification lifetime or cooldown")
+if PHONE_CODE_DEMO_MODE and SMS_ENABLED:
+    raise ImproperlyConfigured("Disable phone demo mode before enabling SMS")
 
 ALLOWED_HOSTS = ["*"]
 
@@ -339,8 +352,7 @@ def _is_placeholder(value):
     return not str(value).strip() or str(value).startswith("DEFAULT_")
 
 
-# Keep the code visible until a real SMTP host is configured, matching
-# PHONE_CODE_DEMO_MODE. Production already rejects placeholder EMAIL_HOST.
+# Production rejects a placeholder EMAIL_HOST.
 EMAIL_CODE_DEMO_MODE = env.bool(
     "EMAIL_CODE_DEMO_MODE",
     _is_placeholder(EMAIL_HOST),

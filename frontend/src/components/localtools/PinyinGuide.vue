@@ -94,6 +94,7 @@
 import BaseButton from '@/components/BaseButton.vue';
 import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
 import oldGuide from '@/const/pinyin';
+import { pinyinAudioBase } from '@/const/runtimeConfig';
 import { CITY_DIALECT, normalizeCitySpeechExample } from '@/services/citySpeech';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
 import { goEntryDetail } from '@/services/navigation';
@@ -150,8 +151,7 @@ export default {
       return pairs;
     },
     activeRows() {
-      const base = import.meta.env.VITE_PINYIN_AUDIO_BASE_URL?.trim().replace(/\/+$/u, '') || '';
-      const hasClips = this.localReference && /^https:\/\/[^/?#]+(?:\/[^?#]*)?$/iu.test(base);
+      const base = this.localReference ? pinyinAudioBase() : '';
       return (this.activeGroup?.rows || []).map((row, index) => {
         const key = [this.activeGroup.title, row.form, index].join(':');
         const sounds = sample(row.example);
@@ -161,7 +161,7 @@ export default {
         const canSynthesize = this.cityGuide && this.cityCaps.hasCityTts
           && sounds.pinyin && !failed.synthetic;
         let playback = {};
-        if (hasClips && row.legacyKey && !failed.legacy) {
+        if (base && row.legacyKey && !failed.legacy) {
           playback = {
             mode: 'legacy',
             audioUrl: `${base}/${encodeURIComponent(row.legacyKey)}.mp3`,

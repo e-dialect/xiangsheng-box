@@ -12,7 +12,7 @@ from guantou.reading_scheme import (
     single_plan,
     surface_tokens,
 )
-from .sources import DICTIONARY, JMCH
+from .sources import DICTIONARY, JMCH, xianyou_annotation
 
 # Each configured row describes possible surface tones. Each row is the surface category for each possible *second*
 # citation tone, given the first citation tone. H denotes the derived high
@@ -117,6 +117,10 @@ class CitationGuide:
         ).values_list("edition__source", "headword", "raw")
         for src, word, raw in inputs.iterator():
             if src == JMCH:
+                # All indexes populated by observe_word assume city phonology.
+                # A county reading cannot supply the word or any of its tones.
+                if xianyou_annotation(src, raw):
+                    continue
                 guide.observe_word(
                     word,
                     raw.get("ipa", "").strip(),

@@ -1,5 +1,7 @@
 # 前端开发
 
+[手机号登录](https://github.com/e-dialect/xiangsheng-box/issues/161)仅在显式演示响应展示测试码，正式短信与构建开关见[部署说明](sms.md)。
+
 同一套 [Uni-App 源码](../../frontend/src)服务所有入口。先从[路由表](routes.md)找页面，品牌和默认范围由[站点配置](../stations/README.md)提供。
 
 按问题进入模块说明，从[页面跳转](../../frontend/src/pages/README.md)、[服务与登录](../../frontend/src/services/README.md)、[读音归组](../../frontend/src/components/lexicon/README.md)、[录音草稿](../../frontend/src/pages/recordings/README.md)或[构建插件](../../frontend/build/README.md)开始。
@@ -41,10 +43,11 @@
 
 - [整理工作台](../../frontend/src/pages/curation/index.vue)沿用 [#787 的后台入口](https://github.com/e-dialect/xiangsheng-box/pull/787)。首屏渲染后预取一页，距底 300 px 时追加。仅带版本和受保护媒体编号的录音草稿支持快审，点击通过或预设退回原因后有 3 秒可取消，提交后不可撤销。切后台或换账号会取消尚未发送的决定。其他审核员已处理同一版本时，工作台重新读取授权队列；网络失败则保留决定和依据供手动重试。网页版在主动试听后预热后两条音频，再次校验版本和访问权限才播放。小程序仅按需下载试听。参见[合成验收用例](../../frontend/tests/e2e/curation-queue.spec.js)。
 - 布局按当前可用宽度决定，自动分栏和用户选择双栏使用[同一个判定函数](../../frontend/src/services/layoutState.js)，手动单栏始终优先。宽屏保留主导航，列表和详情并列。折回窄屏后先读当前详情，返回时仍能看到原列表。网页版从工具入口打开副栏，独立地图和工作台沿用同一侧栏。已打开的自测、听音和合成工具保留原实例。小程序中无法内嵌的分包页仍按独立路由打开。
+- [拼音方案](../../frontend/src/pages/phonology/filter.vue)优先使用已发布的本地点资料。上级共享资料的适用点移动后，由后端核对原限定码与当前点位，返回命中的 `reference_for`。前端不根据同名地点或上级分区扩大示范音范围。参见[地方拼音方案](https://github.com/e-dialect/xiangsheng-box/issues/700)。
 - [查词](../../frontend/src/pages/search.vue)在未输入内容时按站点可用能力展示快捷入口，亲属称谓计算器可直接进入官方集盒。声韵调工具与高级筛选收到「专业音系」，见[音系检索](https://github.com/e-dialect/xiangsheng-box/issues/597)。播放按钮只管发音，卡片主体打开内容，释义可以用整行。用户可以留在结果列表旁看详情，切换读音不需要关掉整页。
 - [集盒详情](../../frontend/src/components/details/CollectionDetailBody.vue)保留左侧检索结果。副栏较窄时目录列在正文上方，桌面空间足够时并排。官方主题和自定义内容各自保留编号及可见性。
 - [概念列表](../../frontend/src/pages/concepts/index.vue)和[官方集盒卡片](../../frontend/src/components/collections/CollectionBoxCard.vue)随列表页批量接收可试听的代表读音。多地读音优先展示主口音，拼音与汉字对齐。试听前重新确认公开录音资格。播放和打开详情是各自的操作。见[列表试听浏览器测试](../../frontend/tests/e2e/regional-list-previews.spec.js)。
-- [录语料](../../frontend/src/pages/recordings/README.md)将草稿箱与内容形式分开。进入新编辑页、切换账号和失去定位授权时要分别处理草稿、正在使用的设备和临时位置。
+- [录语料](../../frontend/src/pages/recordings/README.md)将草稿箱与内容形式分开。进入新编辑页、切换账号和失去定位授权时要分别处理草稿、正在使用的设备和临时位置。游客在「本机草稿」可结束本次访问或确认清理已隔离的本地数据。参见 [#479](https://github.com/e-dialect/xiangsheng-box/issues/479) 与[共享设备回归](../../frontend/tests/e2e/draft-guest-handoff.spec.js)。
 - 听页中已登录、配置主口音且关联正式公开词条的「我来录」可在 H5 原地打开录音面板。宽屏靠右，窄屏用底部半屏，切换时复用同一编辑器。编辑器沿用投稿页的录音、草稿与授权流程。采集中返回会提示先完成录音，提交通过后回到当前听页。其他入口沿用原来录音流程。见[听页补录浏览器测试](../../frontend/tests/e2e/listen-inline-record.spec.js)。
 - [分享卡片](sharing.md)通过公开编号直达录音、选定的读音与词义或概念地图。预览和保存分别核对访客可见内容。见[跨站接收验收](https://github.com/e-dialect/xiangsheng-box/issues/704)。
 - [账户](../../frontend/src/pages/users/me.vue)集中提供外观、常用口音和已关注方言入口。宽屏可从菜单查看贡献、收藏、个人集盒和本机草稿。私人副栏不写入分享地址。全局页眉不放常驻调色器。

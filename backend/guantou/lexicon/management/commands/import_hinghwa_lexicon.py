@@ -11,9 +11,11 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from guantou.models import Dialect
+from guantou.reading_scope import reading_zone
 
 from lexicon.reference_index import direct_index
 from lexicon.anchors import prepare_anchors
+from lexicon.example_index import SUPPORTED, rebuild_source_examples
 from lexicon.editorial import install_editorial_index
 from lexicon.importing import EditionImporter
 from lexicon.models import DictionaryEdition
@@ -37,20 +39,48 @@ def dialects():
                 f"缺少辞书所需的方言点「{code}」，请先核对外部口音目录并运行 load_hinghwa_accents"
             ) from exc
 
-    root = point(None, "闽")
-    puxian = point(root, "莆仙")
-    putian = point(puxian, "莆田")
-    xianyou = point(puxian, "仙游")
-    city = point(putian, "城里")
-    mountain = point(puxian, "山里")
-    youyang = point(mountain, "游洋")
-    xinxian = point(mountain, "新县")
+    puxian = point(point(None, "闽"), "莆仙")
+
+    def locality(code, micro):
+        try:
+            site = Dialect.objects.select_related(
+                "parent__parent__parent__parent__parent"
+            ).get(
+                parent__parent__parent__parent=puxian,
+                parent__external_refs__puxian_v2_zone=micro,
+                code=code,
+            )
+        except (Dialect.DoesNotExist, Dialect.MultipleObjectsReturned) as exc:
+            raise CommandError(f"无法唯一定位辞书方言点「{micro} · {code}」") from exc
+        if reading_zone(site.parent) != ("micro", micro):
+            raise CommandError(f"请核对「{code}」所属微片的路径")
+        return site
+
+    if puxian.children.filter(code__in=["莆田", "仙游", "山里"]).exists():
+        # Unconverted installations can have both trees. Keep their original IDs.
+        putian = point(puxian, "莆田")
+        xianyou = point(puxian, "仙游")
+        mountain = point(puxian, "山里")
+        city = point(putian, "城里")
+        county = point(xianyou, "城关")
+        youyang = point(mountain, "游洋")
+        xinxian = point(mountain, "新县")
+    else:
+        # Match the migrated book scopes. Only the two explicit IPA columns
+        # identify the narrower city sites (see reading_plans.source_reading).
+        city = locality("城里", "I-1a")
+        county = locality("城关", "III-1a")
+        putian, xianyou = city.parent, county.parent
+        youyang = locality("游洋", "IV-1a")
+        xinxian = locality("新县", "IV-2b")
+        # The old mountain area crossed macrozones, including 常太.
+        mountain = puxian
     return {
         "莆仙": puxian,
         "莆": putian,
         "仙": xianyou,
         "城里": city,
-        "城关": point(xianyou, "城关"),
+        "城关": county,
         "山里": mountain,
         "游洋": youyang,
         "仙游游洋": youyang,
@@ -151,11 +181,19 @@ class Command(BaseCommand):
                         DictionaryEdition.objects.filter(edition=edition_label),
                         regions["莆仙"],
                     )
-                report["new_source_sense_ids"] = prepare_anchors(
-                    DictionaryEdition.objects.filter(
-                        edition=edition_label, scope=regions["莆仙"]
+                selected_editions = DictionaryEdition.objects.filter(
+                    edition=edition_label, scope=regions["莆仙"]
+                )
+                report["new_source_sense_ids"] = prepare_anchors(selected_editions)
+                example_editions = list(
+                    selected_editions.filter(source__in=SUPPORTED).values_list(
+                        "pk", flat=True
                     )
                 )
+                if example_editions:
+                    report["source_examples"] = rebuild_source_examples(
+                        example_editions, apply=options["apply"]
+                    )
                 if not options["apply"]:
                     transaction.set_rollback(True)
         except (

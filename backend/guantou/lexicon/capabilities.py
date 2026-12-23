@@ -18,6 +18,7 @@ from heritage.views import region
 from localtools.accent_speech import CITY_WORD, SITES
 from localtools.city_speech import enabled as city_enabled
 from localtools.models import MaterialPack
+from localtools.pinyin_coverage import shared_pinyin_code
 from siteconfig.stations import effective_actions
 
 from .accents import CHARACTER_SITES, visible_points
@@ -54,8 +55,7 @@ def material_kinds(node, station):
     ):
         if (
             kind == MaterialPack.Kind.PINYIN
-            and isinstance(coverage, list)
-            and node.qualified_code in coverage
+            and shared_pinyin_code(node, coverage, pk, station) is not None
         ) or (
             kind == MaterialPack.Kind.KINSHIP
             and reference is True

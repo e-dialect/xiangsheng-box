@@ -90,7 +90,7 @@ function pageContext() {
 beforeEach(() => {
   vi.clearAllMocks();
   draftOwner.mockReturnValue('user:1');
-  saveRecordingDraft.mockResolvedValue({ id: 'draft-1', audio: null });
+  saveRecordingDraft.mockResolvedValue({ id: 'draft-1', audio: null, revision: 'rev1' });
   uploadFile.mockResolvedValue({ url: 'https://example.com/audio.mp3' });
   createRecording.mockResolvedValue({ id: 23 });
   prepareRecordingAudio.mockResolvedValue({ reason: 'unavailable' });
@@ -678,7 +678,7 @@ describe('recording submission after leaving the page', () => {
     expect(page.submitting).toBe(false);
     expect(page.submitted).toBe(true);
     expect(deleteRecordingDraft).toHaveBeenCalledTimes(1);
-    expect(deleteRecordingDraft).toHaveBeenCalledWith('draft-1', 'user:1');
+    expect(deleteRecordingDraft).toHaveBeenCalledWith('draft-1', 'user:1', 'rev1');
     expect(goRecordingDetail).not.toHaveBeenCalled();
     expect(notifySuccess).not.toHaveBeenCalled();
     await page.submit();
@@ -745,7 +745,7 @@ describe('recording submission after leaving the page', () => {
 
     expect(goRecordingDrafts).toHaveBeenCalledTimes(1);
     expect(deleteRecordingDraft).toHaveBeenCalledTimes(1);
-    expect(deleteRecordingDraft).toHaveBeenCalledWith('draft-1', 'user:1');
+    expect(deleteRecordingDraft).toHaveBeenCalledWith('draft-1', 'user:1', 'rev1');
     expect(goRecordingDetail).not.toHaveBeenCalled();
     expect(notifySuccess).not.toHaveBeenCalled();
   });

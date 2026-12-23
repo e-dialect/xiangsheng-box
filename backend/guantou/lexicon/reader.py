@@ -15,13 +15,15 @@ from django.views.decorators.http import require_safe
 from guantou.models import Entry, EntrySense, EntrySenseConcept, EntryWriting
 
 from .credits import public_note
-from .models import ConceptAlias, SourceRecord, SourceSenseAnchor
-from .parsing import (
-    HAN_EXAMPLE,
-    RELATION,
-    SCOPE,
-    definition_sections,
-    parse_source_definition,
+from .models import ConceptAlias, LegacyBookCredit, SourceRecord, SourceSenseAnchor
+from .example_index import SUPPORTED
+from .example_queries import attach_examples
+from .parsing import parse_source_definition
+from .example_parsing import (
+    documented_examples,
+    example_fragments,
+    restore_headword,
+    split_translation,
 )
 from .presentation import (
     book_body,
@@ -35,7 +37,7 @@ from .queries import (
     public_expression_links,
     public_records,
 )
-from .sources import DICTIONARY, JMCH, LEGACY, LITERARY, SOURCES
+from .sources import LITERARY, SOURCES
 from .views import citation, public_object, station_scope
 
 SENSES_PER_PAGE = 20
@@ -53,8 +55,6 @@ SCRIPT = re.compile(
     r"(?P<han>[\u3400-\u9fff\uf900-\ufaff\ue000-\uf8ff"
     r"\U00020000-\U000323af]+)|(?P<latin>[A-Za-zÀ-žɑ-ʯ][A-Za-zÀ-žɑ-ʯ0-9'’\-]*)"
 )
-FINAL_PARENS = re.compile(r"^(.*?)(?:（([^（）]+)）|\(([^()]+)\))([。！？.!?；;]*)$")
-NON_TRANSLATION = ("喻", "音", "读作", "字", "又读", "按", "参见", "《")
 
 
 def as_text(value):
@@ -63,9 +63,10 @@ def as_text(value):
 
 def reader_entries(scope):
     owned = SourceRecord.objects.filter(entry_id=OuterRef("pk"), owns_entry=True)
-    return public_entries(scope).filter(
-        Q(~Exists(owned)) | Q(Exists(owned.filter(edition__public=True)))
-    )
+    visible = owned.filter(edition__public=True)
+    if scope is not None:
+        visible = visible.filter(edition__scope_id__in=scope)
+    return public_entries(scope).filter(~Exists(owned) | Exists(visible))
 
 
 def current_writings():
@@ -79,36 +80,11 @@ def simple_region(region):
     return {"id": region.pk, "name": region.name} if region else None
 
 
-def example_fragments(value):
-    """The vertical bar and triangle delimit examples outside parentheses."""
-    stack = []
-    start = 0
-    for index, char in enumerate(value):
-        if char in "（(":
-            stack.append("）" if char == "（" else ")")
-        elif stack and char == stack[-1]:
-            stack.pop()
-        elif not stack and char in "|｜△":
-            if value[start:index].strip():
-                yield value[start:index].strip()
-            start = index + 1
-    if value[start:].strip():
-        yield value[start:].strip()
-
-
-def split_translation(raw):
-    match = FINAL_PARENS.fullmatch(raw)
-    if match is None or not match[1].strip():
-        return raw, None, None
-    translation = match[2] or match[3]
-    if translation.startswith(NON_TRANSLATION):
-        return match[1].strip() + match[4], None, translation
-    return match[1].strip() + match[4], translation, None
-
-
-def reader_gloss(text, passages):
+def reader_gloss(text, passages, *, unsplit=False):
     """Only elide a book example when its full content is served separately."""
     stem, marker, tail = text.partition("△")
+    if unsplit and (separator := re.search("[:：]", text)):
+        stem, marker, tail = text.partition(separator.group())
     if not marker or not stem.strip() or not tail.strip():
         return text
     printed = {
@@ -118,29 +94,6 @@ def reader_gloss(text, passages):
     }
     fragments = set(example_fragments(tail))
     return stem.rstrip() if fragments and fragments <= printed else text
-
-
-def documented_examples(record):
-    original = record.evidence.original_gloss or record.evidence.original_text
-    if record.edition.source not in {DICTIONARY, JMCH, LEGACY}:
-        return {}
-    body = book_body(original)
-    output = {}
-    for number, section in definition_sections(body.strip())[0]:
-        location = SCOPE.match(section)
-        if location:
-            section = section[location.end() :].strip()
-        if RELATION.match(section):
-            continue
-        fields = HAN_EXAMPLE.split(section, maxsplit=1)
-        if len(fields) > 1:
-            examples = fields[1]
-        elif "△" in section:
-            examples = section.partition("△")[2]
-        else:
-            continue
-        output[number] = list(example_fragments(examples))
-    return output
 
 
 @dataclass
@@ -157,23 +110,6 @@ class Passage:
 
 def packet(passage, index):
     return {"text": passage.text, "tokens": index.tokens(passage)}
-
-
-def restore_headword(text, writing):
-    if not writing:
-        return text, ()
-    pieces = []
-    ranges = []
-    previous = offset = 0
-    for match in re.finditer(r"[～~]", text):
-        prefix = text[previous : match.start()]
-        pieces.extend((prefix, writing))
-        offset += len(prefix)
-        ranges.append((offset, offset + len(writing)))
-        offset += len(writing)
-        previous = match.end()
-    pieces.append(text[previous:])
-    return "".join(pieces), tuple(ranges)
 
 
 def browser_ranges(passage):
@@ -519,6 +455,46 @@ class ReaderIndex:
         return tokens
 
 
+def share_printed_evidence(rows, records):
+    """Coalesce only already-visible, identical witnesses of a verified transcription."""
+    ids = {row.pk for row in records}
+    if not any(
+        getattr(row, "credit_match", None) == LegacyBookCredit.Match.EXACT
+        for row in records
+    ):
+        return
+    originals = dict(
+        LegacyBookCredit.objects.filter(
+            match=LegacyBookCredit.Match.EXACT, record_id__in=ids, original_id__in=ids
+        ).values_list("record_id", "original_id")
+    )
+    citations = defaultdict(list)
+    by_key = defaultdict(list)
+    for _, _, passages in rows:
+        for fields, body, _ in passages:
+            if not fields["source"]:
+                continue
+            record_id = fields["source"]["id"]
+            key = (
+                originals.get(record_id, record_id),
+                fields["source_sense_number"],
+                fields["original_text"],
+                body.text,
+                body.restored,
+                fields["translation"],
+                fields["note"],
+                fields["kind"],
+            )
+            by_key[key].append(fields)
+            for proof in fields["sources"]:
+                if proof not in citations[key]:
+                    citations[key].append(proof)
+    for key, items in by_key.items():
+        if len(items) > 1:
+            for fields in items:
+                fields["sources"] = citations[key]
+
+
 class ReaderPage:
     include_source_excerpts = True
 
@@ -597,6 +573,7 @@ class ReaderPage:
         if self.record:
             source_rows = source_rows.filter(pk=self.record.pk)
         records = list(source_rows[: MAX_SOURCES * max(1, len(entry_ids))])
+        attach_examples(records)
         by_entry = defaultdict(list)
         for record in records:
             by_entry[record.entry_id].append(record)
@@ -625,7 +602,8 @@ class ReaderPage:
             SourceSenseAnchor.objects.filter(
                 record__in=records,
                 sense__in=senses,
-                reviewed_proof__isnull=False,
+                reviewed_proof__record_id=F("record_id"),
+                reviewed_proof__link__sense_id=F("sense_id"),
             ).values_list("record_id", "sense_id", "number")
         )
 
@@ -644,6 +622,7 @@ class ReaderPage:
             )
             for row in senses
         ]
+        share_printed_evidence(payload_senses, records)
         if not self.include_source_excerpts:
             return count, definition, payload_senses, []
         payload_sources = [
@@ -667,8 +646,10 @@ class ReaderPage:
     def sense_data(self, sense, records, heading, alignments):
         source_rows = []
         passages = []
-        seen = set()
+        seen = {}
         printed_examples = set()
+        printed_fragments = set()
+        single_archive = False
 
         def context(text, source=None, restored=()):
             return Passage(
@@ -692,37 +673,54 @@ class ReaderPage:
             )
 
         def add_example(
-            raw, source=None, source_number=None, translation=None, kind=None
+            raw,
+            source=None,
+            source_number=None,
+            translation=None,
+            kind=None,
+            indexed=None,
         ):
-            if not raw or len(passages) == MAX_EXAMPLES:
+            if not raw:
                 return
-            from_book = bool(source) or any(
-                raw in (record.evidence.original_gloss or record.evidence.original_text)
-                for record in records
-                if record.edition.source in SOURCES
-            )
             published = public_note(raw)
-            display = book_body(published) if from_book else published
-            if translation:
-                body, note = display, None
-            else:
-                body, translation, note = split_translation(display)
-            body = public_book_gloss(body, archived=from_book)
-            if translation:
-                translation = public_note(
-                    public_book_gloss(translation, archived=from_book)
-                )
-            if note:
-                note = public_book_gloss(note, archived=from_book)
             written = source.headword if source else heading
-            expanded, restored = restore_headword(body, written)
+            if indexed and published == raw and not has_book_apparatus(raw):
+                expanded = indexed.text
+                restored = tuple(tuple(pair) for pair in indexed.ranges)
+                translation = indexed.translation or None
+                note = indexed.note or None
+            else:
+                from_book = bool(source) or any(
+                    raw
+                    in (record.evidence.original_gloss or record.evidence.original_text)
+                    for record in records
+                    if record.edition.source in SUPPORTED
+                )
+                display = book_body(published) if from_book else published
+                if translation:
+                    body, note = display, None
+                else:
+                    body, translation, note = split_translation(display)
+                body = public_book_gloss(body, archived=from_book)
+                if translation:
+                    translation = public_note(
+                        public_book_gloss(translation, archived=from_book)
+                    )
+                if note:
+                    note = public_book_gloss(note, archived=from_book)
+                expanded, restored = restore_headword(body, written)
             sentence = expanded.rstrip("。！？.!?；;").strip()
-            # Archived senses sometimes include the book's example separator
-            # in a second copy. Only suppress it when the same example and
-            # explanation have already been found in the source itself.
             identity = (kind or "例句", translation, note)
             key = (sentence, identity)
-            if not sentence or key in seen:
+            if not sentence:
+                return
+            byline = citation(source) if source else None
+            proof = {**byline, "source_sense_number": source_number} if byline else None
+            if key in seen:
+                if proof and proof not in seen[key]["sources"]:
+                    seen[key]["sources"].append(proof)
+                return
+            if len(passages) == MAX_EXAMPLES:
                 return
             if (
                 not source
@@ -732,17 +730,25 @@ class ReaderPage:
                 return
             if source:
                 printed_examples.add(key)
-            seen.add(key)
+                printed_fragments.add(raw.strip().rstrip("。"))
+            fields = {
+                "original_text": published[:MAX_TEXT],
+                "translation": translation,
+                "note": note,
+                "source": byline,
+                "sources": [proof] if proof else [],
+                "source_sense_number": source_number,
+                "kind": (
+                    indexed.kind
+                    if indexed
+                    else ("reading_example" if kind == "字例" else "usage")
+                ),
+                "type": indexed.get_kind_display() if indexed else kind or "例句",
+            }
+            seen[key] = fields
             passages.append(
                 (
-                    {
-                        "original_text": published[:MAX_TEXT],
-                        "translation": translation,
-                        "note": note,
-                        "source": citation(source) if source else None,
-                        "source_sense_number": source_number,
-                        "type": kind or "例句",
-                    },
+                    fields,
                     context(expanded, source, restored),
                     context(translation or "", source),
                 )
@@ -752,6 +758,7 @@ class ReaderPage:
         literary_record = None
         for record in records:
             original = record.evidence.original_gloss or record.evidence.original_text
+            by_number = getattr(record, "indexed_examples", {})
             if (
                 record.edition.source == LITERARY
                 and record.kind == SourceRecord.Kind.READING
@@ -763,11 +770,15 @@ class ReaderPage:
                         {"source_sense_number": sense.sense_number, **citation(record)}
                     )
                     literary_record = record
-                    fragments = examples_for_record(record)
+                    fragments = by_number.get(1) or examples_for_record(record)
                     if fragments and len(fragments) <= MAX_EXAMPLES:
                         for sample in fragments:
                             add_example(
-                                sample.fragment, record, sense.sense_number, kind="字例"
+                                sample.fragment,
+                                record,
+                                sense.sense_number,
+                                kind="字例",
+                                indexed=getattr(sample, "example", None),
                             )
                         # Remove only the exact examples that have their own line.
                         # Explanations, place notes and quotations survive verbatim.
@@ -777,7 +788,7 @@ class ReaderPage:
                         adapted_gloss = remaining.strip(" ，,。；;、：:")
                 continue
             parsed = parse_source_definition(record.edition.source, original)
-            source_examples = documented_examples(record)
+            source_examples = None
             for item in parsed.senses:
                 exact = (
                     item.number == sense.sense_number
@@ -796,11 +807,33 @@ class ReaderPage:
                     source_rows.append(
                         {"source_sense_number": item.number, **citation(record)}
                     )
-                    for example in source_examples.get(item.number, ()):
-                        add_example(example, record, item.number)
+                    single_archive |= archived_unsplit and len(parsed.senses) == 1
+                    printed = by_number.get(item.number, ())
+                    if printed and all(
+                        x.sense_id == sense.pk or archived_unsplit for x in printed
+                    ):
+                        for witness in printed:
+                            add_example(
+                                witness.fragment,
+                                record,
+                                item.number,
+                                indexed=witness.example,
+                            )
+                    else:
+                        if source_examples is None:
+                            source_examples = documented_examples(record)
+                        for example in source_examples.get(item.number, ()):
+                            add_example(example, record, item.number)
         if isinstance(sense.examples, list):
             for example in sense.examples:
                 if isinstance(example, str):
+                    # Old importers sometimes kept the entire sequence as well.
+                    # Never discard a user addition or a partially covered line.
+                    parts = list(example_fragments(example))
+                    if len(parts) > 1 and all(
+                        p.rstrip("。") in printed_fragments for p in parts
+                    ):
+                        continue
                     add_example(example)
                 elif isinstance(example, dict):
                     add_example(
@@ -819,6 +852,7 @@ class ReaderPage:
                 )
             ),
             passages,
+            unsplit=single_archive,
         )
         # Place notes and quotations can refer to the headword without being
         # standalone words. Resolve the printed placeholder for the reader
