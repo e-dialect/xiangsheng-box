@@ -279,11 +279,15 @@ function seek(uid, seconds) {
 
 // Queue entries are public human clips only. A user action or an external
 // stop cancels the whole tour. Only natural end or failure advances it.
-function playQueue(items, onError) {
+function playQueue(items, onError, { shared = false } = {}) {
   const queue = items.map((item) => ({
     uid: item.uid, source: humanSource(item),
   })).filter((item) => item.uid && item.source);
-  if (queue.length) start(queue[0], { queue, index: 0, onError });
+  if (queue.length) {
+    start(queue[0], {
+      queue, index: 0, onError, shared,
+    });
+  }
   return () => {
     if (current?.queue === queue) stop();
   };

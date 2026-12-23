@@ -31,7 +31,37 @@ const players = (wrapper) => wrapper.findAllComponents({ name: 'InlinePhonetic' 
 
 describe('拼音方案试听', () => {
   beforeEach(() => vi.stubEnv('VITE_PINYIN_AUDIO_BASE_URL', 'https://audio.example.invalid/pinyin'));
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('restores the city guide only on the approved point after a directory move', () => {
+    const { cityGuide } = LocalToolsPage.computed;
+    const moved = '闽.莆仙.新区.城里';
+    const check = (code, reference, version = pinyin.version) => cityGuide.call({
+      currentDialect: { qualified_code: code },
+      packs: { pinyin: { version, reference_for: reference } },
+    });
+    expect(check('闽.莆仙')).toBe(true);
+    expect(check(CITY_DIALECT)).toBe(true);
+    expect(check(moved, CITY_DIALECT)).toBe(true);
+    expect(check(moved)).toBe(false);
+    expect(check(moved, CITY_DIALECT, 'local')).toBe(false);
+    expect(check('别处.城里', CITY_DIALECT)).toBe(false);
+  });
+
+  it('uses the configured H5 media directory before synthesis without a build-time URL', () => {
+    vi.stubEnv('VITE_PINYIN_AUDIO_BASE_URL', '');
+    vi.stubEnv('VITE_BOX_STATION', '');
+    vi.stubGlobal('__BOX_PUBLIC_CONFIG__', {
+      pinyinAudioBase: 'https://audio.example.invalid/guide/',
+    });
+    const first = players(guide({ localReference: true }))[0];
+    expect(first.props('audioUrl')).toBe('https://audio.example.invalid/guide/b.mp3');
+    expect(first.props('ttsPayload')).toBeNull();
+    expect(players(guide())[0].props('audioUrl')).toBe('');
+  });
 
   it('restores the five original groups and their exact clip names at the Puxian station', async () => {
     const wrapper = guide({ localReference: true });

@@ -3,8 +3,9 @@ import { registerDialectCatalog } from '@/utils/dialectTree';
 
 const PAGE_LOAD_OPTIONS = Object.freeze({ loading: false });
 
-export function listDialects(params = {}) {
-  return request.get('/dialects/', params, false, PAGE_LOAD_OPTIONS);
+export function listDialects(params = {}, { silent = false } = {}) {
+  return request.get('/dialects/', params, false, silent
+    ? { ...PAGE_LOAD_OPTIONS, silent: true } : PAGE_LOAD_OPTIONS);
 }
 
 function orderedDialects(items) {
@@ -13,17 +14,18 @@ function orderedDialects(items) {
   ));
 }
 
-async function collectPages(fetcher, params = {}, page = 1, collected = []) {
-  const response = await fetcher({ ...params, page, page_size: 100 });
-  const results = collected.concat(response.results || response || []);
-  return response.next
-    ? collectPages(fetcher, params, page + 1, results)
-    : results;
-}
-
-export async function listAllDialects() {
-  const items = await collectPages(listDialects, { flat: true });
-  return registerDialectCatalog(orderedDialects(items));
+export async function listAllDialects(isCurrent = () => true, options = {}) {
+  const rows = [];
+  let page = 1;
+  while (isCurrent()) {
+    // eslint-disable-next-line no-await-in-loop
+    const response = await listDialects({ flat: true, page, page_size: 100 }, options);
+    if (!isCurrent()) break;
+    rows.push(...(response.results || response || []));
+    if (!response.next) return registerDialectCatalog(orderedDialects(rows));
+    page += 1;
+  }
+  return [];
 }
 
 export function resolveDialect(qualifiedCode) {

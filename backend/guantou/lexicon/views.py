@@ -41,7 +41,7 @@ from django.views.decorators.http import require_safe
 from utils.exceptions.types.not_found import NotFoundException
 
 from files.illustrations import public_illustrations
-from files.models import MediaReference
+from files.models import MediaIllustration, MediaReference
 from .models import ConceptAlias, ConceptRelation, DictionaryEdition, SenseRelation
 from .presentation import public_evidenced_gloss, public_regional_note
 from .queries import (
@@ -359,6 +359,21 @@ def concept_search(request):
     if len(query) > 120:
         return JsonResponse({"detail": "检索词太长"}, status=400)
     rows = search_concepts(public_concepts(scope), query, scope)
+    return concept_list_page(request, rows, scope)
+
+
+def concept_list_page(request, rows, scope, extra=None):
+    # Skip the media query for pages without illustrations. The batch lookup
+    # still checks station visibility and asset permissions for every candidate.
+    rows = rows.annotate(
+        has_illustration=Exists(
+            MediaIllustration.objects.filter(
+                target_kind=MediaReference.Kind.CONCEPT,
+                target_id=OuterRef("pk"),
+                is_active=True,
+            )
+        )
+    )
     audio = request.GET.get("audio_previews") == "1"
     if audio:
         from .list_previews import preview_accent, public_audio_previews
@@ -367,7 +382,7 @@ def concept_search(request):
         items = list(items)
         illustrations = public_illustrations(
             MediaReference.Kind.CONCEPT,
-            [item.pk for item in items],
+            [item.pk for item in items if item.has_illustration],
             request=request,
         )
         if not audio:
@@ -385,7 +400,7 @@ def concept_search(request):
             for item in items
         ]
 
-    return page_response(request, rows, serialize_page=concepts_page)
+    return page_response(request, rows, extra=extra, serialize_page=concepts_page)
 
 
 @require_safe
@@ -785,21 +800,11 @@ def topic_detail(request, pk):
     if len(query) > 120:
         return JsonResponse({"detail": "检索词太长"}, status=400)
     concepts = search_concepts(topic_concepts(topic.pk, scope), query, scope)
-
-    def concepts_page(items):
-        items = list(items)
-        illustrations = public_illustrations(
-            MediaReference.Kind.CONCEPT,
-            [item.pk for item in items],
-            request=request,
-        )
-        return [concept_data(item, illustrations.get(item.pk)) for item in items]
-
-    return page_response(
+    return concept_list_page(
         request,
         concepts,
-        serialize_page=concepts_page,
-        extra={
+        scope,
+        {
             "topic": public_topic_data(
                 [topic],
                 scope,

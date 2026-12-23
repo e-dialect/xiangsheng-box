@@ -1,5 +1,5 @@
 <template>
-  <view class="result-word">
+  <UniversalLexiconRow class="result-word">
     <view
       class="result-word__detail"
       :role="detailLabel ? 'link' : undefined"
@@ -19,6 +19,12 @@
         hide-source
         hide-attribution
       />
+      <text
+        v-if="attestedIpa"
+        class="result-word__ipa"
+      >
+        {{ attestedIpa }}
+      </text>
     </view>
     <text
       v-if="location"
@@ -26,33 +32,39 @@
     >
       {{ location }}
     </text>
-    <view
-      v-if="!projection?.inferred && (clip || speech)"
-      class="result-word__play"
-      @click.stop
-      @tap.stop
-      @keydown.stop
-    >
-      <InlinePhonetic
-        :label="writing + ' ' + (variant?.plan_romanization || '')"
-        :recording-id="clip?.id"
-        :recording-count="clips.length"
-        :tts-payload="speech"
-        icon-only
-        size="sm"
-      />
-    </view>
-  </view>
+    <template #actions>
+      <view
+        v-if="!projection?.inferred && (clip || speech)"
+        class="result-word__play"
+        @click.stop
+        @tap.stop
+        @keydown.stop
+      >
+        <InlinePhonetic
+          :label="writing + ' ' + (variant?.plan_romanization || '')"
+          :recording-id="clip?.id"
+          :recording-count="clips.length"
+          :tts-payload="speech"
+          icon-only
+          size="sm"
+        />
+      </view>
+    </template>
+  </UniversalLexiconRow>
 </template>
 
 <script>
+import UniversalLexiconRow from '@/components/lexicon/UniversalLexiconRow.vue';
+import { formatIpa } from '@/utils/phoneticFormat';
 import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
 import ReadingHeadword from '@/components/lexicon/ReadingHeadword.vue';
 import { citationSpeechPayload, groupEntryPhonetics } from '@/utils/entryPhoneticGrouper';
 import { CITY_DIALECT } from '@/services/citySpeech';
 
 export default {
-  components: { InlinePhonetic, ReadingHeadword },
+  components: {
+    UniversalLexiconRow, InlinePhonetic, ReadingHeadword,
+  },
   props: {
     entry: { type: Object, required: true },
     variant: { type: Object, default: null },
@@ -65,6 +77,15 @@ export default {
   },
   emits: ['open'],
   computed: {
+    attestedIpa() {
+      const reading = this.variant;
+      if (this.projection?.inferred || !reading?.ipa || reading.status !== 'reviewed'
+        || reading.questionable || reading.inferred || /推导|推测|拟音|待核|未核/u.test(reading.plan_note || '')) {
+        return '';
+      }
+      const ipa = formatIpa(reading.ipa);
+      return ipa === formatIpa(reading.plan_romanization || reading.romanization) ? '' : ipa;
+    },
     presentation() {
       const { plan_version: version, plan_romanization: spelling } = this.variant || {};
       return { ...this.entry, planView: Boolean(version || spelling) };
@@ -106,7 +127,20 @@ export default {
   align-items: center;
   gap: 4px;
 }
-.result-word__detail { flex: 1; min-width: 0; }
+.result-word__detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: baseline;
+  flex: 1 1 6rem;
+  min-width: 0;
+}
+.result-word__ipa {
+  font: 400 13px/1.5 var(--font-mono, monospace);
+  color: var(--text-secondary-color);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .result-word__location {
   max-width: 34%;
   padding: 3px 7px;

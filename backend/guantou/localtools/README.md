@@ -7,7 +7,7 @@
 从 [LocalToolPacks](views.py) 查所选方言和站点范围，再按下面的顺序追踪。
 
 - [内容校验](content.py)检查导入结构和引用。[发布与下架](models.py)维护资料包当前启用的修订。分享练习题时还要核对指定修订是否可读。
-- 缺少本地资料时，`parent_pinyin_for` 检查上级拼音资料的 `also_for`，`parent_kinship_for` 检查亲属资料的 `allow_as_reference` 和站点范围。
+- 缺少本地资料时，`parent_pinyin_for` 在站点范围内核对上级资料的 `also_for`。旧限定码必须能唯一解析回所选点位。共享拼音资料中的 `reference_for` 仅返回命中的限定码。`parent_kinship_for` 检查亲属资料的 `allow_as_reference` 和站点范围。
 - [公开字段](public.py)筛选可展示的资料和读音。[亲属称谓展示](presentations.py)将关系计算入口关联到官方集盒。计算入口缺失时，检查资料包的 `official_topic` 与主题可见性。
 
 ## 读音无法合成

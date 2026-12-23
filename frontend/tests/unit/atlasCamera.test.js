@@ -251,3 +251,17 @@ describe('semantic pins', () => {
     expect(visible[0].box.bottom).toBeLessThan(visible[1].box.top);
   });
 });
+
+it('keeps geographic and unlocated accents separate and never synthesizes a recording location', async () => {
+  const local = { code: 'c', name: '丙' };
+  const page = mapView({ points: [points[0], local] });
+  expect(page.vm.projected.map(({ point }) => point.code)).toEqual(['a']);
+  await page.setProps({ selectedId: 'c' });
+  expect(page.vm.radial).toBe(true);
+  expect(page.vm.projected.map(({ point }) => point.code)).toEqual(['a', 'c']);
+  expect(page.text()).toContain('位置不代表地理方位');
+  expect(local).toEqual({ code: 'c', name: '丙' });
+  await page.setProps({ layer: 'recording', points: [local] });
+  expect(page.vm.projected).toHaveLength(0);
+  page.unmount();
+});

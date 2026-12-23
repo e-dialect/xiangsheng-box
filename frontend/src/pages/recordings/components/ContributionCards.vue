@@ -16,15 +16,14 @@
       />
     </view>
     <template v-if="card">
-      <text class="cards__scope">
-        {{ dialect.name }} · {{ mode === 'prompt' ? '待补录词条' : '公开录音' }}
-      </text>
-      <text class="cards__writing">
-        {{ writing }}
-      </text>
-      <text v-if="gloss">
-        {{ gloss }}
-      </text>
+      <UniversalLexiconRow :summary="gloss || ''">
+        <text class="cards__writing">
+          {{ writing }}
+        </text>
+        <text class="cards__scope">
+          {{ dialect.name }} · {{ mode === 'prompt' ? '待补录词条' : '公开录音' }}
+        </text>
+      </UniversalLexiconRow>
       <!-- #ifdef H5 || MP-WEIXIN -->
       <PromptQuickRecording
         v-if="quickSeed"
@@ -67,6 +66,7 @@
 </template>
 
 <script setup>
+import UniversalLexiconRow from '@/components/lexicon/UniversalLexiconRow.vue';
 import {
   computed, onBeforeUnmount, ref, watch,
 } from 'vue';

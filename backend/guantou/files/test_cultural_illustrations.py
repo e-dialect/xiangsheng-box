@@ -344,6 +344,13 @@ class CulturalIllustrationTests(TestCase):
         MediaIllustration.objects.filter(asset=asset).update(is_active=True)
         self.assertEqual(self.client.get(path).status_code, 200)
 
+        # A published topic without visible members is no longer a public host.
+        self.topic.concepts.clear()
+        self.assertEqual(self.client.get(path).status_code, 404)
+        self.assertEqual(self.client.get(path, {"variant": "thumb"}).status_code, 404)
+        self.topic.concepts.add(self.concept)
+        self.assertEqual(self.client.get(path).status_code, 200)
+
         # Unpublishing Topic immediately yields 404.
         Topic.objects.filter(pk=self.topic.pk).update(public=False)
         self.assertEqual(self.client.get(path).status_code, 404)

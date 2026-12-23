@@ -58,7 +58,10 @@ test('the downloaded entry card reopens the public reading and sense without the
   expect(checks).toBe(2);
   expect(link).toBe(new URL(path, baseURL).href);
   await page.goto(link);
-  await expect(page.locator('.entry-hero__title')).toContainText('落雨');
+  const heading = page.locator('.entry-hero__title');
+  await expect(heading).toHaveAccessibleName('落雨读音');
+  await expect(heading).toHaveText(/落.*雨/);
+  await expect(heading).toHaveText(/lo2.*ho3/);
   await expect(page.locator('.sense-row--highlight')).toContainText('下雨');
 });
 

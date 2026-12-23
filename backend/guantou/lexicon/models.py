@@ -62,6 +62,61 @@ class SourceRecord(models.Model):
         return f"{self.headword} · {self.locator}"
 
 
+class ExampleText(models.Model):
+    """Shared literal content. A matching text never grants access or merges meanings."""
+
+    class Kind(models.TextChoices):
+        CHARACTER = "character", "例字"
+        READING = "reading_example", "字例"
+        WORD = "word", "例词"
+        SENTENCE = "sentence", "例句"
+        USAGE = "usage", "用例"
+
+    key = models.CharField(max_length=64, primary_key=True, editable=False)
+    kind = models.CharField(max_length=24, choices=Kind.choices)
+    headword = models.CharField(max_length=160)
+    text = models.TextField()
+    translation = models.TextField(blank=True)
+    note = models.TextField(blank=True)
+    # Unicode code point pairs internally. The API converts to UTF-16 offsets.
+    ranges = models.JSONField(default=list, blank=True)
+
+
+class SourceExample(models.Model):
+    """One printed occurrence, including unaligned material for later review."""
+
+    record = models.ForeignKey(
+        SourceRecord, on_delete=models.CASCADE, related_name="source_examples"
+    )
+    source_sense_number = models.PositiveSmallIntegerField()
+    position = models.PositiveIntegerField()
+    sense = models.ForeignKey(
+        "guantou.EntrySense",
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name="source_examples",
+    )
+    example = models.ForeignKey(
+        ExampleText, on_delete=models.PROTECT, related_name="occurrences"
+    )
+    fragment = models.TextField()
+    parser_version = models.PositiveSmallIntegerField()
+    input_digest = models.CharField(max_length=64)
+    review_flags = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["record", "source_sense_number", "position"],
+                name="lexicon_source_example_slot",
+            ),
+            models.CheckConstraint(
+                condition=Q(source_sense_number__gt=0),
+                name="lexicon_example_number_positive",
+            ),
+        ]
+
+
 class ReadingExample(models.Model):
     """An example in a character reading, not an attested whole-word sound."""
 

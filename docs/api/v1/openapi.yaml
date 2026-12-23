@@ -815,6 +815,13 @@ paths:
                               properties:
                                 id: { type: integer }
                                 district: { type: string }
+                                recording_type: { type: string, enum: [word, phrase, example, other] }
+                                link_role:
+                                  type: string
+                                  description: 当前词条已接受的关联角色，角色不唯一时为空字符串。仅明确为 primary 的词录音可供字音对比连播。
+                                  enum: [primary, mention, competing, ""]
+                                reading_type: { type: string }
+                                reading_type_label: { type: string }
         "400":
           description: 文本为空或超过 32 个字符
   /entries/suggestions/:
@@ -2279,6 +2286,35 @@ components:
         usage_note: { type: string }
         status: { type: string, enum: [draft, reviewed, disputed, rejected] }
         concepts: { type: array, items: { type: object }, readOnly: true }
+        public_example_recording_ids:
+          type: array
+          readOnly: true
+          description: 仅词条详情返回，已公开且明确关联本义项的例句录音编号。播放前须再次检查公开状态，不能按顺序对齐例句。
+          items: { type: integer }
+        bound_pronunciation_id:
+          type: integer
+          nullable: true
+          readOnly: true
+          description: 仅词条详情返回，限定读音须在本词条当前可见且已整理的读音中。
+        evidence_summary:
+          type: object
+          readOnly: true
+          description: 仅词条详情返回。按义项归集公开摘录，原始提交和支持归为一组，同一证据出现分歧时只计入分歧。
+          required: [support_count, dispute_count, supports, disputes]
+          properties:
+            support_count: { type: integer, minimum: 0 }
+            dispute_count: { type: integer, minimum: 0 }
+            supports: { type: array, items: { $ref: "#/components/schemas/SenseEvidenceExcerpt" } }
+            disputes: { type: array, items: { $ref: "#/components/schemas/SenseEvidenceExcerpt" } }
+    SenseEvidenceExcerpt:
+      type: object
+      required: [id, source_type, citation, original_text, contributor_label]
+      properties:
+        id: { type: integer }
+        source_type: { type: string }
+        citation: { type: string, description: 遵循书目署名设置，口述材料不展示原始署名。 }
+        original_text: { type: string, description: 仅与当前义项对应的公开摘录。 }
+        contributor_label: { type: string, nullable: true, description: 无公开署名许可时为 null。 }
     PronunciationVariantV2:
       type: object
       properties:

@@ -100,6 +100,13 @@
           这个概念暂无公开的方言说法。
         </view>
       </view>
+      <DialectStarMap
+        v-if="pageVisible"
+        :key="'star-' + concept.id"
+        :label="concept.label"
+        :expressions="expressions"
+        :concepts="recommendations"
+      />
       <RegionCompare
         :key="concept.id"
         :concept-id="concept.id"
@@ -178,6 +185,7 @@
 <script>
 import { isWechatMiniProgram } from '@/services/platform';
 import { showWechatShareMenu } from '@/services/pageShare';
+import DialectStarMap from '@/components/atlas/DialectStarMap.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
@@ -207,6 +215,7 @@ export default {
     EmptyState,
     ConceptComparisonMatrix,
     CulturalMediaFigure,
+    DialectStarMap,
     PageShell,
     ReaderText,
     RecommendationCards,

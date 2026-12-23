@@ -199,9 +199,9 @@ def _host_visibility_exists(target_kind, request=None, *, include_owner=False):
         getattr(request, "station_scope_ids", None) if request is not None else None
     )
     if target_kind == MediaReference.Kind.TOPIC:
-        from lexicon.queries import public_topic_structure
+        from lexicon.queries import public_topics
 
-        return Exists(public_topic_structure().filter(pk=OuterRef("target_id")))
+        return Exists(public_topics(scope_ids).filter(pk=OuterRef("target_id")))
     if target_kind == MediaReference.Kind.CONCEPT:
         from lexicon.queries import public_concepts
 
@@ -244,10 +244,10 @@ def can_view_illustration_asset(request, asset):
 
     scope_ids = getattr(request, "station_scope_ids", None)
     if grouped.get(MediaReference.Kind.TOPIC):
-        from lexicon.queries import public_topic_structure
+        from lexicon.queries import public_topics
 
         if (
-            public_topic_structure()
+            public_topics(scope_ids)
             .filter(pk__in=grouped[MediaReference.Kind.TOPIC])
             .exists()
         ):

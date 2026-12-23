@@ -197,6 +197,7 @@ export default {
     entry: { type: [String, Number], default: null },
     entryRecord: { type: Object, default: null },
     entryLoading: Boolean,
+    senseId: { type: String, default: null },
     features: { type: Object, required: true },
     active: Boolean,
   },
@@ -208,6 +209,12 @@ export default {
   },
   computed: {
     account() { return ownerId(); },
+    targetSense() {
+      if (!this.senseId || String(this.entryRecord?.id) !== String(this.entry)) return null;
+      return this.entryRecord.senses?.find((row) => (
+        row.status === 'reviewed' && String(row.id) === this.senseId
+      ));
+    },
     target() {
       const row = this.entryRecord;
       if (!this.entry || String(row?.id) !== String(this.entry)) return null;
@@ -215,7 +222,10 @@ export default {
       if (!title) return null;
       const accent = formatDialectLabel(row.usage_dialect);
       const gloss = row.summary?.trim() || row.senses?.find((sense) => sense.gloss)?.gloss || '';
-      const summary = gloss === title ? '' : gloss;
+      let summary = gloss === title ? '' : gloss;
+      if (this.targetSense) {
+        summary = `第 ${this.targetSense.sense_number} 义 · ${this.targetSense.gloss}`;
+      }
       return {
         title,
         accent,
@@ -237,6 +247,10 @@ export default {
     },
   },
   watch: {
+    targetSense: {
+      immediate: true,
+      handler: 'setSenseContext',
+    },
     account: { handler: 'restore', flush: 'sync' },
     active: { handler: 'observe', immediate: true },
     tab: 'restore',
@@ -260,6 +274,10 @@ export default {
     this.stopObserving?.();
   },
   methods: {
+    setSenseContext(sense) {
+      if (!sense || this.suggestion.reason || this.suggestion.body) return;
+      this.suggestion.reason = `第 ${sense.sense_number} 义（义项 ${sense.id}）`;
+    },
     observe() {
       this.stopObserving?.();
       this.stopObserving = null;
@@ -286,6 +304,7 @@ export default {
       });
       if (context?.submission && this.tab === 'write') this.draft = context.submission;
       if (context?.suggestion && this.tab === 'correct') this.suggestion = context.suggestion;
+      this.setSenseContext(this.targetSense);
     },
     intent() {
       if (!this.active || !this.owner || ownerId() !== this.owner) return null;

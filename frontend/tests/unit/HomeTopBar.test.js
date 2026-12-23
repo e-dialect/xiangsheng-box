@@ -4,7 +4,6 @@ import { resolve } from 'node:path';
 import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
-import BaseButton from '@/components/BaseButton.vue';
 import HomeTopBar from '@/components/home/HomeTopBar.vue';
 
 function setupUni() {
@@ -41,13 +40,13 @@ describe('HomeTopBar', () => {
     expect(uni.navigateTo).not.toHaveBeenCalled();
   });
 
-  it('keeps five horizontal channels and a single share action without a tool directory', () => {
+  it('keeps six horizontal channels and a single share action without a tool directory', () => {
     const wrapper = mountTopBar();
     expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual([
-      '推荐', '短语', '专栏', '方言圈', '挑战',
+      '推荐', '关注', '短语', '专栏', '方言圈', '挑战',
     ]);
     expect(wrapper.findAll('[role="tab"]').map((tab) => tab.attributes('aria-label'))).toEqual([
-      '推荐乡音', '日常短语', '乡土专栏', '方言圈', '趣味挑战',
+      '推荐乡音', '关注动态', '日常短语', '乡土专栏', '方言圈', '趣味挑战',
     ]);
     expect(wrapper.text()).not.toContain('更多工具');
     expect(wrapper.find('.home-top-bar__brand').exists()).toBe(false);
@@ -59,7 +58,7 @@ describe('HomeTopBar', () => {
     const wrapper = mountTopBar();
     await wrapper.get('#channel-recommended').trigger('keydown', { key: 'ArrowRight' });
     await wrapper.get('#channel-recommended').trigger('keydown', { key: 'ArrowLeft' });
-    expect(wrapper.emitted('change')).toEqual([['phrase'], ['challenge']]);
+    expect(wrapper.emitted('change')).toEqual([['following'], ['challenge']]);
     wrapper.unmount();
   });
 
@@ -92,18 +91,20 @@ describe('HomeTopBar', () => {
     const wrapper = mountTopBar('phrase');
 
     const tabs = wrapper.findAll('[role="tab"]');
-    expect(tabs[1].attributes('aria-selected')).toBe('true');
+    expect(tabs[2].attributes('aria-selected')).toBe('true');
     expect(tabs[0].attributes('aria-selected')).toBe('false');
   });
 
-  it('retains following as a switch inside the recommended channel', async () => {
+  it('selects following as a distinct channel with the same region filter', async () => {
     const wrapper = mountTopBar();
-    const follow = wrapper.findAllComponents(BaseButton).find((button) => button.props('text') === '关注动态');
-    follow.vm.$emit('click');
+    await wrapper.get('#channel-following').trigger('tap');
     expect(wrapper.emitted('change')).toEqual([['following']]);
-    await wrapper.setProps({ activeTab: 'following' });
-    expect(wrapper.get('#channel-recommended').attributes('aria-selected')).toBe('true');
-    expect(wrapper.text()).toContain('返回推荐');
+    await wrapper.setProps({ activeTab: 'following', treeDialects: [
+      { id: 7, qualified_code: 'A.B', name: '乙' },
+    ] });
+    expect(wrapper.get('#channel-following').attributes('aria-selected')).toBe('true');
+    await wrapper.get('[aria-label="A · 乙"]').trigger('tap');
+    expect(wrapper.emitted('choose-prefix')).toEqual([['A.B']]);
   });
 
   it('lets the home shell restyle top and bottom chrome with the active accent', () => {
