@@ -6,6 +6,7 @@ import CollectionDetails from '@/components/details/CollectionDetailBody.vue';
 import CollectionRecordingCard from '@/components/collections/CollectionRecordingCard.vue';
 import CollectionBoxCard from '@/components/collections/CollectionBoxCard.vue';
 import CollectionBoxView from '@/components/collections/CollectionBoxView.vue';
+import CollectionHeaderCard from '@/components/collections/CollectionHeaderCard.vue';
 import { publicationLabel } from '@/components/collections/publication';
 import { getCollection } from '@/services/collections';
 import { getLexiconTopic, listExpressions } from '@/services/lexicon';
@@ -360,17 +361,17 @@ describe('集盒内资料的发布状态', () => {
   });
 
   it('shows coverage slots only for valid concept counts', async () => {
-    const box = { title: '示例集盒', recorded_concept_count: 4, concept_count: 6 };
-    const card = mount(CollectionBoxCard, { props: { box } });
+    const sampleBox = { title: '示例集盒', recorded_concept_count: 4, concept_count: 6 };
+    const card = mount(CollectionBoxCard, { props: { box: sampleBox } });
     expect(card.findAll('.case__slot')).toHaveLength(6);
     expect(card.findAll('.case__slot--covered')).toHaveLength(4);
     expect(card.text()).toContain('有录音 4/6');
-    await card.setProps({ box: { ...box, recorded_concept_count: 0 } });
+    await card.setProps({ box: { ...sampleBox, recorded_concept_count: 0 } });
     expect(card.findAll('.case__slot--covered')).toHaveLength(0);
     expect(card.text()).toContain('有录音 0/6');
-    await card.setProps({ box: { ...box, concept_count: undefined } });
+    await card.setProps({ box: { ...sampleBox, concept_count: undefined } });
     expect(card.findAll('.case__slot')).toHaveLength(0);
-    await card.setProps({ box: { ...box, recorded_concept_count: 7 } });
+    await card.setProps({ box: { ...sampleBox, recorded_concept_count: 7 } });
     expect(card.findAll('.case__slot')).toHaveLength(0);
     card.unmount();
   });
@@ -385,6 +386,88 @@ describe('集盒内资料的发布状态', () => {
     expect(card.text()).not.toContain('私有');
     card.unmount();
   });
+
+  it('applies traditional tone classes and decorative icons without changing labels', async () => {
+    const iconStub = { props: ['name', 'ariaHidden'], template: '<i class="t-icon-stub" :data-name="name" :aria-hidden="String(ariaHidden)" />' };
+    const card = mount(CollectionBoxCard, {
+      props: {
+        box: {
+          slug: 'official-sky',
+          title: '天文',
+          concept_count: 5,
+          recorded_concept_count: 2,
+        },
+      },
+      global: { stubs: { TIcon: iconStub } },
+    });
+    expect(card.classes()).toContain('case--themed');
+    expect(card.classes()).toContain('case--tone-sky');
+    expect(card.get('.case__line').attributes('aria-label')).toBe('天文，5 个概念，有录音 2/5');
+    expect(card.get('.t-icon-stub').attributes('data-name')).toBe('cloudy-sunny');
+    expect(card.get('.t-icon-stub').attributes('aria-hidden')).toBe('true');
+    expect(card.findAll('.case__slot')).toHaveLength(5);
+    expect(card.findAll('.case__slot--covered')).toHaveLength(2);
+
+    await card.setProps({ box: { title: '天文私集', is_public: false } });
+    expect(card.classes()).not.toContain('case--themed');
+    expect(card.get('.t-icon-stub').attributes('data-name')).toBe('folder');
+    card.unmount();
+  });
+
+  it('themes official header cards and keeps custom header cards neutral', () => {
+    const iconStub = { props: ['name', 'ariaHidden'], template: '<i class="t-icon-stub" :data-name="name" :aria-hidden="String(ariaHidden)" />' };
+    const official = mount(CollectionHeaderCard, {
+      props: {
+        title: '亲属称谓',
+        slug: 'hinghwa-kinship',
+        presentation: { kind: 'kinship' },
+        official: true,
+        recorded: 2,
+        total: 5,
+      },
+      global: { stubs: { TIcon: iconStub } },
+    });
+    expect(official.classes()).toContain('box-cover-card--themed');
+    expect(official.classes()).toContain('box-cover-card--tone-kin');
+    expect(official.text()).toContain('有录音 2/5');
+    expect(official.get('.t-icon-stub').attributes('data-name')).toBe('usergroup');
+    expect(official.get('.t-icon-stub').attributes('aria-hidden')).toBe('true');
+    official.unmount();
+
+    const custom = mount(CollectionHeaderCard, {
+      props: {
+        title: '天文笔记',
+        official: false,
+        restricted: true,
+      },
+      global: { stubs: { TIcon: iconStub } },
+    });
+    expect(custom.classes()).not.toContain('box-cover-card--themed');
+    expect(custom.get('.t-icon-stub').attributes('data-name')).toBe('folder');
+    custom.unmount();
+  });
+});
+
+it('forwards slug, preset, and presentation from CollectionBoxView to CollectionHeaderCard', async () => {
+  const topic = {
+    id: 21,
+    slug: 'official-food',
+    title: '饮食',
+    concept_count: 3,
+    recorded_concept_count: 1,
+    presentation: { kind: 'kinship', dialect: 'sample' },
+  };
+  getLexiconTopic.mockResolvedValueOnce({ topic, results: [], next: null });
+  const view = shallowMount(CollectionBoxView, {
+    props: { topicId: 21, preset: 'kinship', dialect: 'all' },
+    global: { renderStubDefaultSlot: true },
+  });
+  await flushPromises();
+  const header = view.getComponent(CollectionHeaderCard);
+  expect(header.props('slug')).toBe('official-food');
+  expect(header.props('preset')).toBe('kinship');
+  expect(header.props('presentation')).toEqual({ kind: 'kinship', dialect: 'sample' });
+  view.unmount();
 });
 
 it('ignores an outstanding restoration page after the topic dialect changes', async () => {

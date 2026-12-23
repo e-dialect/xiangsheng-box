@@ -52,6 +52,33 @@
   --td-brand-color-8: #822518;
   --td-brand-color-9: #611b11;
   --td-brand-color-10: #42110b;
+
+  /* 查词首屏 Bento 提亮表面 */
+  --bento-highlight-bg: linear-gradient(145deg, var(--accent-subtle-color) 0%, var(--surface-color) 78%);
+  --bento-highlight-border: #e6b8b0;
+  --bento-card-shadow: 0 2px 0 var(--border-color), 0 8px 20px rgba(24, 24, 27, 0.045);
+  --bento-card-shadow-hover: 0 3px 0 var(--border-color), 0 12px 24px rgba(24, 24, 27, 0.08);
+  --bento-gilt-bg: linear-gradient(160deg, #fbf7ee 0%, var(--surface-color) 72%);
+  --bento-gilt-border: #e3d3b1;
+  --bento-decor-color: rgba(158, 123, 59, 0.14);
+
+  /* 八组中国传统色主题集盒语义色卡（素笺亮态，对比度 >= 6:1） */
+  --topic-tone-sky-ink: #1f5878;
+  --topic-tone-sky-bg: #ebf3f7;
+  --topic-tone-earth-ink: #1f5f4e;
+  --topic-tone-earth-bg: #e9f4f0;
+  --topic-tone-flora-ink: #34622b;
+  --topic-tone-flora-bg: #edf4ea;
+  --topic-tone-fauna-ink: #804520;
+  --topic-tone-fauna-bg: #f8eee7;
+  --topic-tone-kin-ink: #a63222;
+  --topic-tone-kin-bg: #fcefeb;
+  --topic-tone-food-ink: #82510d;
+  --topic-tone-food-bg: #fbf3e4;
+  --topic-tone-craft-ink: #264982;
+  --topic-tone-craft-bg: #ecf1f9;
+  --topic-tone-time-ink: #623a70;
+  --topic-tone-time-bg: #f4edf7;
 }
 
 @mixin dark-color-tokens {
@@ -83,6 +110,33 @@
   --td-brand-color-8: #f1a898;
   --td-brand-color-9: #f7c7bc;
   --td-brand-color-10: #fce5e0;
+
+  /* 查词首屏 Bento 提亮表面（玄墨暗态） */
+  --bento-highlight-bg: linear-gradient(145deg, var(--accent-subtle-color) 0%, var(--surface-color) 78%);
+  --bento-highlight-border: #5a342c;
+  --bento-card-shadow: 0 2px 0 var(--border-color), 0 8px 20px rgba(0, 0, 0, 0.35);
+  --bento-card-shadow-hover: 0 3px 0 var(--border-color), 0 12px 24px rgba(0, 0, 0, 0.45);
+  --bento-gilt-bg: linear-gradient(160deg, #1d1911 0%, var(--surface-color) 72%);
+  --bento-gilt-border: #4a3d24;
+  --bento-decor-color: rgba(214, 178, 110, 0.16);
+
+  /* 八组中国传统色主题集盒语义色卡（玄墨暗态，对比度 >= 7:1） */
+  --topic-tone-sky-ink: #8cc6e6;
+  --topic-tone-sky-bg: #132430;
+  --topic-tone-earth-ink: #78cfb5;
+  --topic-tone-earth-bg: #122721;
+  --topic-tone-flora-ink: #97cf84;
+  --topic-tone-flora-bg: #182714;
+  --topic-tone-fauna-ink: #e2a478;
+  --topic-tone-fauna-bg: #2b1c13;
+  --topic-tone-kin-ink: #f09280;
+  --topic-tone-kin-bg: #2d1613;
+  --topic-tone-food-ink: #eab96b;
+  --topic-tone-food-bg: #2b2010;
+  --topic-tone-craft-ink: #95b7ed;
+  --topic-tone-craft-bg: #152033;
+  --topic-tone-time-ink: #caa2d9;
+  --topic-tone-time-bg: #24182a;
 }
 
 @mixin typography-bridge {
@@ -303,19 +357,31 @@ page {
 /* 个人点睛色只接管强调与选中态。组件背景、文字及窗口底色由明暗模式决定。 */
 $accent-palettes: (
   pine: (
-    light: (accent-color: #1f5c43, accent-subtle-color: #e8f1eb, on-accent-color: #ffffff),
-    dark: (accent-color: #69b58b, accent-subtle-color: #24402f, on-accent-color: #10201a),
+    light: (
+      accent-color: #1f5c43,
+      accent-subtle-color: #e8f1eb,
+      on-accent-color: #ffffff,
+      bento-highlight-border: #b4d3c3,
+    ),
+    dark: (
+      accent-color: #69b58b,
+      accent-subtle-color: #24402f,
+      on-accent-color: #10201a,
+      bento-highlight-border: #2f5741,
+    ),
   ),
   tea: (
     light: (
       accent-color: #8b5a2b,
       accent-subtle-color: #f4ebe1,
       on-accent-color: #ffffff,
+      bento-highlight-border: #dbc1a6,
     ),
     dark: (
       accent-color: #d4a574,
       accent-subtle-color: #3a2c20,
       on-accent-color: #1a120c,
+      bento-highlight-border: #56412f,
     ),
   ),
   ink: (
@@ -323,11 +389,13 @@ $accent-palettes: (
       accent-color: #2c4a6e,
       accent-subtle-color: #e6eef6,
       on-accent-color: #ffffff,
+      bento-highlight-border: #b7cce0,
     ),
     dark: (
       accent-color: #8fb0d4,
       accent-subtle-color: #243044,
       on-accent-color: #10151c,
+      bento-highlight-border: #354967,
     ),
   ),
   clay: (
@@ -335,11 +403,13 @@ $accent-palettes: (
       accent-color: #a44c2c,
       accent-subtle-color: #f6e6dc,
       on-accent-color: #ffffff,
+      bento-highlight-border: #e2baa9,
     ),
     dark: (
       accent-color: #e8a07a,
       accent-subtle-color: #3d2a22,
       on-accent-color: #1a100c,
+      bento-highlight-border: #5a3d31,
     ),
   ),
   mist: (
@@ -347,11 +417,13 @@ $accent-palettes: (
       accent-color: #4a6b6c,
       accent-subtle-color: #e4efef,
       on-accent-color: #ffffff,
+      bento-highlight-border: #bcd1d1,
     ),
     dark: (
       accent-color: #8fbfc0,
       accent-subtle-color: #243636,
       on-accent-color: #0e1616,
+      bento-highlight-border: #365151,
     ),
   ),
   osmanthus: (
@@ -359,11 +431,13 @@ $accent-palettes: (
       accent-color: #8a6108,
       accent-subtle-color: #f6edd0,
       on-accent-color: #ffffff,
+      bento-highlight-border: #dfd0a1,
     ),
     dark: (
       accent-color: #e0c56a,
       accent-subtle-color: #3a341c,
       on-accent-color: #1a1608,
+      bento-highlight-border: #5a4f28,
     ),
   ),
 );
@@ -455,4 +529,14 @@ page, .theme-light, .theme-dark {
   --immersive-wave-active-color: var(--accent-color);
   --immersive-skeleton-color: var(--border-color);
   --immersive-skeleton-highlight-color: var(--surface-color);
+}
+
+.search-shortcuts .shortcut .base-button.base-button--text {
+  --td-button-primary-text-color: var(--text-color);
+  --td-button-small-icon-size: 20px;
+  --td-button-medium-icon-size: 21px;
+}
+
+.search-shortcuts .shortcut--primary .base-button.base-button--text {
+  --td-button-primary-text-color: var(--accent-color);
 }
