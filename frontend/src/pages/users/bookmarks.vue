@@ -100,7 +100,9 @@
             </view>
           </view>
           <view class="bookmark-card__title">
-            {{ entryTitle(entry) }}
+            <text class="bookmark-card__writing">
+              {{ entryTitle(entry) }}
+            </text>
             <WritingHint :entry="entry" />
           </view>
           <view class="bookmark-card__summary">
@@ -403,6 +405,10 @@ export default {
   font-weight: 800;
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+
+.bookmark-card__writing {
+  margin-inline-end: var(--space-1);
 }
 
 .bookmark-card__summary {

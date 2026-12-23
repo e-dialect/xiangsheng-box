@@ -71,6 +71,7 @@
             <!-- #endif -->
             <BaseButton
               v-if="forms.length > 1"
+              ref="orthographyToggle"
               class="entry-orthography"
               :class="{ 'entry-orthography--many': forms.length > 2 }"
               variant="ghost"
@@ -1259,6 +1260,12 @@ export default {
     chooseWriting(text) {
       this.previewWriting = text === this.entry.display_writing ? '' : text;
       this.orthographyOpen = false;
+      // #ifdef H5
+      this.$nextTick(() => {
+        const toggle = this.$refs.orthographyToggle?.$el;
+        toggle?.focus?.({ preventScroll: true });
+      });
+      // #endif
     },
     async load() {
       this.previewWriting = '';

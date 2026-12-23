@@ -96,7 +96,9 @@ for (const theme of ['light', 'dark']) {
         .toBeVisible();
       await expect(stage.locator('.reading-stratum--loan')).toHaveCount(0);
       await expect(stage.locator('.ruby-char')).toHaveText(['刣', '鱼']);
-      await toggle.click();
+      const keyboard = width === 1440;
+      if (keyboard) await toggle.press('Enter');
+      else await toggle.click();
       const panel = stage.getByRole('group', { name: '异写对照' });
       await expect(panel.locator('.orthography__row')).toHaveCount(5);
       await expect(panel.locator('.orthography__label')).toHaveText(['拟测本字·存疑', '拟测本字·存疑']);
@@ -109,10 +111,22 @@ for (const theme of ['light', 'dark']) {
       expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
       await page.screenshot({ path: info.outputPath('comparison.png') });
       const url = page.url();
-      await panel.getByRole('button', { name: '以此显示杀𩵼' }).click();
+      const target = panel.getByRole('button', { name: '以此显示杀𩵼' });
+      if (keyboard) {
+        for (let i = 0; i < 15; i += 1) {
+          if (await target.evaluate((el) => el === document.activeElement)) break;
+          await page.keyboard.press('Tab');
+        }
+        await expect(target).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(panel).toHaveCount(0);
+        await expect(toggle).toBeFocused();
+      } else await target.click();
       await expect(stage.locator('.ruby-char')).toHaveText(['杀', '𩵼']);
       await expect(stage.locator('.ruby-top')).toHaveText(['tai2', 'hi2']);
-      await toggle.click();
+      if (keyboard) await page.keyboard.press('Enter');
+      else await toggle.click();
+      await expect(panel.locator('.orthography__row')).toHaveCount(5);
       await panel.getByRole('button', { name: '以此显示□鱼' }).click();
       await expect(stage.locator('.headword__missing .headword__writing')).toHaveText('□');
       await expect(stage.locator('.headword__syllable')).toHaveText(['tai2', 'hi2']);
