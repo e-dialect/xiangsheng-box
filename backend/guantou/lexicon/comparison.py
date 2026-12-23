@@ -14,6 +14,7 @@ from guantou.models import (
     EntryWriting,
     PronunciationVariant,
 )
+from guantou.orthography import ranked_writings
 from guantou.shared_serializers import DialectRefSerializer
 from guantou.reading_scheme import display_plan_note, has_shared_contour
 from siteconfig.stations import _scope
@@ -112,10 +113,13 @@ def _dialect_groups(variants, allowed_dialect_ids):
             dialect.pk,
             {"dialect": _reference(dialect), "readings": []},
         )
-        writings = [item.writing.text for item in variant.entry.public_writings]
+        writings = [
+            row["text"] for row in ranked_writings(variant.entry.public_writings)
+        ]
         group["readings"].append(
             {
-                "writings": list(dict.fromkeys(writings)),
+                "writing": writings[0] if writings else "",
+                "writings": writings,
                 "ipa": variant.ipa,
                 "romanization": variant.surface_romanization
                 or variant.base_romanization,

@@ -11,7 +11,11 @@ from django.template.response import TemplateResponse
 from django.shortcuts import redirect
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import HttpResponseNotFound
-from .v2_permissions import regional_curator_scope_ids, active_curator_grants
+from .v2_permissions import (
+    regional_curator_scope_ids,
+    active_curator_grants,
+    is_lexical_curator,
+)
 from .reading_scheme import plan_values, citation_plan
 from lexicon.models import RegisterSuggestion
 from .register_review import review_suggestion
@@ -56,6 +60,63 @@ class EntryWritingInline(admin.TabularInline):
     model = EntryWriting
     extra = 0
     raw_id_fields = ("writing", "created_by")
+
+    def get_readonly_fields(self, request, obj=None):
+        if (
+            is_lexical_curator(request.user)
+            and getattr(request, "station_scope_ids", None) is None
+        ):
+            return ("curation_signals",)
+        return ()
+
+    def get_exclude(self, request, obj=None):
+        if not self.get_readonly_fields(request, obj):
+            return ("verified_form_type", "type_note")
+        return super().get_exclude(request, obj)
+
+    def get_formset(self, request, obj=None, **kwargs):
+        formset = super().get_formset(request, obj, **kwargs)
+        if not self.get_readonly_fields(request, obj):
+
+            class ScopedFormSet(formset):
+                def clean(self):
+                    super().clean()
+                    for form in self.initial_forms:
+                        if form.instance.verified_form_type and form.changed_data:
+                            raise ValidationError("已核验的写法须由词条整理员维护")
+
+            return ScopedFormSet
+        return formset
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("writing", "entry")
+
+    @admin.display(description="复核线索（不作字源判断）")
+    def curation_signals(self, link):
+        if not link or not link.pk:
+            return "—"
+        from heritage.models import Reading
+        from lexicon.models import SourceRecord
+
+        text = link.writing.text
+        books = SourceRecord.objects.filter(
+            entry_id=link.entry_id, evidence__original_writing=text
+        ).values_list("edition__title", "locator")
+        citations = "、".join(" ".join(row) for row in books)
+        sounds = (
+            Reading.objects.filter(character=text)
+            .exclude(ipa="")
+            .values_list("locality", "ipa")
+        )
+        ipa = "、".join(" ".join(row) for row in sounds[:8])
+        overlap = (
+            "释义含该字面" if text and text in link.entry.summary else "释义未含该字面"
+        )
+        return " · ".join(
+            filter(
+                None, [citations, f"旧站字表（须核口音） {ipa}" if ipa else "", overlap]
+            )
+        )
 
 
 class EntrySenseInline(admin.TabularInline):
@@ -285,6 +346,11 @@ class WritingFormAdmin(admin.ModelAdmin):
     list_display = ("id", "text", "normalized_text", "form_type", "language_tag")
     list_filter = ("form_type",)
     search_fields = ("text", "normalized_text")
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj and obj.shared:
+            return ("text", "normalized_text", "language_tag", "metadata", "form_type")
+        return super().get_readonly_fields(request, obj)
 
 
 @admin.register(EntrySense)

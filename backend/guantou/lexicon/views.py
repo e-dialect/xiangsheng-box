@@ -23,6 +23,7 @@ from guantou.models import (
     EntrySense,
     PronunciationVariant,
 )
+from guantou.orthography import ranked_writings
 from guantou.pronunciation_register import reading_register_annotations
 from guantou.reading_scheme import display_plan_note, has_shared_contour
 from .parsing import parse_definition
@@ -232,15 +233,14 @@ def sense_data(sense, register_annotations=None):
         register_annotations = reading_register_annotations(
             entry.lexicon_pronunciations
         )
-    primary = next(
-        (
-            item.writing.text
-            for item in entry.lexicon_writings
-            if item.relation_type == "primary"
-        ),
-        "",
-    )
-    writings = list(dict.fromkeys(item.writing.text for item in entry.lexicon_writings))
+    writings = [
+        row["text"]
+        for row in ranked_writings(
+            entry.lexicon_writings,
+            entry.lexicon_sources,
+            getattr(entry, "writing_votes", ()),
+        )
+    ]
     gloss = public_note(
         public_evidenced_gloss(
             sense.gloss, entry.lexicon_sources, sense_number=sense.sense_number
@@ -253,7 +253,7 @@ def sense_data(sense, register_annotations=None):
         "sense_number": sense.sense_number,
         "gloss": gloss,
         **({"original_gloss": original} if gloss != original else {}),
-        "writing": primary or (writings[0] if writings else ""),
+        "writing": writings[0] if writings else "",
         "writings": writings,
         "region": dialect_data(entry.usage_dialect),
         "pronunciations": [

@@ -39,6 +39,7 @@ from .models import (
     RecordingEntryLink,
     WritingForm,
 )
+from .orthography import neutral_type
 
 SOURCE_SYSTEM = "hinghwa-dict-backend"
 DEMO_DIALECT_CODES = (
@@ -1343,7 +1344,7 @@ class HinghwaImporter:
                     writing = WritingForm.objects.create(
                         text=writing_text,
                         normalized_text=writing_text,
-                        form_type=WritingForm.FormType.UNCERTAIN,
+                        form_type=neutral_type(writing_text),
                         metadata={
                             "legacy": {
                                 "system": SOURCE_SYSTEM,

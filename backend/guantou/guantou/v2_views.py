@@ -553,22 +553,9 @@ def public_concept_links():
 
 def entry_api_queryset(user, *, direct_scope=False):
     from lexicon.atlas import public_audio
-    from lexicon.queries import public_records
+    from .orthography import public_books, recording_prefetch
 
-    citations = (
-        scoped(public_records(None, with_credit=True), "edition__scope_id")
-        .select_related(None)
-        .select_related("edition", "evidence")
-        .only(
-            "entry_id",
-            "locator",
-            "edition__title",
-            "edition__source",
-            "edition__scope",
-            "evidence__original_gloss",
-            "evidence__original_text",
-        )
-    )
+    citations = public_books()
     links = available_recording_links_for_user(user).select_related(
         "recording", "sense"
     )
@@ -597,14 +584,15 @@ def entry_api_queryset(user, *, direct_scope=False):
     return (
         entries.select_related("usage_dialect__parent__parent__parent", "created_by")
         .prefetch_related(
+            recording_prefetch(),
             Prefetch(
                 "dictionary_records", queryset=citations, to_attr="public_book_sources"
             ),
             Prefetch(
                 "entry_writings",
-                queryset=EntryWriting.objects.filter(is_current=True).select_related(
-                    "writing"
-                ),
+                queryset=EntryWriting.objects.filter(is_current=True)
+                .exclude(status=EntryWriting.Status.REJECTED)
+                .select_related("writing"),
             ),
             Prefetch(
                 "senses",
@@ -859,6 +847,8 @@ class EntryViewSet(viewsets.ModelViewSet):
             entry_api_queryset(self.request.user, direct_scope=collection_picker(self)),
             self.search_recording_filter,
         )
+        if self.action == "list" and not self.request.query_params.get("status"):
+            queryset = queryset.exclude(status=Entry.Status.REDIRECTED)
         return self.search.ordered(queryset)
 
     @staticmethod
@@ -886,6 +876,8 @@ class EntryViewSet(viewsets.ModelViewSet):
             # broad joins and per-entry evidence counts out of keyword search.
             picker = collection_picker(self)
             visible = visible_entries_for_user(request.user, direct_scope=picker)
+            if not request.query_params.get("status"):
+                visible = visible.exclude(status=Entry.Status.REDIRECTED)
             ordered_ids = self.search.ordered(
                 self.search.apply(visible, self.search_recording_filter)
             ).values_list("pk", flat=True)
@@ -1058,9 +1050,13 @@ class WritingFormViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [permissions.AllowAny]
 
     def get_queryset(self):
-        queryset = WritingForm.objects.filter(
-            entries__in=visible_entries_for_user(self.request.user)
-        )
+        current = EntryWriting.objects.filter(
+            entry__in=visible_entries_for_user(self.request.user).exclude(
+                status=Entry.Status.REDIRECTED
+            ),
+            is_current=True,
+        ).exclude(status=EntryWriting.Status.REJECTED)
+        queryset = WritingForm.objects.filter(pk__in=current.values("writing_id"))
         search = self.request.query_params.get("search", "").strip()
         if search:
             queryset = queryset.filter(

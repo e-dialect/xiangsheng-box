@@ -87,13 +87,25 @@ def _excerpt(proof, sense, book):
             )
             else public_evidence_citation(proof)
         )
-    if not text.strip() and not citation.strip():
+    original = (
+        proof.original_writing
+        if book
+        or proof.source_type
+        in (
+            EvidenceRecord.SourceType.BOOK,
+            EvidenceRecord.SourceType.ARTICLE,
+            EvidenceRecord.SourceType.ARCHIVE,
+        )
+        else ""
+    )
+    if not text.strip() and not citation.strip() and not original.strip():
         return None
     return {
         "id": proof.pk,
         "source_type": proof.source_type,
         "citation": public_note(citation),
         "original_text": public_note(text),
+        "original_writing": public_note(original),
         "contributor_label": None,
     }
 

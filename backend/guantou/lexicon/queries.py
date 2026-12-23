@@ -10,6 +10,7 @@ from guantou.models import (
     PronunciationVariant,
 )
 from guantou.v2_views import visible_entries_for_user
+from guantou.orthography import recording_prefetch
 
 from .models import (
     ConceptAlias,
@@ -206,6 +207,7 @@ def with_expression_details(rows, scope, prefix):
     return rows.select_related(
         prefix, f"{prefix}__usage_dialect__parent__parent__parent"
     ).prefetch_related(
+        recording_prefetch(f"{prefix}__"),
         Prefetch(
             f"{prefix}__entry_writings", queryset=writings, to_attr="lexicon_writings"
         ),
@@ -216,7 +218,9 @@ def with_expression_details(rows, scope, prefix):
         ),
         Prefetch(
             f"{prefix}__dictionary_records",
-            queryset=public_records(scope, with_credit=True).select_related("evidence"),
+            queryset=public_records(scope, with_credit=True)
+            .select_related("evidence")
+            .filter(**({"edition__scope_id__in": scope} if scope is not None else {})),
             to_attr="lexicon_sources",
         ),
     )

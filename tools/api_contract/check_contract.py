@@ -21,6 +21,8 @@ RESOURCE_CONTRACTS = (
         "fields": {
             "id",
             "display_writing",
+            "display_writings",
+            "matched_writing",
             "summary",
             "usage_dialect",
             "status",

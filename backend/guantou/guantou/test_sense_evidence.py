@@ -92,6 +92,7 @@ class SenseDetailTests(APITestCase):
                         "source_type": "book",
                         "citation": "资料甲",
                         "original_text": "本义",
+                        "original_writing": "",
                         "contributor_label": None,
                     }
                 ],
@@ -101,6 +102,7 @@ class SenseDetailTests(APITestCase):
                         "source_type": "oral",
                         "citation": "",
                         "original_text": "当地口述",
+                        "original_writing": "",
                         "contributor_label": None,
                     }
                 ],

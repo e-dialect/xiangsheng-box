@@ -21,6 +21,7 @@ from django.db.models.lookups import Exact
 from lexicon.models import ConceptAlias, SourceRecord
 from utils.exceptions.types.bad_request import BadRequestException
 
+from .orthography import filter_writing_type
 from .reading_scheme import has_shared_contour
 from .models import (
     Concept,
@@ -249,8 +250,7 @@ class EntrySearch:
                     lexicon_sources__record__entry__usage_dialect_id__in=self.station_scope,
                 )
             )
-        self.current_writings = EntryWriting.objects.filter(is_current=True)
-        self.writings = self.current_writings.exclude(
+        self.writings = EntryWriting.objects.filter(is_current=True).exclude(
             status=EntryWriting.Status.REJECTED
         )
 
@@ -385,11 +385,11 @@ class EntrySearch:
         writing = params.get("writing", "").strip()
         writing_type = params.get("writing_type")
         if writing or writing_type:
-            writer = self.current_writings
+            writer = self.writings
             if writing:
                 writer = writer.filter(writing__text__iexact=writing)
             if writing_type:
-                writer = writer.filter(writing__form_type=writing_type)
+                writer = filter_writing_type(writer, writing_type)
             queryset = queryset.filter(pk__in=ids(writer))
 
         kind, citation = params.get("source_type"), params.get("source", "").strip()

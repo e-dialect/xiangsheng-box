@@ -150,6 +150,7 @@ def capabilities(request):
     return JsonResponse(
         {
             "version": 1,
+            "supports_reviewed_writing_types": True,
             "actions": effective_actions(request, dialect_id, settings_row=item),
             "actions_cache_seconds": 0,
             "capabilities": resolved_remote_capabilities(item.remote_capabilities),

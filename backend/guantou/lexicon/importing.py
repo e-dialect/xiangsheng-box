@@ -13,10 +13,10 @@ from guantou.models import (
     EvidenceRecord,
     LegacyImportRecord,
     PronunciationVariant,
-    WritingForm,
 )
 from guantou.hinghwa_usage import xianyou_usage_area
 from guantou.legacy_import import SOURCE_SYSTEM
+from guantou.orthography import shared_form
 
 from .reading_plans import source_reading
 from .models import (
@@ -147,7 +147,8 @@ class EditionImporter:
         self.counts["published_records"] = self.edition.records.count()
 
     def import_record(self, row):
-        headword = normalized(row.headword)
+        # Some CJK compatibility characters fold even under NFC. Keep the source spelling.
+        headword = row.headword.strip()
         if not headword or len(headword) > 160:
             raise ValueError(f"{self.edition} · {row.locator} 的写法无效")
         pron_status = (
@@ -186,7 +187,7 @@ class EditionImporter:
                 },
             )
             self.attach_writing(entry, headword, EntryWriting.RelationType.PRIMARY)
-            traditional = normalized(row.traditional)
+            traditional = row.traditional.strip()
             if (
                 traditional
                 and traditional != headword
@@ -374,12 +375,7 @@ class EditionImporter:
     def attach_writing(self, entry, text, relation):
         writing = self.writings.get(text)
         if writing is None:
-            writing = WritingForm.objects.create(
-                text=text,
-                normalized_text=text,
-                form_type=WritingForm.FormType.UNCERTAIN,
-                language_tag="zh",
-            )
+            writing = shared_form(text, language_tag="zh")
             self.writings[text] = writing
         EntryWriting.objects.create(
             entry=entry,

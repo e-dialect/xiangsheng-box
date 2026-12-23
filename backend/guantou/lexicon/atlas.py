@@ -4,20 +4,17 @@ from collections import defaultdict
 
 from django.apps import apps
 from django.db.models import (
-    Case,
     Count,
     Exists,
     F,
-    IntegerField,
     OuterRef,
     Prefetch,
     Q,
-    Value,
-    When,
 )
 from django.http import JsonResponse
 from django.views.decorators.http import require_safe
 
+from guantou.orthography import ranked_writings, public_books, recording_prefetch
 from guantou.place_directory import mapped_places, mapping_data, query_id
 from guantou.reading_scope import reading_subtree
 from guantou.models import (
@@ -250,7 +247,8 @@ def point_expressions(point, senses, entry_dialects, readings, clips, writings):
                             "entry_id": entry_id,
                             "sense_id": sense_id,
                             "dialect": dialect,
-                            "writing": writings[entry_id],
+                            "writing": writings[entry_id][0],
+                            "writings": writings[entry_id],
                             "recording_id": recording_ids[0] if recording_ids else None,
                             "recording_ids": recording_ids,
                         }
@@ -645,31 +643,42 @@ def atlas(request):
     entries = {
         pk: {"id": pk, "writing": "", "gloss": glosses[pk]} for pk in summary_ids
     }
-    primary_writings = {}
-    writings = (
-        EntryWriting.objects.filter(
-            entry_id__in=placed if matrix else summary_ids, is_current=True
-        )
+    point_writings = {}
+    forms = (
+        EntryWriting.objects.filter(is_current=True)
         .exclude(status=EntryWriting.Status.REJECTED)
-        .annotate(
-            primary_rank=Case(
-                When(relation_type="primary", then=Value(0)),
-                default=Value(1),
-                output_field=IntegerField(),
-            )
-        )
-        .order_by("entry_id", "primary_rank", "id")
-        .values_list("entry_id", "writing__text", "primary_rank")
+        .select_related("writing")
     )
-    for entry_id, writing, rank in writings:
-        if entry_id in entries and not entries[entry_id]["writing"]:
-            entries[entry_id]["writing"] = writing
-        if matrix and rank == 0:
-            primary_writings[entry_id] = writing
+    words = (
+        Entry.objects.filter(pk__in=placed if matrix else summary_ids)
+        .only("pk")
+        .prefetch_related(
+            Prefetch("entry_writings", queryset=forms, to_attr="map_forms"),
+            Prefetch(
+                "dictionary_records", queryset=public_books(), to_attr="map_books"
+            ),
+            recording_prefetch(),
+        )
+    )
+    for entry in words:
+        texts = [
+            row["text"]
+            for row in ranked_writings(
+                entry.map_forms, entry.map_books, entry.writing_votes
+            )
+        ]
+        if texts and entry.pk in entries:
+            entries[entry.pk]["writing"] = texts[0]
+        if (
+            matrix
+            and texts
+            and any(form.relation_type == "primary" for form in entry.map_forms)
+        ):
+            point_writings[entry.pk] = texts
     for point in results:
         if matrix:
             point["expressions"] = point_expressions(
-                point, by_sense, entry_dialects, readings, clips, primary_writings
+                point, by_sense, entry_dialects, readings, clips, point_writings
             )
         point["entries"] = [entries[pk] for pk in point.pop("_entry_summaries")]
         point["recordings"] = [

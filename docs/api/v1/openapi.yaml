@@ -942,6 +942,8 @@ paths:
       parameters:
         - { name: search, in: query, schema: { type: string } }
         - { name: q, in: query, description: 同 search，非空时优先, schema: { type: string, maxLength: 120 } }
+        - { name: writing, in: query, description: 精确匹配有效写法，与 writing_type 作用于同一条关系, schema: { type: string } }
+        - { name: writing_type, in: query, description: 按核验性质筛选，uncertain 兼容未定性写法, schema: { type: string, enum: [unclassified, uncertain, missing_glyph, orthographic, semantic_loan, proposed, popular, loan, phonetic, romanization] } }
         - { name: mode, in: query, schema: { type: string, enum: [all, literal, concept, sound, example], default: all } }
         - { name: sound_scope, in: query, schema: { type: string, enum: [all, cross_accent], default: all } }
         - { name: for_collection, in: query, description: 仅列可收纳词条并带上发布状态, schema: { type: boolean } }
@@ -1646,7 +1648,23 @@ paths:
       summary: 获取编译能力与远程开关的交集
       security: []
       responses:
-        "200": { description: 能力矩阵, content: { application/json: { schema: { $ref: "#/components/schemas/CapabilitySwitches" } } } }
+        "200":
+          description: 能力矩阵
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { type: integer }
+                  supports_reviewed_writing_types:
+                    type: boolean
+                    default: false
+                    description: 仅为 true 时支持 unclassified、missing_glyph、semantic_loan、proposed 写法筛选
+                  capabilities: { $ref: "#/components/schemas/CapabilitySwitches" }
+                  actions: { type: object, additionalProperties: { type: boolean } }
+                  actions_cache_seconds: { type: integer }
+                  cache_seconds: { type: integer }
+                  updated_at: { type: string, format: date-time }
   /product-events/:
     post:
       tags: [Platform]
@@ -2189,16 +2207,43 @@ components:
         id: { type: integer, nullable: true }
         username: { type: string }
         nickname: { type: string }
+    DisplayWriting:
+      type: object
+      required: [text, form_type, is_verified_type, type_note, source_count, recording_count, sample_sources]
+      properties:
+        text: { type: string, description: 保留原字面和异体选择符 }
+        form_type: { type: string, enum: [unclassified, missing_glyph, orthographic, semantic_loan, proposed, popular, loan, phonetic, romanization] }
+        is_verified_type: { type: boolean, description: 限本条关系，拟测表示该说法有据可查 }
+        type_note: { type: string, description: 经人工核验的公开说明，未审时留空 }
+        source_count: { type: integer, minimum: 0, description: 独立书目与明确采用该写法的公开词录音合计 }
+        recording_count: { type: integer, minimum: 0 }
+        sample_sources: { type: array, maxItems: 2, items: { type: string } }
+    MatchedWriting:
+      type: object
+      readOnly: true
+      nullable: true
+      description: 命中的一项非主写法，无命中时为空。
+      required: [text, form_type, is_verified_type]
+      properties:
+        text: { type: string }
+        form_type: { type: string }
+        is_verified_type: { type: boolean }
     EntryV2:
       type: object
       properties:
         publication_state: { $ref: "#/components/schemas/CollectionPublicationState" }
         id: { type: integer, readOnly: true }
         display_writing: { type: string, readOnly: true }
+        display_writings:
+          type: array
+          readOnly: true
+          description: 仅当前词条有记录的整词写法，主展示项居首。无写法时返回空数组。
+          items: { $ref: "#/components/schemas/DisplayWriting" }
+        matched_writing: { $ref: "#/components/schemas/MatchedWriting" }
         summary: { type: string }
         identity_note: { type: string }
         usage_dialect: { $ref: "#/components/schemas/DialectRef" }
-        status: { type: string, enum: [draft, reviewed, disputed, rejected] }
+        status: { type: string, enum: [draft, reviewed, disputed, redirected] }
         visibility: { type: boolean }
         recording_count: { type: integer, readOnly: true }
         needs_audio: { type: boolean, readOnly: true }
@@ -2258,12 +2303,13 @@ components:
             disputes: { type: array, items: { $ref: "#/components/schemas/SenseEvidenceExcerpt" } }
     SenseEvidenceExcerpt:
       type: object
-      required: [id, source_type, citation, original_text, contributor_label]
+      required: [id, source_type, citation, original_text, original_writing, contributor_label]
       properties:
         id: { type: integer }
         source_type: { type: string }
         citation: { type: string, description: 遵循书目署名设置，口述材料不展示原始署名。 }
         original_text: { type: string, description: 仅与当前义项对应的公开摘录。 }
+        original_writing: { type: string, description: 公开书证所载原写，缺失时留空，不用主写法补齐。 }
         contributor_label: { type: string, nullable: true, description: 无公开署名许可时为 null。 }
     PronunciationVariantV2:
       type: object
