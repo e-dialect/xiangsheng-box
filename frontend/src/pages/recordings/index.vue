@@ -3,7 +3,7 @@
     title="录语料"
     active="record"
     :scope-label="dialect?.name || '设置主方言'"
-    :action-text="session.id ? '草稿箱（' + draftCount + '）' : ''"
+    :action-text="session.id ? '草稿箱（' + draftCount + '）' : '本机草稿'"
     @scope="goMine()"
     @action="goRecordingDrafts()"
   >

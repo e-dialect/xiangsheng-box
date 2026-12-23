@@ -1342,6 +1342,7 @@ export default {
         }
         return {
           restorable: unchanged && !draft.audioError,
+          revision: draft.revision,
           message,
           sourceAudioPath: audioPath,
           audioPath: draft.audio?.path || audioPath,
@@ -1739,7 +1740,14 @@ export default {
         let cleanupFailed = false;
         if (submittedDraftId) {
           try {
-            await deleteRecordingDraft(submittedDraftId, submission.owner);
+            // Never remove a newer edit from another tab or an older version
+            // that survived a quota failure during this submission.
+            if (savedDraft?.restorable) {
+              const { owner } = submission;
+              const { revision } = savedDraft;
+              const removed = await deleteRecordingDraft(submittedDraftId, owner, revision);
+              cleanupFailed = removed === false;
+            } else cleanupFailed = true;
             this.updateDraftCount();
           } catch (error) {
             cleanupFailed = true;

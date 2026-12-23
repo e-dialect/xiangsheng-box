@@ -81,6 +81,7 @@ function expireSession(token, message, returnToLogin = false) {
   if (uni.getStorageSync('token') !== token) return;
   const editor = currentEditorIntent();
   if (editor) saveInterceptIntent({ ...editor, ownerId: uni.getStorageSync('id') });
+  endGuestDraftSession();
   uni.removeStorageSync('token');
   uni.removeStorageSync('id');
   uni.removeStorageSync('auth_pending_profile');

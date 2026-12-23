@@ -7,7 +7,7 @@ it('explains an unmapped old draft without deleting or rewriting it', async () =
   const setStorageSync = vi.fn();
   const removeStorageSync = vi.fn();
   vi.stubGlobal('uni', {
-    getStorageSync: (key) => ({ id: 7, can_drafts: old }[key] || ''),
+    getStorageSync: (key) => ({ id: 7, token: 'active', can_drafts: old }[key] || ''),
     getStorageInfoSync: () => ({ keys: ['can_drafts'] }),
     setStorageSync,
     removeStorageSync,
@@ -31,6 +31,7 @@ it('offers a retry when saved drafts cannot be read and leaves the storage intac
     id: 'draft-1', owner: 'user:7', form: { original_gloss: '保留这句话' },
   }]);
   const getStorageSync = vi.fn((key) => {
+    if (key === 'token') return 'active';
     if (key === 'id') return 7;
     if (key === 'recording_drafts:v2:user:7') throw new Error('storage temporarily unavailable');
     return '';
@@ -47,7 +48,8 @@ it('offers a retry when saved drafts cannot be read and leaves the storage intac
     expect(wrapper.getComponent({ name: 'PageShell' }).props('refreshable')).toBe(true);
     expect(setStorageSync).not.toHaveBeenCalled();
     getStorageSync.mockImplementation((key) => {
-      if (key === 'id') return 7;
+      if (key === 'token') return 'active';
+    if (key === 'id') return 7;
       return key === 'recording_drafts:v2:user:7' ? saved : '';
     });
     recovery.vm.$emit('action');

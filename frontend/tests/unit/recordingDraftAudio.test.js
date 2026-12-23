@@ -172,3 +172,18 @@ it('retains a temporarily unreadable WeChat file across text edits until retry o
   expect(uni.removeSavedFile).toHaveBeenCalledWith(expect.objectContaining({ filePath: 'wxfile://saved' }));
   expect((await restoreRecordingDraft(original.id, owner)).audio).toBeNull();
 });
+
+it('recovers a deleted orphan from the preview or refuses a dangling draft', async () => {
+  globalThis.indexedDB = indexedDatabase();
+  const storage = new Map();
+  uni.getStorageSync = (key) => storage.get(key);
+  uni.setStorageSync = (key, value) => storage.set(key, value);
+  const blob = new Blob(['clip']);
+  const orphan = await persistDraftAudio({ path: 'blob:source', blob }, 'old');
+  await removeDraftAudio(orphan);
+  await expect(saveRecordingDraft({ audio: orphan }, 'user:1')).rejects.toThrow('音频保存失败');
+  expect(storage.size).toBe(0);
+  const saved = await saveRecordingDraft({ audio: { ...orphan, blob } }, 'user:1');
+  expect(saved.audio.mediaId).not.toBe(orphan.mediaId);
+  expect(await isDraftAudioAvailable(saved.audio)).toBe(true);
+});
