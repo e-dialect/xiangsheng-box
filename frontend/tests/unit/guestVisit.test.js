@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import {
+  afterEach, beforeEach, expect, it, vi,
+} from 'vitest';
 import {
   detachVisitForLogin, ensureGuestVisit, finishGuestVisit, installGuestVisits, pendingVisit,
   selectTransfer, transferVisit, verifiedVisitorHeaders,
@@ -7,12 +9,14 @@ import {
 let storage;
 let send;
 const visit = {
-  visitor_id: 'test-guest', version: 'visit-history-v1', proof: 'private-test-value',
+  visitor_id: 'test-guest',
+  version: 'visit-history-v1',
+  proof: 'private-test-value',
   expires_at: new Date(Date.now() + 86400000).toISOString(),
 };
 const login = (id) => {
   detachVisitForLogin(id);
-  storage.set('token', 'synthetic-' + id);
+  storage.set('token', `synthetic-${id}`);
   storage.set('id', id);
 };
 
@@ -49,12 +53,12 @@ it('shares one server-issued id between startup requests, never on authenticated
 
 it('links only the chosen account, carries local search terms without uploading them and isolates drafts', async () => {
   const key = 'session_1000000000000_same';
-  const source = 'entry_search_history:v2:guest:' + key;
+  const source = `entry_search_history:v2:guest:${key}`;
   const target = 'entry_search_history:v2:user:7';
   storage.set('recording_drafts:guest_session:v2', key);
   storage.set(source, '["我的查词","重复"]');
   storage.set(target, '["重复","原记录"]');
-  storage.set('recording_drafts:v2:guest:' + key, 'private voice');
+  storage.set(`recording_drafts:v2:guest:${key}`, 'private voice');
   await installGuestVisits(send);
   selectTransfer(true);
   login(7);
@@ -98,4 +102,27 @@ it('does not apply the old checkbox to a replacement credential in another tab',
   storage.set('guest_visit_v1', { ...visit, visitor_id: 'other-visitor' });
   login(7);
   expect(await transferVisit(7)).toBe(false);
+});
+
+it('does not retry failed or non-matching bootstrap until the visit is ended', async () => {
+  send.mockRejectedValueOnce(new Error('offline'));
+  await installGuestVisits(send);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(ensureGuestVisit()).toBeNull();
+  expect(ensureGuestVisit()).toBeNull();
+  expect(send).toHaveBeenCalledTimes(1);
+
+  finishGuestVisit();
+  send.mockResolvedValueOnce({ ok: true });
+  await ensureGuestVisit();
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(ensureGuestVisit()).toBeNull();
+  expect(send).toHaveBeenCalledTimes(2);
+
+  finishGuestVisit();
+  await ensureGuestVisit();
+  expect(send).toHaveBeenCalledTimes(3);
+  expect(verifiedVisitorHeaders()).toEqual({
+    'X-Visitor-ID': visit.visitor_id, 'X-Visitor-Proof': visit.proof,
+  });
 });

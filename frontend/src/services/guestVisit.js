@@ -11,6 +11,7 @@ export const visitAvailable = ref(false);
 export const transferSelected = ref(false);
 let send;
 let opening = null;
+let attempted = false;
 let generation = 0;
 let selectedId = '';
 
@@ -29,6 +30,7 @@ export function selectTransfer(value) {
 function clearVisit() {
   generation += 1;
   opening = null;
+  attempted = false;
   selectTransfer(false);
   visitAvailable.value = false;
   uni.removeStorageSync(KEY);
@@ -52,7 +54,9 @@ export function ensureGuestVisit() {
     return null;
   }
   if (opening) return opening;
+  if (attempted) return null;
   const epoch = generation;
+  attempted = true;
   opening = send(API, {}, options).then((value) => {
     if (epoch !== generation || uni.getStorageSync('token') || current()) return;
     if (value?.version !== VERSION || !value.visitor_id || !value.proof
@@ -68,6 +72,7 @@ export function ensureGuestVisit() {
 
 export function installGuestVisits(post) {
   send = post;
+  if (!opening) attempted = false;
   uni.$on?.('guest-visit-ended', finishGuestVisit);
   return ensureGuestVisit();
 }
