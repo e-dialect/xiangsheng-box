@@ -1,4 +1,5 @@
 import { ref } from 'vue';
+import { notify } from './feedback';
 
 const KEY = 'guest_visit_v1';
 const PENDING = 'pending_guest_visit:';
@@ -97,7 +98,7 @@ export function detachVisitForLogin(id) {
     uni.setStorageSync(PENDING + id, { visit, scope });
   } catch {
     close(visit);
-    uni.showToast({ title: '存储空间不足，未能带入足迹', icon: 'none' });
+    notify({ title: '存储空间不足，未能带入足迹' });
   }
 }
 

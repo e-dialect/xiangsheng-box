@@ -10,6 +10,7 @@
     />
     <t-dialog
       id="app-dialog"
+      :key="dialogSequence"
       :visible="dialog.visible"
       :title="dialog.title"
       :content="dialog.content"
@@ -43,6 +44,7 @@ export default {
         confirmBtn: null,
         cancelBtn: null,
       },
+      dialogSequence: 0,
       dialogResolver: null,
     };
   },
@@ -87,6 +89,8 @@ export default {
       title, content, confirmText, cancelText, danger,
     }) {
       if (this.dialogResolver) this.dialogResolver(false);
+      // A previous popup may still have its delayed leave callback scheduled.
+      this.dialogSequence += 1;
       this.dialog = {
         visible: true,
         title,

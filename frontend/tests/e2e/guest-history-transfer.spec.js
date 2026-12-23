@@ -59,6 +59,9 @@ test('guest activity requires opt-in, remains private and can be detached', asyn
   expect(claims[0]).toEqual([visit, 'Bearer example-login']);
   expect(protectedGuestPaths.length).toBeGreaterThan(0);
   expect(protectedGuestPaths).not.toContain('/product-events/');
+  // Claim is sent before login finishes hydrating the member profile.
+  await page.waitForFunction(() => !uni.getStorageSync('auth_pending_profile')
+    && Number(getApp()?.globalData?.userInfo?.id) === 7);
   await openVisualRoute(page, '/pages/users/me', { persona: 'member' });
   await page.getByRole('button', { name: '我的足迹与游客关联' }).click();
   await expect(page.getByText('查词 · 游客')).toBeVisible();
@@ -94,6 +97,7 @@ test('purpose selection is separate from public access and supports partial with
   await openVisualRoute(page, '/pages/recordings/details?id=11', { persona: 'member' });
   const click = async (name) => {
     await page.getByRole('button', { name, exact: true }).click();
+    await expect(page.getByText(name + '？', { exact: true })).toBeVisible();
     await page.locator('[data-type="confirm"]').click();
   };
   await click('同意内部研究');

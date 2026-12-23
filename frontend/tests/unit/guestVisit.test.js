@@ -6,6 +6,10 @@ import {
   selectTransfer, transferVisit, verifiedVisitorHeaders, visitAvailable, transferSelected,
 } from '@/services/guestVisit';
 
+import { notify } from '@/services/feedback';
+
+vi.mock('@/services/feedback', () => ({ notify: vi.fn() }));
+
 let storage;
 let send;
 const visit = {
@@ -139,4 +143,14 @@ it('renews an expired visit once without inheriting a transfer choice', async ()
   await renewal;
   expect(send).toHaveBeenCalledTimes(2);
   expect(verifiedVisitorHeaders()['X-Visitor-ID']).toBe('new');
+});
+
+it('closes the visit and uses shared feedback when pending storage is full', async () => {
+  await installGuestVisits(send);
+  selectTransfer(true);
+  vi.spyOn(uni, 'setStorageSync').mockImplementationOnce(() => { throw new Error('quota'); });
+  login(7);
+  expect(pendingVisit(7)).toBeNull();
+  expect(send).toHaveBeenCalledWith('/visitor-sessions/end/', visit, expect.any(Object));
+  expect(notify).toHaveBeenCalledWith({ title: '存储空间不足，未能带入足迹' });
 });
