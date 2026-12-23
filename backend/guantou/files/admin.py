@@ -264,16 +264,18 @@ class MediaIllustrationAdmin(ScopedAdmin):
 
     def deactivate_selected(self, request, queryset):
         changed = 0
-        for pk in self.writable(request, queryset).values_list("pk", flat=True):
-            changed += int(deactivate_illustration(pk))
+        scope = self.model_scope(request, write=True)
+        for pk in self.restrict(queryset, scope).values_list("pk", flat=True):
+            changed += int(deactivate_illustration(pk, dialect_scope=scope))
         self.message_user(request, f"已停用 {changed} 张风物配图", messages.SUCCESS)
 
     def activate_selected(self, request, queryset):
         changed = 0
         blocked = 0
-        for pk in self.writable(request, queryset).values_list("pk", flat=True):
+        scope = self.model_scope(request, write=True)
+        for pk in self.restrict(queryset, scope).values_list("pk", flat=True):
             try:
-                changed += int(activate_illustration(pk))
+                changed += int(activate_illustration(pk, dialect_scope=scope))
             except AssetConflict:
                 blocked += 1
         self.message_user(

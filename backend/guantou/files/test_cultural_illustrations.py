@@ -678,6 +678,18 @@ class CulturalIllustrationTests(TestCase):
         rows = MediaIllustration.objects.filter(pk=ill.pk)
         with patch.object(panel, "message_user"):
             panel.deactivate_selected(request, rows)
+        # Simulate a stale bulk selection: the locked row now points outside scope.
+        with patch.object(panel, "restrict", return_value=rows), patch.object(
+            panel, "message_user"
+        ):
+            panel.deactivate_selected(request, rows)
+            ill.refresh_from_db()
+            self.assertTrue(ill.is_active)
+            rows.update(is_active=False)
+            panel.activate_selected(request, rows)
+            ill.refresh_from_db()
+            self.assertFalse(ill.is_active)
+            rows.update(is_active=True)
         panel.delete_queryset(request, rows)
         ill.refresh_from_db()
         self.assertTrue(ill.is_active)

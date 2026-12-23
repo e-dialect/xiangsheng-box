@@ -163,12 +163,24 @@ def unbind_illustration(target_kind, target_id):
     return bool(deleted)
 
 
+def _writable_illustration(illustration, dialect_scope):
+    if illustration is None:
+        return False
+    if dialect_scope is None:
+        return True
+    return (
+        MediaAsset.objects.select_for_update()
+        .filter(pk=illustration.asset_id, dialect_id__in=dialect_scope)
+        .exists()
+    )
+
+
 @transaction.atomic
-def deactivate_illustration(illustration_id):
+def deactivate_illustration(illustration_id, *, dialect_scope=None):
     illustration = (
         MediaIllustration.objects.select_for_update().filter(pk=illustration_id).first()
     )
-    if illustration is None:
+    if not _writable_illustration(illustration, dialect_scope):
         return False
     changed = illustration.is_active
     if changed:
@@ -180,11 +192,11 @@ def deactivate_illustration(illustration_id):
 
 
 @transaction.atomic
-def activate_illustration(illustration_id):
+def activate_illustration(illustration_id, *, dialect_scope=None):
     illustration = (
         MediaIllustration.objects.select_for_update().filter(pk=illustration_id).first()
     )
-    if illustration is None:
+    if not _writable_illustration(illustration, dialect_scope):
         return False
     if illustration.is_active:
         return False
