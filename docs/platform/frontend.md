@@ -41,6 +41,7 @@
 
 - [整理工作台](../../frontend/src/pages/curation/index.vue)沿用 [#787 的后台入口](https://github.com/e-dialect/xiangsheng-box/pull/787)。首屏渲染后预取一页，距底 300 px 时追加。仅带版本和受保护媒体编号的录音草稿支持快审，点击通过或预设退回原因后有 3 秒可取消，提交后不可撤销。切后台或换账号会取消尚未发送的决定。其他审核员已处理同一版本时，工作台重新读取授权队列；网络失败则保留决定和依据供手动重试。网页版在主动试听后预热后两条音频，再次校验版本和访问权限才播放。小程序仅按需下载试听。参见[合成验收用例](../../frontend/tests/e2e/curation-queue.spec.js)。
 - 布局按当前可用宽度决定，自动分栏和用户选择双栏使用[同一个判定函数](../../frontend/src/services/layoutState.js)，手动单栏始终优先。宽屏保留主导航，列表和详情并列。折回窄屏后先读当前详情，返回时仍能看到原列表。网页版从工具入口打开副栏，独立地图和工作台沿用同一侧栏。已打开的自测、听音和合成工具保留原实例。小程序中无法内嵌的分包页仍按独立路由打开。
+- [拼音方案](../../frontend/src/pages/phonology/filter.vue)优先使用已发布的本地点资料。上级共享资料的适用点移动后，由后端核对原限定码与当前点位，返回命中的 `reference_for`。前端不根据同名地点或上级分区扩大示范音范围。参见[地方拼音方案](https://github.com/e-dialect/xiangsheng-box/issues/700)。
 - [查词](../../frontend/src/pages/search.vue)在未输入内容时按站点可用能力展示快捷入口，亲属称谓计算器可直接进入官方集盒。声韵调工具与高级筛选收到「专业音系」，见[音系检索](https://github.com/e-dialect/xiangsheng-box/issues/597)。播放按钮只管发音，卡片主体打开内容，释义可以用整行。用户可以留在结果列表旁看详情，切换读音不需要关掉整页。
 - [集盒详情](../../frontend/src/components/details/CollectionDetailBody.vue)保留左侧检索结果。副栏较窄时目录列在正文上方，桌面空间足够时并排。官方主题和自定义内容各自保留编号及可见性。
 - [概念列表](../../frontend/src/pages/concepts/index.vue)和[官方集盒卡片](../../frontend/src/components/collections/CollectionBoxCard.vue)随列表页批量接收可试听的代表读音。多地读音优先展示主口音，拼音与汉字对齐。试听前重新确认公开录音资格。播放和打开详情是各自的操作。见[列表试听浏览器测试](../../frontend/tests/e2e/regional-list-previews.spec.js)。
