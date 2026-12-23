@@ -1402,4 +1402,34 @@ describe('search controls and reading cards', () => {
     expect(wrapper.get('.entry-result').text()).not.toContain('方案匹配');
     wrapper.unmount();
   });
+
+  it('keeps exact button labels and accessible ornaments on the highlighted bento grid', () => {
+    useDialectCapabilities.mockReturnValue({
+      hasAtlas: true,
+      hasVoiceLookup: true,
+      hasSelfTest: true,
+      hasKinship: true,
+    });
+    productProfile.enabled_tools = ['kinship'];
+    const wrapper = mountSearch({
+      filters: { ...SearchPage.data().filters, dialectId: city.id },
+      dialects: [city],
+    });
+    const grid = wrapper.get('[aria-label="查词工具"]');
+    expect(grid.findAll('button').map((node) => node.text())).toEqual([
+      '亲属称谓计算器',
+      '各地说法',
+      '方言地图',
+      '主题集盒',
+      '听音找字',
+      '方言自测',
+    ]);
+    expect(grid.get('.shortcut--primary').text()).toBe('亲属称谓计算器');
+    expect(grid.find('.shortcut--atlas').exists()).toBe(true);
+    expect(grid.find('.shortcut--shelf').exists()).toBe(true);
+    const ornaments = grid.findAll('.shortcut__ornament');
+    expect(ornaments.length).toBeGreaterThan(0);
+    ornaments.forEach((node) => expect(node.attributes('aria-hidden')).toBe('true'));
+    wrapper.unmount();
+  });
 });

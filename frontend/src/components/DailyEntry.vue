@@ -5,6 +5,10 @@
     aria-live="polite"
     @click.self="openCurrent"
   >
+    <view
+      class="daily-entry__ornament"
+      aria-hidden="true"
+    />
     <text
       class="daily-entry__heading"
       @click="openCurrent"
@@ -86,15 +90,30 @@ export default {
 
 <style lang="scss" scoped>
 .daily-entry {
+  position: relative;
   display: grid;
   gap: 8rpx;
   justify-items: start;
+  overflow: hidden;
   padding: 22rpx 24rpx;
-  border-radius: var(--radius-md);
-  background: var(--surface-color);
-  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--bento-gilt-bg);
+  border: 1px solid var(--bento-gilt-border);
+  box-shadow: inset 3px 0 0 var(--accent-color), var(--bento-card-shadow);
   color: var(--text-color);
   overflow-wrap: anywhere;
+}
+
+.daily-entry__ornament {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 16px;
+  height: 16px;
+  border-top: 1.5px solid var(--bento-decor-color);
+  border-right: 1.5px solid var(--bento-decor-color);
+  border-top-right-radius: 4px;
+  pointer-events: none;
 }
 
 .daily-entry--ready { cursor: pointer; }
@@ -104,15 +123,34 @@ export default {
   padding: var(--space-3) 0;
 }
 
-.daily-entry__heading,
+.daily-entry__heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent-color);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+}
+
+.daily-entry__heading::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-color);
+  opacity: 0.82;
+}
+
 .daily-entry__summary {
   color: var(--text-secondary-color);
-  font-size: 24rpx;
+  font-size: var(--font-size-xs);
   line-height: 1.65;
 }
 
 .daily-entry__title {
-  font-size: 34rpx;
+  font-size: var(--font-size-lg);
   font-weight: 700;
 }
 </style>

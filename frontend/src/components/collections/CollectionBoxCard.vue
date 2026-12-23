@@ -1,7 +1,7 @@
 <template>
   <view
     class="case"
-    :class="{ 'case--kin': kinship, 'case--selected': selected }"
+    :class="rootClasses"
     :title="box.title"
     @tap="$emit('open', box)"
   >
@@ -21,6 +21,16 @@
         :aria-label="[box.title, caption, coverage].filter(Boolean).join('，')"
         @keydown.enter.space.stop.prevent="$emit('open', box)"
       >
+        <view
+          class="case__badge"
+          aria-hidden="true"
+        >
+          <TIcon
+            :name="visual.icon"
+            size="18px"
+            :aria-hidden="true"
+          />
+        </view>
         <text class="case__title">
           {{ box.title }}
         </text>
@@ -75,11 +85,13 @@
 </template>
 
 <script>
+import TIcon from '@tdesign/uniapp/icon/icon.vue';
 import RegionalSoundPreviews from '@/components/lexicon/RegionalSoundPreviews.vue';
+import { resolveTopicVisual } from './topicVisuals';
 
 export default {
   name: 'CollectionBoxCard',
-  components: { RegionalSoundPreviews },
+  components: { RegionalSoundPreviews, TIcon },
   props: {
     box: { type: Object, required: true },
     index: { type: Number, default: 1 },
@@ -88,6 +100,17 @@ export default {
   emits: ['open'],
   computed: {
     kinship() { return this.box.presentation?.kind === 'kinship'; },
+    visual() { return resolveTopicVisual(this.box); },
+    rootClasses() {
+      return [
+        {
+          'case--kin': this.kinship,
+          'case--selected': this.selected,
+          'case--themed': this.visual.themed && Boolean(this.visual.tone),
+        },
+        this.visual.themed && this.visual.tone ? `case--tone-${this.visual.tone}` : '',
+      ];
+    },
     caption() {
       if (this.box.is_public === false) return '私有';
       if (this.kinship) return '亲戚计算器';
@@ -120,8 +143,12 @@ export default {
 };
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+$topic-tones: (sky, earth, flora, fauna, kin, food, craft, time);
+
 .case {
+  --case-tone-ink: var(--text-secondary-color);
+  --case-tone-bg: var(--surface-subtle-color);
   position: relative;
   min-width: 0;
   height: 100%;
@@ -129,6 +156,12 @@ export default {
   flex-direction: column;
   cursor: pointer;
   outline-offset: 3px;
+}
+@each $tone in $topic-tones {
+  .case--tone-#{$tone} {
+    --case-tone-ink: var(--topic-tone-#{$tone}-ink);
+    --case-tone-bg: var(--topic-tone-#{$tone}-bg);
+  }
 }
 .case__tab {
   position: relative; display: inline-flex; align-items: center; gap: 7px; align-self: start;
@@ -153,7 +186,20 @@ export default {
   justify-content: space-between;
   gap: 8px;
 }
+.case__badge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  background: var(--case-tone-bg);
+  color: var(--case-tone-ink);
+}
 .case__title {
+  flex: 1;
+  min-width: 0;
   font: 700 calc(var(--font-size-lg) * 1.08)/1.3 'Songti SC', STSong, serif;
   color: var(--text-color);
   overflow-wrap: anywhere;
@@ -196,6 +242,14 @@ export default {
   background: var(--border-color);
 }
 .case__slot--covered { background: var(--gilt-color); }
+.case--themed .case__tab {
+  background: var(--case-tone-bg);
+  color: var(--case-tone-ink);
+}
+.case--themed .case__front {
+  box-shadow: inset 0 2px 0 var(--case-tone-bg), 0 3px 0 var(--border-color);
+}
+.case--themed .case__slot--covered { background: var(--case-tone-ink); }
 .case--kin .case__tab { background: var(--accent-color); color: var(--on-accent-color); }
 .case:active .case__front, .case:focus-visible .case__front, .case--selected .case__front {
   border-color: var(--accent-color);
