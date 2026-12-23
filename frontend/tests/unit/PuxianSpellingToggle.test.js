@@ -160,6 +160,9 @@ describe('PuxianSpellingToggle and LexiconPoster pill', () => {
     contourToggle.unmount();
 
     setPuxianSpelling('buc');
+    store.set('token', 'fixture');
+    store.set('id', 7);
+    store.set('box:spelling:闽.莆仙:user-7', 'buc');
     const bucToggle = mount(PuxianSpellingToggle, {
       props: { writing: '我', variants: [puxianVariant] },
       global: { stubs: { BaseButton: BaseButtonStub } },
@@ -168,6 +171,16 @@ describe('PuxianSpellingToggle and LexiconPoster pill', () => {
     await bucToggle.get('button').trigger('click');
     expect(puxianSpelling()).toBe('default');
     bucToggle.unmount();
+    store.delete('token');
+    store.delete('id');
+    const next = mount(PuxianSpellingToggle, {
+      props: { writing: '我', variants: [sampleVariant, puxianVariant] },
+      global: { stubs: { BaseButton: BaseButtonStub } },
+    });
+    expect(next.get('button').attributes('aria-label')).toContain('全局首选标音');
+    await next.get('button').trigger('click');
+    expect(puxianSpelling()).toBe('contour');
+    next.unmount();
   });
 
   it('renders LexiconPoster as a round ghost pill while preserving accessible names', () => {

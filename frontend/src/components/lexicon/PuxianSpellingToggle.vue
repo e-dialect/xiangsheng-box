@@ -20,6 +20,7 @@
 import BaseButton from '@/components/BaseButton.vue';
 import {
   alternateSpelling,
+  previousPuxianSpelling,
   puxianSpelling,
   setPuxianSpelling,
 } from '@/services/puxianSpelling';
@@ -42,12 +43,6 @@ export default {
       default: () => [],
     },
   },
-  data() {
-    const initial = puxianSpelling();
-    return {
-      previousScheme: initial === 'contour' ? 'contour' : 'default',
-    };
-  },
   computed: {
     activeScheme() {
       return puxianSpelling();
@@ -63,26 +58,13 @@ export default {
     },
     ariaLabel() {
       return this.isBuc
-        ? '当前显示平话字，切回莆仙话拼音'
-        : '切换为莆仙话平话字（拼音 ⇄ 平话字）';
-    },
-  },
-  watch: {
-    activeScheme(next) {
-      if (next && next !== 'buc') {
-        this.previousScheme = next === 'contour' ? 'contour' : 'default';
-      }
+        ? '全局首选标音为平话字，切回莆仙话拼音'
+        : '将全局首选标音切换为莆仙话平话字（拼音 ⇄ 平话字）';
     },
   },
   methods: {
     toggle() {
-      if (this.isBuc) {
-        const target = this.previousScheme === 'contour' ? 'contour' : 'default';
-        setPuxianSpelling(target);
-        return;
-      }
-      this.previousScheme = this.activeScheme === 'contour' ? 'contour' : 'default';
-      setPuxianSpelling('buc');
+      setPuxianSpelling(this.isBuc ? previousPuxianSpelling() : 'buc');
     },
   },
 };
