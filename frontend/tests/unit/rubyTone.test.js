@@ -117,6 +117,23 @@ describe('rubyTone pitch extraction and Bezier math', () => {
     });
     expect(citation[0].citationTone).toEqual([2, 4]);
     expect(citation[0].surfaceTone).toEqual([]);
+    expect(citation[0].checked).toBe(false);
+
+    const checkedCitation = rubyColumns({
+      entry: { display_writing: '甲' },
+      writing: '甲',
+      spelling: 'kaʔ21',
+      marks: [],
+      reading: {
+        id: 22,
+        status: 'reviewed',
+        ipa: '/kaʔ²¹/',
+        ipa_context: 'citation',
+      },
+    });
+    expect(checkedCitation[0].citationTone).toEqual([2, 1]);
+    expect(checkedCitation[0].surfaceTone).toEqual([]);
+    expect(checkedCitation[0].checked).toBe(true);
   });
 
   it('returns empty columns for unaligned, inferred, questionable, disputed, or >8 chars', () => {

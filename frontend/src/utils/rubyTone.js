@@ -75,7 +75,8 @@ export function rubyColumns({
       surface: [surface, formatIpa(surfaceIpa)].filter(Boolean).join(' '),
       citationTone: contour(row.citation_tone, citationIpa),
       surfaceTone: contour(row.surface_tone, surfaceIpa),
-      checked: /入声|入$/u.test(toneClass) || /[ptkʔ]([¹²³⁴⁵˥˦˧˨˩0-9]+)?$/u.test(surfaceIpa),
+      checked: /入声|入$/u.test(toneClass)
+        || /[ptkʔ]([¹²³⁴⁵˥˦˧˨˩0-9]+)?$/u.test(surfaceIpa || citationIpa),
       mark,
       seal: loanMark ? '训读' : registerSeal,
       toneClass,

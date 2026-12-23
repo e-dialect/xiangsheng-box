@@ -366,6 +366,7 @@ import { showWechatShareMenu } from '@/services/pageShare';
 import { isWechatMiniProgram } from '@/services/platform';
 // #ifdef MP-WEIXIN
 import LexiconPoster from '@/components/lexicon/LexiconPoster.vue';
+import { eligibleEntry } from '@/services/lexiconPoster';
 import { canUseMiniPosterCanvas } from '@/utils/miniPosterCanvas';
 // #endif
 import RegisterSuggestion from './components/RegisterSuggestion.vue';
@@ -546,7 +547,31 @@ export default {
     },
     // #ifdef MP-WEIXIN
     canMakePoster() {
-      return canUseMiniPosterCanvas() && this.posterEntryId > 0;
+      if (!canUseMiniPosterCanvas() || !this.posterEntryId) return false;
+      if (this.active?.disputed || this.active?.questionable
+        || this.activeFamily?.selection.inferred) return false;
+      const source = this.rows?.find((item) => (
+        item.writing === this.writing
+        && Number(item.entry_id) === this.posterEntryId
+        && (!this.posterReadingId || item.pronunciations?.some(
+          (variant) => Number(variant.id) === this.posterReadingId,
+        ))
+      ));
+      if (!source || source.revision?.questionable) return false;
+      const variants = (source.pronunciations || []).map((variant) => ({
+        ...variant,
+        id: Number(variant.id),
+      }));
+      return eligibleEntry({
+        id: this.posterEntryId,
+        display_writing: this.writing,
+        visibility: source.visibility ?? true,
+        is_test: source.is_test,
+        publication_state: source.publication_state,
+        status: source.status ?? 'reviewed',
+        in_writing_index: true,
+        pronunciation_variants: variants,
+      }, this.posterReadingId);
     },
     // #endif
     showPreviewCard() {

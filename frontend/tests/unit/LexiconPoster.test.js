@@ -6,6 +6,7 @@ import rawRequest from '@/utils/rawRequest';
 import * as canvasPainter from '@/utils/posterCanvas';
 import * as platform from '@/services/platform';
 import LexiconPoster from '@/components/lexicon/LexiconPoster.vue';
+import WordPage from '@/pages/concepts/word.vue';
 import { canUseMiniPosterCanvas, saveMiniPosterToAlbum } from '@/utils/miniPosterCanvas';
 import lexiconPosterFields, { comparisonRows } from '@/services/lexiconPoster';
 
@@ -279,5 +280,38 @@ describe('mini-program word card poster canvas and save', () => {
     expect(await saveMiniPosterToAlbum('wxfile://lex.png')).toEqual({
       saved: false, denied: true, openedSettings: false,
     });
+  });
+
+  it.each([
+    ['draft', { status: 'draft' }, {}, false, true],
+    ['disputed', { status: 'disputed' }, {}, false, true],
+    ['questionable variant', { status: 'reviewed', questionable: true }, {}, false, true],
+    ['inferred variant', { status: 'reviewed', inferred: true }, {}, false, true],
+    ['disputed active sound', { status: 'reviewed' }, { active: { disputed: true } }, false, true],
+    ['questionable active sound', { status: 'reviewed' }, { active: { questionable: true } }, false, true],
+    ['inferred active family', { status: 'reviewed' }, { activeFamily: { selection: { inferred: true } } }, false, true],
+    ['questionable revision', { status: 'reviewed' }, { revision: { questionable: true } }, false, true],
+    ['reviewed eligible reading', { status: 'reviewed' }, {}, true, false],
+  ])('keeps server preview on word page for %s reading', (_label, variantPatch, extra, expectPoster, expectPreview) => {
+    vi.spyOn(platform, 'isWechatMiniProgram').mockReturnValue(true);
+    vi.stubGlobal('wx', { canvasToTempFilePath: vi.fn() });
+    const vm = {
+      writing: '落雨',
+      posterEntryId: 12,
+      posterReadingId: 5,
+      wordCard: 'https://mini.example.invalid/lexicon/word-card.png?entry_id=12&reading=5',
+      active: extra.active || { disputed: false, questionable: false },
+      activeFamily: extra.activeFamily || { selection: { inferred: false } },
+      rows: [{
+        entry_id: 12,
+        writing: '落雨',
+        revision: extra.revision || null,
+        pronunciations: [{ ...variant, ...variantPatch }],
+      }],
+    };
+    const canMake = WordPage.computed.canMakePoster.call(vm);
+    const showPreview = WordPage.computed.showPreviewCard.call({ ...vm, canMakePoster: canMake });
+    expect(canMake).toBe(expectPoster);
+    expect(showPreview).toBe(expectPreview);
   });
 });

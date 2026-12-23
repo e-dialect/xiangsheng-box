@@ -5,6 +5,7 @@ import {
 import EntryPhoneticGroup from '@/components/lexicon/EntryPhoneticGroup.vue';
 import PitchContourTrack from '@/components/lexicon/PitchContourTrack.vue';
 import { groupEntryPhonetics } from '@/utils/entryPhoneticGrouper';
+import { rubyColumns } from '@/utils/rubyTone';
 import * as platform from '@/services/platform';
 
 const columns = [
@@ -146,5 +147,28 @@ describe('PitchContourTrack', () => {
     });
     expect(plain.findComponent(PitchContourTrack).exists()).toBe(false);
     plain.unmount();
+  });
+
+  it('draws checked-tone short width and endpoint dot for citation-only stop-final IPA', () => {
+    const checkedColumns = rubyColumns({
+      entry: { display_writing: '甲' },
+      writing: '甲',
+      spelling: 'kaʔ21',
+      marks: [],
+      reading: {
+        id: 22,
+        status: 'reviewed',
+        ipa: '/kaʔ²¹/',
+        ipa_context: 'citation',
+      },
+    });
+    const view = mount(PitchContourTrack, { props: { columns: checkedColumns } });
+    expect(view.attributes('aria-label')).toBe('甲本调21');
+    const citationPath = view.get('path.pitch-track__citation').attributes('d');
+    expect(citationPath).toMatch(/\s54 50$/u);
+    const dot = view.get('circle.pitch-track__dot');
+    expect(dot.attributes('cx')).toBe('54');
+    expect(dot.attributes('cy')).toBe('50');
+    view.unmount();
   });
 });
