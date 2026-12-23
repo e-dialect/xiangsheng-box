@@ -54,6 +54,8 @@ def should_track_visitor(request):
     path = request.path or ""
     skipped_prefixes = (
         "/admin",
+        "/visitor-sessions/",
+        "/activity/me/",
         "/static",
         "/media",
         "/product-events/",
@@ -140,8 +142,11 @@ class VisitorTrackingMiddleware(MiddlewareMixin):
         if not should_track_visitor(request):
             return
         visitor_id = visitor_id_from_request(request)
-        request._visitor_id = visitor_id
         try:
+            from .visits import verify_visitor
+
+            visitor_id = verify_visitor(request, visitor_id)
+            request._visitor_id = visitor_id
             request.visitor = _persist_visitor_with_retry(
                 visitor_id,
                 user_agent_value=user_agent(request),
@@ -149,6 +154,7 @@ class VisitorTrackingMiddleware(MiddlewareMixin):
             )
         except Exception:
             # 审计是旁路能力；SQLite 写锁或审计表异常不能把正常业务请求变成 500。
+            request._visitor_id = uuid.uuid4()
             request.visitor = None
             logger.exception("Failed to persist anonymous visitor")
 
@@ -164,7 +170,12 @@ class VisitorTrackingMiddleware(MiddlewareMixin):
             if started_at is not None:
                 duration_ms = max(int((time.monotonic() - started_at) * 1000), 0)
             try:
+                from .visits import activity_name
+
                 VisitorEvent.objects.create(
+                    verified_visit=getattr(request, "verified_visit", None),
+                    station=getattr(request, "station_key", "general"),
+                    activity=activity_name(request, response),
                     visitor=visitor,
                     user=authenticated_user(request),
                     method=request.method,

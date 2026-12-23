@@ -70,7 +70,7 @@
 - [录语料](../../frontend/src/pages/recordings/README.md)将草稿箱与内容形式分开。进入新编辑页、切换账号和失去定位授权时要分别处理草稿、正在使用的设备和临时位置。游客在「本机草稿」可结束本次访问或确认清理已隔离的本地数据。参见 [#479](https://github.com/e-dialect/xiangsheng-box/issues/479) 与[共享设备回归](../../frontend/tests/e2e/draft-guest-handoff.spec.js)。
 - 听页中已登录、配置主口音且关联正式公开词条的「我来录」可在 H5 原地打开录音面板。宽屏靠右，窄屏用底部半屏，切换时复用同一编辑器。编辑器沿用投稿页的录音、草稿与授权流程。采集中返回会提示先完成录音，提交通过后回到当前听页。其他入口沿用原来录音流程。见[听页补录浏览器测试](../../frontend/tests/e2e/listen-inline-record.spec.js)。
 - [分享卡片](sharing.md)通过公开编号直达录音、选定的读音与词义或概念地图。预览和保存分别核对访客可见内容。见[跨站接收验收](https://github.com/e-dialect/xiangsheng-box/issues/704)。
-- [账户](../../frontend/src/pages/users/me.vue)集中提供外观、常用口音和已关注方言入口。宽屏可从菜单查看贡献、收藏、个人集盒和本机草稿。私人副栏不写入分享地址。全局页眉不放常驻调色器。
+- [账户](../../frontend/src/pages/users/me.vue)集中提供外观、常用口音和已关注方言入口。本人可展开[游客足迹](../../frontend/src/pages/users/me/components/VisitHistory.vue)并解除关联，录音详情提供[其他用途回执](../../frontend/src/components/details/RecordingPurposes.vue)。见 [#678](https://github.com/e-dialect/xiangsheng-box/issues/678)。宽屏可从菜单查看贡献、收藏、个人集盒和本机草稿。私人副栏不写入分享地址。全局页眉不放常驻调色器。
 
 相关改动沿用[录音阅读体验](https://github.com/e-dialect/xiangsheng-box/issues/404)和[中文缩放与可读性](https://github.com/e-dialect/xiangsheng-box/issues/705)的验收场景。
 

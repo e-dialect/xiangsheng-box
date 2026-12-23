@@ -28,6 +28,9 @@ DEFAULT_DATA_DIR = "/data" if ENVIRONMENT == "production" else BASE_DIR
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = env.str("SECRET_KEY", "DEFAULT_SECRET_KEY")
 
+# Default closed. See docs/platform/auth.md before enabling reviewed purposes.
+RECORDING_OPTIONAL_PURPOSES = env.list("RECORDING_OPTIONAL_PURPOSES", default=[])
+
 # Throttle anonymous-visitor last_seen_at refreshes to reduce SQLite write
 # lock contention when many requests reuse one visitor id.
 AUDIT_VISITOR_LAST_SEEN_THROTTLE_SECONDS = env.int(
@@ -279,6 +282,7 @@ CORS_ALLOW_HEADERS = (
     "x-csrftoken",
     "x-requested-with",
     "x-visitor-id",
+    "x-visitor-proof",
     "x-box-station",
     "x-box-platform",
     "Pragma",

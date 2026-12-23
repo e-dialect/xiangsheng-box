@@ -42,6 +42,7 @@
         </view>
       </template>
 
+      <VisitChoice v-if="!bindingWechat" />
       <!-- #ifdef MP-WEIXIN -->
       <view
         v-if="wechatLoginAvailable && !bindingWechat"
@@ -255,6 +256,7 @@
 import TTabPanel from '@tdesign/uniapp/tab-panel/tab-panel.vue';
 import TTabs from '@tdesign/uniapp/tabs/tabs.vue';
 import TButton from '@tdesign/uniapp/button/button.vue';
+import VisitChoice from '@/components/login/VisitChoice.vue';
 import AuthJourney from '@/components/login/AuthJourney.vue';
 // #ifdef H5 || APP-PLUS
 import WechatBridgeLogin from '@/pages/login/components/WechatBridgeLogin.vue';
@@ -284,6 +286,7 @@ const PHONE_CODE_LOGIN_ENABLED = import.meta.env.VITE_PHONE_CODE_LOGIN_ENABLED =
 export default {
   name: 'LoginPage',
   components: {
+    VisitChoice,
     AuthJourney,
     // #ifdef H5 || APP-PLUS
     WechatBridgeLogin,

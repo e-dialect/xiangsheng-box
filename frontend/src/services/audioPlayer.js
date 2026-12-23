@@ -1,3 +1,4 @@
+import { markActivity } from '@/services/guestVisit';
 import {
   CITY_DIALECT, CITY_SPEECH_LIMIT, synthesizeAccentSpeech, synthesizeCitySpeech,
 } from '@/services/citySpeech';
@@ -204,6 +205,7 @@ async function start(item, options) {
     publish();
     if (current !== session) return;
     const { source } = item;
+    const notePlay = source?.recordingId ? markActivity('play') : null;
     let media;
     if (typeof source === 'string') media = { source };
     else if (source.articleEntryId) media = await articleRecording(source.articleEntryId, session);
@@ -225,6 +227,7 @@ async function start(item, options) {
       startAt: options.startAt,
       onTimeUpdate: (progress) => {
         if (session !== current) return;
+        if (progress.currentTime > (options.startAt || 0)) notePlay?.();
         if (media.waveform && !session.sampled && progress.duration > 0) {
           session.sampled = true;
           playbackPeaks(media.source, progress.duration, () => session === current)

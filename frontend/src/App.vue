@@ -1,4 +1,6 @@
 <script>
+import { installGuestVisits } from '@/services/guestVisit';
+import rawRequest from '@/utils/rawRequest';
 import { installLayout } from '@/services/layoutState';
 import { appRoutePath, goNotFound, registeredPagePaths } from '@/services/navigation';
 // app.js
@@ -29,6 +31,7 @@ export default {
   },
   async onLaunch(options = {}) {
     installLayout();
+    installGuestVisits(rawRequest.post);
     installRareHanFont();
     hydrateAppSessionFromStorage(this.globalData);
     // #ifdef H5

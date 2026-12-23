@@ -23,6 +23,7 @@ import { isWechatMiniProgram } from '@/services/platform';
 import { hydrateAppSessionFromStorage } from '@/services/session';
 import { getWechatCode } from '@/services/wechatBridge';
 import { endGuestDraftSession } from '@/services/recordingDrafts';
+import { detachVisitForLogin, transferVisit } from '@/services/guestVisit';
 import { afterThemeLogin, afterThemeLogout } from '@/services/themeApi';
 import rawRequest from '../utils/rawRequest';
 
@@ -130,6 +131,7 @@ export async function afterLogin(res, options = {}) {
     title: '登录成功',
     icon: 'success',
   });
+  detachVisitForLogin(res.id);
   endGuestDraftSession();
   uni.setStorageSync('token', res.token);
   uni.setStorageSync('id', res.id);
@@ -139,7 +141,7 @@ export async function afterLogin(res, options = {}) {
   options.onProfilePending?.(key);
   const isCurrent = () => pendingLoginProfileKey() === key;
   try {
-    await afterThemeLogin(res.id, isCurrent);
+    await Promise.all([afterThemeLogin(res.id, isCurrent), transferVisit(res.id)]);
   } catch {
     // Theme merge is handled on theme-center; login must not fail.
   }

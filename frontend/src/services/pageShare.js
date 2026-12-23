@@ -1,3 +1,4 @@
+import { markActivity } from '@/services/guestVisit';
 import { notify } from '@/services/feedback';
 import { PRODUCT_EVENTS } from '@/services/productAnalytics';
 import { markWebShareUrl, trackShareObservation } from '@/services/shareObservation';
@@ -33,10 +34,12 @@ export function canUseSystemShare() {
 }
 
 function copyPageUrl(url, copiedTitle, kind) {
+  const note = markActivity('share');
   uni.setClipboardData({
     data: url,
     showToast: false,
     success() {
+      note();
       trackShareObservation(PRODUCT_EVENTS.SHARE_CLIPBOARD, kind, 'success');
       notify({ title: copiedTitle });
     },
@@ -78,7 +81,9 @@ export async function sharePage(message, copiedTitle) {
   if (canUseSystemShare() && (!navigator.canShare || navigator.canShare(payload))) {
     try {
       trackShareObservation(PRODUCT_EVENTS.SHARE_SYSTEM, kind, 'attempt');
+      const note = markActivity('share');
       await navigator.share(payload);
+      note();
       trackShareObservation(PRODUCT_EVENTS.SHARE_SYSTEM, kind, 'success');
       return;
     } catch (error) {

@@ -1368,6 +1368,22 @@ paths:
       responses:
         "200": { description: 已重新进入待审队列 }
         "400": { description: 当前状态或提交内容不允许重投 }
+  /recordings/{recording_id}/purposes/:
+    parameters:
+      - { $ref: "#/components/parameters/RecordingId" }
+    post:
+      tags: [Recordings]
+      operationId: changeRecordingPurposes
+      summary: 本人按回执修订号替换其他用途选择，空集代表全部拒绝或撤回
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/RecordingPurposes" } } }
+      responses:
+        "200": { description: 已记录, content: { application/json: { schema: { $ref: "#/components/schemas/RecordingPurposes" } } } }
+        "400": { description: 用途列表或参数不完整 }
+        "403": { description: 未开放、非本人声音或已撤回 }
+        "404": { description: 找不到本人投稿 }
+        "409": { description: 文本或选择已更新 }
   /recordings/{recording_id}/withdraw/:
     parameters:
       - { $ref: "#/components/parameters/RecordingId" }
@@ -1405,6 +1421,89 @@ paths:
       security: [{}, { bearerAuth: [] }]
       responses:
         "200": { description: 关系详情, content: { application/json: { schema: { $ref: "#/components/schemas/RecordingEntryLinkV2" } } } }
+  /visitor-sessions/:
+    post:
+      tags: [Platform]
+      security: []
+      operationId: issueVisitorSession
+      summary: 以不可缓存响应新建当前站点的游客访问，客户端不能指定编号
+      responses:
+        "201":
+          description: 凭证仅用于 HTTPS 请求头或明确关联，不能加入链接和产品事件
+          content: { application/json: { schema: { $ref: "#/components/schemas/VisitorCredential" } } }
+        "429": { description: 申请过于频繁 }
+  /visitor-sessions/claim/:
+    post:
+      tags: [Platform]
+      operationId: claimVisitorSession
+      summary: 登录并明确选择后将一段可证明的游客访问绑定到当前账号
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/VisitorCredential" } } }
+      responses:
+        "200": { description: 关联成功或同一账号重试 }
+        "400": { description: 说明版本不符 }
+        "404": { description: 凭证或站点不符 }
+        "409": { description: 已结束或已被其他账号关联 }
+        "410": { description: 未在有效期内使用 }
+  /visitor-sessions/end/:
+    post:
+      tags: [Platform]
+      security: []
+      operationId: endVisitorSession
+      summary: 结束未关联的游客访问
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/VisitorCredential" } } }
+      responses:
+        "204": { description: 已结束，不能重新认领 }
+        "404": { description: 无效凭证 }
+  /activity/:
+    post:
+      tags: [Platform]
+      security: [{}, { bearerAuth: [] }]
+      operationId: markPrivateActivity
+      summary: 记录当前账号或已验证游客的活动类型，仅用于本人足迹
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind]
+              properties:
+                kind: { type: string, enum: [play, share, exam_start, exam_submit, exam_share] }
+      responses:
+        "204": { description: 已接收 }
+        "400": { description: 类型无效或附加了多余数据 }
+        "404": { description: 游客凭证缺失或无效 }
+  /activity/me/:
+    get:
+      tags: [Platform]
+      operationId: readMyActivity
+      summary: 读取本站本人足迹与可解除的关联
+      parameters:
+        - { in: query, name: before, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200": { description: visits、最多二十条 results 和下一页位置 next。无访问原始路径和凭证。 }
+        "400": { description: 非法游标 }
+    post:
+      tags: [Platform]
+      operationId: unlinkMyVisitorSession
+      summary: 解除本人关联，原凭证永久失效
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [visitor_id]
+              properties:
+                visitor_id: { type: string, format: uuid }
+      responses:
+        "204": { description: 已解除 }
+        "404": { description: 找不到本人关联 }
   /usage-signals/:
     get:
       tags: [Recordings]
@@ -2280,6 +2379,27 @@ components:
         surface_romanization: { type: string }
         reading_type: { type: string }
         status: { type: string, enum: [draft, reviewed, disputed, rejected] }
+    VisitorCredential:
+      type: object
+      required: [visitor_id, proof, version, expires_at]
+      properties:
+        visitor_id: { type: string, format: uuid, description: 游客请求使用 X-Visitor-ID }
+        proof: { type: string, description: 游客请求使用 X-Visitor-Proof。按敏感凭据保护。 }
+        version: { type: string, enum: [visit-history-v1] }
+        expires_at: { type: string, format: date-time }
+    RecordingPurposes:
+      type: object
+      required: [version, revision, selected]
+      properties:
+        version: { type: string, enum: [recording-purposes-v1] }
+        revision: { type: integer, minimum: 0 }
+        selected:
+          type: array
+          uniqueItems: true
+          items: { type: string, enum: [research, training] }
+        offered: { type: array, readOnly: true, items: { type: string } }
+        effective: { type: array, readOnly: true, items: { type: string } }
+        needs_review: { type: boolean, readOnly: true }
     RecordingV2:
       type: object
       properties:
@@ -2287,6 +2407,7 @@ components:
         id: { type: integer, readOnly: true }
         audio_url: { type: string, format: uri }
         publication_consent: { type: string, enum: [public-display-v1], writeOnly: true }
+        purpose_receipt: { $ref: "#/components/schemas/RecordingPurposes" }
         publication_consent_version:
           type: string
           nullable: true
