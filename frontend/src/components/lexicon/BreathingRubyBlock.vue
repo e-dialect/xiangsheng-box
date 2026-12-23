@@ -6,6 +6,7 @@
     :marks="marks"
     :unaligned="unaligned"
     :inferred="inferred"
+    :semantic-loan="semanticLoan"
   />
   <view
     v-else
@@ -155,6 +156,7 @@ export default {
     pageActive: { type: Boolean, default: true },
     unaligned: Boolean,
     inferred: Boolean,
+    semanticLoan: Boolean,
     alternate: Boolean,
     allowContributePrompt: Boolean,
   },

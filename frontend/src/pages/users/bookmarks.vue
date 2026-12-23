@@ -100,7 +100,10 @@
             </view>
           </view>
           <view class="bookmark-card__title">
-            {{ entryTitle(entry) }}
+            <text class="bookmark-card__writing">
+              {{ entryTitle(entry) }}
+            </text>
+            <WritingHint :entry="entry" />
           </view>
           <view class="bookmark-card__summary">
             {{ entry.summary || '大意待补充' }}
@@ -168,6 +171,7 @@
 <script>
 import { publishEntryBookmarkChange, subscribeEntryBookmarks } from '@/services/entryBookmarkChanges';
 import entryStatusLabel from '@/utils/entryStatusLabel';
+import WritingHint from '@/components/lexicon/WritingHint.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
@@ -185,7 +189,12 @@ import { goEntryDetail, goSearch } from '@/services/navigation';
 
 export default {
   components: {
-    BaseButton, BaseField, BaseLoading, EmptyState, PageShell,
+    WritingHint,
+    BaseButton,
+    BaseField,
+    BaseLoading,
+    EmptyState,
+    PageShell,
   },
   data() {
     return {
@@ -396,6 +405,10 @@ export default {
   font-weight: 800;
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+
+.bookmark-card__writing {
+  margin-inline-end: var(--space-1);
 }
 
 .bookmark-card__summary {

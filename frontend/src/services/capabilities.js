@@ -117,12 +117,22 @@ export function getCapabilityMatrix() {
   return Object.fromEntries(CAPABILITY_KEYS.map((key) => [key, getCapabilityStatus(key)]));
 }
 
-function saveActions(key, values) {
+// API support is opt-in for the current server. Never infer it from cached switches.
+export function supportsReviewedWritingTypes() {
+  return snapshots.get(null)?.reviewedWritingTypes === true;
+}
+
+export function pendingSiteCapabilities() {
+  return pending.get(null);
+}
+
+function saveActions(key, values, reviewedWritingTypes = false) {
   clearTimeout(expiryTimers.get(key));
   const loaded = Boolean(values);
   const expiresAt = loaded && isWechatMiniProgram() ? Date.now() + ACTIONS_MAX_AGE_MS : 0;
   snapshots.set(key, {
     values: values || snapshots.get(key)?.values || {},
+    reviewedWritingTypes,
     loaded,
     fresh: Boolean(expiresAt),
     expiresAt,
@@ -158,7 +168,7 @@ export function hydrateCapabilities(dialectId) {
       const values = response?.actions;
       saveActions(key, values && typeof values === 'object' && !Array.isArray(values)
         ? Object.fromEntries(Object.entries(values).filter(([, value]) => typeof value === 'boolean'))
-        : null);
+        : null, response?.supports_reviewed_writing_types === true);
       if (!key) {
         remoteCapabilities = normalizedRemoteCapabilities({
           ...response?.capabilities, ...response?.actions,

@@ -49,6 +49,7 @@
         >
           {{ row.writing }}
         </text>
+        <WritingHint :entry="row.sound.entry" />
         <ReadingStratumBadge
           v-if="!row.compound"
           :stratum="row.stratum"
@@ -117,6 +118,7 @@
 </template>
 
 <script>
+import WritingHint from '@/components/lexicon/WritingHint.vue';
 import ReadingDoubt from '@/components/lexicon/ReadingDoubt.vue';
 import ReadingLanguages from '@/components/lexicon/ReadingLanguages.vue';
 import { readingPlace } from '@/utils/readingContext';
@@ -198,7 +200,7 @@ function describeSound(family, activeKey, language) {
     )).length,
     soundLabel: reading || (ipa && context + ipa) || (sound.variant ? '读音待核' : fallback),
     ipa: reading && ipa && formatIpa(reading) !== ipa ? context + ipa : '',
-    stratum: kind,
+    stratum: kind === 'loan' ? '' : kind,
     hint: known || pending,
     uncertainHint: Boolean(pending),
     note: revisionNote(sound),
@@ -208,7 +210,7 @@ function describeSound(family, activeKey, language) {
 export default {
   name: 'ReadingIndex',
   components: {
-    ReadingDoubt, ReadingStratumBadge, ReadingHeadword, ReadingLanguages,
+    WritingHint, ReadingDoubt, ReadingStratumBadge, ReadingHeadword, ReadingLanguages,
   },
   props: {
     sounds: { type: Array, required: true },

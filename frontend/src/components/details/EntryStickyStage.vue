@@ -1,7 +1,7 @@
 <template>
   <view
     class="stage"
-    :class="{ 'stage--compact': compact }"
+    :class="{ 'stage--compact': compact, 'stage--expanded': expanded }"
   >
     <view
       v-show="!compact"
@@ -80,6 +80,7 @@ export default {
   components: { BaseButton },
   props: {
     compact: Boolean,
+    expanded: Boolean,
     title: { type: String, required: true },
     sound: { type: String, default: '' },
     region: { type: String, default: '' },
@@ -117,6 +118,7 @@ export default {
   padding: var(--space-2) var(--space-3);
   box-sizing: border-box;
 }
+.stage--expanded .stage__full { max-height: 68vh; }
 .stage__mini {
   display: flex;
   align-items: center;

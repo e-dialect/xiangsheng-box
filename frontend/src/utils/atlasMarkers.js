@@ -49,7 +49,8 @@ function clusterMarkers(items, width, height, scale) {
     const text = Math.max(Array.from(title).length * 15, Array.from(caption).length * 12);
     const ring = communityHint && !count ? 6 : 0;
     const audio = preview?.recordingId ? 36 : 0;
-    const size = Math.max(56, Math.min(92, text + 20)) + ring + badge + audio;
+    const maxWidth = preview?.writingHint ? 146 : 92;
+    const size = Math.max(56, Math.min(maxWidth, text + 20)) + ring + badge + audio;
     return {
       x,
       y,
@@ -122,6 +123,7 @@ export function atlasMarkers(projected, {
     seen.add(id);
     const place = point.name || preview?.location || atlasPointTitle(point, layer, true);
     const writing = preview?.writing || markerLabels[id];
+    const title = [writing, preview?.writingHint].filter(Boolean).join(' ');
     const priority = 2 * Number(id === activeId) + Number(id === selectedId);
     items.push({
       x,
@@ -129,7 +131,7 @@ export function atlasMarkers(projected, {
       point,
       preview,
       place,
-      title: writing || place || '查看地点',
+      title: title || place || '查看地点',
       area: areaOf(point, preview, layer),
       communityHint: atlasCommunityHint(point, layer, preview),
       priority,

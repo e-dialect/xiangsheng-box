@@ -9,6 +9,7 @@
       :marks="marks"
       :compact="compact"
       :inferred="inferred"
+      :semantic-loan="verifiedLoan"
     />
     <text
       v-if="alternative?.fallback"
@@ -43,6 +44,7 @@
 </template>
 
 <script>
+import { semanticLoan } from '@/utils/orthography';
 import { alternateSpelling } from '@/services/puxianSpelling';
 import { readingMarks } from '@/utils/wordRegister';
 import { displaySchemeSpelling } from '@/utils/pronunciationAlignment';
@@ -69,6 +71,7 @@ export default {
   },
   computed: {
     inferred() { return Boolean(this.projection?.inferred && this.projection.spelling); },
+    verifiedLoan() { return semanticLoan(this.entry, this.writing); },
     marks() {
       const {
         writing, variant, stratum, stratumConflict, characters,

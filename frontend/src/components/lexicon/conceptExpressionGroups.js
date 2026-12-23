@@ -12,24 +12,38 @@ import { accentRank } from '@/utils/readingPreference';
 import { sameRecordingDialect } from '@/utils/entryPhoneticGrouper';
 import expressionVoices from './expressionVoices';
 
+function attestedForms(items, primary) {
+  // Keep Unicode compatibility characters and variation selectors intact.
+  const texts = items.flatMap((item) => [item.writing, ...(item.writings || [])]);
+  return [...new Set(texts.filter((text) => typeof text === 'string' && text && text !== primary))]
+    .sort((a, b) => Number(a.includes('□')) - Number(b.includes('□')));
+}
+
 export function groupExpressions(expressions, local) {
   const entries = new Map();
   expressions.forEach((row) => {
+    if (!row.entry_id) return;
     const id = String(row.entry_id);
     if (!entries.has(id)) {
       entries.set(id, {
         id,
         writing: row.writing,
+        canonical_entry_id: row.canonical_entry_id,
         region: row.region,
-        pronunciations: (row.pronunciations || []).filter((item) => (
-          item.plan_romanization || item.plan_version || item.romanization
-          || item.base_romanization || item.surface_romanization || item.ipa
-        )),
+        pronunciations: new Map(),
+        writings: new Set(),
         senses: new Map(),
         recordings: new Map(),
       });
     }
     const group = entries.get(id);
+    attestedForms([row], group.writing).forEach((text) => group.writings.add(text));
+    (row.pronunciations || []).forEach((item) => {
+      if (item.plan_romanization || item.plan_version || item.romanization
+        || item.base_romanization || item.surface_romanization || item.ipa) {
+        group.pronunciations.set(item.id ?? JSON.stringify(item), item);
+      }
+    });
     if (!group.senses.has(row.id)) group.senses.set(row.id, { ...row, relations: [] });
     const { relations } = group.senses.get(row.id);
     if (row.relation_label && !relations.includes(row.relation_label)) {
@@ -48,13 +62,17 @@ export function groupExpressions(expressions, local) {
   const rank = (x) => accentRank(x.region, local);
   const preferredFirst = (a, b) => rank(b) - rank(a);
   return [...entries.values()].map((group) => {
-    const readings = [...group.pronunciations].sort(preferredFirst);
+    const senses = [...group.senses.values()];
+    const alternateWritings = attestedForms([group], group.writing);
+    const readings = [...group.pronunciations.values()].sort(preferredFirst);
     const recordings = [...group.recordings.values()].map((recording) => ({
       ...recording, senses: [...recording.senses],
     })).sort(preferredFirst);
     return {
       ...group,
-      senses: [...group.senses.values()],
+      senses,
+      alternateWritings,
+      writings: [group.writing, ...alternateWritings],
       recordings,
       pronunciations: readings,
       priority: Math.max(rank(group), rank(readings[0] || {}), rank(recordings[0] || {})),
@@ -177,17 +195,53 @@ function preferredPreview(places, local, conceptId) {
   return readingFamilies(ranked, local)[0]?.selection;
 }
 
-// A spelling is only a display group. Every source entry and every regional
-// reading keeps its own target, even if the visible text is identical.
+const hues = ['--accent-color', '--gilt-color', '--text-secondary-color', '--success-color'];
+
+const clean = (value) => String(value || '').normalize('NFC').trim().replace(/\s+/gu, ' ');
+const normalizedTone = (value) => clean(value)
+  .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/gu, (digit) => String('⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(digit)));
+
+// Use the same evidence as the written form, retaining distinct sandhi forms.
+export function soundKey(writing, dialect, variant, index) {
+  const id = variant.canonical_entry_id || variant.entry_id;
+  const key = sameReadingKey({
+    entry: { id: variant.entry_id, display_writing: writing, usage_dialect: dialect },
+    variant: {
+      ...variant,
+      dialect,
+      id: variant.variant_id,
+      ipa: normalizedTone(variant.ipa),
+      plan_romanization: normalizedTone(variant.plan_romanization),
+      base_romanization: normalizedTone(variant.base_romanization),
+      surface_romanization: normalizedTone(variant.surface_romanization),
+    },
+    reading: normalizedTone(variant.base_romanization || variant.pinyin || variant.romanization),
+  }, index);
+  // Remove only the writing from the sound identity. An otherwise identical
+  // pronunciation at this point is not evidence that two entries are aliases.
+  return JSON.stringify([id ? String(id) : ['unknown', index], ...key.slice(1)]);
+}
+
+// Keep the original entry and variant pointers when collapsing confirmed aliases.
 export function groupByWriting(groups, showRecordings, local, conceptId) {
   const words = new Map();
   const matched = expressionVoices(groups.flatMap((group) => group.senses));
   groups.forEach((group) => {
-    const key = group.writing?.trim() ? `written:${group.writing.trim()}` : `entry:${group.id}`;
+    const sounds = group.pronunciations.map((reading) => soundKey(group.writing, reading.region, {
+      ...reading,
+      entry_id: group.id,
+      canonical_entry_id: group.canonical_entry_id,
+      variant_id: reading.id,
+    }));
+    const key = sounds.length && group.pronunciations.every((reading) => (
+      !reading.inferred && !reading.questionable && reading.status === 'reviewed'
+    )) ? JSON.stringify(sounds.sort()) : `entry:${group.id}`;
     if (!words.has(key)) words.set(key, []);
     words.get(key).push(group);
   });
   return [...words.values()].map((entries) => {
+    const canonical = String(entries[0].canonical_entry_id || entries[0].id);
+    const representative = entries.find((entry) => entry.id === canonical) || entries[0];
     const places = splitByAccent(entries, showRecordings, local);
     const selection = preferredPreview(places, local, conceptId);
     const source = selection?.source;
@@ -201,13 +255,15 @@ export function groupByWriting(groups, showRecordings, local, conceptId) {
       selection?.region || primary.location,
       local,
     );
-    const writing = primary.writing || '未标写法';
+    const writing = representative.writing || '';
+    const alternateWritings = attestedForms(entries, writing);
     const { length } = Array.from(writing);
     return {
       key: entries[0].id,
-      writing,
+      writing: writing || '未标写法',
       places,
-      primary,
+      primary: { ...primary, writing, writings: [writing, ...alternateWritings] },
+      alternateWritings,
       location,
       projection: selection?.inferred ? selection : null,
       long: length >= 3 || (selection?.spelling || primary.spelling).length > 14,
@@ -216,20 +272,6 @@ export function groupByWriting(groups, showRecordings, local, conceptId) {
       singleChar: Number(length === 1),
     };
   }).sort((a, b) => b.priority - a.priority || a.singleChar - b.singleChar);
-}
-
-const hues = ['--accent-color', '--gilt-color', '--text-secondary-color', '--success-color'];
-
-const clean = (value) => String(value || '').normalize('NFC').trim().replace(/\s+/gu, ' ');
-
-// Use the same evidence as the written form, retaining distinct sandhi forms.
-export function soundKey(writing, dialect, variant, index) {
-  const key = sameReadingKey({
-    entry: { id: variant.entry_id, display_writing: writing, usage_dialect: dialect },
-    variant: { ...variant, dialect, id: variant.variant_id },
-    reading: variant.base_romanization || variant.pinyin || variant.romanization,
-  }, index);
-  return JSON.stringify([key, !writing ? variant.entry_id ?? index : null]);
 }
 
 // Annotate only otherwise identical labels. A spelling from a different book
@@ -281,7 +323,7 @@ export function comparisonRows(points, expressions, prefix) {
     const dialect = item.dialect || {};
     const dialectId = dialect.id || codes.get(dialect.qualified_code);
     const place = String(dialectId || dialect.qualified_code || '');
-    const writing = clean(item.writing);
+    const writing = item.writing?.trim() || '';
     const plan = item.plan_romanization || item.pinyin;
     const pinyin = item.plan_version?.startsWith('pxm-')
       ? schemeSpelling(plan).text : plan || item.romanization || item.base_romanization
@@ -291,7 +333,7 @@ export function comparisonRows(points, expressions, prefix) {
       && (!item.status || item.status === 'reviewed');
     const identity = soundKey(writing, region, { ...item, pinyin });
     const key = confirmed ? identity : `${identity}:${item.entry_id}:${item.variant_id}`;
-    if (!colors.has(writing)) colors.set(writing, `var(${hues[colors.size % hues.length]})`);
+    if (!colors.has(key)) colors.set(key, `var(${hues[colors.size % hues.length]})`);
     if (!rows.has(key)) {
       rows.set(key, {
         uid: `${prefix}${key}`,
@@ -300,7 +342,8 @@ export function comparisonRows(points, expressions, prefix) {
         pointId,
         writing,
         place,
-        color: colors.get(writing),
+        color: colors.get(key),
+        writings: [],
         entryId: item.entry_id,
         dialectId,
         dialectCode: dialect.qualified_code,
@@ -325,6 +368,9 @@ export function comparisonRows(points, expressions, prefix) {
       });
     }
     const row = rows.get(key);
+    if (String(item.entry_id) === String(item.canonical_entry_id)
+      || row.variant.canonical_entry_id === item.entry_id) row.writing = writing;
+    row.writings = [row.writing, ...attestedForms([row, item], row.writing)];
     // All contributing records must be comparable. A more certain duplicate
     // must never vouch for a disputed, inferred or ambiguously labelled one.
     if (!confirmed || item.status !== 'reviewed' || !item.variant_id || !item.ipa
@@ -374,6 +420,8 @@ export function comparisonRows(points, expressions, prefix) {
   expressions.forEach((item) => {
     const base = {
       writing: item.writing,
+      writings: item.writings,
+      canonical_entry_id: item.canonical_entry_id,
       entry_id: item.entry_id,
       sense_id: item.id,
       gloss: briefBookGloss(item.gloss, item.sources),
@@ -396,6 +444,7 @@ export function comparisonRows(points, expressions, prefix) {
   };
   return [...rows.values()].map((row) => ({
     ...row,
+    alternateWritings: row.writings.slice(1),
     soundDifference: differences.get(row) || '',
     glosses: [...row.glosses],
     recordingIds: [...row.recordingIds.values()],

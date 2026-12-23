@@ -1,5 +1,6 @@
 import { flushPromises, shallowMount } from '@vue/test-utils';
 import { hydrateAppSessionFromStorage } from '@/services/session';
+import { hydrateCapabilities, resetCapabilitiesForTests } from '@/services/capabilities';
 import {
   afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
@@ -51,6 +52,89 @@ function pageContext() {
     caps: {},
   };
 }
+
+describe('writing type compatibility', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal('uni', { showToast: vi.fn() });
+    request.get.mockResolvedValue({ count: 0, results: [] });
+  });
+
+  afterEach(() => {
+    resetCapabilitiesForTests();
+    vi.unstubAllGlobals();
+  });
+
+  const extended = ['unclassified', 'missing_glyph', 'semantic_loan', 'proposed'];
+  it.each(extended)('drops unsupported %s from direct links and keeps other filters', async (type) => {
+    analyticsRequest.mockResolvedValueOnce({ version: 1, capabilities: {} });
+    await hydrateCapabilities();
+    const page = pageContext();
+    await SearchPage.onLoad.call(page, { key: '同', writing_type: type, source_type: 'book' });
+    const [, params] = request.get.mock.calls.find(([path]) => path === '/entries/');
+    expect(params).toMatchObject({ search: '同', source_type: 'book' });
+    expect(params).not.toHaveProperty('writing_type');
+    expect(page.filters.writingType).toBe('');
+    expect(page.appliedFilters.writingType).toBe('');
+    expect(uni.showToast).toHaveBeenCalledOnce();
+  });
+
+  it.each(extended)('waits for startup before applying shared %s filters', async (type) => {
+    const reply = deferred();
+    analyticsRequest.mockReturnValueOnce(reply.promise);
+    const startup = hydrateCapabilities();
+    const page = pageContext();
+    const opened = SearchPage.onLoad.call(page, {
+      filters: encodeURIComponent(JSON.stringify({ writingType: type })),
+    });
+    await flushPromises();
+    expect(request.get).not.toHaveBeenCalled();
+    reply.resolve({ supports_reviewed_writing_types: true });
+    await Promise.all([opened, startup]);
+    expect(request.get).toHaveBeenCalledWith('/entries/', expect.objectContaining({ writing_type: type }),
+      true, { loading: false });
+    expect(page.appliedFilters.writingType).toBe(type);
+  });
+
+  it('does not fetch every entry for an unsupported filter-only share', async () => {
+    const page = pageContext();
+    await SearchPage.onLoad.call(page, { filters: JSON.stringify({ writingType: 'proposed' }) });
+    expect(request.get).not.toHaveBeenCalled();
+    expect(page.filters.writingType).toBe('');
+  });
+
+  it('clears stale results when the only filter is lost during paging', async () => {
+    analyticsRequest.mockResolvedValueOnce({ supports_reviewed_writing_types: true });
+    await hydrateCapabilities();
+    const page = pageContext();
+    request.get.mockResolvedValueOnce({ count: 2, results: [{ id: 1 }], next: '/entries/?page=2' });
+    await SearchPage.onLoad.call(page, { writing_type: 'proposed' });
+    expect(page.entries).toHaveLength(1);
+    analyticsRequest.mockResolvedValueOnce({});
+    await hydrateCapabilities();
+    request.get.mockClear();
+    await page.loadMore();
+    expect(request.get).not.toHaveBeenCalled();
+    expect(page.entries).toEqual([]);
+    expect(page.appliedFilters).toBeNull();
+    expect(page.searched).toBe(false);
+  });
+
+  it('never appends unfiltered pages if site support disappears', async () => {
+    analyticsRequest.mockResolvedValueOnce({ supports_reviewed_writing_types: true });
+    await hydrateCapabilities();
+    const page = pageContext();
+    request.get.mockResolvedValueOnce({ count: 2, results: [{ id: 1 }], next: '/entries/?page=2' });
+    await SearchPage.onLoad.call(page, { key: '同', writing_type: 'proposed' });
+    analyticsRequest.mockResolvedValueOnce({});
+    await hydrateCapabilities();
+    request.get.mockClear();
+    await page.loadMore();
+    expect(request.get.mock.calls[0][1]).toMatchObject({ page: 1, search: '同' });
+    expect(request.get.mock.calls[0][1]).not.toHaveProperty('writing_type');
+    expect(page.entries).toEqual([]);
+  });
+});
 
 describe('entry-first search page orchestration', () => {
   beforeEach(() => {
