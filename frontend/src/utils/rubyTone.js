@@ -30,7 +30,7 @@ function alternativeMarks(entry, writing, reading) {
 }
 
 export function rubyColumns({
-  entry, writing, spelling, marks, reading, unaligned, alternate, inferred,
+  entry, writing, spelling, marks, reading, unaligned, alternate, inferred, semanticLoan,
 }) {
   const characters = hanCharacters(writing);
   if (!characters.length || characters.length > 8 || unaligned || inferred || !reading
@@ -60,9 +60,13 @@ export function rubyColumns({
     const surfaceIpa = formatIpa(row.surface_ipa).slice(1, -1)
       || (reading.ipa_context === 'connected' && ipa[i]) || '';
     const mark = registers[i];
+    // Explicit aligned marks are distinct from an unverified legacy syllable stratum.
+    const loan = fallback.units[i]?.stratumMark === '训读'
+      || (semanticLoan && characters.length === 1);
     const seal = mixed || alternatives.some((other) => (
       ['白', '文'].includes(other[i]) && other[i] !== mark
     ));
+    const registerSeal = seal && ['白', '文'].includes(mark) ? mark : '';
     const toneClass = readingText(row.tone_class);
     return {
       char,
@@ -73,7 +77,7 @@ export function rubyColumns({
       surfaceTone: contour(row.surface_tone, surfaceIpa),
       checked: /入声|入$/u.test(toneClass) || /[ptkʔ]([¹²³⁴⁵˥˦˧˨˩0-9]+)?$/u.test(surfaceIpa),
       mark,
-      seal: seal && ['白', '文'].includes(mark) ? mark : '',
+      seal: loan ? '训读' : registerSeal,
       toneClass,
       liaison: row.liaison_with_next === true && i < characters.length - 1,
       note: readingText(row.sandhi_note),

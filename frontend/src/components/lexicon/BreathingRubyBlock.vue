@@ -58,10 +58,6 @@
           v-if="column.seal"
           :stratum="column.seal"
         />
-        <ReadingStratumBadge
-          v-if="semanticLoan"
-          stratum="训读"
-        />
         <template v-if="scholar">
           <text class="ruby-full">
             本音 {{ column.citation || '待补' }}
