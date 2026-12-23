@@ -145,7 +145,7 @@ class CmapParserAndFallbackTests(SimpleTestCase):
                 os.environ,
                 {
                     "BOX_PUBLIC_MATERIALS_DIR": tmp,
-                    word_cards.FALLBACK_FONT_ENV: f"{env_font}:{ignored}",
+                    word_cards.FALLBACK_FONT_ENV: f"{env_font}{os.pathsep}{ignored}",
                 },
                 clear=False,
             ), patch.object(word_cards, "SYSTEM_FALLBACK_FONTS", ()):

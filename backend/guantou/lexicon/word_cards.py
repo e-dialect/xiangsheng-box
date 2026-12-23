@@ -287,6 +287,11 @@ SYSTEM_FALLBACK_FONTS = (
     "/System/Library/Fonts/Supplemental/Songti.ttc",
     "/System/Library/Fonts/Hiragino Sans GB.ttc",
     "/Library/Fonts/Arial Unicode.ttf",
+    *(
+        (str(Path(os.environ["WINDIR"]) / "Fonts" / "msyh.ttc"),)
+        if os.name == "nt" and os.environ.get("WINDIR")
+        else ()
+    ),
 )
 
 
@@ -512,7 +517,7 @@ def _candidate_font_paths():
         if path is not None:
             candidates.append((path, path == wordcard_path))
     raw_env = os.environ.get(FALLBACK_FONT_ENV, "")
-    for entry in raw_env.split(":"):
+    for entry in raw_env.split(os.pathsep):
         cleaned = entry.strip()
         if cleaned and cleaned.lower().endswith(FONT_EXTENSIONS):
             candidates.append((Path(cleaned), False))
