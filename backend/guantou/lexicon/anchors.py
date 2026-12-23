@@ -10,7 +10,7 @@ from django.db.models import Exists, OuterRef, Subquery
 
 from guantou.models import Concept, EntrySense, EntrySenseConcept
 from .models import ConceptProfile, ExpressionSource, SourceRecord, SourceSenseAnchor
-from .parsing import parse_definition
+from .parsing import parse_source_definition
 from .queries import public_concepts, public_expression_links
 
 
@@ -93,7 +93,9 @@ def prepare_anchors(editions):
         .defer("raw", "notes")
         .iterator(chunk_size=500)
     ):
-        senses = parse_definition(record.evidence.original_gloss).senses
+        senses = parse_source_definition(
+            record.edition.source, record.evidence.original_gloss
+        ).senses
         for item in senses:
             code = address(record, item.number, item.gloss)
             old = existing.pop((record.pk, item.number), None)

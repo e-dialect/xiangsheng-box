@@ -81,6 +81,28 @@ class UnifiedLoginTests(TestCase):
             HTTP_ORIGIN=origin,
         )
 
+    def test_independent_person_can_share_the_placeholder_number(self):
+        from guantou.legacy_import import SOURCE_SYSTEM
+
+        placeholder = User.objects.create_user("archive-placeholder", is_active=False)
+        LegacyImportRecord.objects.create(
+            source_system=SOURCE_SYSTEM,
+            source_table="auth_user",
+            source_id="1",
+            target_model="auth.User",
+            target_id=placeholder.pk,
+            action="created",
+            metadata={"locked": True, "book_source": False},
+        )
+        self.link.source_id = "1"
+        self.link.save()
+        self.rows[0]["id"] = 1
+        self.upstream.return_value = 1
+        self.build()
+        self.assertEqual(self.login().json()["id"], self.owner.pk)
+        placeholder.refresh_from_db()
+        self.assertFalse(placeholder.is_active)
+
     def test_index_is_private_strict_and_dry_run_by_default(self):
         self.build(False)
         self.assertFalse(self.path.exists())

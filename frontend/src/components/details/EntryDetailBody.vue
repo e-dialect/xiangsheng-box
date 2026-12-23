@@ -59,7 +59,7 @@
               :dialect="entry.usage_dialect"
               mode="detail"
             />
-            <!-- #ifdef H5 -->
+            <!-- #ifdef H5 || MP-WEIXIN -->
             <LexiconPoster
               v-if="canMakePoster"
               :id="entry.id"
@@ -473,7 +473,7 @@
         <view class="detail-actions__buttons">
           <!-- #ifndef H5 -->
           <BaseButton
-            v-if="shareMessage?.imageUrl"
+            v-if="showPreviewCard"
             class="entry-hero__preview"
             size="small"
             variant="ghost"
@@ -556,9 +556,12 @@ import DialectTreeFilterBar from '@/components/DialectTreeFilterBar.vue';
 import { matchesDialect } from '@/utils/dialectTreeAggregation';
 import ReadingFamilyAtlas from '@/components/lexicon/ReadingFamilyAtlas.vue';
 import EntryLexicon from '@/components/lexicon/EntryLexicon.vue';
-// #ifdef H5
+// #ifdef H5 || MP-WEIXIN
 import LexiconPoster from '@/components/lexicon/LexiconPoster.vue';
 import { eligibleEntry } from '@/services/lexiconPoster';
+// #endif
+// #ifdef MP-WEIXIN
+import { canUseMiniPosterCanvas } from '@/utils/miniPosterCanvas';
 // #endif
 import { displayWritings } from '@/utils/orthography';
 import ReaderText from '@/components/lexicon/ReaderText.vue';
@@ -591,7 +594,9 @@ import {
 import {
   defaultContentShareMessage, entryShareMessage, qqContentShareMessage, syncContentShareMenu,
 } from '@/services/contentShare';
-import { canUseNativeMiniProgramShare, isQQMiniProgram } from '@/services/platform';
+import {
+  canUseNativeMiniProgramShare, isQQMiniProgram, isWechatMiniProgram,
+} from '@/services/platform';
 import { hasShareTarget, WECHAT_SHARE_IMAGE } from '@/services/pageShare';
 import OrthographyClusterSheet from './OrthographyClusterSheet.vue';
 import EntrySenseList from './EntrySenseList.vue';
@@ -617,7 +622,7 @@ export default {
     UsageSignalPicker,
     UsageSignalNote,
     EntryPhoneticGroup,
-    // #ifdef H5
+    // #ifdef H5 || MP-WEIXIN
     LexiconPoster,
     // #endif
     ReadingHeadword,
@@ -940,12 +945,19 @@ export default {
         && this.visibleSenses.some((item) => item.status === 'reviewed');
     },
     qqShare() { return Boolean(isQQMiniProgram() && this.shareMessage); },
-    // #ifdef H5
+    // #ifdef H5 || MP-WEIXIN
     canMakePoster() {
+      // #ifdef MP-WEIXIN
+      if (!canUseMiniPosterCanvas()) return false;
+      // #endif
       return this.routeActive && this.entry?.id === this.id
         && eligibleEntry(this.entry, this.shareReadingId, this.selectedSense?.id);
     },
     // #endif
+    showPreviewCard() {
+      if (isWechatMiniProgram() && this.canMakePoster) return false;
+      return Boolean(this.shareMessage?.imageUrl);
+    },
     shareReadingId() {
       const current = this.regionalReading ? this.heroReading : null;
       const selected = this.selectedSense;

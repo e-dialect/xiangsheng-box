@@ -3,7 +3,7 @@
 import re
 
 from .parsing import MARKER, parse_definition
-from .sources import SOURCES
+from .sources import DICTIONARY, JMCH, LEGACY, LITERARY
 
 # Both printed books and the archived word table use explicit note boundaries.
 # Ordinary list numbers, page references and examples are not note markers.
@@ -74,7 +74,7 @@ def public_evidenced_gloss(text, records, *, sense_number=1):
     if not has_book_apparatus(text):
         return text
     for record in records:
-        if record.edition.source not in SOURCES:
+        if record.edition.source not in (DICTIONARY, JMCH, LEGACY, LITERARY):
             continue
         original = record.evidence.original_gloss or record.evidence.original_text
         if text.strip() == original.strip() or any(

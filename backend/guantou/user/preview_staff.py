@@ -62,7 +62,7 @@ def verified_source(user, *, lock=False):
         or not source.isdecimal()
         or not 0 < int(source) < 2**63
         or source != str(int(source))
-        or not personal_archive_id(source)
+        or not personal_archive_id(source, user.pk)
         or meta.get("app_id") != settings.APP_ID
         or meta.get("disabled", False) is not False
         or meta.get("locked") is not False

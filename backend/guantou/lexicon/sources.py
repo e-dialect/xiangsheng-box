@@ -15,7 +15,9 @@ DICTIONARY = "puxian-dictionary"
 LITERARY = "puxian-literary"
 JMCH = "jmch"
 LEGACY = "hinghwa-legacy"
+UNKNOWN = "unknown"
 SOURCES = {
+    UNKNOWN: "来源不详",
     DICTIONARY: "莆仙方言大词典",
     LITERARY: "莆仙方言文读字汇",
     JMCH: "莆仙方言简明词汇",
@@ -111,8 +113,8 @@ def public_evidence_citation(evidence):
     source = evidence_source(evidence)
     if source in hidden_sources():
         return ANONYMOUS
-    if source == JMCH:
-        return SOURCES[JMCH]
+    if source in (JMCH, UNKNOWN):
+        return SOURCES[source]
     return public_citation(evidence.citation)
 
 
@@ -305,6 +307,25 @@ def read_jmch(path):
         )
 
 
+def read_unknown(path):
+    """Explicitly unattributed material only. Never discard an author column."""
+    keys = set()
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        if reader.fieldnames != ["id", "词条", "释义"]:
+            raise ValueError("来源不详资料仅接受 id,词条,释义 三列")
+        for row in reader:
+            if None in row or not all((v or "").strip() for v in row.values()):
+                raise ValueError("来源不详资料含缺失或多余字段")
+            key = row["id"].strip()
+            if key in keys or len(key) > 120:
+                raise ValueError("来源不详资料编号重复或过长")
+            keys.add(key)
+            yield InputRecord(key, "", row["词条"], row["释义"], row)
+    if not keys:
+        raise ValueError("来源不详资料为空")
+
+
 def read_legacy(path):
     # Read the lexical view only. No users, media URLs, comments, or private
     # submissions are selected or included in the edition snapshot.
@@ -336,6 +357,7 @@ def read_legacy(path):
 
 
 READERS = {
+    UNKNOWN: read_unknown,
     DICTIONARY: read_dictionary,
     LITERARY: read_literary,
     JMCH: read_jmch,

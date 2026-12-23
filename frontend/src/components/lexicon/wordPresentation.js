@@ -101,6 +101,7 @@ function definition(row) {
   return {
     key: row.key,
     entryId: first.entry.id,
+    sourceSenseIds: [...new Set(row.rows.map((item) => item.sense.id).filter(Boolean))],
     entries: [...new Set(row.rows.map((item) => item.entry.id))],
     text,
     tokens: text === first.indexed?.gloss?.text ? first.indexed.gloss.tokens || [] : [],

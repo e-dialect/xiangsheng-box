@@ -7,6 +7,9 @@
       official
       :title="title"
       :description="topic?.description"
+      :slug="topic?.slug || ''"
+      :preset="preset"
+      :presentation="topic?.presentation || null"
       :total="topic?.concept_count"
       :recorded="topic?.recorded_concept_count"
     >

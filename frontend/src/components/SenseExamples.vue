@@ -11,12 +11,13 @@
       这样用这个词
     </view>
     <view
-      v-for="(item, index) in items"
+      v-for="(item, index) in visibleItems"
       :key="index"
       class="sense-examples__item"
     >
       <text
-        v-if="!compact || !index || (items[index - 1].type || '例句') !== (item.type || '例句')"
+        v-if="!compact || !index
+          || (visibleItems[index - 1].type || '例句') !== (item.type || '例句')"
         class="sense-examples__label"
       >
         {{ item.type || '例句' }}
@@ -74,6 +75,17 @@
         {{ item.original }}
       </text>
     </view>
+    <BaseButton
+      v-if="canCollapse"
+      class="sense-examples__toggle"
+      variant="text"
+      size="small"
+      shape="rectangle"
+      :text="toggleText"
+      :expanded="expanded"
+      :aria-expanded="String(expanded)"
+      @click="expanded = !expanded"
+    />
   </view>
 </template>
 
@@ -81,6 +93,7 @@
 import BaseButton from '@/components/BaseButton.vue';
 import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
 import ReaderText from '@/components/lexicon/ReaderText.vue';
+import { useReadingComfort } from '@/composables/useReadingComfort';
 import { openLexiconSource } from '@/services/lexicon';
 import { sourceLocator, sourceTitle } from '@/utils/lexiconPresentation';
 
@@ -88,7 +101,7 @@ function plainText(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function exampleItem(example, label = '') {
+function exampleItem(example, label = '', isCompound = false) {
   const raw = typeof example === 'string' ? { text: example } : example;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   let text = plainText(raw.content) || plainText(raw.text);
@@ -114,6 +127,7 @@ function exampleItem(example, label = '') {
     original,
     explain: plainText(raw.explain) || plainText(raw.translation) || plainText(raw.note),
     type: plainText(raw.type) || label,
+    isCompound,
     romanization: plainText(raw.romanization || raw.pinyin),
     ipa: plainText(raw.ipa),
     tokens: raw.tokens,
@@ -133,13 +147,53 @@ export default {
     entryId: { type: [Number, String], default: null },
   },
   emits: ['lookup'],
-  data() { return { shownOriginals: [] }; },
+  setup() {
+    const { fontSize, isLargeReading } = useReadingComfort();
+    return { fontSize, isLargeReading };
+  },
+  data() {
+    return {
+      shownOriginals: [],
+      expanded: false,
+    };
+  },
   computed: {
     items() {
       return [
         ...this.examples.map((row) => exampleItem(row)),
-        ...this.compounds.map((row) => exampleItem(row, '组词')),
+        ...this.compounds.map((row) => exampleItem(row, '组词', true)),
       ].filter(Boolean);
+    },
+    defaultLimit() {
+      return this.isLargeReading ? 1 : 2;
+    },
+    canCollapse() {
+      return this.items.length > this.defaultLimit;
+    },
+    visibleItems() {
+      return this.canCollapse && !this.expanded
+        ? this.items.slice(0, this.defaultLimit)
+        : this.items;
+    },
+    hiddenCount() {
+      return this.canCollapse ? this.items.length - this.defaultLimit : 0;
+    },
+    toggleText() {
+      if (this.expanded) return '收起其余例句';
+      const hasCompounds = this.items.slice(this.defaultLimit).some((item) => item.isCompound);
+      return hasCompounds
+        ? `展开其余 ${this.hiddenCount} 条例句与用法`
+        : `展开其余 ${this.hiddenCount} 条例句`;
+    },
+  },
+  watch: {
+    examples() {
+      this.expanded = false;
+      this.shownOriginals = [];
+    },
+    compounds() {
+      this.expanded = false;
+      this.shownOriginals = [];
     },
   },
   methods: {
@@ -160,11 +214,11 @@ export default {
   min-width: 0;
 }
 .sense-examples__heading {
-  font-size: 12px;
-  color: var(--text-secondary-color, #6b7280);
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary-color);
 }
 .sense-examples__item {
-  border-left: 2px solid var(--border-color, #d8dee8);
+  border-left: 2px solid var(--border-color);
   padding-left: 12px;
   display: grid;
   gap: 5px;
@@ -172,8 +226,8 @@ export default {
   overflow-wrap: anywhere;
 }
 .sense-examples__label {
-  font-size: 12px;
-  color: var(--text-secondary-color, #6b7280);
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary-color);
 }
 .sense-examples__content {
   line-height: 1.7;
@@ -181,8 +235,11 @@ export default {
 .sense-examples__explain,
 .sense-examples__original {
   line-height: 1.6;
-  color: var(--text-secondary-color, #6b7280);
-  font-size: 13px;
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-sm);
+}
+.sense-examples__toggle {
+  justify-self: start;
 }
 .sense-examples__original {
   white-space: pre-wrap;

@@ -3,6 +3,8 @@
 import re
 from dataclasses import dataclass, field
 
+from .sources import LITERARY, UNKNOWN
+
 CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
 NUMBER = rf"[{CIRCLED}]|[1-9][0-9]?"
 REGION = r"〔(?P<region>仙游游洋|山里游洋|莆田新县|山里新县|游洋|新县|山里|仙|莆)〕"
@@ -225,3 +227,9 @@ def make_reference(match, default_number, mark=""):
         data["region"],
         match.group(),
     )
+
+
+def parse_source_definition(source, text, note=""):
+    if source in (LITERARY, UNKNOWN):
+        return ParsedDefinition(senses=[ParsedSense(1, text.strip(), usage_note=note)])
+    return parse_definition(text)
