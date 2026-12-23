@@ -2,8 +2,16 @@ import rawRequest from '@/utils/rawRequest';
 import { readingLocation } from '@/utils/dialectTree';
 import { briefBookGloss } from '@/utils/lexiconPresentation';
 import { posterUrl, shorten, wordFields } from '@/utils/posterCanvas';
+import { miniPosterBase } from '@/utils/recordingPoster';
 import { entryShareMessage } from './contentShare';
 import { pageUrl, ROUTES } from './navigation';
+
+function cardUrl(path, origin) {
+  if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) return null;
+  if (origin && typeof URL === 'function') return posterUrl(path, origin);
+  const base = origin ? miniPosterBase(origin) : miniPosterBase();
+  return base ? `${base}${path}` : null;
+}
 
 const anonymous = { auth: false, visitor: false, loading: false };
 const validId = (id) => Number.isSafeInteger(id) && id > 0;
@@ -29,7 +37,7 @@ function entryFields(entry, { id, reading, sense }, origin) {
   const meaning = entry.senses?.find((row) => row.id === sense);
   const variant = selected || (!sense && variants.length === 1 ? variants[0] : null);
   const message = entryShareMessage(entry, variant?.id, false, sense);
-  const url = message && posterUrl(message.path, origin);
+  const url = message && cardUrl(message.path, origin);
   if (!url) return null;
   // Don't attach a general gloss to a single reading of a polyphonic word.
   const summary = variant && variants.length > 1 ? '' : entry.summary;
@@ -84,7 +92,7 @@ export default async function lexiconPosterFields(target, origin) {
   ]);
   if (!publicRow(concept) || concept.id !== id || !concept.label?.trim()) return null;
   const regions = comparisonRows(expressions.results);
-  const url = posterUrl(pageUrl(ROUTES.conceptDetail, { id, view: 'map' }), origin);
+  const url = cardUrl(pageUrl(ROUTES.conceptDetail, { id, view: 'map' }), origin);
   if (!url || regions.length < 3) return null;
   return {
     url, regions, title: shorten(concept.label, 12), dialect: '各地说法', caption: '扫码看各地说法',

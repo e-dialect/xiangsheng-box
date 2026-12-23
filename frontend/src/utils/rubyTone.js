@@ -16,8 +16,8 @@ function contour(value, ipa) {
 }
 
 const strata = new Map([
-  ['colloquial', '白'], ['literary', '文'], ['loan', '训读'],
-  ['文', '文'], ['白', '白'], ['训读', '训读'], ['文白', '文白'],
+  ['colloquial', '白'], ['literary', '文'],
+  ['文', '文'], ['白', '白'], ['文白', '文白'],
 ]);
 
 function alternativeMarks(entry, writing, reading) {
@@ -60,9 +60,13 @@ export function rubyColumns({
     const surfaceIpa = formatIpa(row.surface_ipa).slice(1, -1)
       || (reading.ipa_context === 'connected' && ipa[i]) || '';
     const mark = registers[i];
-    const seal = mark === '训读' || mixed || alternatives.some((other) => (
+    // Preserve an explicit per-character mark in an aligned compound. A
+    // single character's writing type comes from its reviewed writing only.
+    const loanMark = characters.length > 1 && ['训读', '训', 'loan'].includes(mark);
+    const seal = mixed || alternatives.some((other) => (
       ['白', '文'].includes(other[i]) && other[i] !== mark
     ));
+    const registerSeal = seal && ['白', '文'].includes(mark) ? mark : '';
     const toneClass = readingText(row.tone_class);
     return {
       char,
@@ -71,9 +75,10 @@ export function rubyColumns({
       surface: [surface, formatIpa(surfaceIpa)].filter(Boolean).join(' '),
       citationTone: contour(row.citation_tone, citationIpa),
       surfaceTone: contour(row.surface_tone, surfaceIpa),
-      checked: /入声|入$/u.test(toneClass) || /[ptkʔ]([¹²³⁴⁵˥˦˧˨˩0-9]+)?$/u.test(surfaceIpa),
+      checked: /入声|入$/u.test(toneClass)
+        || /[ptkʔ]([¹²³⁴⁵˥˦˧˨˩0-9]+)?$/u.test(surfaceIpa || citationIpa),
       mark,
-      seal: seal && ['白', '文', '训读'].includes(mark) ? mark : '',
+      seal: loanMark ? '训读' : registerSeal,
       toneClass,
       liaison: row.liaison_with_next === true && i < characters.length - 1,
       note: readingText(row.sandhi_note),
@@ -94,27 +99,63 @@ export function pitchAt(values, ratio) {
 export const pitchY = (tone) => 60 - 10 * tone;
 export const pitchWidth = (checked) => (checked ? 44 : 80);
 
-// x(t) is linear. The cubic's horizontal tangents give the same smoothstep as pitchAt.
-export function pitchPath(values, checked) {
-  if (!values.length) return '';
+// Shared cubic Bézier segments for SVG path serialization and Canvas 2D drawing.
+export function pitchSegments(values, checked) {
+  if (!values?.length) return null;
   const points = values.length === 1 ? [values[0], values[0]] : values;
   // Keep two cubic segments for every shape, including flat tones, so SVG
   // can interpolate between regions. Split a single cubic exactly at t=1/2.
   if (points.length === 2) {
     const [a, b] = points.map(pitchY);
     const x = (sixths) => 10 + (pitchWidth(checked) * sixths) / 6;
-    return [
-      `M10 ${a}`,
-      `C${x(1)} ${a} ${x(2)} ${(3 * a + b) / 4} ${x(3)} ${(a + b) / 2}`,
-      `C${x(4)} ${(a + 3 * b) / 4} ${x(5)} ${b} ${x(6)} ${b}`,
-    ].join(' ');
+    return {
+      start: { x: 10, y: a },
+      segments: [
+        {
+          cp1x: x(1),
+          cp1y: a,
+          cp2x: x(2),
+          cp2y: (3 * a + b) / 4,
+          x: x(3),
+          y: (a + b) / 2,
+        },
+        {
+          cp1x: x(4),
+          cp1y: (a + 3 * b) / 4,
+          cp2x: x(5),
+          cp2y: b,
+          x: x(6),
+          y: b,
+        },
+      ],
+    };
   }
   const step = pitchWidth(checked) / (points.length - 1);
-  const path = [`M10 ${pitchY(points[0])}`];
-  points.slice(1).forEach((tone, index) => {
-    const x = 10 + index * step;
-    const y = pitchY(tone);
-    path.push(`C${x + step / 3} ${pitchY(points[index])} ${x + (2 * step) / 3} ${y} ${x + step} ${y}`);
-  });
-  return path.join(' ');
+  return {
+    start: { x: 10, y: pitchY(points[0]) },
+    segments: points.slice(1).map((tone, index) => {
+      const x = 10 + index * step;
+      const y = pitchY(tone);
+      return {
+        cp1x: x + step / 3,
+        cp1y: pitchY(points[index]),
+        cp2x: x + (2 * step) / 3,
+        cp2y: y,
+        x: x + step,
+        y,
+      };
+    }),
+  };
+}
+
+// x(t) is linear. The cubic's horizontal tangents give the same smoothstep as pitchAt.
+export function pitchPath(values, checked) {
+  const shape = pitchSegments(values, checked);
+  if (!shape) return '';
+  return [
+    `M${shape.start.x} ${shape.start.y}`,
+    ...shape.segments.map((seg) => (
+      `C${seg.cp1x} ${seg.cp1y} ${seg.cp2x} ${seg.cp2y} ${seg.x} ${seg.y}`
+    )),
+  ].join(' ');
 }

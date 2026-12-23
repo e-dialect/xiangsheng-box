@@ -318,8 +318,17 @@
           text="两地口音对比"
           @click="openAccents"
         />
+        <!-- #ifdef MP-WEIXIN -->
+        <LexiconPoster
+          v-if="canMakePoster"
+          :id="posterEntryId"
+          :key="[posterEntryId, posterReadingId].join('-')"
+          kind="entry"
+          :reading="posterReadingId"
+        />
+        <!-- #endif -->
         <BaseButton
-          v-if="wordCard"
+          v-if="showPreviewCard"
           size="small"
           variant="ghost"
           icon="image"
@@ -388,6 +397,11 @@ import { readingPlace } from '@/utils/readingContext';
 import { writtenFormShare } from '@/services/contentShare';
 import { showWechatShareMenu } from '@/services/pageShare';
 import { isWechatMiniProgram } from '@/services/platform';
+// #ifdef MP-WEIXIN
+import LexiconPoster from '@/components/lexicon/LexiconPoster.vue';
+import { eligibleEntry } from '@/services/lexiconPoster';
+import { canUseMiniPosterCanvas } from '@/utils/miniPosterCanvas';
+// #endif
 import RegisterSuggestion from './components/RegisterSuggestion.vue';
 
 function comparableIpa(value) {
@@ -431,6 +445,9 @@ export default {
     ExampleAttestations,
     EntryPhoneticGroup,
     InlinePhonetic,
+    // #ifdef MP-WEIXIN
+    LexiconPoster,
+    // #endif
     SpeechSynthesizerSheet,
     ReaderText,
     ReadingDoubt,
@@ -558,6 +575,47 @@ export default {
     },
     preferredPlace() { return readingPlace(this.readingAccent); },
     wordCard() { return writtenFormShare(this)?.imageUrl || ''; },
+    posterEntryId() {
+      const id = Number(this.primaryRecord?.id);
+      return Number.isSafeInteger(id) && id > 0 ? id : 0;
+    },
+    posterReadingId() {
+      const id = Number(this.primaryRecord?.reading);
+      return Number.isSafeInteger(id) && id > 0 ? id : 0;
+    },
+    // #ifdef MP-WEIXIN
+    canMakePoster() {
+      if (!canUseMiniPosterCanvas() || !this.posterEntryId) return false;
+      if (this.active?.disputed || this.active?.questionable
+        || this.activeFamily?.selection.inferred) return false;
+      const source = this.rows?.find((item) => (
+        item.writing === this.writing
+        && Number(item.entry_id) === this.posterEntryId
+        && (!this.posterReadingId || item.pronunciations?.some(
+          (variant) => Number(variant.id) === this.posterReadingId,
+        ))
+      ));
+      if (!source || source.revision?.questionable) return false;
+      const variants = (source.pronunciations || []).map((variant) => ({
+        ...variant,
+        id: Number(variant.id),
+      }));
+      return eligibleEntry({
+        id: this.posterEntryId,
+        display_writing: this.writing,
+        visibility: source.visibility ?? true,
+        is_test: source.is_test,
+        publication_state: source.publication_state,
+        status: source.status ?? 'reviewed',
+        in_writing_index: true,
+        pronunciation_variants: variants,
+      }, this.posterReadingId);
+    },
+    // #endif
+    showPreviewCard() {
+      if (isWechatMiniProgram() && this.canMakePoster) return false;
+      return Boolean(this.wordCard);
+    },
     primaryRecord() {
       const { entry, reading } = this.preferred;
       return this.active?.originals.find((row) => (

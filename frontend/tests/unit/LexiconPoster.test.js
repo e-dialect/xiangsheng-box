@@ -1,10 +1,29 @@
+import { mount } from '@vue/test-utils';
 import {
   afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import rawRequest from '@/utils/rawRequest';
+import * as canvasPainter from '@/utils/posterCanvas';
+import * as platform from '@/services/platform';
+import LexiconPoster from '@/components/lexicon/LexiconPoster.vue';
+import WordPage from '@/pages/concepts/word.vue';
+import { canUseMiniPosterCanvas, saveMiniPosterToAlbum } from '@/utils/miniPosterCanvas';
 import lexiconPosterFields, { comparisonRows } from '@/services/lexiconPoster';
 
 vi.mock('@/utils/rawRequest', () => ({ default: { get: vi.fn() } }));
+vi.mock('@tdesign/uniapp/common/shared/qrcode/qrcodegen.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    Ecc: { MEDIUM: 1 },
+    QrSegment: { makeSegments: (url) => [url] },
+    QrCode: {
+      encodeSegments: () => ({
+        getModules: () => Array.from({ length: 21 }, () => Array(21).fill(false)),
+      }),
+    },
+  };
+});
 
 const origin = 'https://example.invalid/path?token=secret';
 const target = {
@@ -113,5 +132,186 @@ describe('public dictionary cards', () => {
     rawRequest.get.mockResolvedValueOnce({ ...concept, id: 2 })
       .mockResolvedValueOnce({ results: rows });
     expect(await lexiconPosterFields(request, origin)).toBeNull();
+  });
+});
+
+describe('mini-program word card poster canvas and save', () => {
+  const miniOrigin = 'https://mini.example.invalid/app';
+
+  beforeEach(() => {
+    vi.stubEnv('VITE_H5_BASE_URL', miniOrigin);
+    rawRequest.get.mockReset();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('builds poster URLs with miniPosterBase when global URL is unavailable', async () => {
+    vi.stubGlobal('URL', undefined);
+    vi.stubGlobal('uni', { getStorageSync: () => '' });
+    rawRequest.get.mockResolvedValue(entry);
+    const fields = await lexiconPosterFields(target);
+    expect(fields.url).toBe(`${miniOrigin}/pages/entries/details?id=12&reading=5&sense=8`);
+    rawRequest.get.mockResolvedValueOnce(concept).mockResolvedValueOnce({ results: rows });
+    const card = await lexiconPosterFields({ kind: 'concept', id: 1 });
+    expect(card.url).toBe(`${miniOrigin}/pages/concepts/details?id=1&view=map`);
+  });
+
+  it('puts Box Rare Han first in poster serif fonts and supports accent override', () => {
+    const fonts = [];
+    const ctx = {
+      fillStyle: '',
+      strokeStyle: '',
+      globalAlpha: 1,
+      textAlign: '',
+      set font(value) { fonts.push(value); },
+      get font() { return fonts[fonts.length - 1] || ''; },
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      fillText: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      bezierCurveTo: vi.fn(),
+      arc: vi.fn(),
+      fill: vi.fn(),
+    };
+    const origCreate = document.createElement.bind(document);
+    vi.spyOn(document, 'createElement').mockImplementation((tag) => (
+      tag === 'canvas' ? { getContext: () => ctx, toDataURL: () => 'data:image/png;base64,ok' } : origCreate(tag)
+    ));
+    vi.stubGlobal('getComputedStyle', undefined);
+    expect(canvasPainter.default({
+      url: miniOrigin, title: '𤻼甲', units: [], gloss: '测试', dialect: '莆田', caption: '扫码查词条',
+    }, null, '#1f5c43')).toBe('data:image/png;base64,ok');
+    expect(fonts.some((f) => f.includes('"Box Rare Han"'))).toBe(true);
+    expect(ctx.fillStyle).toBeDefined();
+  });
+
+  it('renders offscreen 2D canvas and saves to album in WeChat mode', async () => {
+    vi.spyOn(platform, 'isWechatMiniProgram').mockReturnValue(true);
+    const paint = vi.spyOn(canvasPainter, 'paintPoster').mockImplementation(() => {});
+    const canvas = {};
+    const query = {
+      in: vi.fn(() => query),
+      select: vi.fn(() => query),
+      fields: vi.fn((_opts, done) => {
+        done({ node: canvas });
+        return query;
+      }),
+      exec: vi.fn(),
+    };
+    const canvasToTempFilePath = vi.fn(({ success }) => success({ tempFilePath: 'wxfile://lex.png' }));
+    const saveImageToPhotosAlbum = vi.fn(({ success }) => success());
+    const showToast = vi.fn();
+    vi.stubGlobal('wx', { canvasToTempFilePath });
+    vi.stubGlobal('uni', {
+      createSelectorQuery: () => query,
+      getStorageSync: () => '',
+      saveImageToPhotosAlbum,
+      showToast,
+    });
+    expect(canUseMiniPosterCanvas()).toBe(true);
+
+    rawRequest.get.mockResolvedValue(entry);
+    const wrapper = mount(LexiconPoster, {
+      props: {
+        kind: 'entry', id: 12, reading: 5, sense: 8,
+      },
+      global: { stubs: { TPopup: { template: '<div><slot /></div>' } } },
+    });
+    expect(wrapper.find('canvas#lexicon-poster-canvas').exists()).toBe(true);
+
+    await wrapper.vm.make(false);
+    expect(paint).toHaveBeenCalledWith(canvas, expect.objectContaining({
+      url: `${miniOrigin}/pages/entries/details?id=12&reading=5&sense=8`,
+    }), expect.any(String));
+    expect(canvasToTempFilePath).toHaveBeenCalledWith(expect.objectContaining({
+      canvas, fileType: 'png', width: 1080, height: 1350, destWidth: 1080, destHeight: 1350,
+    }));
+    expect(wrapper.find('image.lexicon-poster__image').attributes('mode')).toBe('widthFix');
+    expect(saveImageToPhotosAlbum).not.toHaveBeenCalled();
+
+    await wrapper.vm.make(true);
+    expect(saveImageToPhotosAlbum).toHaveBeenCalledWith(expect.objectContaining({
+      filePath: 'wxfile://lex.png',
+    }));
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      title: '卡片已保存到相册',
+    }));
+    wrapper.unmount();
+  });
+
+  it('guides openSetting when album permission was denied and handles refusal', async () => {
+    const saveImageToPhotosAlbum = vi.fn(({ success }) => success());
+    const openSetting = vi.fn(({ success }) => (
+      success({ authSetting: { 'scope.writePhotosAlbum': true } })
+    ));
+    vi.stubGlobal('uni', {
+      getSetting: ({ success }) => success({ authSetting: { 'scope.writePhotosAlbum': false } }),
+      showModal: ({ success }) => success({ confirm: true }),
+      openSetting,
+      saveImageToPhotosAlbum,
+    });
+    expect(await saveMiniPosterToAlbum('wxfile://lex.png')).toEqual({
+      saved: true, denied: false, openedSettings: true,
+    });
+    expect(openSetting).toHaveBeenCalledTimes(1);
+    expect(saveImageToPhotosAlbum).toHaveBeenCalledTimes(1);
+
+    // User cancels setting prompt.
+    vi.stubGlobal('uni', {
+      getSetting: ({ success }) => success({ authSetting: { 'scope.writePhotosAlbum': false } }),
+      showModal: ({ success }) => success({ confirm: false }),
+      openSetting: vi.fn(),
+      saveImageToPhotosAlbum: vi.fn(),
+    });
+    expect(await saveMiniPosterToAlbum('wxfile://lex.png')).toEqual({
+      saved: false, denied: true, openedSettings: false,
+    });
+
+    // Save itself fails with auth deny.
+    vi.stubGlobal('uni', {
+      saveImageToPhotosAlbum: ({ fail }) => fail({ errMsg: 'saveImageToPhotosAlbum:fail auth deny' }),
+    });
+    expect(await saveMiniPosterToAlbum('wxfile://lex.png')).toEqual({
+      saved: false, denied: true, openedSettings: false,
+    });
+  });
+
+  it.each([
+    ['draft', { status: 'draft' }, {}, false, true],
+    ['disputed', { status: 'disputed' }, {}, false, true],
+    ['questionable variant', { status: 'reviewed', questionable: true }, {}, false, true],
+    ['inferred variant', { status: 'reviewed', inferred: true }, {}, false, true],
+    ['disputed active sound', { status: 'reviewed' }, { active: { disputed: true } }, false, true],
+    ['questionable active sound', { status: 'reviewed' }, { active: { questionable: true } }, false, true],
+    ['inferred active family', { status: 'reviewed' }, { activeFamily: { selection: { inferred: true } } }, false, true],
+    ['questionable revision', { status: 'reviewed' }, { revision: { questionable: true } }, false, true],
+    ['reviewed eligible reading', { status: 'reviewed' }, {}, true, false],
+  ])('keeps server preview on word page for %s reading', (_label, variantPatch, extra, expectPoster, expectPreview) => {
+    vi.spyOn(platform, 'isWechatMiniProgram').mockReturnValue(true);
+    vi.stubGlobal('wx', { canvasToTempFilePath: vi.fn() });
+    const vm = {
+      writing: '落雨',
+      posterEntryId: 12,
+      posterReadingId: 5,
+      wordCard: 'https://mini.example.invalid/lexicon/word-card.png?entry_id=12&reading=5',
+      active: extra.active || { disputed: false, questionable: false },
+      activeFamily: extra.activeFamily || { selection: { inferred: false } },
+      rows: [{
+        entry_id: 12,
+        writing: '落雨',
+        revision: extra.revision || null,
+        pronunciations: [{ ...variant, ...variantPatch }],
+      }],
+    };
+    const canMake = WordPage.computed.canMakePoster.call(vm);
+    const showPreview = WordPage.computed.showPreviewCard.call({ ...vm, canMakePoster: canMake });
+    expect(canMake).toBe(expectPoster);
+    expect(showPreview).toBe(expectPreview);
   });
 });

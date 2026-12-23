@@ -133,6 +133,10 @@
         {{ compact ? '词义' : '词义（未注明对应读音）' }}
       </text>
     </view>
+    <PitchContourTrack
+      v-if="pitchColumns.length"
+      :columns="pitchColumns"
+    />
     <view
       v-if="connectedIpa"
       class="phonetic-group__form"
@@ -285,8 +289,11 @@ import {
 } from '@/utils/entryPhoneticGrouper';
 import { formatIpa, readingText } from '@/utils/pronunciationAlignment';
 import { rubyCharacters } from '@/utils/rubyAligner';
+import { isWechatMiniProgram } from '@/services/platform';
+import { rubyColumns } from '@/utils/rubyTone';
 import BreathingRubyBlock from './BreathingRubyBlock.vue';
 import RubyWordBlock from './RubyWordBlock.vue';
+import PitchContourTrack from './PitchContourTrack.vue';
 import InlinePhonetic from './InlinePhonetic.vue';
 import ReadingStratumBadge from './ReadingStratumBadge.vue';
 
@@ -309,6 +316,7 @@ export default {
     BaseButton,
     BreathingRubyBlock,
     InlinePhonetic,
+    PitchContourTrack,
     ReadingDoubt,
     ReadingStratumBadge,
     RubyWordBlock,
@@ -397,6 +405,23 @@ export default {
     primarySpelling() {
       const form = this.primary;
       return form?.syllables?.length ? form.syllables.join(' ') : form?.text || '';
+    },
+    pitchColumns() {
+      if (this.compact || !this.group.variant) return [];
+      // The reading stage draws its own curves on H5, but only text on WeChat.
+      if (this.stageReady && !isWechatMiniProgram()) return [];
+      const columns = rubyColumns({
+        entry: { display_writing: this.group.writing },
+        writing: this.group.writing,
+        spelling: this.primarySpelling,
+        marks: this.marks,
+        reading: this.group.variant,
+        unaligned: Boolean(this.primary?.sentence),
+        alternate: Boolean(this.alternative),
+        inferred: Boolean(this.group.inferred || this.group.variant?.inferred),
+      });
+      return columns.some((col) => col.citationTone.length || col.surfaceTone.length)
+        ? columns : [];
     },
     details() {
       const seen = new Set([this.primary?.text, this.connectedIpa?.text]);
