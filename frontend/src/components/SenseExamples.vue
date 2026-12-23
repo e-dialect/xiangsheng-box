@@ -29,6 +29,7 @@
         :entry-id="entryId"
         :original="item.original"
         :headword="headword"
+        :headword-ranges="item.headwordRanges"
         @lookup="$emit('lookup', $event)"
       />
       <InlinePhonetic
@@ -47,15 +48,16 @@
         @lookup="$emit('lookup', $event)"
       />
       <view
-        v-if="!compact && (item.citation || item.original !== item.content)"
+        v-if="!compact && (item.citations.length || item.original !== item.content)"
         class="sense-examples__meta"
       >
         <BaseButton
-          v-if="item.citation"
-          :text="item.citation"
+          v-for="citation in item.citations"
+          :key="citation.key"
+          :text="citation.text"
           variant="ghost"
           size="small"
-          @click="openSource(item.sourceId)"
+          @click="openSource(citation.id)"
         />
         <BaseButton
           v-if="item.original !== item.content"
@@ -102,10 +104,24 @@ function plainText(value) {
 function exampleItem(example, label = '', isCompound = false) {
   const raw = typeof example === 'string' ? { text: example } : example;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const text = plainText(raw.content) || plainText(raw.text);
-  if (!text) return null;
+  let text = plainText(raw.content) || plainText(raw.text);
+  if (Array.isArray(raw.headword_ranges)) {
+    text = typeof raw.content === 'string' ? raw.content : raw.text;
+  }
+  if (!plainText(text)) return null;
   const original = plainText(raw.original_text) || text;
-  const source = raw.source?.source;
+  let links = raw.source ? [raw.source] : [];
+  if (Array.isArray(raw.sources)) links = raw.sources;
+  const citations = [];
+  links.forEach((link) => {
+    const source = link?.source;
+    if (!source?.id) return;
+    const citationText = [sourceTitle(source.title), sourceLocator(link.locator)].filter(Boolean).join(' · ');
+    const key = JSON.stringify([source.id, link.locator, link.source_sense_number]);
+    if (citationText && !citations.some((citation) => citation.key === key)) {
+      citations.push({ key, text: citationText, id: source.id });
+    }
+  });
   return {
     content: text,
     original,
@@ -116,8 +132,8 @@ function exampleItem(example, label = '', isCompound = false) {
     ipa: plainText(raw.ipa),
     tokens: raw.tokens,
     explainTokens: raw.translation_tokens,
-    sourceId: source?.id,
-    citation: source?.id ? [sourceTitle(source.title), sourceLocator(raw.source.locator)].filter(Boolean).join(' · ') : '',
+    headwordRanges: raw.headword_ranges,
+    citations,
   };
 }
 

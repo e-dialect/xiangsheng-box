@@ -235,6 +235,12 @@ class EntrySenseSerializer(serializers.ModelSerializer):
         return sense
 
     def update(self, instance, validated_data):
+        if (
+            instance.bound_pronunciation_id
+            and "entry" in validated_data
+            and validated_data["entry"].pk != instance.entry_id
+        ):
+            raise serializers.ValidationError({"entry_id": "请先解除义项的读音限定"})
         concepts = validated_data.pop("new_concepts", [])
         instance = super().update(instance, validated_data)
         for concept in concepts:
@@ -373,6 +379,13 @@ class PronunciationVariantSerializer(
                 raise serializers.ValidationError(
                     {"reading_type": "已核定读音请提交文白建议"}
                 )
+        if (
+            self.instance is not None
+            and "entry" in attrs
+            and attrs["entry"].pk != self.instance.entry_id
+            and self.instance.bound_senses.exists()
+        ):
+            raise serializers.ValidationError({"entry_id": "请先解除义项的读音限定"})
         if self.instance is None and "register_annotation" in attrs:
             raise serializers.ValidationError(
                 {"register_annotation": "请先建立并整理确认这条地区读音"}
@@ -621,6 +634,13 @@ class EntrySerializer(ProtectedScopeUpdateMixin, EntryCardSerializer):
             if not summary and not writing:
                 raise serializers.ValidationError("新词条至少需要大意或一个待考写法")
         return attrs
+
+    def to_representation(self, instance):
+        from .sense_evidence import add_sense_details
+
+        data = super().to_representation(instance)
+        add_sense_details(instance, data)
+        return data
 
     def _create_evidence(
         self, entry, raw_summary, raw_writing, evidence_text, citation

@@ -69,6 +69,7 @@ function makeSounds() {
       meanings: [1, 2, 3, 4].map((num) => ({
         key: `m-${num}`,
         entryId: num * 10,
+        sourceSenseIds: [100 + num, 200 + num],
         entries: [num * 10],
         text: `释义 ${num}`,
         tokens: [],
@@ -151,7 +152,7 @@ describe('word page reading comfort progressive disclosure', () => {
   it('keeps senses expanded when deep-linked to a sense in large reading mode', async () => {
     storedFontSize = 'xlarge';
     const wrapper = mountWord();
-    await WordPage.onLoad.call(wrapper.vm, { writing: '甲禾', sense: '40' });
+    await WordPage.onLoad.call(wrapper.vm, { writing: '甲禾', sense: '204' });
     await flushPromises();
 
     expect(wrapper.get('.word-page').classes()).toContain('word-page--comfort');

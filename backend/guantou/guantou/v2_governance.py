@@ -397,7 +397,10 @@ def _split_entry(actor, entry, changes):
         visibility=entry.visibility,
         metadata={"split_from_entry_id": entry.id},
     )
-    EntrySense.objects.filter(entry=entry, id__in=sense_ids).update(entry=created)
+    # Readings remain on the original entry when only senses are split off.
+    EntrySense.objects.filter(entry=entry, id__in=sense_ids).update(
+        entry=created, bound_pronunciation=None
+    )
     writing_ids = list(
         dict.fromkeys(int(value) for value in changes.get("writing_link_ids", []))
     )

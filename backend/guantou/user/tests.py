@@ -8,7 +8,7 @@ from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
 from guantou.models import Dialect, Entry, EntrySense, EvidenceRecord, Recording
-from user.models import EmailVerification, UserInfo
+from user.models import EmailVerification, PhoneChallenge, SmsWindow, UserInfo
 from user.view.wechat import OpenId
 from utils.exceptions.types.not_found import NotFoundException
 from utils.exceptions.types.unauthorized import InvalidTokenException
@@ -17,8 +17,6 @@ from .tokens import generate_token, token_user
 from .verification import (
     check_email_code,
     issue_email_code,
-    phone_cache_key,
-    phone_throttle_cache_key,
 )
 
 
@@ -281,7 +279,7 @@ class PhoneAuthenticationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["demo_code"], "123456")
         self.assertEqual(response.json()["expires_in"], 300)
-        self.assertEqual(cache.get(phone_cache_key(self.phone)), "123456")
+        self.assertNotEqual(PhoneChallenge.objects.get().digest, "123456")
 
         throttled = self.client.post(
             "/users/phone-code",
@@ -315,8 +313,18 @@ class PhoneAuthenticationTests(TestCase):
 
         self.assertEqual(response.status_code, 400)
 
+    def send_code(self, code):
+        with patch("user.verification.generate_phone_code", return_value=code):
+            response = self.client.post(
+                "/users/phone-code",
+                {"phone": self.phone},
+                content_type="application/json",
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["demo_code"], code)
+
     def test_verified_phone_auto_registers_then_logs_into_same_account(self):
-        cache.set(phone_cache_key(self.phone), "123456", 300)
+        self.send_code("123456")
         first = self.client.post(
             "/login/phone",
             data={"phone": self.phone, "code": "123456"},
@@ -328,10 +336,10 @@ class PhoneAuthenticationTests(TestCase):
         user = User.objects.get(id=first.json()["id"])
         self.assertFalse(user.has_usable_password())
         self.assertEqual(user.user_info.telephone, self.phone)
-        self.assertIsNone(cache.get(phone_cache_key(self.phone)))
+        self.assertEqual(PhoneChallenge.objects.get().digest, "")
 
-        cache.delete(phone_throttle_cache_key(self.phone))
-        cache.set(phone_cache_key(self.phone), "654321", 300)
+        SmsWindow.objects.update(resets_at=timezone.now())
+        self.send_code("654321")
         second = self.client.post(
             "/login/phone",
             data={"phone": self.phone, "code": "654321"},
@@ -343,7 +351,7 @@ class PhoneAuthenticationTests(TestCase):
         self.assertEqual(second.json()["id"], user.id)
 
     def test_code_is_one_time_and_wrong_code_is_rejected(self):
-        cache.set(phone_cache_key(self.phone), "123456", 300)
+        self.send_code("123456")
         wrong = self.client.post(
             "/login/phone",
             data={"phone": self.phone, "code": "000000"},

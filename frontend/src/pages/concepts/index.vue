@@ -103,6 +103,12 @@
           </view>
         </view>
       </view>
+      <DialectTreeFilterBar
+        v-if="dialects.length || activePrefix"
+        v-model="activePrefix"
+        :dialects="dialects"
+        label="筛选已载入的概念试听"
+      />
       <view
         v-if="busy && !page"
       >
@@ -117,7 +123,7 @@
       <EmptyState
         v-else-if="!resultRows.length && !topicCards.length"
         :title="emptyTitle"
-        :action-text="submittedQuery && !isTopicDirectory ? '清除关键词' : ''"
+        :action-text="emptyAction"
         @action="clearQuery"
       />
       <view
@@ -162,6 +168,12 @@
           />
         </view>
       </view>
+      <text
+        v-if="activePrefix && hasMore"
+        class="lexicon-browser__description"
+      >
+        仅筛选已载入的试听，可继续加载
+      </text>
       <BaseButton
         v-if="!showDiscovery && hasMore"
         :text="error ? '重试加载' : '查看更多'"
@@ -190,7 +202,7 @@
         <BaseButton
           v-if="showDiscovery"
           text="浏览全部词义"
-          variant="outline"
+          variant="ghost"
           size="small"
           @click="openConceptIndex"
         />
@@ -238,11 +250,14 @@ import { useDialectCapabilities } from '@/services/dialectCapabilities';
 import { isWechatMiniProgram } from '@/services/platform';
 import { showWechatShareMenu } from '@/services/pageShare';
 import BaseButton from '@/components/BaseButton.vue';
+import DialectTreeFilterBar from '@/components/DialectTreeFilterBar.vue';
+import { matchingPreviews, previewDialects } from '@/components/collections/conceptPreviews';
 import BaseField from '@/components/BaseField.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import PageShell from '@/components/PageShell.vue';
 import RegionalSoundPreviews from '@/components/lexicon/RegionalSoundPreviews.vue';
+import useSmoothList from '@/composables/useSmoothList';
 import {
   goCollections, goEntryDetail, ROUTES,
 } from '@/services/navigation';
@@ -252,12 +267,21 @@ import {
   searchConcepts,
 } from '@/services/lexicon';
 import { sourceLocator, sourceTitle } from '@/utils/lexiconPresentation';
+import { primaryAccent } from '@/utils/readingPreference';
+import { productProfile } from '@/services/productProfile';
+import { captureSessionCheck, readAppSession } from '@/services/session';
 
 const DISCOVERY_TOPIC_LIMIT = 4;
 
 export default {
   components: {
-    BaseButton, BaseField, BaseLoading, EmptyState, PageShell, RegionalSoundPreviews,
+    BaseButton,
+    BaseField,
+    BaseLoading,
+    EmptyState,
+    PageShell,
+    RegionalSoundPreviews,
+    DialectTreeFilterBar,
   },
   setup() { return { caps: useDialectCapabilities() }; },
   data() {
@@ -269,16 +293,25 @@ export default {
       submittedQuery: '',
       browseAll: false,
       rows: [],
+      activePrefix: '',
       title: '',
       page: 0,
       hasMore: false,
       busy: false,
       error: false,
       version: 0,
+      smoothPages: useSmoothList(),
+      sessionIsCurrent: null,
       showResources: false,
     };
   },
   computed: {
+    catalogScope() {
+      const { id } = readAppSession();
+      return JSON.stringify([
+        productProfile.key, productProfile.default_dialect, id, primaryAccent()?.id,
+      ]);
+    },
     canBrowseAtlas() { return Boolean(this.caps.hasAtlas); },
     showDiscovery() {
       return this.mode === 'concepts' && !this.submittedQuery && !this.browseAll;
@@ -301,18 +334,36 @@ export default {
       if (this.mode === 'topics') return this.rows;
       return [];
     },
-    resultRows() { return this.isTopicDirectory ? [] : this.rows; },
+    dialects() {
+      return this.mode === 'concepts' && !this.isTopicDirectory ? previewDialects(this.rows) : [];
+    },
+    resultRows() {
+      if (this.isTopicDirectory) return [];
+      return this.mode === 'concepts' ? matchingPreviews(this.rows, this.activePrefix) : this.rows;
+    },
     searchLabel() {
       if (this.mode === 'source') return '按写法查这本书';
       return '想查什么说法';
     },
     emptyTitle() {
+      if (this.activePrefix) {
+        return this.hasMore ? '已载入的概念暂无这个方言的试听' : '这个方言范围暂无试听';
+      }
       if (this.showDiscovery) return '暂无可浏览的主题';
       if (this.mode === 'topics') return '当前没有开放的官方集盒';
       return '没有找到公开资料';
     },
+    emptyAction() {
+      return !this.activePrefix && this.submittedQuery && !this.isTopicDirectory ? '清除关键词' : '';
+    },
+  },
+  watch: {
+    catalogScope() {
+      if (this.sessionIsCurrent) this.load(1);
+    },
   },
   onShow() {
+    if (this.sessionIsCurrent && !this.sessionIsCurrent()) this.load(1);
     if (isWechatMiniProgram()) showWechatShareMenu();
   },
   onLoad(options) {
@@ -331,6 +382,8 @@ export default {
   },
   onUnload() {
     this.version += 1;
+    this.smoothPages.invalidate();
+    this.busy = false;
   },
   methods: {
     openAtlas: openLexiconAtlas,
@@ -386,26 +439,45 @@ export default {
         default: return searchConcepts({ q: this.submittedQuery, page });
       }
     },
+    isCurrentVersion(version) {
+      if (version !== this.version) return false;
+      if (this.sessionIsCurrent()) return true;
+      this.load(1);
+      return false;
+    },
     async load(page) {
-      if (page > 1 && this.busy) return;
-      this.version += 1;
-      const { version } = this;
+      if (page > 1 && (this.busy || !this.hasMore || page !== this.page + 1
+        || !this.isCurrentVersion(this.version))) return;
       if (page === 1) {
+        this.version += 1;
+        this.sessionIsCurrent = captureSessionCheck();
+        this.smoothPages.invalidate();
         this.rows = [];
+        this.activePrefix = '';
         this.page = 0;
         this.hasMore = false;
       }
+      const { version } = this;
       this.busy = true;
       this.error = false;
       try {
-        const result = await this.fetchRows(page);
-        if (version !== this.version) return;
-        this.rows.push(...result.results);
+        const result = await (page === 1 ? this.fetchRows(1)
+          : this.smoothPages.take(page, () => this.fetchRows(page)));
+        if (!this.isCurrentVersion(version) || !result) return;
+        const rows = new Map([...this.rows, ...result.results].map((row) => [String(row.id), row]));
+        this.rows = [...rows.values()];
         this.title = sourceTitle(result.source?.title) || '';
         this.page = page;
         this.hasMore = Boolean(result.next);
+        if (page === 1 && this.hasMore && !this.showDiscovery) {
+          this.smoothPages.prefetch(
+            2,
+            () => this.fetchRows(2),
+            () => version === this.version && this.sessionIsCurrent(),
+          );
+        }
       } catch {
-        if (version === this.version) this.error = true;
+        if (this.isCurrentVersion(version)) this.error = true;
       } finally {
         if (version === this.version) this.busy = false;
       }
@@ -550,6 +622,7 @@ export default {
   font-size: 24px;
 }
 
+.lexicon-browser__row { min-height: 44px; padding-block: var(--space-1); }
 .lexicon-browser__previews { padding: 0 var(--space-3) var(--space-2); }
 
 .lexicon-browser__result + .lexicon-browser__result {

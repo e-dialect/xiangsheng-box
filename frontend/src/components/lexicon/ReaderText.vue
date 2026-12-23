@@ -109,6 +109,24 @@ function splitRun(text, start, ranges) {
   return parts;
 }
 
+// API offsets are UTF-16 half-open intervals, as used by JavaScript strings.
+function suppliedRanges(text, ranges) {
+  if (!Array.isArray(ranges)) return [];
+  let end = 0;
+  const splitsPair = (index) => index > 0 && index < text.length
+    && /[\uD800-\uDBFF]/u.test(text[index - 1]) && /[\uDC00-\uDFFF]/u.test(text[index]);
+  const result = [];
+  const valid = ranges.every((range) => {
+    if (!range || !Number.isInteger(range.start) || !Number.isInteger(range.end)
+      || range.start < end || range.end <= range.start || range.end > text.length
+      || splitsPair(range.start) || splitsPair(range.end)) return false;
+    result.push([range.start, range.end]);
+    end = range.end;
+    return true;
+  });
+  return valid ? result : [];
+}
+
 function lookupRole(token) {
   if (token.target || token.entries.length === 1) return 'link';
   return token.entries.length > 1 ? 'button' : undefined;
@@ -121,6 +139,7 @@ export default {
     tokens: { type: Array, default: () => [] },
     original: { type: String, default: '' },
     headword: { type: String, default: '' },
+    headwordRanges: { type: Array, default: undefined },
     entryId: { type: [Number, String], default: null },
   },
   emits: ['lookup'],
@@ -130,7 +149,9 @@ export default {
       let offset = 0;
       const tokens = this.tokens.map((token) => token?.text).join('') === this.text
         ? this.tokens : [{ text: this.text, entries: [] }];
-      const ranges = headwordRanges(this.text, this.original, this.headword);
+      const ranges = this.headwordRanges === undefined
+        ? headwordRanges(this.text, this.original, this.headword)
+        : suppliedRanges(this.text, this.headwordRanges);
       return tokens.filter((token) => token?.text).map((token) => {
         const self = token.text === this.headword;
         const entries = self ? [] : (token.entries || []).filter((entry) => (
@@ -142,7 +163,7 @@ export default {
           && (action.kind === 'concept' || (action.kind === 'word' && entries.some((entry) => (
             String(entry.id) === String(action.id) && entry.writing === token.text
           ))));
-        const parts = token.headword
+        const parts = this.headwordRanges === undefined && token.headword
           ? [{ text: token.text, highlight: true }] : splitRun(token.text, offset, ranges);
         offset += token.text.length;
         return {

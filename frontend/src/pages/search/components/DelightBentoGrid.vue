@@ -33,11 +33,11 @@
         @click="openPage(routes.concepts, { q: keyword.trim() })"
       />
       <BaseButton
-        v-if="caps.hasAtlas"
-        size="small"
+        block
         variant="text"
         icon="location"
-        text="方言地图"
+        aria-label="各地读音 &amp; 有声地图"
+        text="各地读音 &amp; 有声地图"
         @click="openPage(routes.dialectAtlas)"
       />
     </view>

@@ -56,7 +56,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function open(entryId = '42') {
+async function open(entryId = '42', senseId) {
   wrapper = shallowMount(RecordingCreate, {
     global: {
       stubs: {
@@ -66,7 +66,7 @@ async function open(entryId = '42') {
     },
   });
   const page = wrapper.vm;
-  await RecordingCreate.onLoad.call(page, { tab: 'correct', entry_id: entryId });
+  await RecordingCreate.onLoad.call(page, { tab: 'correct', entry_id: entryId, sense_id: senseId });
   RecordingCreate.onShow.call(page);
   await flushPromises();
   return page;
@@ -174,4 +174,31 @@ it('discards late entry choices after the search or selected target changes', as
   expect(page.entryCandidates).toEqual([]);
   expect(page.linkedEntryId).toBe(55);
   expect(page.entrySearching).toBe(false);
+});
+
+it('offers the selected public meaning as editable context, without sending a correction', async () => {
+  getEntry.mockResolvedValueOnce({
+    ...row, senses: [{ id: 52, status: 'reviewed', sense_number: 2, gloss: '行列' }],
+  });
+  const page = await open('42', '52');
+  expect(wrapper.get('.correction-target').text()).toContain('第 2 义 · 行列');
+  const editor = page.$refs.contribution;
+  expect(editor.suggestion.reason).toBe('第 2 义（义项 52）');
+  expect(editor.suggestion.body).toBe('');
+  await editor.correct();
+  expect(request).not.toHaveBeenCalled();
+  editor.suggestion.body = '补充例句';
+  await editor.correct();
+  expect(request).toHaveBeenCalledWith('POST', '/heritage/corrections/',
+    expect.objectContaining({ body: '补充例句', entry_id: '42', reason: '第 2 义（义项 52）' }),
+    expect.anything());
+});
+
+it('keeps existing drafts and ignores a meaning absent from the returned entry', async () => {
+  const suggestion = { writing: '', body: '草稿', reason: '书面资料' };
+  takeResumedEditor.mockReturnValueOnce({ suggestion: { ...suggestion } });
+  const page = await open('42', '78');
+  expect(page.$refs.contribution.suggestion).toEqual(suggestion);
+  expect(wrapper.get('.correction-target').text()).toContain('走路');
+  expect(request).not.toHaveBeenCalled();
 });

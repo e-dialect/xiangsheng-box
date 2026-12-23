@@ -97,10 +97,12 @@
           </text>
         </view>
         <ReadingFamilyAtlas
-          v-if="active && (caps.hasAtlas || browseCaps.hasAtlas)"
+          v-if="active"
+          ref="atlas"
           :family="activeFamily"
           :active-key="active.key"
           @choose="choose"
+          @request-record="recordAccent"
         />
         <view
           v-if="active"
@@ -375,7 +377,9 @@ import replaceReadingLink from '@/services/readingSelectionLink';
 import { hanCharacters } from '@/utils/pronunciationAlignment';
 import ReaderText from '@/components/lexicon/ReaderText.vue';
 import { chooseSound, correctedSpelling, wordReadings } from '@/components/lexicon/wordPresentation';
-import { openPage, pageUrl, ROUTES } from '@/services/navigation';
+import {
+  goRecord, openPage, pageUrl, ROUTES,
+} from '@/services/navigation';
 import {
   LEXICON_ROUTE, listWrittenForms, indexReaderItems, openConcept,
 } from '@/services/lexicon';
@@ -638,7 +642,7 @@ export default {
     refreshReadingAccent();
     if (isWechatMiniProgram()) showWechatShareMenu();
   },
-  onHide() { this.stopSound(); },
+  onHide() { this.$refs.atlas?.stopPlayback(); this.stopSound(); },
   onUnload() {
     this.requestId += 1;
     this.stopSound();
@@ -676,13 +680,7 @@ export default {
     hasDeepLinkedSense(card) {
       if (!this.preferred.sense) return false;
       return (card.senses || []).some((sense) => (
-        Number(sense.id) === this.preferred.sense
-        || Number(sense.sense_id) === this.preferred.sense
-        || Number(sense.sense_number) === this.preferred.sense
-        || Number(sense.entryId) === this.preferred.sense
-        || (Array.isArray(sense.entries) && sense.entries.some((id) => (
-          Number(id) === this.preferred.sense
-        )))
+        sense.sourceSenseIds?.some((id) => Number(id) === this.preferred.sense)
       ));
     },
     canToggleSenses(card) {
@@ -801,6 +799,14 @@ export default {
       this.preferred = { key: item.key };
       this.showOriginals = false;
       replaceReadingLink(writtenFormShare(this), ['entry', 'reading', 'point', 'dialect', 'basis']);
+    },
+    recordAccent(sound) {
+      if (!sound.entry?.id || !sound.variant?.id || !sound.dialect?.id) return;
+      goRecord({
+        entry_id: sound.entry.id,
+        dialect_id: sound.dialect.id,
+        pron_id: sound.variant.id,
+      });
     },
     chooseOriginal() {
       if (this.active.originals.length === 1) this.openOriginal(this.primaryRecord);

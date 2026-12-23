@@ -24,30 +24,31 @@
         {{ failed ? failed + ' 段录音暂不可用' : '' }}
       </text>
     </view>
-    <scroll-view
-      v-if="filters.length > 2"
-      class="matrix__filter-scroll"
-      scroll-x
+    <view
+      v-if="pitchColumns.length"
+      class="matrix__contour"
     >
-      <view
-        class="matrix__filters"
-        role="group"
-        aria-label="按地区筛选读音"
-      >
-        <BaseButton
-          v-for="option in filters"
-          :key="option.place"
-          size="small"
-          :variant="selectedPlace === option.place ? 'primary' : 'ghost'"
-          :aria-pressed="String(selectedPlace === option.place)"
-          :text="option.label"
-          @click="selectPlace(option.place)"
-        />
-      </view>
-    </scroll-view>
+      <text class="matrix__note">
+        {{ pointLabel(pitchRow) }} · {{ pitchRow.writing }} {{ pitchRow.pinyin }}
+      </text>
+      <PitchKaraokeTrack
+        :columns="pitchColumns"
+        :grid="{ gridTemplateColumns: `repeat(${pitchColumns.length}, minmax(0,1fr))` }"
+        :active="-1"
+        :ratio="0"
+        :trace="[]"
+      />
+    </view>
+    <DialectTreeFilterBar
+      v-if="hasBranches || activePrefix"
+      :model-value="activePrefix"
+      :dialects="dialects"
+      label="按地区筛选读音"
+      @update:model-value="selectPrefix"
+    />
     <view
       class="matrix__body"
-      :class="{ 'matrix__body--map': showAtlas && visibleRows.length }"
+      :class="{ 'matrix__body--map': (showAtlas || topology.length) && visibleRows.length }"
     >
       <view
         v-if="visibleRows.length"
@@ -56,107 +57,140 @@
         aria-label="各地说法和读音"
       >
         <view
-          v-for="row in visibleRows"
-          :key="row.uid"
-          class="matrix__row"
-          :class="{
-            'matrix__row--playing': activeUid === row.uid,
-            'matrix__row--selected': row.pointId && row.pointId === initialFocus.place,
-          }"
-          @click="open(row)"
+          v-for="group in displayGroups"
+          :key="group.key || group.members[0].uid"
+          class="matrix__group"
         >
-          <text class="matrix__location">
-            {{ pointLabel(row) }}
-          </text>
-          <view
-            class="matrix__word"
-            role="link"
-            tabindex="0"
-            :aria-label="'查看' + audioLabel(row) + '词条'"
-            @keydown.enter.space.stop.prevent="open(row)"
+          <BaseButton
+            v-if="group.kind === 'homophones'"
+            class="matrix__summary"
+            variant="text"
+            shape="rectangle"
+            block
+            :aria-expanded="String(isExpanded(group))"
+            :aria-label="group.spelling + '，' + summaryLabel(group)"
+            @click="toggleGroup(group)"
           >
-            <view class="matrix__reading">
-              <ReadingHeadword
-                :stratum="row.stratum"
-                :stratum-conflict="row.disputed"
-                :writing="row.writing || '写法待补'"
-                :entry="{ planView: false }"
-                :variant="previewVariant(row)"
-                compact
-                hide-source
-                hide-attribution
-              />
-              <text
-                v-if="ipaLabel(row)"
-                class="matrix__ipa"
-                @click.stop
-              >
-                {{ ipaLabel(row) }}
+            <UniversalLexiconRow
+              class="matrix__summary-row"
+              :writing="group.spelling"
+              :spelling="group.members[0].pinyin"
+              :ipa="group.ipa"
+              :stratum="group.members[0].stratum || ''"
+              :summary="summaryLabel(group)"
+            />
+            <text aria-hidden="true">
+              {{ isExpanded(group) ? '▴' : '▾' }}
+            </text>
+          </BaseButton>
+          <view
+            v-for="row in shownMembers(group)"
+            :key="row.uid"
+            class="matrix__row"
+            :class="{
+              'matrix__row--playing': activeUid === row.uid,
+              'matrix__row--selected': row.pointId && row.pointId === initialFocus.place,
+            }"
+            @click="open(row)"
+          >
+            <UniversalLexiconRow>
+              <text class="matrix__location">
+                {{ pointLabel(row) }}
               </text>
-            </view>
-            <text
-              v-if="pronunciationNote(row)"
-              class="matrix__note"
-            >
-              {{ pronunciationNote(row) }}
-            </text>
-            <text
-              v-if="row.disputed"
-              class="matrix__note"
-            >
-              读音有分歧
-            </text>
-            <text
-              v-if="gloss(row)"
-              class="matrix__gloss"
-            >
-              {{ gloss(row) }}
-            </text>
-          </view>
-          <view
-            class="matrix__actions"
-            @click.stop
-            @keydown.stop
-          >
-            <view
-              v-if="activeUid === row.uid && activePhase === 'playing'"
-              class="matrix__wave"
-              aria-hidden="true"
-            >
-              <text class="matrix__wave-bar" />
-              <text class="matrix__wave-bar" />
-              <text class="matrix__wave-bar" />
-            </view>
-            <InlinePhonetic
-              v-if="row.recordingId"
-              :uid="row.uid"
-              icon-only
-              :recording-id="row.recordingId"
-              :recording-count="row.recordingIds.length"
-              :label="audioLabel(row)"
-              size="sm"
-              @error="playbackError(row.recordingId)"
-            />
-            <BaseButton
-              v-if="row.recordingIds.length > 1"
-              icon="refresh"
-              shape="circle"
-              :title="nextLabel(row)"
-              :aria-label="nextLabel(row)"
-              variant="ghost"
-              size="extra-small"
-              @click="nextRecording(row)"
-            />
-            <BaseButton
-              v-if="!row.recordingId && !row.checking && canRecord"
-              :text="row.pinyin || row.ipa ? '缺声 · 补录' : '补录'"
-              :title="recordLabel(row)"
-              :aria-label="recordLabel(row)"
-              variant="ghost"
-              size="extra-small"
-              class="matrix__record"
-              @click="record(row)"
-            />
+              <view
+                class="matrix__word"
+                role="link"
+                tabindex="0"
+                :aria-label="'查看' + audioLabel(row) + '词条'"
+                @keydown.enter.space.stop.prevent="open(row)"
+              >
+                <view class="matrix__reading">
+                  <ReadingHeadword
+                    :stratum="row.stratum"
+                    :stratum-conflict="row.disputed"
+                    :writing="row.writing || '写法待补'"
+                    :entry="{ planView: false }"
+                    :variant="previewVariant(row)"
+                    compact
+                    hide-source
+                    hide-attribution
+                  />
+                  <text
+                    v-if="ipaLabel(row)"
+                    class="matrix__ipa"
+                    @click.stop
+                  >
+                    {{ ipaLabel(row) }}
+                  </text>
+                </view>
+                <text
+                  v-if="pronunciationNote(row)"
+                  class="matrix__note"
+                >
+                  {{ pronunciationNote(row) }}
+                </text>
+                <text
+                  v-if="row.disputed"
+                  class="matrix__note"
+                >
+                  读音有分歧
+                </text>
+                <text
+                  v-if="gloss(row)"
+                  class="matrix__gloss"
+                >
+                  {{ gloss(row) }}
+                </text>
+              </view>
+              <template #actions>
+                <view
+                  class="matrix__actions"
+                  @click.stop
+                  @keydown.stop
+                >
+                  <view
+                    v-if="activeUid === row.uid && activePhase === 'playing'"
+                    class="matrix__wave"
+                    aria-hidden="true"
+                  >
+                    <text class="matrix__wave-bar" />
+                    <text class="matrix__wave-bar" />
+                    <text class="matrix__wave-bar" />
+                  </view>
+                  <InlinePhonetic
+                    v-if="row.recordingId"
+                    :uid="row.uid"
+                    icon-only
+                    :recording-id="row.recordingId"
+                    :recording-count="row.recordingIds.length"
+                    :label="audioLabel(row)"
+                    size="sm"
+                    @error="playbackError(row.recordingId)"
+                  />
+                  <BaseButton
+                    v-if="row.recordingIds.length > 1"
+                    icon="refresh"
+                    shape="circle"
+                    :title="nextLabel(row)"
+                    :aria-label="nextLabel(row)"
+                    variant="ghost"
+                    size="extra-small"
+                    @click="nextRecording(row)"
+                  />
+                  <BaseButton
+                    v-if="!row.recordingId && !row.checking && canRecord"
+                    icon="microphone"
+                    text="补录"
+                    :title="recordLabel(row)"
+                    :aria-label="recordLabel(row)"
+                    variant="ghost"
+                    size="extra-small"
+                    class="matrix__record"
+                    @click="record(row)"
+                  />
+                </view>
+              </template>
+            </UniversalLexiconRow>
           </view>
         </view>
       </view>
@@ -172,6 +206,7 @@
         :active-id="active?.pointId"
         :highlighted-ids="highlightedIds"
         @points="points = $event"
+        @activate="activatePoint"
         @selection="$emit('selection', $event)"
         @focus="focusPoint"
         @load-entries="$emit('load-entries', $event)"
@@ -186,6 +221,14 @@
           />
         </template>
       </LexiconAtlas>
+      <DialectMap
+        v-if="topology.length"
+        :points="topology"
+        :previews="topologyLabels"
+        :active-id="active?.uid"
+        :selected-id="selectedUid"
+        @select="activateLocal($event.code)"
+      />
     </view>
     <BaseButton
       v-if="more"
@@ -200,7 +243,9 @@
 </template>
 
 <script>
-import { formatIpa } from '@/utils/pronunciationAlignment';
+import { formatIpa, formatSpelling } from '@/utils/phoneticFormat';
+import { matchesDialect, rollUpHomophonousSubtrees } from '@/utils/dialectTreeAggregation';
+import DialectTreeFilterBar from '@/components/DialectTreeFilterBar.vue';
 import { readingPlace } from '@/utils/readingContext';
 import { orderByAccent, primaryAccent } from '@/utils/readingPreference';
 import { writingContext } from '@/services/writingTabs';
@@ -214,7 +259,11 @@ import { requestRecordingPoster } from '@/services/recordingTabs';
 // #ifdef MP-WEIXIN
 import { canMakeMiniPoster } from '@/utils/miniRecordingPoster';
 // #endif
+import { rubyColumns } from '@/utils/rubyTone';
+import UniversalLexiconRow from './UniversalLexiconRow.vue';
+import PitchKaraokeTrack from './PitchKaraokeTrack.vue';
 import { comparisonRows } from './conceptExpressionGroups';
+import DialectMap from './DialectMap.vue';
 import LexiconAtlas from './LexiconAtlas.vue';
 import InlinePhonetic from './InlinePhonetic.vue';
 import ReadingHeadword from './ReadingHeadword.vue';
@@ -223,7 +272,14 @@ let instance = 0;
 
 export default {
   components: {
-    BaseButton, LexiconAtlas, InlinePhonetic, ReadingHeadword,
+    DialectTreeFilterBar,
+    UniversalLexiconRow,
+    BaseButton,
+    DialectMap,
+    LexiconAtlas,
+    InlinePhonetic,
+    ReadingHeadword,
+    PitchKaraokeTrack,
   },
   provide() {
     // Only the chosen clip can represent a reading. Never select a clip
@@ -249,13 +305,15 @@ export default {
     more: Boolean,
     error: Boolean,
   },
-  emits: ['selection', 'focus', 'load-entries', 'load-more'],
+  emits: ['active-variant-change', 'selection', 'focus', 'load-entries', 'load-more'],
   data() {
     instance += 1;
     return {
       prefix: `matrix-${instance}-`,
       points: [],
-      selectedPlace: '',
+      activePrefix: '',
+      expanded: {},
+      selectedUid: '',
       activeUid: '',
       activePhase: 'idle',
       tour: false,
@@ -284,19 +342,27 @@ export default {
         });
     },
     writings() { return [...new Set(this.rows.map((row) => row.writing).filter(Boolean))]; },
-    filters() {
-      const places = new Map();
-      this.rows.forEach((row) => {
-        if (row.place && !places.has(row.place)) places.set(row.place, this.pointLabel(row));
-      });
-      return [{ place: '', label: '全部地区' }, ...Array.from(places, ([place, label]) => ({
-        place, label,
-      }))];
+    dialects() { return this.rows.map((row) => row.variant.dialect); },
+    hasBranches() {
+      const codes = this.dialects.map((dialect) => dialect?.qualified_code).filter(Boolean);
+      return new Set(codes).size > 1;
     },
     canRecord() { return isCapabilityEnabled(CAPABILITIES.RECORDING); },
     matchedRows() {
-      return this.selectedPlace
-        ? this.rows.filter((row) => row.place === this.selectedPlace) : this.rows;
+      return this.rows.filter((row) => matchesDialect(row.variant.dialect, this.activePrefix));
+    },
+    displayGroups() {
+      return rollUpHomophonousSubtrees(this.visibleRows, {
+        complete: !this.busy && !this.more && !this.error,
+        getDialect: (row) => row.variant.dialect,
+        getPronunciation: (row) => ({
+          verified: row.comparable,
+          disputed: row.disputed,
+          spelling: row.writing,
+          ipa: row.ipa,
+          scope: JSON.stringify([row.variant.ipa_context, row.stratum || '', row.pinyin || '']),
+        }),
+      });
     },
     visibleRows() {
       const focus = this.initialFocus.place;
@@ -305,11 +371,40 @@ export default {
       ));
     },
     active() { return this.visibleRows.find((row) => row.uid === this.activeUid); },
+    pitchRow() {
+      return this.active || this.visibleRows.find((row) => row.uid === this.selectedUid);
+    },
+    pitchColumns() {
+      const row = this.pitchRow;
+      if (!row || row.disputed || row.variant?.status !== 'reviewed'
+        || /推导|推测|拟音|待核|未核/u.test(row.variant.plan_note || '')) return [];
+      const columns = rubyColumns({
+        writing: row.writing, reading: row.variant, spelling: row.pinyin, marks: [],
+      });
+      return columns.some((col) => col.surfaceTone.length || col.citationTone.length)
+        ? columns : [];
+    },
+    topology() {
+      if (this.showAtlas && this.points.length) return [];
+      return this.visibleRows.filter((row) => (
+        row.place && row.variantId && row.variant.status === 'reviewed'
+          && !row.disputed && !row.variant.inferred && !row.variant.questionable
+          && !/推导|推测|拟音|待核|未核/u.test(row.variant.plan_note || '')
+          && (row.ipa || row.pinyin || row.recordingId)
+      )).map((row) => ({
+        code: row.uid, accentLabels: [this.pointLabel(row)], name: this.pointLabel(row),
+      }));
+    },
+    topologyLabels() {
+      return Object.fromEntries(this.visibleRows.map((row) => [row.uid, {
+        writing: row.writing, silent: !row.recordingId && !row.checking, color: row.color,
+      }]));
+    },
     activeCaption() {
       if (!this.active) return '';
       return [this.pointLabel(this.active), this.active.writing].filter(Boolean).join(' · ');
     },
-    highlightedIds() { return this.selectedPlace ? Object.keys(this.previews) : []; },
+    highlightedIds() { return this.activePrefix ? Object.keys(this.previews) : []; },
     previews() {
       const selected = {};
       const forms = new Map();
@@ -364,11 +459,17 @@ export default {
         if (this.probe === probe) this.available = Object.fromEntries(checks);
       },
     },
+    conceptId() {
+      this.stopPlayback();
+      this.activePrefix = '';
+      this.expanded = {};
+      this.selectedUid = '';
+    },
     showAtlas(enabled) {
       if (!enabled) {
         this.stopPlayback();
         this.points = [];
-        this.selectedPlace = '';
+        this.activePrefix = '';
       }
     },
   },
@@ -377,6 +478,10 @@ export default {
       this.activeUid = uid.startsWith(this.prefix) ? uid : '';
       this.activePhase = this.activeUid ? phase : 'idle';
       this.tour = !!this.activeUid && queue;
+      if (this.active && phase === 'playing') {
+        this.selectedUid = this.active.uid;
+        this.$emit('active-variant-change', this.active);
+      }
     });
   },
   beforeUnmount() {
@@ -385,9 +490,57 @@ export default {
     this.unsubscribe?.();
   },
   methods: {
+    summaryLabel(group) {
+      const places = group.places.slice(0, 2).map((point) => point.name).join('、');
+      const count = group.places.length > 2 ? `等${group.places.length}地` : '';
+      return `${group.name} · ${places}${count}同音`;
+    },
+    isExpanded(group) {
+      if (this.expanded[group.key] != null) return this.expanded[group.key];
+      const { place } = this.initialFocus;
+      return group.members.some((row) => row.uid === this.activeUid
+        || (place && row.pointIds.includes(place)));
+    },
+    shownMembers(group) {
+      return group.kind === 'row' || this.isExpanded(group) ? group.members : [];
+    },
+    toggleGroup(group) {
+      this.expanded[group.key] = !this.isExpanded(group);
+    },
+    activatePoint(id) {
+      // A marker may combine multiple accents. Do not assign its first
+      // record to the others, or infer an accent from a recording place.
+      const matches = this.rows.filter((item) => item.pointIds.includes(id));
+      const codes = new Set(matches.map((item) => item.dialectCode));
+      if (codes.size === 1 && matches[0].dialectCode) this.selectPrefix(matches[0].dialectCode);
+      const row = this.previews[id];
+      if (!row || row.disputed || row.variant?.questionable || row.variant?.inferred) return;
+      if (row.recordingId && row.uid !== this.activeUid) this.playPoint(row);
+      else if (!row.recordingId && row.variant?.status === 'reviewed' && !row.checking) {
+        this.selectedUid = row.uid;
+        this.$emit('active-variant-change', row);
+      }
+    },
+    activateLocal(uid) {
+      if (!this.topology.some((point) => point.code === uid)) return;
+      const row = this.visibleRows.find((item) => item.uid === uid);
+      if (row.dialectCode) this.selectPrefix(row.dialectCode);
+      this.selectedUid = uid;
+      if (!row.recordingId) this.$emit('active-variant-change', row);
+      if (row.recordingId) this.playPoint(row);
+      else if (this.canRecord && !row.checking) this.record(row);
+      else this.open(row);
+    },
+    playPoint(row) {
+      const { recordingId, uid } = row;
+      this.failed = 0;
+      audioPlayer.togglePlay(uid, { recordingId }, () => this.playbackError(recordingId), {
+        shared: true,
+      });
+    },
     focusPoint(focus) {
       if (focus.place && focus.layer === 'dialect') {
-        if (this.selectedPlace && !this.previews[focus.place]) this.selectPlace('');
+        if (this.activePrefix && !this.previews[focus.place]) this.selectPrefix('');
         if (this.active && !this.active.pointIds.includes(focus.place)) this.stopPlayback();
       }
       this.$emit('focus', focus);
@@ -428,7 +581,7 @@ export default {
       return {
         ...row.variant,
         base_romanization: '',
-        romanization: row.pinyin,
+        romanization: formatSpelling(row.pinyin),
         surface_romanization: row.variant?.shared_contour ? row.variant.surface_romanization : '',
         register_annotation: row.register,
       };
@@ -436,11 +589,12 @@ export default {
     stopPlayback() {
       if (this.activeUid) audioPlayer.stop(this.activeUid);
     },
-    selectPlace(place) {
-      if (this.selectedPlace === place) return;
+    selectPrefix(place) {
+      if (this.activePrefix === place) return;
       this.stopPlayback();
       this.failed = 0;
-      this.selectedPlace = place;
+      this.activePrefix = place;
+      this.selectedUid = '';
     },
     playbackError(recordingId) {
       if (!recordingId) return;
@@ -457,7 +611,8 @@ export default {
       }
       this.failed = 0;
       const recordingIds = new Map(this.queue.map((row) => [row.uid, row.recordingId]));
-      audioPlayer.playQueue(this.queue, (_error, uid) => this.playbackError(recordingIds.get(uid)));
+      const onError = (_error, uid) => this.playbackError(recordingIds.get(uid));
+      audioPlayer.playQueue(this.queue, onError, { shared: true });
     },
     nextRecording(row) {
       this.stopPlayback();
@@ -492,22 +647,27 @@ export default {
 </script>
 
 <style scoped>
+.matrix__contour { width: min(100%, 32rem); margin-inline: auto; }
 .matrix, .matrix__body {
   display: grid;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
-.matrix__controls, .matrix__filters, .matrix__actions, .matrix__reading {
+.matrix__controls, .matrix__actions, .matrix__reading {
   display: flex;
   align-items: center;
   gap: var(--space-1);
 }
 .matrix__controls { flex-wrap: wrap; }
-.matrix__filter-scroll { width: 100%; }
-.matrix__filters { width: max-content; padding: 3px; }
-.matrix__tour, .matrix__more, .matrix__actions :deep(.base-button),
-.matrix__filters :deep(.base-button) { margin: 0; }
+.matrix__summary-row {
+  flex: 1;
+  padding: 5px 9px;
+  text-align: start;
+  font-weight: 400;
+}
+.matrix__summary :deep(.t-button__content) { width: 100%; min-width: 0; }
+.matrix__tour, .matrix__more, .matrix__actions :deep(.base-button) { margin: 0; }
 .matrix__tour { min-height: 36px; }
 .matrix__rows {
   min-width: 0;
@@ -516,14 +676,11 @@ export default {
   background: var(--surface-color);
 }
 .matrix__row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-2);
-  align-items: center;
-  padding: 10px;
+  padding: 8px 10px;
   overflow-wrap: anywhere;
   cursor: pointer;
 }
+.matrix__group + .matrix__group,
 .matrix__row + .matrix__row { border-top: 1px solid var(--border-color); }
 .matrix__row:first-child { border-radius: var(--radius-md) var(--radius-md) 0 0; }
 .matrix__row:last-child { border-radius: 0 0 var(--radius-md) var(--radius-md); }
@@ -536,9 +693,7 @@ export default {
   font-size: var(--font-size-xs);
   color: var(--text-secondary-color);
 }
-.matrix__location { grid-column: 1; }
-.matrix__word { grid-area: 2 / 1; }
-.matrix__actions { grid-area: 1 / 2 / 3 / 3; }
+.matrix__word { flex: 1 1 9rem; }
 .matrix__location, .matrix__ipa {
   width: fit-content;
   max-width: 100%;
@@ -556,7 +711,7 @@ export default {
   min-width: 0;
   color: var(--text-color);
 }
-.matrix__word:focus-visible, .matrix__filters :deep(.base-button:focus-visible) {
+.matrix__word:focus-visible {
   outline: 2px solid var(--accent-color);
   outline-offset: 1px;
 }
@@ -601,11 +756,6 @@ export default {
 }
 /* #ifdef H5 */
 .matrix { container: concept-matrix / inline-size; }
-.matrix__rows { container: concept-rows / inline-size; }
-@container concept-rows (min-width: 461px) {
-  .matrix__row { grid-template-columns: minmax(0, 6.5rem) minmax(0, 1fr) auto; }
-  .matrix__word, .matrix__actions { grid-area: auto; }
-}
 @container concept-matrix (min-width: 670px) {
   .matrix__body--map { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
 }

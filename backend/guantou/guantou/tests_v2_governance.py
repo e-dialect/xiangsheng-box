@@ -13,6 +13,7 @@ from .models import (
     Entry,
     EntrySense,
     EvidenceRecord,
+    PronunciationVariant,
     Recording,
     RecordingEntryLink,
     UsageAttestation,
@@ -182,7 +183,12 @@ class GovernanceApiTests(APITestCase):
             summary="走：步行或奔跑", usage_dialect=self.puxian, created_by=self.user
         )
         walk = EntrySense.objects.create(entry=source, sense_number=1, gloss="步行")
-        run = EntrySense.objects.create(entry=source, sense_number=2, gloss="奔跑")
+        reading = PronunciationVariant.objects.create(
+            entry=source, dialect=self.puxian, ipa="a", status="reviewed"
+        )
+        run = EntrySense.objects.create(
+            entry=source, sense_number=2, gloss="奔跑", bound_pronunciation=reading
+        )
         client = self.client_for(self.lexical)
         split = client.post(
             "/curation/actions/",
@@ -206,6 +212,8 @@ class GovernanceApiTests(APITestCase):
         run.refresh_from_db()
         self.assertEqual(walk.entry_id, source.id)
         self.assertEqual(run.entry_id, created_id)
+        self.assertIsNone(run.bound_pronunciation_id)
+        self.assertTrue(source.pronunciation_variants.filter(pk=reading.pk).exists())
         source.refresh_from_db()
         self.assertEqual(source.status, Entry.Status.DISPUTED)
 

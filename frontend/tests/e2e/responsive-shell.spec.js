@@ -180,7 +180,7 @@ test('landscape scope actions occupy separate rows', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await routeStableShellData(page);
   await page.goto('/');
-  await page.getByRole('button', { name: '关注动态' }).click();
+  await page.getByRole('tab', { name: '关注动态' }).click();
   const prompt = page.locator('[data-feed-state="scope"]:visible');
   const login = prompt.getByRole('button', { name: '去登录' });
   const listenAll = prompt.getByRole('button', { name: '先听全部' });
@@ -190,7 +190,7 @@ test('landscape scope actions occupy separate rows', async ({ page }) => {
   expect((await listenAll.boundingBox()).y).toBeGreaterThanOrEqual(first.y + first.height - 1);
   await listenAll.click();
   await expect(prompt).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '关注动态' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('tab', { name: '关注动态' })).toHaveAttribute('aria-selected', 'false');
   await expect(page.getByRole('tab', { name: '推荐乡音' })).toHaveAttribute('aria-selected', 'true');
 });
 

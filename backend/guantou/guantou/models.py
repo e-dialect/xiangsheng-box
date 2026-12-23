@@ -1333,6 +1333,14 @@ class EntrySense(models.Model):
         related_name="senses",
         verbose_name="词条",
     )
+    bound_pronunciation = models.ForeignKey(
+        "PronunciationVariant",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="bound_senses",
+        verbose_name="限定适用读音",
+    )
     sense_number = models.PositiveSmallIntegerField(default=1, verbose_name="义项编号")
     gloss = models.TextField(verbose_name="释义")
     usage_note = models.TextField(blank=True, verbose_name="用法说明")
@@ -1360,6 +1368,18 @@ class EntrySense(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="更新时间")
+
+    def clean(self):
+        super().clean()
+        if (
+            self.bound_pronunciation_id
+            and not PronunciationVariant.objects.filter(
+                pk=self.bound_pronunciation_id,
+                entry_id=self.entry_id,
+                status=PronunciationVariant.Status.REVIEWED,
+            ).exists()
+        ):
+            raise ValidationError("限定读音须为本词条已整理的读音")
 
     def __str__(self):
         return f"{self.entry} {self.sense_number}. {self.gloss}"
@@ -1720,6 +1740,8 @@ class PronunciationVariant(models.Model):
         super().clean()
         if not (self.ipa or self.base_romanization or self.surface_romanization):
             raise ValidationError("地区读音至少需要 IPA 或一种罗马字")
+        if self.pk and self.bound_senses.exclude(entry_id=self.entry_id).exists():
+            raise ValidationError("请先解除义项限定，再移动读音")
 
     class Meta:
         ordering = ["entry_id", "dialect_id", "reading_type", "id"]

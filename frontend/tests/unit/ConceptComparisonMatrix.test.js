@@ -46,6 +46,7 @@ it('prioritizes the saved accent and plays each distinct confirmed reading once'
   primaryAccent.mockReturnValue(localRegion);
   canPlayRecording.mockImplementation(async (id) => id !== 71);
   const matrix = shallowMount(ConceptComparisonMatrix, {
+    global: { stubs: { UniversalLexiconRow: false } },
     props: {
       conceptId: 31,
       expressions: [first, local, { ...local, id: 4 }, localAlternative],
@@ -59,12 +60,43 @@ it('prioritizes the saved accent and plays each distinct confirmed reading once'
   matrix.vm.toggleTour();
   expect(audioPlayer.playQueue.mock.calls[0][0].map((row) => row.recordingId)).toEqual([72, 73]);
 
-  matrix.vm.selectPlace('31');
+  matrix.vm.selectPrefix(firstRegion.qualified_code);
   await matrix.vm.$nextTick();
   expect(matrix.findAll('.matrix__row')).toHaveLength(1);
   await matrix.get('.matrix__word').trigger('keydown', { key: 'Enter' });
   expect(openWrittenForm).toHaveBeenCalledWith('月娘', expect.objectContaining({
     entry: 1, reading: 41, point: 31,
   }));
+  matrix.unmount();
+});
+
+it('collapses complete attested peers, retains every clip and never guesses from partial rows', async () => {
+  canPlayRecording.mockResolvedValue(true);
+  primaryAccent.mockReturnValue(null);
+  const examples = [firstRegion, localRegion].map((region, index) => {
+    const value = entry(index + 1, region, 'ga1 niu2', 'ka˥ niu˩');
+    value.pronunciations[0].ipa_context = 'connected';
+    return value;
+  });
+  const matrix = shallowMount(ConceptComparisonMatrix, {
+    global: { stubs: { UniversalLexiconRow: false } },
+    props: { conceptId: 22, expressions: examples, more: true },
+  });
+  await flushPromises();
+  expect(matrix.findAll('.matrix__row')).toHaveLength(2);
+  await matrix.setProps({ more: false });
+  expect(matrix.vm.displayGroups.map((item) => item.kind)).toEqual(['homophones']);
+  expect(matrix.findAll('.matrix__row')).toHaveLength(0);
+  expect(matrix.vm.queue.map((row) => row.recordingId).sort()).toEqual([71, 72]);
+  await matrix.get('.matrix__summary').trigger('click');
+  expect(matrix.findAll('.matrix__row')).toHaveLength(2);
+  for (const change of [
+    { inferred: true }, { status: 'disputed' }, { questionable: true }, { ipa_context: '' },
+    { ipa_context: 'citation' }, { plan_note: '待核' }, { status: 'pending' },
+  ]) {
+    const revised = { ...examples[1], pronunciations: [{ ...examples[1].pronunciations[0], ...change }] };
+    await matrix.setProps({ expressions: [examples[0], revised] });
+    expect(matrix.vm.displayGroups.map((item) => item.kind)).toEqual(['row', 'row']);
+  }
   matrix.unmount();
 });
