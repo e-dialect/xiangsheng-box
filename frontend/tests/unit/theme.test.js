@@ -273,11 +273,14 @@ describe('theme preference', () => {
   });
 
   it('uses the mini-program theme event even before the system snapshot refreshes', () => {
+    // Mini-programs lack the browser media query API exposed by jsdom.
+    vi.stubGlobal('matchMedia', undefined);
     uni.onThemeChange = vi.fn();
     uni.offThemeChange = vi.fn();
     uni.setNavigationBarColor = vi.fn();
     const stop = watchSystemTheme();
     try {
+      expect(uni.onThemeChange).toHaveBeenCalledTimes(1);
       const update = uni.onThemeChange.mock.calls[0][0];
       update({ theme: 'dark' });
       expect(uni.setNavigationBarColor).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -288,6 +291,7 @@ describe('theme preference', () => {
       }));
     } finally {
       stop();
+      vi.unstubAllGlobals();
     }
     expect(uni.offThemeChange).toHaveBeenCalledWith(expect.any(Function));
   });
