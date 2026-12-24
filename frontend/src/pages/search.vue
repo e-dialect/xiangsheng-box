@@ -111,6 +111,13 @@
             @click="resetAdvancedFilters"
           />
         </view>
+        <PreferredAccentBar
+          v-if="canChooseAccent"
+          :dialects="dialects"
+          :dialects-loading="dialectsLoading"
+          :owner-scope="dialectOwnerScope"
+          @request-dialects="loadDialects"
+        />
       </view>
 
       <view
@@ -602,6 +609,7 @@ import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import DialectSelector from '@/components/DialectSelector.vue';
 import DialectTreeFilterBar from '@/components/DialectTreeFilterBar.vue';
+import PreferredAccentBar from '@/components/search/PreferredAccentBar.vue';
 import DailyEntry from '@/components/DailyEntry.vue';
 import UsageSignalNote from '@/components/UsageSignalNote.vue';
 import {
@@ -784,6 +792,7 @@ export default {
     EmptyState,
     DialectSelector,
     DialectTreeFilterBar,
+    PreferredAccentBar,
     DailyEntry,
     UsageSignalNote,
   },

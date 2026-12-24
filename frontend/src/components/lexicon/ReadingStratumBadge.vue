@@ -5,21 +5,45 @@
     role="group"
     :aria-label="description"
   >
-    <text
-      v-for="badge in labels"
-      :key="badge.label"
-      class="reading-stratum"
-      :class="['reading-stratum--' + badge.kind,
-               { 'reading-stratum--wide': badge.label.length > 1 }]"
-      :aria-label="badge.description"
-      :title="badge.description"
-    >
-      {{ badge.label }}
-    </text>
+    <template v-for="badge in labels">
+      <text
+        v-if="badge.kind === 'inferred'"
+        :key="badge.label"
+        class="reading-stratum"
+        :class="['reading-stratum--' + badge.kind,
+                 { 'reading-stratum--wide': badge.label.length > 1 }]"
+        role="button"
+        tabindex="0"
+        :aria-label="badge.description"
+        :title="badge.description"
+        @tap.stop="explainInferredBadge"
+        @click.stop="explainInferredBadge"
+        @keydown.enter.stop.prevent="explainInferredBadge"
+        @keydown.space.stop.prevent="explainInferredBadge"
+      >
+        {{ badge.label }}
+      </text>
+      <text
+        v-else
+        :key="badge.label"
+        class="reading-stratum"
+        :class="['reading-stratum--' + badge.kind,
+                 { 'reading-stratum--wide': badge.label.length > 1 }]"
+        :aria-label="badge.description"
+        :title="badge.description"
+      >
+        {{ badge.label }}
+      </text>
+    </template>
   </view>
 </template>
 
 <script>
+import { notify } from '@/services/feedback';
+
+const INFERRED_HINT_TITLE = '「推」为按音系规律推算，暂缺当地实录';
+const INFERRED_HINT_LOCK_MS = 120;
+
 const LABELS = new Map([
   ['colloquial', '白'], ['白读', '白'], ['白', '白'],
   ['literary', '文'], ['文读', '文'], ['文', '文'],
@@ -41,12 +65,25 @@ const DESCRIPTIONS = {
   借: '借读',
 };
 
+function safeNotify(options) {
+  try {
+    notify(options);
+  } catch {
+    // Ignore missing native toast bindings in isolated unit tests.
+  }
+}
+
 export function stratumDescription(stratum) {
   return DESCRIPTIONS[LABELS.get(stratum)] || '';
 }
 
 export default {
   props: { stratum: { type: String, default: '' }, inferred: Boolean },
+  data() {
+    return {
+      lastInferredHintAt: null,
+    };
+  },
   computed: {
     labels() {
       const label = LABELS.get(this.stratum);
@@ -57,6 +94,21 @@ export default {
       }));
     },
     description() { return this.labels.map((item) => item.description).join('，'); },
+  },
+  methods: {
+    explainInferredBadge(event) {
+      event?.stopPropagation?.();
+      event?.preventDefault?.();
+      if (event?.repeat) return;
+      const now = Date.now();
+      if (this.lastInferredHintAt !== null
+        && now >= this.lastInferredHintAt
+        && now - this.lastInferredHintAt < INFERRED_HINT_LOCK_MS) {
+        return;
+      }
+      this.lastInferredHintAt = now;
+      safeNotify({ title: INFERRED_HINT_TITLE, duration: 2200 });
+    },
   },
 };
 </script>
@@ -95,5 +147,12 @@ export default {
   color: var(--gilt-color);
 }
 .reading-stratum--loan { border: 1px dashed var(--muted-color); }
-.reading-stratum--inferred { color: var(--text-color); }
+.reading-stratum--inferred {
+  color: var(--text-color);
+  cursor: pointer;
+}
+.reading-stratum--inferred:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 1px;
+}
 </style>
