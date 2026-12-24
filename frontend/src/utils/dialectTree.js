@@ -1,3 +1,4 @@
+import { shallowRef } from 'vue';
 import materials from 'station-materials.json';
 import { productProfile } from '@/services/productProfile';
 import { browsingCode } from '@/services/browsingContext';
@@ -31,7 +32,7 @@ Object.entries(materials.codeAliases || {}).forEach(([oldPath, newPath]) => {
 });
 const sliceNames = new Set(materials.sliceNames || []);
 
-let dialectCatalog = [];
+const dialectCatalog = shallowRef([]);
 
 // Published group nodes may coexist with older physical points. Treat a
 // branch as a replacement only when the public directory actually contains it.
@@ -58,9 +59,16 @@ export function belongsToReadingBranch(dialect, code) {
 }
 
 export function registerDialectCatalog(dialects = []) {
-  dialectCatalog = Array.isArray(dialects) ? [...dialects] : [];
-  registerPuxianDirectory(dialectCatalog);
-  return dialectCatalog;
+  const next = Array.isArray(dialects) ? [...dialects] : [];
+  dialectCatalog.value = next;
+  registerPuxianDirectory(next);
+  return next;
+}
+
+export function findDialectById(dialectId, dialects = dialectCatalog.value) {
+  const id = Number(dialectId);
+  if (!Number.isSafeInteger(id) || id <= 0 || !Array.isArray(dialects)) return undefined;
+  return dialects.find((item) => Number(item?.id) === id);
 }
 
 export function buildDialectTree(dialects = []) {
@@ -141,7 +149,7 @@ function pathFromNames(dialect = {}) {
   return dialect.path_names.map(naturalDialectName).filter(Boolean);
 }
 
-function pathFromCatalog(dialect = {}, dialects = dialectCatalog) {
+function pathFromCatalog(dialect = {}, dialects = dialectCatalog.value) {
   if (!dialects.length) return [];
   // The home feed can load its directory after the recording. Never replace
   // a supplied code or a legacy name just because a numeric ID also matches.
@@ -165,7 +173,7 @@ function pathFromQualifiedCode(dialect = {}) {
   });
 }
 
-export function dialectPathNames(dialect = {}, dialects = dialectCatalog) {
+export function dialectPathNames(dialect = {}, dialects = dialectCatalog.value) {
   if (!dialect) return [];
   const code = dialect.qualified_code;
   if (code && canonicalDialectCode(code) !== code) return pathFromQualifiedCode(dialect);
@@ -188,12 +196,12 @@ function accentPath(dialect, dialects) {
   return ['莆仙话', ...names];
 }
 
-export function dialectBreadcrumb(dialect = {}, dialects = dialectCatalog) {
+export function dialectBreadcrumb(dialect = {}, dialects = dialectCatalog.value) {
   const path = accentPath(dialect, dialects);
   return path.length ? path.join(' › ') : '地区待补充';
 }
 
-export function dialectCardLabel(dialect = {}, dialects = dialectCatalog) {
+export function dialectCardLabel(dialect = {}, dialects = dialectCatalog.value) {
   const mapped = mappedDialectLabel(dialect);
   if (mapped) return mapped;
   const path = accentPath(dialect, dialects);

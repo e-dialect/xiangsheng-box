@@ -3,6 +3,10 @@
     variant="recording-feed"
     @scrolltolower="loadMore"
   >
+    <HomeDiscoverBar
+      v-if="tab === 'recommended'"
+      :listen-scope="listenScope"
+    />
     <view
       class="recording-feed__opening"
       :class="{ 'recording-feed__opening--expanded': featured || discoveryMessage }"
@@ -209,6 +213,7 @@ import {
   currentRoute, goArticleDetail, goEntryDetail, goLogin, goRecord,
 } from '@/services/navigation';
 import ArticleStream from './ArticleStream.vue';
+import HomeDiscoverBar from './HomeDiscoverBar.vue';
 import ProductHighlights from './ProductHighlights.vue';
 
 export default {
@@ -218,6 +223,7 @@ export default {
     BaseButton,
     BaseLoading,
     EntryRecordingCard,
+    HomeDiscoverBar,
     PlatformScroll,
     ArticleStream,
     ProductHighlights,

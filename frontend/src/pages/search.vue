@@ -1296,6 +1296,11 @@ export default {
     const filtered = Object.keys(sharedFilters).length > 0;
     this.siteScopeReady = this.initializeSiteScope(options);
     if (!this.filters.keyword && !filtered) {
+      if (routeOptions.focus === '1') {
+        if (!this.$nextTick?.(() => { this.focusSearch = true; })) {
+          this.focusSearch = true;
+        }
+      }
       const switchKeys = ['dialect', 'dialect_id', 'has_recording', ...Object.values(SWITCH_FILTERS)];
       if (!switchKeys.some((key) => options[key])) {
         // The popular section is only visible before a search. Deep links
