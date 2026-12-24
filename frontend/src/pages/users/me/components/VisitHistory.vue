@@ -29,14 +29,16 @@
         />
       </view>
       <BaseLoading v-if="busy" />
-      <BaseButton
+      <EmptyState
         v-else-if="failed"
-        text="获取足迹失败，重试"
-        @click="run()"
+        title="获取足迹失败"
+        action-text="重试"
+        @action="run()"
       />
-      <text v-else-if="!items.length">
-        暂无可显示的活动
-      </text>
+      <EmptyState
+        v-else-if="!items.length"
+        title="暂无可显示的活动"
+      />
       <view
         v-for="item in items"
         :key="item.id"
@@ -60,6 +62,7 @@
 import { onBeforeUnmount, ref } from 'vue';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
+import EmptyState from '@/components/EmptyState.vue';
 import { confirm, notify } from '@/services/feedback';
 import { captureSessionCheck, readAppSession } from '@/services/session';
 import { pendingVisit, transferVisit } from '@/services/guestVisit';
@@ -145,6 +148,8 @@ function clear() {
   visits.value = [];
   next.value = null;
   busy.value = false;
+  failed.value = false;
+  retry.value = false;
 }
 
 function toggle() {
