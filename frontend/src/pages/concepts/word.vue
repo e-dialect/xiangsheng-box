@@ -274,6 +274,18 @@
               @click="toggleSenses(card.key)"
             />
           </view>
+          <view
+            v-if="primaryRecord?.id"
+            class="word-quick-follow"
+          >
+            <BaseButton
+              size="small"
+              variant="ghost"
+              icon="microphone"
+              text="我们村说法不同？录一条"
+              @click="quickRecordVariant"
+            />
+          </view>
         </view>
         <AccentRecordings
           v-if="separateRecordings.length"
@@ -341,7 +353,7 @@
           text="两地口音对比"
           @click="openAccents"
         />
-        <!-- #ifdef MP-WEIXIN -->
+        <!-- #ifdef MP-WEIXIN || MP-XHS -->
         <LexiconPoster
           v-if="canMakePoster"
           :id="posterEntryId"
@@ -412,6 +424,7 @@ import replaceReadingLink from '@/services/readingSelectionLink';
 import { hanCharacters } from '@/utils/pronunciationAlignment';
 import ReaderText from '@/components/lexicon/ReaderText.vue';
 import { chooseSound, correctedSpelling, wordReadings } from '@/components/lexicon/wordPresentation';
+import { requireAuth } from '@/services/authGuard';
 import {
   goRecord, openPage, pageUrl, ROUTES,
 } from '@/services/navigation';
@@ -423,7 +436,7 @@ import { readingPlace } from '@/utils/readingContext';
 import { writtenFormShare } from '@/services/contentShare';
 import { showWechatShareMenu } from '@/services/pageShare';
 import { isWechatMiniProgram } from '@/services/platform';
-// #ifdef MP-WEIXIN
+// #ifdef MP-WEIXIN || MP-XHS
 import LexiconPoster from '@/components/lexicon/LexiconPoster.vue';
 import { eligibleEntry } from '@/services/lexiconPoster';
 import { canUseMiniPosterCanvas } from '@/utils/miniPosterCanvas';
@@ -472,7 +485,7 @@ export default {
     ExampleAttestations,
     EntryPhoneticGroup,
     InlinePhonetic,
-    // #ifdef MP-WEIXIN
+    // #ifdef MP-WEIXIN || MP-XHS
     LexiconPoster,
     // #endif
     SpeechSynthesizerSheet,
@@ -624,7 +637,7 @@ export default {
       const id = Number(this.primaryRecord?.reading);
       return Number.isSafeInteger(id) && id > 0 ? id : 0;
     },
-    // #ifdef MP-WEIXIN
+    // #ifdef MP-WEIXIN || MP-XHS
     canMakePoster() {
       if (!canUseMiniPosterCanvas() || !this.posterEntryId) return false;
       if (this.active?.disputed || this.active?.questionable
@@ -907,6 +920,25 @@ export default {
         pron_id: sound.variant.id,
       });
     },
+    quickRecordVariant() {
+      const entryId = this.primaryRecord?.id;
+      if (!entryId) return;
+      const dialectId = this.active?.dialect?.id;
+      const pronId = this.primaryRecord.reading;
+      if (!requireAuth('record_recording', {
+        page: 'written_form',
+        entryId,
+        ...(dialectId ? { dialectId } : {}),
+        ...(pronId ? { pronId } : {}),
+        quick: '1',
+      })) return;
+      goRecord({
+        entry_id: entryId,
+        quick: '1',
+        ...(dialectId ? { dialect_id: dialectId } : {}),
+        ...(pronId ? { pron_id: pronId } : {}),
+      });
+    },
     chooseOriginal() {
       if (this.active.originals.length === 1) this.openOriginal(this.primaryRecord);
       else this.showOriginals = !this.showOriginals;
@@ -1071,6 +1103,12 @@ export default {
   gap: var(--space-2);
 }
 .word-reading-panel__actions :deep(.base-button) { margin: 0; }
+.word-quick-follow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding-top: var(--space-1);
+}
 .word-meaning__body { display: grid; gap: 6px; }
 .word-head__line { align-items: flex-start; }
 .word-page :deep(.word-meaning__body .accent-recordings) { margin-block: 4px; }
