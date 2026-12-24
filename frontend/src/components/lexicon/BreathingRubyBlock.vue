@@ -16,6 +16,13 @@
       <text v-if="hasPitch">
         {{ legend }}
       </text>
+      <text
+        v-if="selected < 0"
+        class="breathing-hint"
+        aria-hidden="true"
+      >
+        点汉字看单字本音
+      </text>
       <BaseButton
         class="breathing-density"
         variant="text"
@@ -104,7 +111,8 @@
     />
     <!-- #ifdef H5 -->
     <LocalPitchPractice
-      v-if="hasSurface && pageActive && !duration"
+      v-if="hasSurface && pageActive"
+      ref="practice"
       :key="identity"
       :has-recording="vetted"
       :page-active="pageActive"
@@ -209,6 +217,11 @@ export default {
   watch: {
     identity() { this.selected = -1; this.trace = []; },
     pageActive(value) { if (!value) this.selected = -1; },
+    // #ifdef H5
+    duration(value) {
+      if (value > 0) this.$refs.practice?.cancelActiveCapture?.();
+    },
+    // #endif
   },
   methods: {
     columnLabel(column) {
@@ -237,8 +250,9 @@ export default {
 .pitch-action { cursor: pointer; }
 .pitch-action:focus-visible { outline: 2px solid var(--accent-color); }
 .breathing { width: 100%; min-width: 0; color: var(--text-color); }
-.breathing-head { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.breathing-head { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
 .breathing-head, .ruby-full { color: var(--text-secondary-color); font-size: var(--font-size-xs); }
+.breathing-hint { color: var(--muted-color); font-size: var(--font-size-xs); }
 .breathing-head .breathing-density { margin-inline-start: auto; }
 .ruby-grid { display: grid; }
 .ruby-col {
