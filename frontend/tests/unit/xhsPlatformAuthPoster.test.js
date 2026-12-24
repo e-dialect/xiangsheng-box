@@ -35,6 +35,7 @@ import {
   cancelBindingXhs,
   registerWechatUser,
 } from '@/services/user';
+import visibleProfileName from '@/services/users/profileIdentity';
 import { getWechatCode } from '@/services/wechatBridge';
 import * as httpClient from '@/utils/httpClient';
 import { canUseMiniPosterCanvas } from '@/utils/miniPosterCanvas';
@@ -351,6 +352,9 @@ describe('mp-xhs one-click login, WeChat guardrails, and cross-platform account 
     meContext.xhsBound = true;
     await MePage.methods.onXhsMenuTap.call(meContext);
     expect(delSpy).toHaveBeenCalledWith('/users/42/xhs', null, true);
+
+    expect(visibleProfileName(`xhs_${'a'.repeat(32)}`)).toBe('');
+    expect(visibleProfileName('hinghwa_lover')).toBe('hinghwa_lover');
   });
 });
 
