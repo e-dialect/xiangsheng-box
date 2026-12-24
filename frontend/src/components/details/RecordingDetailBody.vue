@@ -179,6 +179,15 @@
         <text v-if="consentReceipt">
           {{ consentReceipt }}
         </text>
+        <RecordingPurposes
+          v-if="consentReceipt && recording.purpose_receipt"
+          :key="recording.id + '-' + sessionUserId"
+          :owner="sessionUserId"
+          :editable="recording.status !== 'withdrawn' && !busy"
+          :recording-id="recording.id"
+          :receipt="recording.purpose_receipt"
+          @refresh="load"
+        />
         <text v-if="recording.speaker_consent_source">
           投稿时的同意来源 · {{ declarationLabel(recording.speaker_consent_source) }}
           {{ recording.speaker_label ? `（${recording.speaker_label}）` : '' }}
@@ -312,6 +321,7 @@ import RecordingReadingType from '@/components/RecordingReadingType.vue';
 import confirmedHeadword from '@/utils/recordingPresentation';
 import { recordingReadingType } from '@/services/recordingReadingType';
 import RecordingContributorButton from '@/components/RecordingContributorButton.vue';
+import RecordingPurposes from '@/components/details/RecordingPurposes.vue';
 import RecordingPrivateLocation from '@/components/RecordingPrivateLocation.vue';
 import CollectionPicker from '@/components/CollectionPicker.vue';
 import {
@@ -373,6 +383,7 @@ export default {
     EntryRecordingCard,
     RecordingContributorButton,
     RecordingPrivateLocation,
+    RecordingPurposes,
     CollectionPicker,
   },
   mixins: [

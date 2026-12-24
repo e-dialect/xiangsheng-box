@@ -1,3 +1,4 @@
+import { markActivity } from '@/services/guestVisit';
 import rawRequest from '@/utils/rawRequest';
 import { pageUrl, ROUTES } from '@/services/navigation';
 
@@ -97,7 +98,10 @@ function validateAttempt(payload) {
 }
 
 export async function startExam() {
-  return validateAttempt(await rawRequest.post('/exams/start/', {}, PUBLIC_OPTIONS));
+  const note = markActivity('exam_start');
+  const result = validateAttempt(await rawRequest.post('/exams/start/', {}, PUBLIC_OPTIONS));
+  note();
+  return result;
 }
 
 export async function resumeExam(token) {
@@ -107,13 +111,19 @@ export async function resumeExam(token) {
 
 export async function submitExam(token, answers) {
   if (!validExamToken(token)) throw new Error('考试凭据已失效，请重新开始');
-  return publicExamResult(await rawRequest.post('/exams/submit/', { token, answers }, PUBLIC_OPTIONS));
+  const note = markActivity('exam_submit');
+  const data = await rawRequest.post('/exams/submit/', { token, answers }, PUBLIC_OPTIONS);
+  const result = publicExamResult(data);
+  note();
+  return result;
 }
 
 export async function setExamSharing(token, enabled) {
   if (!validExamToken(token) || typeof enabled !== 'boolean') throw new Error('分享设置无效');
+  const note = markActivity('exam_share');
   const data = object(await rawRequest.post('/exams/share/', { token, enabled }, PUBLIC_OPTIONS));
   if (enabled && !validExamShareId(data.share_id)) throw new Error('成绩分享暂时没有生成，请重试');
+  if (enabled) note();
   return enabled ? data.share_id : '';
 }
 

@@ -20,6 +20,11 @@ class AnonymousVisitor(models.Model):
 
 
 class VisitorEvent(models.Model):
+    verified_visit = models.ForeignKey(
+        "GuestVisit", null=True, on_delete=models.SET_NULL
+    )
+    station = models.CharField(max_length=40, blank=True)
+    activity = models.CharField(max_length=32, blank=True)
     visitor = models.ForeignKey(
         AnonymousVisitor,
         on_delete=models.SET_NULL,
@@ -93,3 +98,33 @@ class ObjectChangeLog(models.Model):
             models.Index(fields=["actor_user", "created_at"]),
             models.Index(fields=["actor_visitor", "created_at"]),
         ]
+
+
+class GuestVisit(models.Model):
+    visitor = models.OneToOneField(
+        AnonymousVisitor, primary_key=True, on_delete=models.CASCADE
+    )
+    proof_hash = models.CharField(max_length=64, editable=False)
+    station = models.CharField(max_length=40)
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    claimed_at = models.DateTimeField(null=True)
+    released_at = models.DateTimeField(null=True)
+    version = models.CharField(max_length=40, blank=True)
+
+
+class RecordingPurposeEvent(models.Model):
+    """One immutable snapshot per explicit decision or lifecycle transition."""
+
+    recording = models.ForeignKey(
+        "guantou.Recording", on_delete=models.CASCADE, related_name="purpose_events"
+    )
+    actor = models.ForeignKey(User, on_delete=models.SET_NULL, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    version = models.CharField(max_length=40)
+    operation = models.CharField(max_length=24)
+    purposes = models.JSONField(default=list)
+    speaker_source = models.CharField(max_length=32)
+    media_ref = models.CharField(max_length=64)
+    public_version = models.CharField(max_length=40)

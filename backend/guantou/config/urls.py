@@ -3,7 +3,14 @@ from django.contrib import admin
 from django.contrib.staticfiles import views as staticfiles_views
 from django.urls import include, path
 
+from audit import visits
+
 urlpatterns = [
+    path("visitor-sessions/", visits.StartVisit.as_view()),
+    path("visitor-sessions/claim/", visits.ClaimVisit.as_view()),
+    path("visitor-sessions/end/", visits.EndVisit.as_view()),
+    path("activity/", visits.ActivityMarker.as_view()),
+    path("activity/me/", visits.MyActivity.as_view()),
     path("admin/", admin.site.urls),
     path("exams/", include("exams.urls")),
     path("heritage/", include("heritage.urls")),

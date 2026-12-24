@@ -1,3 +1,4 @@
+from audit.purposes import change_purposes, receipt, record_decision
 from siteconfig.stations import scoped, check_submission, require_action
 from datetime import timedelta
 
@@ -1260,6 +1261,8 @@ class RecordingViewSet(viewsets.ModelViewSet):
         )
         if owner and recording.publication_consent in ("", "public-display-v1"):
             data["publication_consent_version"] = recording.publication_consent or None
+            if recording.media_id:
+                data["purpose_receipt"] = receipt(recording)
         if recording.media_id:
             reviewer = is_regional_curator(request.user, recording.usage_dialect)
             data["can_withdraw"] = (
@@ -1273,7 +1276,17 @@ class RecordingViewSet(viewsets.ModelViewSet):
                 data["review_reason"] = recording.review_reason
                 data["speaker_consent_source"] = recording.speaker_consent_source
                 data["speaker_label"] = recording.speaker_label
-        return add_review_link(request, recording, Response(data))
+        response = add_review_link(request, recording, Response(data))
+        if owner:
+            response["Cache-Control"] = "private, no-store"
+        return response
+
+    @action(
+        detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated]
+    )
+    @transaction.atomic
+    def purposes(self, request, pk=None):
+        return change_purposes(request, pk)
 
     @action(
         detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated]
@@ -1293,6 +1306,7 @@ class RecordingViewSet(viewsets.ModelViewSet):
             recording.status = Recording.Status.WITHDRAWN
             recording.visibility = False
             recording.review_reason = "投稿人已撤回"
+            record_decision(recording, request.user, "withdraw")
             recording.save(
                 update_fields=["status", "visibility", "review_reason", "updated_at"]
             )
@@ -1348,7 +1362,9 @@ class RecordingViewSet(viewsets.ModelViewSet):
         recording.status = Recording.Status.DRAFT
         recording.review_reason = ""
         recording.visibility = False
+        recording.publication_consent = "public-display-v1"
         recording.save()
+        record_decision(recording, request.user, "resubmit")
         if asset.generated_entry_id:
             entry = asset.generated_entry
             entry.summary = recording.original_gloss
@@ -1425,11 +1441,13 @@ class RecordingViewSet(viewsets.ModelViewSet):
             .annotate(evidence_count=Count("evidence_links", distinct=True))
         )
 
+    @transaction.atomic
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         check_submission(serializer, "recording")
         self.perform_create(serializer)
+        record_decision(serializer.instance, request.user, "submit")
         instance = self.response_queryset().get(pk=serializer.instance.pk)
         output = self.get_serializer(instance)
         return Response(

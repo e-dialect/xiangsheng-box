@@ -121,6 +121,34 @@ describe('feedback service', () => {
     feedback.unregisterFeedbackHost(host);
   });
 
+  it('isolates the next confirmation from a delayed popup leave callback', async () => {
+    let finishLeave;
+    const wrapper = mount(FeedbackHost, {
+      global: { stubs: { TDialog: {
+        props: ['visible', 'title'],
+        data: () => ({ shown: true }),
+        watch: {
+          visible(value) {
+            if (!value) finishLeave = () => { this.shown = false; };
+          },
+        },
+        template: '<button v-if="shown && visible" @click="$emit(\'confirm\')">{{ title }}</button>',
+      } } },
+    });
+    const first = wrapper.vm.confirm({ title: '撤回研究' });
+    await wrapper.vm.$nextTick();
+    await wrapper.get('button').trigger('click');
+    await expect(first).resolves.toBe(true);
+    const second = wrapper.vm.confirm({ title: '撤回训练' });
+    await wrapper.vm.$nextTick();
+    finishLeave();
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get('button').text()).toBe('撤回训练');
+    await wrapper.get('button').trigger('click');
+    await expect(second).resolves.toBe(true);
+    wrapper.unmount();
+  });
+
   it('drives TDesign toast, message and dialog instances from the shared host', async () => {
     const wrapper = mount(FeedbackHost);
     wrapper.vm.$refs.toast.show = vi.fn();

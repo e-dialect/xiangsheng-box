@@ -213,6 +213,11 @@
             </text>
           </view>
         </view>
+        <VisitHistory
+          v-if="visible"
+          :key="'visits-' + id"
+          :owner="id"
+        />
         <AccountActivity
           v-if="showActivity"
           :key="id"
@@ -444,6 +449,7 @@ import { BASE_URL } from '@/const/urls';
 // #endif
 import visibleProfileName from '@/services/users/profileIdentity';
 import AccountSettingsMenu from './me/components/AccountSettingsMenu.vue';
+import VisitHistory from './me/components/VisitHistory.vue';
 import AccountActivity from './me/components/AccountActivity.vue';
 
 export default {
@@ -455,6 +461,7 @@ export default {
     TCell,
     AccountSettingsMenu,
     AccountActivity,
+    VisitHistory,
     DialectSelector,
     QuickAppearance,
   },

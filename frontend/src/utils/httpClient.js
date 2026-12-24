@@ -1,4 +1,5 @@
 import { endGuestDraftSession } from '@/services/guestDraftSession';
+import { ensureGuestVisit, verifiedVisitorHeaders } from '@/services/guestVisit';
 import { compiledStation } from '@/const/branding';
 import { isWechatMiniProgram } from '@/services/platform';
 import { BASE_URL } from '@/const/urls';
@@ -41,6 +42,8 @@ function authHeaders(enabled) {
 }
 
 function visitorHeaders() {
+  const verified = verifiedVisitorHeaders();
+  if (verified['X-Visitor-ID']) return verified;
   const visitorId = uni.getStorageSync(VISITOR_STORAGE_KEY);
   if (!visitorId) return {};
   return {
@@ -164,13 +167,15 @@ function responseHeaderValue(headers, key) {
 
 function persistVisitorId(res) {
   const visitorId = responseHeaderValue(res && res.header, 'X-Visitor-ID');
-  if (visitorId) {
+  if (visitorId && !verifiedVisitorHeaders()['X-Visitor-ID']) {
     uni.setStorageSync(VISITOR_STORAGE_KEY, visitorId);
   }
 }
 
 export async function request(method = 'GET', url = '', data = {}, options = {}) {
   const resolvedOptions = captureAuthRequest(resolveOptions(options));
+  const opening = resolvedOptions.visitor && ensureGuestVisit();
+  if (opening) await opening;
   const payload = {
     method,
     url: BASE_URL + url,

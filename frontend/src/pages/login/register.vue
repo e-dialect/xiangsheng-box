@@ -103,6 +103,7 @@
             {{ sendCodeMsg }}
           </BaseButton>
         </view>
+        <VisitChoice />
         <BaseButton
           block
           :loading="submitting"
@@ -130,6 +131,7 @@
 
 <script>
 import TButton from '@tdesign/uniapp/button/button.vue';
+import VisitChoice from '@/components/login/VisitChoice.vue';
 import AuthJourney from '@/components/login/AuthJourney.vue';
 import PageShell from '@/components/PageShell.vue';
 import BaseButton from '@/components/BaseButton.vue';
@@ -149,7 +151,12 @@ const EMAIL_PATTERN = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 export default {
   name: 'RegisterPage',
   components: {
-    AuthJourney, PageShell, BaseButton, BaseField, TButton,
+    VisitChoice,
+    AuthJourney,
+    PageShell,
+    BaseButton,
+    BaseField,
+    TButton,
   },
   mixins: [getCodeMixin, profileRecovery],
   data() {
