@@ -261,7 +261,7 @@ import { CAPABILITIES, isCapabilityEnabled } from '@/services/capabilities';
 import { openWrittenForm } from '@/services/lexicon';
 import { goEntryDetail, goRecord, goRecordingDetail } from '@/services/navigation';
 import { requestRecordingPoster } from '@/services/recordingTabs';
-// #ifdef MP-WEIXIN || MP-XHS
+// #ifdef MP-WEIXIN
 import { canMakeMiniPoster } from '@/utils/miniRecordingPoster';
 // #endif
 import { rubyColumns } from '@/utils/rubyTone';
@@ -292,7 +292,7 @@ export default {
   provide() {
     // Only the chosen clip can represent a reading. Never select a clip
     // from a different row or put preview intent in the resulting URL.
-    // #ifdef MP-WEIXIN || MP-XHS
+    // #ifdef MP-WEIXIN
     if (!canMakeMiniPoster()) return {};
     // #endif
     return {
