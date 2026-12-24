@@ -295,7 +295,7 @@ export default {
         releaseDraftAudioUrl(audio);
         return;
       }
-      // #ifdef MP-WEIXIN
+      // #ifdef MP-WEIXIN || MP-XHS
       if (audio.origin !== 'record') return;
       uni.getFileSystemManager?.()?.unlink?.({ filePath: path, fail() {} });
       // #endif
@@ -333,7 +333,7 @@ export default {
       this.playbackPosition = 0;
     },
     initRecorder() {
-      // #ifdef MP-WEIXIN
+      // #ifdef MP-WEIXIN || MP-XHS
       if (typeof uni.getRecorderManager === 'function') {
         this.recorderManager = uni.getRecorderManager();
         this.recorder = this.recorderManager;
@@ -501,7 +501,7 @@ export default {
         }, 200);
         this.stopTimer = setTimeout(() => this.stopRecord(true), this.recordLimit);
 
-        // #ifdef MP-WEIXIN
+        // #ifdef MP-WEIXIN || MP-XHS
         if (this.recorderManager) {
           this.nativeSession = { cancelled: false };
           nativeSessions.set(this.recorderManager, this.nativeSession);

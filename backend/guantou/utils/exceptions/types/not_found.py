@@ -43,6 +43,17 @@ class NotBoundWechat(NotFoundException):
         self.msg = "账户 {}微信未绑定".format(username)
 
 
+class NotBoundXhs(NotFoundException):
+    """
+    小红书未绑定异常
+    """
+
+    def __init__(self, username=""):
+        super().__init__()
+        self.status = 404
+        self.msg = "账户 {}小红书未绑定".format(username)
+
+
 class NotBoundEmail(NotFoundException):
     """
     邮箱未绑定异常

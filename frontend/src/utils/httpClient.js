@@ -1,7 +1,7 @@
 import { endGuestDraftSession } from '@/services/guestDraftSession';
 import { ensureGuestVisit, verifiedVisitorHeaders } from '@/services/guestVisit';
 import { compiledStation } from '@/const/branding';
-import { isWechatMiniProgram } from '@/services/platform';
+import * as platform from '@/services/platform';
 import { BASE_URL } from '@/const/urls';
 import { currentEditorIntent, saveInterceptIntent } from '@/services/authGuard';
 import { livePages } from '@/services/authOrigin';
@@ -51,11 +51,20 @@ function visitorHeaders() {
   };
 }
 
+function callPlatform(name) {
+  return name in platform && typeof platform[name] === 'function'
+    ? Boolean(platform[name]())
+    : false;
+}
+
 export function stationHeaders() {
   const key = compiledStation || import.meta.env.VITE_BOX_PRODUCT_PROFILE;
+  let clientPlatform = '';
+  if (callPlatform('isWechatMiniProgram')) clientPlatform = 'mp-weixin';
+  else if (callPlatform('isXhsMiniProgram')) clientPlatform = 'mp-xhs';
   return {
     ...(key ? { 'X-Box-Station': key } : {}),
-    ...(isWechatMiniProgram() ? { 'X-Box-Platform': 'mp-weixin' } : {}),
+    ...(clientPlatform ? { 'X-Box-Platform': clientPlatform } : {}),
   };
 }
 

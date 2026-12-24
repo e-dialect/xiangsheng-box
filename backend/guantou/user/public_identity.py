@@ -13,7 +13,7 @@ from django.db.models import Q
 # newer WeChat accounts have opaque hex IDs. Never use the phone suffix as a name.
 AUTO = (
     r"^(?:preview_(?:wx|archive)_[0-9a-f]{32}|wx_(?:[a-z0-9_-]{8}|[0-9a-f]{32})"
-    r"|phone_(?:[0-9]{4}_[0-9a-f]{8}|[0-9a-f]{32}))$"
+    r"|xhs_[0-9a-f]{32}|phone_(?:[0-9]{4}_[0-9a-f]{8}|[0-9a-f]{32}))$"
 )
 CONTACT = r"@|https?[:：]|www\.|[0-9](?:[ .()+-]*[0-9]){5,}"
 HIDDEN = re.compile(AUTO + "|" + CONTACT, re.I)

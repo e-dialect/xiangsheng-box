@@ -839,3 +839,174 @@ class AvatarUrlTests(TestCase):
         self.assertEqual(
             UserInfo.objects.get(wechat="fixture-wechat-avatar").avatar, provider_photo
         )
+
+
+class _MockXhsHttpResponse:
+    def __init__(self, payload, status_code=200):
+        self._payload = payload
+        self.status_code = status_code
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            import requests
+
+            raise requests.HTTPError(f"HTTP {self.status_code}")
+
+    def json(self):
+        return self._payload
+
+
+@override_settings(
+    XHS_MINI_APP_ID="xhs_app_test_id",
+    XHS_MINI_APP_SECRET="xhs_app_test_secret",
+)
+class XhsAuthTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.client = Client()
+
+    def _mock_xhs_api(self, mock_post, mock_get, openid="xhs_openid_001"):
+        mock_post.return_value = _MockXhsHttpResponse(
+            {
+                "code": 0,
+                "success": True,
+                "data": {"access_token": "xhs_access_token_1", "expire_in": 7200},
+            }
+        )
+        mock_get.return_value = _MockXhsHttpResponse(
+            {
+                "code": 0,
+                "success": True,
+                "data": {"openid": openid, "session_key": "xhs_sk_1"},
+            }
+        )
+
+    @override_settings(XHS_MINI_APP_ID="", XHS_MINI_APP_SECRET="")
+    def test_unconfigured_xhs_credentials_degrade_gracefully_with_404(self):
+        response = self.client.post(
+            "/login/xhs",
+            {"code": "xhs_code", "auto_register": True},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertIn("尚未配置", response.json()["message"])
+
+    @patch("user.view.xhs.requests.get")
+    @patch("user.view.xhs.requests.post")
+    def test_xhs_login_caches_access_token_and_supports_unbound_and_auto_register(
+        self, mock_post, mock_get
+    ):
+        self._mock_xhs_api(mock_post, mock_get, openid="xhs_openid_alpha")
+
+        unbound = self.client.post(
+            "/login/xhs",
+            {"code": "code_1", "auto_register": False},
+            content_type="application/json",
+        )
+        self.assertEqual(unbound.status_code, 404)
+        self.assertEqual(unbound.json()["data"]["reason"], "xhs_unbound")
+        self.assertEqual(mock_post.call_count, 1)
+
+        created = self.client.post(
+            "/login/xhs",
+            {"code": "code_2", "auto_register": True},
+            content_type="application/json",
+        )
+        self.assertEqual(created.status_code, 200, created.content)
+        payload = created.json()
+        self.assertTrue(payload["is_new"])
+        # Second call reused cached access_token without re-posting /api/rmp/token.
+        self.assertEqual(mock_post.call_count, 1)
+        self.assertEqual(mock_get.call_count, 2)
+
+        user = User.objects.get(pk=payload["id"])
+        self.assertTrue(user.username.startswith("xhs_"))
+        self.assertFalse(user.has_usable_password())
+        self.assertEqual(user.user_info.xhs, "xhs_openid_alpha")
+
+        # Private profile exposes boolean xhs flag; public profile hides auto handle.
+        private_res = self.client.get(
+            f"/users/{user.id}",
+            HTTP_AUTHORIZATION=f"Bearer {payload['token']}",
+        )
+        self.assertEqual(private_res.status_code, 200)
+        self.assertIs(private_res.json()["user"]["xhs"], True)
+        public_res = self.client.get(f"/users/{user.id}")
+        self.assertEqual(public_res.json()["user"]["username"], "")
+
+        # Subsequent login with jscode alias returns existing account with is_new=False.
+        again = self.client.post(
+            "/login/xhs",
+            {"jscode": "code_3", "auto_register": True},
+            content_type="application/json",
+        )
+        self.assertEqual(again.status_code, 200)
+        self.assertEqual(again.json()["id"], user.id)
+        self.assertFalse(again.json()["is_new"])
+
+    @patch("user.view.xhs.requests.get")
+    @patch("user.view.xhs.requests.post")
+    def test_xhs_register_bind_unbind_email_guard_and_staff_block(
+        self, mock_post, mock_get
+    ):
+        self._mock_xhs_api(mock_post, mock_get, openid="xhs_openid_register")
+        reg = self.client.post(
+            "/users/xhs/register",
+            {"username": "xhs_member", "nickname": "小红薯乡友", "code": "reg_code"},
+            content_type="application/json",
+        )
+        self.assertEqual(reg.status_code, 200, reg.content)
+        member = User.objects.get(pk=reg.json()["id"])
+        self.assertEqual(member.user_info.xhs, "xhs_openid_register")
+
+        # Duplicate XHS openid cannot register again.
+        dup = self.client.post(
+            "/users/xhs/register",
+            {"username": "xhs_member_2", "code": "reg_code_2"},
+            content_type="application/json",
+        )
+        self.assertEqual(dup.status_code, 409)
+
+        # Unbinding without email is blocked with 403 to prevent lockout.
+        auth = {"HTTP_AUTHORIZATION": f"Bearer {generate_token(member)}"}
+        no_email_unbind = self.client.delete(f"/users/{member.id}/xhs", **auth)
+        self.assertEqual(no_email_unbind.status_code, 403)
+        member.refresh_from_db()
+        self.assertEqual(member.user_info.xhs, "xhs_openid_register")
+
+        # After email is bound, unbind and re-bind succeed.
+        member.email = "xhs_member@example.com"
+        member.save(update_fields=["email"])
+        ok_unbind = self.client.delete(f"/users/{member.id}/xhs", **auth)
+        self.assertEqual(ok_unbind.status_code, 200)
+        member.user_info.refresh_from_db()
+        self.assertEqual(member.user_info.xhs, "")
+
+        self._mock_xhs_api(mock_post, mock_get, openid="xhs_openid_rebound")
+        ok_bind = self.client.put(
+            f"/users/{member.id}/xhs",
+            {"code": "bind_code"},
+            content_type="application/json",
+            **auth,
+        )
+        self.assertEqual(ok_bind.status_code, 200)
+        member.user_info.refresh_from_db()
+        self.assertEqual(member.user_info.xhs, "xhs_openid_rebound")
+
+        # Managed staff is strictly blocked (403) from XHS login, bind, and unbind.
+        with patch("user.view.xhs.is_managed_staff", return_value=True):
+            staff_login = self.client.post(
+                "/login/xhs",
+                {"code": "staff_code", "auto_register": False},
+                content_type="application/json",
+            )
+            self.assertEqual(staff_login.status_code, 403)
+            staff_bind = self.client.put(
+                f"/users/{member.id}/xhs",
+                {"code": "staff_code"},
+                content_type="application/json",
+                **auth,
+            )
+            self.assertEqual(staff_bind.status_code, 403)
+            staff_unbind = self.client.delete(f"/users/{member.id}/xhs", **auth)
+            self.assertEqual(staff_unbind.status_code, 403)

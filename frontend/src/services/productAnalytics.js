@@ -1,5 +1,11 @@
-import { isWechatMiniProgram } from '@/services/platform';
+import * as platform from '@/services/platform';
 import { request } from '@/utils/httpClient';
+
+function callPlatform(name) {
+  return name in platform && typeof platform[name] === 'function'
+    ? Boolean(platform[name]())
+    : false;
+}
 
 export const PRODUCT_EVENTS = Object.freeze({
   LISTEN_FEED_VIEW: 'listen_feed_view',
@@ -35,12 +41,14 @@ function createSessionId() {
 let sessionId = createSessionId();
 
 export function productPlatform() {
-  if (isWechatMiniProgram()) return 'mp-weixin';
-  const platform = typeof uni === 'undefined'
+  if (callPlatform('isWechatMiniProgram')) return 'mp-weixin';
+  if (callPlatform('isXhsMiniProgram')) return 'mp-xhs';
+  const current = typeof uni === 'undefined'
     ? ''
     : uni.getSystemInfoSync?.().uniPlatform;
-  if (platform === 'app' || platform === 'app-plus') return 'app';
-  return platform === 'web' ? 'h5' : 'unknown';
+  if (current === 'mp-xhs') return 'mp-xhs';
+  if (current === 'app' || current === 'app-plus') return 'app';
+  return current === 'web' ? 'h5' : 'unknown';
 }
 
 function safeMetadata(metadata = {}) {

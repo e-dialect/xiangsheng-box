@@ -1,15 +1,25 @@
-/* global wx */
 import { confirm } from '@/services/feedback';
 import { accentPigment, activeColors } from '@/services/theme';
 import { miniPosterBase } from './recordingPoster';
-import { paintPoster, POSTER_HEIGHT, POSTER_WIDTH } from './posterCanvas';
+import { paintPoster, posterDimensions } from './posterCanvas';
+
+export function resolveMiniCanvasToTempFilePath() {
+  if (typeof globalThis !== 'undefined') {
+    if (typeof globalThis.xhs?.canvasToTempFilePath === 'function') {
+      return (options) => globalThis.xhs.canvasToTempFilePath(options);
+    }
+    if (typeof globalThis.wx?.canvasToTempFilePath === 'function') {
+      return (options) => globalThis.wx.canvasToTempFilePath(options);
+    }
+  }
+  if (typeof uni !== 'undefined' && typeof uni.canvasToTempFilePath === 'function') {
+    return (options) => uni.canvasToTempFilePath(options);
+  }
+  return null;
+}
 
 export function canUseMiniPosterCanvas() {
-  return Boolean(
-    miniPosterBase()
-    && typeof wx !== 'undefined'
-    && typeof wx.canvasToTempFilePath === 'function',
-  );
+  return Boolean(miniPosterBase() && resolveMiniCanvasToTempFilePath());
 }
 
 export function currentPosterAccent() {
@@ -28,19 +38,21 @@ export function queryMiniCanvas(scope, selector) {
 }
 
 export function exportMiniPosterCanvas(canvas, fields, accent) {
+  const { width, height } = posterDimensions(fields?.aspectRatio);
   if (accent === undefined) paintPoster(canvas, fields);
   else paintPoster(canvas, fields, accent);
   return new Promise((resolve, reject) => {
-    if (typeof wx === 'undefined' || typeof wx.canvasToTempFilePath !== 'function') {
+    const exporter = resolveMiniCanvasToTempFilePath();
+    if (!exporter) {
       reject(new Error('当前环境不支持导出卡片'));
       return;
     }
-    wx.canvasToTempFilePath({
+    exporter({
       canvas,
-      width: POSTER_WIDTH,
-      height: POSTER_HEIGHT,
-      destWidth: POSTER_WIDTH,
-      destHeight: POSTER_HEIGHT,
+      width,
+      height,
+      destWidth: width,
+      destHeight: height,
       fileType: 'png',
       success(result) {
         if (result?.tempFilePath) resolve(result.tempFilePath);

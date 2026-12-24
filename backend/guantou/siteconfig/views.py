@@ -5,6 +5,8 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_safe
 from django.views.decorators.vary import vary_on_headers
 
+from config.settings import xhs_auth_configured
+
 from guantou.models import Dialect
 from announcements.dto.announcement import announcement_normal
 from announcements.models import Announcement
@@ -147,13 +149,15 @@ def capabilities(request):
         ) or not Dialect.objects.filter(pk=dialect_id).exists():
             return JsonResponse({"detail": "地区不可用"}, status=404)
     item = SiteSettings.get_solo()
+    caps = resolved_remote_capabilities(item.remote_capabilities)
+    caps["xhs_auth"] = bool(caps.get("xhs_auth", True) and xhs_auth_configured())
     return JsonResponse(
         {
             "version": 1,
             "supports_reviewed_writing_types": True,
             "actions": effective_actions(request, dialect_id, settings_row=item),
             "actions_cache_seconds": 0,
-            "capabilities": resolved_remote_capabilities(item.remote_capabilities),
+            "capabilities": caps,
             "updated_at": item.updated_at.isoformat(),
             "cache_seconds": 300,
         },

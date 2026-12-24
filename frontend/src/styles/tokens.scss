@@ -179,7 +179,7 @@
   --space-2: 16rpx;
   --space-3: 24rpx;
   --header-inset: env(safe-area-inset-top, 0px);
-  /* #ifdef MP-WEIXIN */
+  /* #ifdef MP-WEIXIN || MP-XHS */
   --header-inset: max(var(--status-bar-height, 0px), env(safe-area-inset-top, 0px));
   /* #endif */
   --app-header-height: calc(56px + var(--header-inset));

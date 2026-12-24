@@ -41,6 +41,30 @@ class ProductEventApiTests(TestCase):
         self.assertNotEqual(event.session_hash, self.payload["session_id"])
         self.assertNotIn(self.payload["session_id"], str(event.__dict__))
 
+    def test_accepts_mp_xhs_platform_and_xhs_auth_capability_metadata(self):
+        response = self.client.post(
+            "/product-events/",
+            {
+                "session_id": "session-xhs-12345678",
+                "event_name": "capability_degraded",
+                "platform": "mp-xhs",
+                "surface": "record",
+                "result": "unavailable",
+                "metadata": {
+                    "capability": "xhs_auth",
+                    "reason": "disabled_remotely",
+                },
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 202)
+        event = ProductEvent.objects.get()
+        self.assertEqual(event.platform, "mp-xhs")
+        self.assertEqual(
+            event.metadata,
+            {"capability": "xhs_auth", "reason": "disabled_remotely"},
+        )
+
     def test_rejects_content_identifiers_and_free_text_metadata(self):
         for forbidden in (
             {"query": "银行"},
