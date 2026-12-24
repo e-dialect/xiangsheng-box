@@ -1,6 +1,10 @@
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers
+
+from inbox.models import Notification
+from inbox.services import send_event_notification
 
 from .models import (
     Concept,
@@ -11,6 +15,7 @@ from .models import (
     EntrySense,
     EntrySenseConcept,
     EntryWriting,
+    EvidenceLink,
     EvidenceRecord,
     LegacyReviewCandidate,
     PronunciationVariant,
@@ -183,7 +188,7 @@ def _review(actor, target_type, target_id, changes, reason):
     if target_type == CurationAction.TargetType.ENTRY:
         obj = (
             Entry.objects.select_for_update()
-            .select_related("usage_dialect")
+            .select_related("usage_dialect", "created_by")
             .get(pk=target_id)
         )
         grant = _require_lexical(actor)
@@ -195,7 +200,7 @@ def _review(actor, target_type, target_id, changes, reason):
         before = _entry_snapshot(obj)
         obj.status = status
         obj.save(update_fields=["status", "updated_at"])
-        return grant, before, _entry_snapshot(obj), _entry_label(obj)
+        return grant, before, _entry_snapshot(obj), _entry_label(obj), obj
     if target_type == CurationAction.TargetType.SENSE:
         obj = lock_scope_child(EntrySense, target_id, Entry, "entry")
         grant = _require_lexical(actor)
@@ -213,7 +218,7 @@ def _review(actor, target_type, target_id, changes, reason):
         obj.status = status
         obj.save(update_fields=["status", "updated_at"])
         after = {**before, "status": obj.status}
-        return grant, before, after, obj.gloss[:240]
+        return grant, before, after, obj.gloss[:240], None
     if target_type == CurationAction.TargetType.WRITING:
         obj = lock_scope_child(EntryWriting, target_id, Entry, "entry")
         grant = _require_lexical(actor)
@@ -226,7 +231,7 @@ def _review(actor, target_type, target_id, changes, reason):
         }
         obj.status = status
         obj.save(update_fields=["status"])
-        return grant, before, {**before, "status": obj.status}, obj.writing.text
+        return grant, before, {**before, "status": obj.status}, obj.writing.text, None
     if target_type == CurationAction.TargetType.PRONUNCIATION:
         obj = (
             PronunciationVariant.objects.select_for_update()
@@ -247,11 +252,11 @@ def _review(actor, target_type, target_id, changes, reason):
         }
         obj.status = status
         obj.save(update_fields=["status", "updated_at"])
-        return grant, before, {**before, "status": obj.status}, str(obj)[:240]
+        return grant, before, {**before, "status": obj.status}, str(obj)[:240], None
     if target_type == CurationAction.TargetType.RECORDING:
         obj = (
             Recording.objects.select_for_update()
-            .select_related("usage_dialect")
+            .select_related("usage_dialect", "recorder")
             .get(pk=target_id)
         )
         grant = _require_regional(actor, obj.usage_dialect)
@@ -292,7 +297,7 @@ def _review(actor, target_type, target_id, changes, reason):
             generated_id = obj.media.generated_entry_id
             if generated_id:
                 Entry.objects.filter(pk=generated_id).update(visibility=obj.visibility)
-        return grant, before, _recording_snapshot(obj), str(obj)[:240]
+        return grant, before, _recording_snapshot(obj), str(obj)[:240], obj
     if target_type == CurationAction.TargetType.RECORDING_LINK:
         obj = lock_scope_child(
             RecordingEntryLink, target_id, Recording, "recording", is_current=True
@@ -305,8 +310,104 @@ def _review(actor, target_type, target_id, changes, reason):
         before, after, label = _review_link(obj, status, actor, reason)
         before["usage_dialect"] = _dialect_snapshot(obj.recording.usage_dialect)
         after["usage_dialect"] = _dialect_snapshot(obj.recording.usage_dialect)
-        return grant, before, after, label
+        return grant, before, after, label, None
     _fail("该对象不支持状态审核", "target_type")
+
+
+def _notify_curation_review(*, actor, target_type, obj, before, after, label, reason):
+    if before.get("status") == after.get("status"):
+        return None
+    if target_type == CurationAction.TargetType.RECORDING:
+        recipient = obj.recorder
+        if recipient is None or actor is None or actor.pk == recipient.pk:
+            return None
+        item_name = (obj.original_gloss or "").strip() or f"录音 #{obj.id}"
+        short_name = item_name[:24]
+        new_status = after.get("status")
+        target_url = f"/pages/recordings/details?id={obj.id}"
+        if new_status == Recording.Status.PUBLISHED:
+            title = f"乡音投稿「{short_name}」已通过审核"
+            description = "你的乡音投稿已通过审核并公开，快去生成有声卡片分享给同乡吧"
+        elif new_status == Recording.Status.REJECTED:
+            title = f"乡音投稿「{short_name}」待修改补充"
+            description = f"退回原因：{reason}。前往详情页即可一键修改并重新提交审核。"
+        else:
+            title = f"乡音投稿「{short_name}」暂保留争议"
+            description = f"整理说明：{reason}。欢迎前往详情页补充更多地区使用说明。"
+        return send_event_notification(
+            actor=actor,
+            recipient=recipient,
+            verb=Notification.Verb.CURATION_REVIEW,
+            description=description,
+            action_object=obj,
+            metadata={
+                "title": title,
+                "target_type": "recording",
+                "target_id": obj.id,
+                "target_url": target_url,
+                "status": new_status,
+                "reason": reason,
+            },
+        )
+    if target_type == CurationAction.TargetType.ENTRY:
+        recipient = getattr(obj, "created_by", None) or getattr(
+            obj, "contributor", None
+        )
+        if recipient is None or actor is None or actor.pk == recipient.pk:
+            return None
+        item_name = (label or "").strip() or f"词条 #{obj.id}"
+        short_name = item_name[:24]
+        new_status = after.get("status")
+        target_url = f"/pages/entries/details?id={obj.id}"
+        if new_status == Entry.Status.REVIEWED:
+            title = f"词条投稿「{short_name}」已核对通过"
+            description = f"你参与贡献的词条已通过整理核对，快去词条页生成词卡分享给同乡吧（依据：{reason}）"
+        else:
+            title = f"词条投稿「{short_name}」待补充核对"
+            description = (
+                f"退回/争议说明：{reason}。前往词条详情页可查看并补充地区依据。"
+            )
+        return send_event_notification(
+            actor=actor,
+            recipient=recipient,
+            verb=Notification.Verb.CURATION_REVIEW,
+            description=description,
+            action_object=obj,
+            metadata={
+                "title": title,
+                "target_type": "entry",
+                "target_id": obj.id,
+                "target_url": target_url,
+                "status": new_status,
+                "reason": reason,
+            },
+        )
+    return None
+
+
+def _resolve_recording_narrow_evidence(actor, recording_id, reason):
+    existing = (
+        EvidenceRecord.objects.filter(
+            Q(claim_links__recording_id=recording_id)
+            | Q(claim_links__recording_entry_link__recording_id=recording_id)
+        )
+        .order_by("id")
+        .first()
+    )
+    if existing is not None:
+        return [existing]
+    created = EvidenceRecord.objects.create(
+        source_type=EvidenceRecord.SourceType.FIELDWORK,
+        original_text=reason,
+        contributor=actor,
+    )
+    EvidenceLink.objects.create(
+        evidence=created,
+        recording_id=recording_id,
+        relation_type=EvidenceLink.RelationType.SUPPORTS,
+        created_by=actor,
+    )
+    return [created]
 
 
 def _narrow_scope(actor, target_type, target_id, changes):
@@ -639,22 +740,29 @@ def perform_curation_action(actor, validated_data):
     target_id = validated_data["target_id"]
     changes = validated_data.get("changes") or {}
     reason = str(validated_data["reason"]).strip()
+    is_recording_narrow = (
+        action_type == CurationAction.ActionType.NARROW_SCOPE
+        and target_type == CurationAction.TargetType.RECORDING
+    )
     evidence = _load_evidence(
         validated_data.get("evidence_ids"),
-        required=action_type in EVIDENCE_REQUIRED_ACTIONS,
+        required=action_type in EVIDENCE_REQUIRED_ACTIONS and not is_recording_narrow,
     )
 
     _require_visible_targets(actor, target_type, target_id, changes)
+    reviewed_obj = None
 
     try:
         if action_type == CurationAction.ActionType.REVIEW:
-            grant, before, after, label = _review(
+            grant, before, after, label, reviewed_obj = _review(
                 actor, target_type, target_id, changes, reason
             )
         elif action_type == CurationAction.ActionType.NARROW_SCOPE:
             grant, before, after, label = _narrow_scope(
                 actor, target_type, target_id, changes
             )
+            if is_recording_narrow and not evidence:
+                evidence = _resolve_recording_narrow_evidence(actor, target_id, reason)
         elif action_type == CurationAction.ActionType.SPLIT_ENTRY:
             if target_type != CurationAction.TargetType.ENTRY:
                 _fail("拆分操作的对象必须是词条", "target_type")
@@ -775,4 +883,14 @@ def perform_curation_action(actor, validated_data):
     )
     if evidence:
         action.evidence.set(evidence)
+    if action_type == CurationAction.ActionType.REVIEW and reviewed_obj is not None:
+        _notify_curation_review(
+            actor=actor,
+            target_type=target_type,
+            obj=reviewed_obj,
+            before=before,
+            after=after,
+            label=label,
+            reason=reason,
+        )
     return action

@@ -1,6 +1,6 @@
 <template>
   <!-- eslint-disable vue/no-multiple-template-root -->
-  <!-- #ifdef MP-WEIXIN -->
+  <!-- #ifdef MP-WEIXIN || MP-XHS -->
   <canvas
     v-if="canMakePoster"
     id="recording-poster-canvas"
@@ -37,6 +37,32 @@
       <RecordingSubmissionStamp
         v-if="submissionStamp"
         :stamp="submissionStamp"
+      />
+      <view
+        v-if="showGuardianReceipt"
+        class="box-panel guardian-receipt"
+        role="status"
+      >
+        <view class="guardian-receipt__title">
+          乡音守护回执
+        </view>
+        <view class="guardian-receipt__copy">
+          地区整理员在手机端审核通过后，你将收到站内信通知并解锁可扫码听真声的有声卡片
+        </view>
+        <BaseButton
+          v-if="guardianPrimaryEntry"
+          size="small"
+          variant="primary"
+          text="先去词条生成种草词卡"
+          @click="goEntryDetail(guardianPrimaryEntry.id)"
+        />
+      </view>
+      <RecordingCuratorBar
+        v-if="canShowCuratorBar"
+        :key="`curator-${recording.id}-${sessionUserId}`"
+        :recording="recording"
+        :disabled="busy"
+        @updated="load"
       />
       <view class="box-panel">
         <EntryRecordingCard
@@ -98,7 +124,7 @@
             :disabled="posterBusy"
             @click="share"
           />
-          <!-- #ifdef H5 || MP-WEIXIN -->
+          <!-- #ifdef H5 || MP-WEIXIN || MP-XHS -->
           <BaseButton
             v-if="canMakePoster"
             variant="ghost"
@@ -112,7 +138,7 @@
           <!-- #endif -->
           <RecordingContributorButton :recording="recording" />
         </view>
-        <!-- #ifdef H5 || MP-WEIXIN -->
+        <!-- #ifdef H5 || MP-WEIXIN || MP-XHS -->
         <view
           v-if="poster && canMakePoster"
           id="recording-voice-poster"
@@ -126,7 +152,7 @@
             alt="有声卡片，扫码听这段乡音"
           >
           <!-- #endif -->
-          <!-- #ifdef MP-WEIXIN -->
+          <!-- #ifdef MP-WEIXIN || MP-XHS -->
           <image
             class="voice-poster__image"
             :src="poster"
@@ -302,7 +328,7 @@ import { publicRecordingAvailable, sharedRecording, validRecordingId } from '@/s
 // #ifdef H5
 import recordingPoster from '@/utils/recordingPoster';
 // #endif
-// #ifdef MP-WEIXIN
+// #ifdef MP-WEIXIN || MP-XHS
 import { buildMiniPoster, canMakeMiniPoster, saveMiniPoster } from '@/utils/miniRecordingPoster';
 // #endif
 import { observeSharedOpen } from '@/services/shareObservation';
@@ -325,7 +351,7 @@ import RecordingPurposes from '@/components/details/RecordingPurposes.vue';
 import RecordingPrivateLocation from '@/components/RecordingPrivateLocation.vue';
 import CollectionPicker from '@/components/CollectionPicker.vue';
 import {
-  getRecording, entryTitle,
+  getRecording, entryTitle, primaryEntryLink,
   withdrawRecording, resubmitRecording, createCurationAction,
 } from '@/services/entryRecording';
 import {
@@ -359,6 +385,7 @@ import { detailBody } from './detailLifecycle';
 // #ifdef H5
 import DetailAdminLink, { detailAdminViewer, watchDetailLogin } from './DetailAdminLink.vue';
 // #endif
+import RecordingCuratorBar from './RecordingCuratorBar.vue';
 import RecordingSubmissionStamp from './RecordingSubmissionStamp.vue';
 import RecordingTabs from './RecordingTabs.vue';
 
@@ -368,6 +395,7 @@ export default {
     // #ifdef H5
     DetailAdminLink,
     // #endif
+    RecordingCuratorBar,
     UsageSignalPicker,
     RecordingSubmissionStamp,
     RecordingTabs,
@@ -439,6 +467,40 @@ export default {
       if (!this.justSubmitted || !this.discussionActive) return null;
       return recordingSubmissionStamp(this.recording, readAppSession().id);
     },
+    isOwnDraftRecording() {
+      const row = this.recording;
+      return Boolean(
+        !this.fromShare
+        && this.discussionActive
+        && row
+        && row.status === 'draft'
+        && !row.visibility
+        && this.sessionUserId
+        && row.recorder?.id
+        && String(row.recorder.id) === String(this.sessionUserId),
+      );
+    },
+    showGuardianReceipt() {
+      return Boolean(
+        this.isOwnDraftRecording || (this.submissionStamp && this.recording?.status === 'draft'),
+      );
+    },
+    guardianPrimaryEntry() {
+      const link = primaryEntryLink(this.recording || {});
+      const entry = link?.entry || this.recording?.primary_entry || null;
+      if (!entry?.id || entry.visibility === false || entry.status === 'redirected') return null;
+      if (entry.visibility === true || entry.status === 'reviewed') return entry;
+      return null;
+    },
+    canShowCuratorBar() {
+      const row = this.recording;
+      if (!this.discussionActive || this.fromShare || !this.sessionToken || !this.sessionUserId) {
+        return false;
+      }
+      if (!row || row.visibility || row.status !== 'draft') return false;
+      const isOwn = row.recorder?.id && String(row.recorder.id) === String(this.sessionUserId);
+      return !isOwn || Boolean(row.admin_url);
+    },
     showPrivateLocation() {
       return Boolean(!this.fromShare && this.discussionActive && this.sessionUserId
         && this.recording?.recorder?.id
@@ -469,7 +531,7 @@ export default {
         || r.review_reason || r.speaker_consent_source || this.consentReceipt);
     },
     canMakePoster() {
-      // #ifdef MP-WEIXIN
+      // #ifdef MP-WEIXIN || MP-XHS
       if (!canMakeMiniPoster()) return false;
       // #endif
       return Boolean(this.shareMessage && publicRecordingAvailable(this.recording, this.id));
@@ -556,14 +618,14 @@ export default {
     disposeDetail() {
       stopAudio();
     },
-    // #ifdef MP-WEIXIN || MP-QQ
+    // #ifdef MP-WEIXIN || MP-QQ || MP-XHS
     shareAppMessage() {
       if (isQQMiniProgram()) return qqContentShareMessage(this.shareMessage, 'recording');
       const { title, path } = this.shareMessage || defaultContentShareMessage();
       return { title, path, imageUrl: WECHAT_SHARE_IMAGE };
     },
     // #endif
-    // #ifdef MP-WEIXIN
+    // #ifdef MP-WEIXIN || MP-XHS
     shareTimeline() {
       const { title, query = 'id=' } = this.shareMessage || defaultContentShareMessage();
       return { title, query, imageUrl: WECHAT_SHARE_IMAGE };
@@ -656,7 +718,7 @@ export default {
       this.posterBusy = false;
       this.poster = '';
     },
-    // #ifdef H5 || APP-PLUS || MP-WEIXIN
+    // #ifdef H5 || APP-PLUS || MP-WEIXIN || MP-XHS
     async verifiedShare(action) {
       if (this.posterBusy || !this.shareMessage || !this.discussionActive) return;
       const { posterVersion, id, sessionToken } = this;
@@ -681,13 +743,13 @@ export default {
       }
     },
     // #endif
-    // #ifdef H5 || MP-WEIXIN
+    // #ifdef H5 || MP-WEIXIN || MP-XHS
     makePoster(save, request = null) {
       if (!this.canMakePoster) return;
       this.verifiedShare(async (row, isCurrent) => {
         const current = () => isCurrent() && (!request || isCurrentPosterRequest(request, this.id));
         if (!current()) return;
-        // #ifdef MP-WEIXIN
+        // #ifdef MP-WEIXIN || MP-XHS
         const filePath = await buildMiniPoster(row, this);
         if (!current()) return;
         this.poster = filePath;
@@ -768,7 +830,7 @@ export default {
             this.$nextTick(() => {
               if (version !== this.loadVersion) return;
               this.restoreTabDraft();
-              // #ifdef H5 || MP-WEIXIN
+              // #ifdef H5 || MP-WEIXIN || MP-XHS
               this.previewRequestedPoster();
               // #endif
             });
@@ -906,5 +968,21 @@ export default {
   height: auto;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-color);
+}
+.guardian-receipt {
+  display: grid;
+  gap: var(--space-2);
+  border: 1px solid var(--accent-color);
+  background: linear-gradient(155deg, var(--accent-subtle-color), var(--surface-color) 75%);
+}
+.guardian-receipt__title {
+  color: var(--accent-color);
+  font-size: var(--font-size-base);
+  font-weight: 800;
+}
+.guardian-receipt__copy {
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-sm);
+  line-height: 1.65;
 }
 </style>

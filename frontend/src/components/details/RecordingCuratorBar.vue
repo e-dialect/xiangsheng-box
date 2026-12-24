@@ -1,0 +1,502 @@
+<template>
+  <view
+    v-if="hasCuratorAccess"
+    class="box-panel curator-bar"
+    aria-label="地区整理快捷操作"
+  >
+    <view class="curator-bar__head">
+      <view class="curator-bar__title">
+        地区整理快捷操作
+      </view>
+      <text
+        v-if="currentDialectText"
+        class="curator-bar__scope"
+      >
+        当前口音 · {{ currentDialectText }}
+      </text>
+    </view>
+
+    <view class="curator-bar__actions">
+      <BaseButton
+        size="small"
+        variant="primary"
+        text="通过并发布"
+        :loading="submitting === 'approve'"
+        :disabled="isBusy"
+        @click="approveRecording"
+      />
+      <BaseButton
+        size="small"
+        :variant="activePanel === 'reject' ? 'danger' : 'danger-ghost'"
+        text="退回修改"
+        :expanded="activePanel === 'reject'"
+        :disabled="isBusy"
+        @click="togglePanel('reject')"
+      />
+      <BaseButton
+        v-if="childDialects.length"
+        size="small"
+        :variant="activePanel === 'narrow' ? 'primary' : 'ghost'"
+        text="缩小口音归属"
+        :expanded="activePanel === 'narrow'"
+        :disabled="isBusy"
+        @click="togglePanel('narrow')"
+      />
+    </view>
+
+    <view
+      v-if="activePanel === 'reject'"
+      class="curator-bar__panel"
+      aria-live="polite"
+    >
+      <view class="curator-bar__label">
+        点选常见退回原因，方便投稿人一键修改重提
+      </view>
+      <view
+        class="curator-bar__chips"
+        role="group"
+        aria-label="退回预设理由"
+      >
+        <BaseButton
+          v-for="preset in rejectionPresets"
+          :key="preset"
+          size="small"
+          :variant="selectedRejectPreset === preset ? 'danger' : 'light'"
+          :disabled="isBusy"
+          :text="preset"
+          @click="selectRejectPreset(preset)"
+        />
+      </view>
+      <BaseField
+        v-model="rejectSupplement"
+        name="curator_reject_supplement"
+        label="补充说明（可选）"
+        placeholder="可补充具体修改建议，留空则直接发送所选理由"
+        :maxlength="240"
+        :disabled="isBusy"
+      />
+      <view class="curator-bar__confirm">
+        <BaseButton
+          size="small"
+          variant="ghost"
+          text="收起"
+          :disabled="isBusy"
+          @click="activePanel = ''"
+        />
+        <BaseButton
+          size="small"
+          variant="danger"
+          text="确认退回修改"
+          :loading="submitting === 'reject'"
+          :disabled="isBusy || composedRejectReason.length < 4"
+          @click="rejectRecording"
+        />
+      </view>
+    </view>
+
+    <view
+      v-if="activePanel === 'narrow' && childDialects.length"
+      class="curator-bar__panel"
+      aria-live="polite"
+    >
+      <view class="curator-bar__label">
+        单手点选更精确的下级乡镇或片区口音
+      </view>
+      <view
+        class="curator-bar__chips"
+        role="group"
+        aria-label="下级口音快捷选择"
+      >
+        <BaseButton
+          v-for="dialect in quickChildDialects"
+          :key="dialect.id"
+          size="small"
+          :variant="String(selectedDialectId) === String(dialect.id) ? 'primary' : 'light'"
+          :disabled="isBusy"
+          :text="subDialectLabel(dialect)"
+          @click="chooseChildDialect(dialect.id)"
+        />
+        <BaseButton
+          v-if="childDialects.length > quickChildDialects.length"
+          size="small"
+          variant="ghost"
+          text="更多下级口音…"
+          :disabled="isBusy"
+          @click="pickerVisible = true"
+        />
+      </view>
+      <BaseField
+        v-model="narrowReason"
+        name="curator_narrow_reason"
+        label="细分依据说明"
+        placeholder="至少 4 个字说明口音细分依据"
+        :maxlength="240"
+        :disabled="isBusy"
+      />
+      <view class="curator-bar__confirm">
+        <BaseButton
+          size="small"
+          variant="ghost"
+          text="收起"
+          :disabled="isBusy"
+          @click="activePanel = ''"
+        />
+        <BaseButton
+          size="small"
+          variant="primary"
+          text="确认缩小口音归属"
+          :loading="submitting === 'narrow'"
+          :disabled="isBusy || !selectedDialectId || narrowReason.trim().length < 4"
+          @click="narrowRecordingScope"
+        />
+      </view>
+    </view>
+
+    <DialectSelector
+      v-if="childDialects.length > quickChildDialects.length"
+      v-model:visible="pickerVisible"
+      :value="selectedDialectId"
+      :dialects="childDialects"
+      :owner-scope="ownerScope"
+      title="选择更细口音归属"
+      @change="onPickerChange"
+    />
+  </view>
+</template>
+
+<script>
+import BaseButton from '@/components/BaseButton.vue';
+import BaseField from '@/components/BaseField.vue';
+import DialectSelector from '@/components/DialectSelector.vue';
+import { strictDescendants } from '@/services/curationReview';
+import { createCurationAction, getCurationSummary } from '@/services/entryRecording';
+import { notify, notifySuccess } from '@/services/feedback';
+import { listAllDialects } from '@/services/guantou';
+import { dialectCardLabel, naturalDialectName } from '@/utils/dialectTree';
+
+const REJECTION_PRESETS = Object.freeze([
+  '录音听不清，请重录',
+  '环境杂音较大',
+  '口音地点请再确认',
+  '读音与所选词义不符',
+]);
+
+let cachedSummaryKey = '';
+let cachedSummaryPromise = null;
+
+export function resetCuratorSummaryCache() {
+  cachedSummaryKey = '';
+  cachedSummaryPromise = null;
+}
+
+function loadCachedCurationSummary() {
+  const token = typeof uni !== 'undefined' ? uni.getStorageSync('token') : '';
+  const id = typeof uni !== 'undefined' ? uni.getStorageSync('id') : '';
+  if (!token || !id) return Promise.resolve(null);
+  const key = `${id}:${token}`;
+  if (cachedSummaryKey === key && cachedSummaryPromise) return cachedSummaryPromise;
+  cachedSummaryKey = key;
+  cachedSummaryPromise = getCurationSummary().catch(() => {
+    if (cachedSummaryKey === key) {
+      cachedSummaryKey = '';
+      cachedSummaryPromise = null;
+    }
+    return null;
+  });
+  return cachedSummaryPromise;
+}
+
+export function resolveChildDialects(dialects = [], baseDialect = null) {
+  if (!baseDialect?.id || !Array.isArray(dialects) || !dialects.length) return [];
+  const baseCode = baseDialect.qualified_code
+    || dialects.find((item) => String(item?.id) === String(baseDialect.id))?.qualified_code
+    || '';
+  const hasAllCodes = Boolean(baseCode)
+    && dialects.every((item) => typeof item?.qualified_code === 'string' && item.qualified_code);
+  if (hasAllCodes) return strictDescendants(dialects, baseDialect.id);
+
+  const descendants = [];
+  const queue = [String(baseDialect.id)];
+  const seen = new Set(queue);
+  while (queue.length) {
+    const parentId = queue.shift();
+    dialects.forEach((item) => {
+      if (!item?.id || seen.has(String(item.id))) return;
+      const itemParent = item.parent_id ?? item.parent?.id;
+      const itemCode = item.qualified_code || '';
+      const isParentMatch = itemParent != null && String(itemParent) === parentId;
+      const isCodeMatch = Boolean(
+        parentId === String(baseDialect.id) && baseCode && itemCode.startsWith(`${baseCode}.`),
+      );
+      if (isParentMatch || isCodeMatch) {
+        seen.add(String(item.id));
+        descendants.push(item);
+        queue.push(String(item.id));
+      }
+    });
+  }
+  return descendants;
+}
+
+export function dialectCoversTarget(grantDialect, targetDialect, dialects = []) {
+  if (!grantDialect?.id || !targetDialect?.id) return false;
+  if (String(grantDialect.id) === String(targetDialect.id)) return true;
+  const grantCode = grantDialect.qualified_code || '';
+  const targetCode = targetDialect.qualified_code || '';
+  if (grantCode && targetCode) {
+    return targetCode === grantCode || targetCode.startsWith(`${grantCode}.`);
+  }
+  const pathNames = Array.isArray(targetDialect.path_names) ? targetDialect.path_names : [];
+  if (grantDialect.name && pathNames.includes(grantDialect.name)) return true;
+  return resolveChildDialects(dialects, grantDialect)
+    .some((node) => String(node.id) === String(targetDialect.id));
+}
+
+export default {
+  name: 'RecordingCuratorBar',
+  components: {
+    BaseButton,
+    BaseField,
+    DialectSelector,
+  },
+  props: {
+    recording: { type: Object, required: true },
+    disabled: { type: Boolean, default: false },
+    initialSummary: { type: Object, default: null },
+    initialDialects: { type: Array, default: () => [] },
+  },
+  emits: ['updated'],
+  data() {
+    return {
+      summary: this.initialSummary,
+      dialects: Array.isArray(this.initialDialects) ? [...this.initialDialects] : [],
+      rejectionPresets: REJECTION_PRESETS,
+      activePanel: '',
+      selectedRejectPreset: REJECTION_PRESETS[0],
+      rejectSupplement: '',
+      selectedDialectId: '',
+      narrowReason: '',
+      pickerVisible: false,
+      submitting: '',
+      bootVersion: 0,
+    };
+  },
+  computed: {
+    isBusy() {
+      return Boolean(this.disabled || this.submitting);
+    },
+    ownerScope() {
+      return (typeof uni !== 'undefined' && uni.getStorageSync('id')) || 'curator';
+    },
+    isEligibleDraft() {
+      return Boolean(
+        this.recording
+        && !this.recording.visibility
+        && this.recording.status === 'draft',
+      );
+    },
+    hasCuratorAccess() {
+      if (!this.isEligibleDraft || !this.summary) return false;
+      const activeGrants = (this.summary.grants || [])
+        .filter((grant) => grant?.is_active !== false);
+      const hasGrant = activeGrants.some((grant) => (
+        grant.role === 'lexical_curator'
+        || (
+          grant.role === 'regional_curator'
+          && dialectCoversTarget(grant.dialect, this.recording.usage_dialect, this.dialects)
+        )
+      ));
+      if (hasGrant) return true;
+      return Boolean(this.recording.admin_url || this.summary.admin_links?.length);
+    },
+    currentDialectText() {
+      if (!this.recording?.usage_dialect) return '';
+      return dialectCardLabel(this.recording.usage_dialect, this.dialects);
+    },
+    childDialects() {
+      return resolveChildDialects(this.dialects, this.recording?.usage_dialect);
+    },
+    quickChildDialects() {
+      return this.childDialects.slice(0, 8);
+    },
+    composedRejectReason() {
+      const preset = String(this.selectedRejectPreset || '').trim();
+      const supplement = String(this.rejectSupplement || '').trim();
+      if (preset && supplement) return `${preset}；${supplement}`;
+      return preset || supplement;
+    },
+  },
+  watch: {
+    recording: {
+      handler() {
+        this.activePanel = '';
+        this.selectedDialectId = '';
+        this.narrowReason = '';
+        this.bootstrap();
+      },
+    },
+  },
+  mounted() {
+    this.bootstrap();
+  },
+  methods: {
+    async bootstrap() {
+      if (!this.isEligibleDraft) return;
+      this.bootVersion += 1;
+      const version = this.bootVersion;
+      const summary = this.initialSummary || await loadCachedCurationSummary();
+      if (version !== this.bootVersion || !summary) return;
+      this.summary = summary;
+      if (this.initialDialects?.length) {
+        this.dialects = [...this.initialDialects];
+        return;
+      }
+      if (!this.dialects.length && this.recording?.usage_dialect?.id) {
+        const list = await listAllDialects().catch(() => []);
+        if (version === this.bootVersion && Array.isArray(list)) {
+          this.dialects = list;
+        }
+      }
+    },
+    togglePanel(panel) {
+      if (this.isBusy) return;
+      this.activePanel = this.activePanel === panel ? '' : panel;
+      if (this.activePanel === 'narrow' && !this.selectedDialectId && this.childDialects.length) {
+        this.chooseChildDialect(this.childDialects[0].id);
+      }
+    },
+    selectRejectPreset(preset) {
+      if (this.isBusy) return;
+      this.selectedRejectPreset = this.selectedRejectPreset === preset ? '' : preset;
+    },
+    subDialectLabel(dialect) {
+      return naturalDialectName(dialect?.name) || dialectCardLabel(dialect, this.dialects);
+    },
+    chooseChildDialect(dialectId) {
+      if (this.isBusy) return;
+      this.selectedDialectId = dialectId;
+      const target = this.childDialects.find((item) => String(item.id) === String(dialectId));
+      const label = target ? this.subDialectLabel(target) : '下级口音';
+      this.narrowReason = `经本地听辨核对，口音归属细分为${label}`;
+    },
+    onPickerChange({ value }) {
+      if (value) this.chooseChildDialect(value);
+    },
+    revisionChanges(status) {
+      return {
+        status,
+        ...(this.recording?.updated_at ? { revision: this.recording.updated_at } : {}),
+      };
+    },
+    async approveRecording() {
+      if (this.isBusy || !this.hasCuratorAccess) return;
+      this.submitting = 'approve';
+      try {
+        await createCurationAction({
+          action_type: 'review',
+          target_type: 'recording',
+          target_id: Number(this.recording.id),
+          reason: '经地区整理员核对，同意公开此录音',
+          changes: this.revisionChanges('published'),
+        });
+        notifySuccess('已通过并公开这段乡音');
+        this.activePanel = '';
+        this.$emit('updated');
+      } catch (error) {
+        notify({ title: error?.message || '审核提交失败，请刷新后重试' });
+      } finally {
+        this.submitting = '';
+      }
+    },
+    async rejectRecording() {
+      if (this.isBusy || !this.hasCuratorAccess || this.composedRejectReason.length < 4) return;
+      this.submitting = 'reject';
+      try {
+        await createCurationAction({
+          action_type: 'review',
+          target_type: 'recording',
+          target_id: Number(this.recording.id),
+          reason: this.composedRejectReason,
+          changes: this.revisionChanges('rejected'),
+        });
+        notifySuccess('已退回并通知投稿人补充修改');
+        this.activePanel = '';
+        this.rejectSupplement = '';
+        this.$emit('updated');
+      } catch (error) {
+        notify({ title: error?.message || '退回操作失败，请刷新后重试' });
+      } finally {
+        this.submitting = '';
+      }
+    },
+    async narrowRecordingScope() {
+      const reason = this.narrowReason.trim();
+      if (this.isBusy || !this.hasCuratorAccess || !this.selectedDialectId || reason.length < 4) {
+        return;
+      }
+      this.submitting = 'narrow';
+      try {
+        await createCurationAction({
+          action_type: 'narrow_scope',
+          target_type: 'recording',
+          target_id: Number(this.recording.id),
+          reason,
+          changes: { dialect_id: Number(this.selectedDialectId) },
+        });
+        notifySuccess('已更新为更精细的口音归属');
+        this.activePanel = '';
+        this.$emit('updated');
+      } catch (error) {
+        notify({ title: error?.message || '口音归属更新失败，请重试' });
+      } finally {
+        this.submitting = '';
+      }
+    },
+  },
+};
+</script>
+
+<style scoped>
+.curator-bar {
+  display: grid;
+  gap: var(--space-3);
+  border: 1px solid var(--accent-color);
+  background: linear-gradient(155deg, var(--accent-subtle-color), var(--surface-color) 72%);
+}
+.curator-bar__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.curator-bar__title {
+  color: var(--accent-color);
+  font-size: var(--font-size-base);
+  font-weight: 800;
+}
+.curator-bar__scope,
+.curator-bar__label {
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
+.curator-bar__actions,
+.curator-bar__chips,
+.curator-bar__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.curator-bar__panel {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--surface-color);
+}
+.curator-bar__confirm {
+  justify-content: flex-end;
+}
+</style>

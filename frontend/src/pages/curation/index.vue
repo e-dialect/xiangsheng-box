@@ -151,7 +151,7 @@
             </view>
           </template>
         </UniversalLexiconRow>
-        <!-- #ifdef MP-WEIXIN || MP-QQ -->
+        <!-- #ifdef MP-WEIXIN || MP-QQ || MP-XHS -->
         <view
           v-if="task.kind === 'recording_link'"
           class="task-summary"
@@ -228,6 +228,22 @@
           </view>
           <view class="decision-copy">
             {{ actionDescription(selectedAction) }}
+          </view>
+          <view
+            v-if="presetReasonsFor(task, selectedAction).length"
+            class="preset-reasons"
+            role="group"
+            aria-label="快捷理由"
+          >
+            <BaseButton
+              v-for="preset in presetReasonsFor(task, selectedAction)"
+              :key="preset"
+              size="small"
+              :variant="reason === preset ? 'primary' : 'light'"
+              :disabled="busy"
+              :text="preset"
+              @click="applyPresetReason(preset)"
+            />
           </view>
           <BaseField
             v-model="reason"
@@ -322,6 +338,38 @@ const ACTION_DESCRIPTIONS = {
   rejected: '资料会退出当前公开流程；退回原因会保留，方便贡献者理解和补充。',
 };
 
+const PRESET_REASONS_BY_KIND = Object.freeze({
+  pronunciation: {
+    reviewed: ['读音与当地一致', '记音与调值核对无误', '声韵调符合当地口音'],
+    disputed: ['记音或调值待核', '口音归属需细分', '存在文白异读待补证'],
+    rejected: ['记音或调值待核', '口音归属与标音不符', '记音格式有误请重填'],
+  },
+  recording_link: {
+    accepted: ['关联词条准确', '录音与词义匹配无误', '例句用词对应准确'],
+    disputed: ['存在竞争解释待核', '词义归属仍需补证', '口音归属需细分'],
+    rejected: ['关联词条不匹配', '录音读音与该词不符', '所选义项与原话不符'],
+  },
+  entry: {
+    reviewed: ['词义核对无误', '写法与当地用法一致', '本字与释义核对准确'],
+    disputed: ['释义与词面不符', '口音归属需细分', '多地用法有分歧待核'],
+    rejected: ['释义与词面不符', '资料不足暂不收录'],
+  },
+  sense: {
+    reviewed: ['词义核对无误', '义项概括与例证一致', '用法说明核对准确'],
+    disputed: ['释义与词面不符', '义项边界需再核实', '口音归属需细分'],
+    rejected: ['释义与词面不符', '与现有义项重复'],
+  },
+  legacy_candidate: {
+    accepted: ['旧库资料核对无误', '文献与当地用法一致'],
+    rejected: ['旧库记录存疑暂不采纳', '与现有词条重复'],
+  },
+  recording: {
+    published: ['经人工核对，同意公开此录音', '发音清晰且口音归属准确'],
+    disputed: ['口音归属需细分', '读音与词义关系待补证'],
+    rejected: ['录音不清晰，请重新录制', '地区与录音不符，请核对地区后重新提交', '请补充发声人的同意来源后重新提交'],
+  },
+});
+
 export default {
   components: {
     UniversalLexiconRow,
@@ -389,7 +437,13 @@ export default {
       return labels.filter((label, index) => labels.indexOf(label) === index);
     },
   },
-  onLoad() { this.load(); },
+  onLoad(options = {}) {
+    const requested = String(options.queue || options.kind || '').trim();
+    if (QUEUE_KINDS.some((item) => item.kind === requested)) {
+      this.taskKind = requested;
+    }
+    this.load();
+  },
   onShow() { this.checkSession(); },
   onHide() { this.pauseReview(); },
   mounted() {
@@ -537,6 +591,14 @@ export default {
       const selected = this.selectedKey === this.taskKey(task) && this.selectedAction === action;
       if (action === 'rejected') return selected ? 'danger' : 'danger-ghost';
       return selected ? 'primary' : 'ghost';
+    },
+    presetReasonsFor(task, action) {
+      return PRESET_REASONS_BY_KIND[task?.kind]?.[action] || [];
+    },
+    applyPresetReason(preset) {
+      if (this.busy) return;
+      this.reason = preset;
+      this.reasonError = '';
     },
     choose(task, action) {
       if (this.busy) return;
@@ -880,6 +942,13 @@ export default {
 
 .decision-copy {
   margin-top: var(--space-1);
+}
+
+.preset-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
 }
 
 .decision-panel :deep(.base-field) {

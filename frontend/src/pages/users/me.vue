@@ -305,6 +305,57 @@
             </view>
           </view>
         </view>
+        <view
+          v-if="curationSummary"
+          class="account-section curator-workbench-card"
+          aria-label="手机整理工作台"
+        >
+          <view class="curator-workbench-card__head">
+            <view class="section-kicker curator-workbench-card__title">
+              手机整理工作台
+            </view>
+            <view
+              v-if="curatorScopeBadges.length"
+              class="curator-scope-badges"
+              aria-label="整理授权范围"
+            >
+              <text
+                v-for="badge in curatorScopeBadges"
+                :key="badge"
+                class="curator-scope-badge"
+              >
+                {{ badge }}
+              </text>
+            </view>
+          </view>
+          <view
+            v-if="curatorPendingChips.length"
+            class="curator-pending-chips"
+            role="group"
+            aria-label="分项待办快捷入口"
+          >
+            <BaseButton
+              v-for="chip in curatorPendingChips"
+              :key="chip.key"
+              size="small"
+              variant="ghost"
+              :text="chip.label"
+              @click="toCurationQueue(chip.queue)"
+            />
+          </view>
+          <view
+            v-else
+            class="account-section__copy"
+          >
+            当前授权范围内暂无待审核资料，可随时进入工作台复核记录。
+          </view>
+          <BaseButton
+            class="account-section__action"
+            block
+            :text="curationActionText"
+            @click="toCuration"
+          />
+        </view>
         <!-- #ifdef H5 -->
         <view
           v-if="hasAdmin"
@@ -312,21 +363,12 @@
         >
           <BaseButton
             block
+            :variant="curationSummary ? 'ghost' : 'primary'"
             text="管理后台"
             @click="openAdmin"
           />
         </view>
         <!-- #endif -->
-        <view
-          v-if="curationSummary && !hasAdmin"
-          class="curation-link"
-        >
-          <BaseButton
-            block
-            :text="curationActionText"
-            @click="toCuration"
-          />
-        </view>
         <view
           v-if="!curationSummary && !hasAdmin"
           class="account-section"
@@ -548,6 +590,71 @@ export default {
       if (!this.curationSummary) return '提交整理员申请';
       return `管理与审核 · ${this.curatorPending ? `${this.curatorPending} 项待办` : '进入工作台'}`;
     },
+    curatorScopeBadges() {
+      if (!this.curationSummary) return [];
+      const grants = (this.curationSummary.grants || [])
+        .filter((grant) => grant?.is_active !== false);
+      const regionalNames = [];
+      let hasRegional = false;
+      let hasLexical = false;
+      grants.forEach((grant) => {
+        if (grant.role === 'lexical_curator') {
+          hasLexical = true;
+          return;
+        }
+        if (grant.role === 'regional_curator') {
+          hasRegional = true;
+          const name = String(grant.dialect?.name || '').trim();
+          if (name && !regionalNames.includes(name)) regionalNames.push(name);
+        }
+      });
+      const badges = [];
+      if (hasRegional) {
+        const regionLabel = regionalNames.length ? regionalNames.join('/') : '指定范围';
+        badges.push(`地区整理 · ${regionLabel}`);
+      }
+      if (hasLexical) badges.push('词条整理');
+      if (!badges.length) badges.push('站点审核范围');
+      return badges;
+    },
+    curatorPendingChips() {
+      const pending = this.curationSummary?.pending || {};
+      const recordings = Number(pending.recordings || 0);
+      const pronunciations = Number(pending.pronunciations || 0);
+      const links = Number(pending.recording_links || 0);
+      const entries = Number(pending.entries || 0);
+      const senses = Number(pending.senses || 0);
+      const legacy = Number(pending.legacy_candidates || 0);
+      const chips = [];
+      if (recordings > 0) {
+        chips.push({ key: 'recording', queue: 'recording', label: `待审录音 ${recordings}` });
+      }
+      if (pronunciations > 0) {
+        chips.push({
+          key: 'pronunciation',
+          queue: 'pronunciation',
+          label: `地区读音 ${pronunciations}`,
+        });
+      }
+      if (links > 0) {
+        chips.push({ key: 'recording_link', queue: 'recording_link', label: `词条关联 ${links}` });
+      }
+      if (entries + senses > 0) {
+        chips.push({
+          key: 'lexical',
+          queue: entries > 0 ? 'entry' : 'sense',
+          label: `词条/义项 ${entries + senses}`,
+        });
+      }
+      if (legacy > 0) {
+        chips.push({
+          key: 'legacy_candidate',
+          queue: 'legacy_candidate',
+          label: `旧库候选 ${legacy}`,
+        });
+      }
+      return chips;
+    },
   },
   watch: {
     sessionOwner() {
@@ -699,6 +806,13 @@ export default {
     toCuration() {
       if (this.curationSummary) goCurationWorkbench();
       else goCuratorApplication();
+    },
+    toCurationQueue(queue = '') {
+      if (!this.curationSummary) {
+        goCuratorApplication();
+        return;
+      }
+      openPage(ROUTES.curationWorkbench, queue ? { queue } : {});
     },
     async getInfo() {
       this.resetDialectActions();
@@ -1014,4 +1128,34 @@ export default {
 }
 .social-stat { display: grid; gap: 4px; text-align: center; }
 .number { font-size: var(--font-size-xl); font-weight: 800; font-variant-numeric: tabular-nums; }
+.curator-workbench-card {
+  background: linear-gradient(155deg, var(--accent-subtle-color), var(--surface-color) 70%);
+  border-color: var(--accent-color);
+}
+.curator-workbench-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.curator-workbench-card__title { margin-bottom: 0; }
+.curator-scope-badges, .curator-pending-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.curator-scope-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-pill);
+  background: var(--surface-color);
+  color: var(--accent-color);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
 </style>
