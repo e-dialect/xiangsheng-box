@@ -10,9 +10,11 @@ import {
 } from 'vitest';
 
 import BaseButton from '@/components/BaseButton.vue';
+import * as ConfirmDialogModule from '@/components/ConfirmDialog';
 import LexiconPoster from '@/components/lexicon/LexiconPoster.vue';
-import AccountSettingsMenu from '@/pages/users/me/components/AccountSettingsMenu.vue';
 import LoginPage from '@/pages/login/login.vue';
+import MePage from '@/pages/users/me.vue';
+import AccountSettingsMenu from '@/pages/users/me/components/AccountSettingsMenu.vue';
 import {
   CAPABILITIES,
   compiledCapabilities,
@@ -324,6 +326,31 @@ describe('mp-xhs one-click login, WeChat guardrails, and cross-platform account 
     bindBtn.vm.$emit('click');
     expect(wrapper.emitted('xhs')).toHaveLength(1);
     wrapper.unmount();
+
+    // Verify MePage wires showXhsMenu, xhsBound, and onXhsMenuTap to binding/unbinding services
+    const storage = new Map([['id', '42'], ['token', 'tok-42']]);
+    uni.getStorageSync = vi.fn((key) => storage.get(key) || '');
+    vi.spyOn(ConfirmDialogModule, 'default').mockResolvedValue(true);
+    const putSpy = vi.spyOn(requestWrapper, 'put').mockResolvedValueOnce({});
+    const delSpy = vi.spyOn(requestWrapper, 'del').mockResolvedValueOnce({});
+
+    const meContext = {
+      canUseXhsAuth: true,
+      xhsBound: false,
+      isBindingXhs: false,
+      email: 'user@example.com',
+      getInfo: vi.fn().mockResolvedValue(undefined),
+      bindXhs: MePage.methods.bindXhs,
+      handleXhsBindError: MePage.methods.handleXhsBindError,
+      unbindXhs: MePage.methods.unbindXhs,
+    };
+    expect(MePage.computed.showXhsMenu.call(meContext)).toBe(true);
+    await MePage.methods.onXhsMenuTap.call(meContext);
+    expect(putSpy).toHaveBeenCalledWith('/users/42/xhs', { code: 'xhs_oauth_code_1', overwrite: false }, true);
+
+    meContext.xhsBound = true;
+    await MePage.methods.onXhsMenuTap.call(meContext);
+    expect(delSpy).toHaveBeenCalledWith('/users/42/xhs', null, true);
   });
 });
 

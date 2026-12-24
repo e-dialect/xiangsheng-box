@@ -380,10 +380,14 @@
         :show-wechat="showWechatMenu"
         :wechat-bound="wechatBound"
         :wechat-busy="isBinding"
+        :show-xhs="showXhsMenu"
+        :xhs-bound="xhsBound"
+        :xhs-busy="isBindingXhs"
         @appearance="toAppearance"
         @email="toEmailPage"
         @password="toChangePasswordPage"
         @wechat="onWechatMenuTap"
+        @xhs="onXhsMenuTap"
         @logout="exit"
       />
       <DialectSelector
@@ -440,6 +444,8 @@ import { dialectCardLabel, readingLocation } from '@/utils/dialectTree';
 import {
   bindingWechat as bindingWechatService,
   cancelBindingWechat as cancelBindingWechatService,
+  bindingXhs as bindingXhsService,
+  cancelBindingXhs as cancelBindingXhsService,
   clearUserInfo,
   changeUserInfo,
   getUserInfo,
@@ -494,6 +500,9 @@ export default {
       wechatBound: false,
       canUseWechatAuth: isCapabilityEnabled(CAPABILITIES.WECHAT_AUTH),
       isBinding: false,
+      xhsBound: false,
+      canUseXhsAuth: isCapabilityEnabled(CAPABILITIES.XHS_AUTH),
+      isBindingXhs: false,
       loading: Boolean(uni.getStorageSync('token')),
       loadError: '',
       loggedIn: Boolean(uni.getStorageSync('token')),
@@ -529,6 +538,9 @@ export default {
     },
     showWechatMenu() {
       return this.canUseWechatAuth || this.wechatBound;
+    },
+    showXhsMenu() {
+      return this.canUseXhsAuth || this.xhsBound;
     },
     curatorPending() {
       const pending = this.curationSummary?.pending || {};
@@ -576,6 +588,7 @@ export default {
   onShow() {
     this.visible = true;
     this.canUseWechatAuth = isCapabilityEnabled(CAPABILITIES.WECHAT_AUTH);
+    this.canUseXhsAuth = isCapabilityEnabled(CAPABILITIES.XHS_AUTH);
     this.loggedIn = Boolean(readAppSession().id);
     if (this.loggedIn) this.getInfo();
   },
@@ -744,6 +757,7 @@ export default {
           : 0;
         this.email = userInfo.user.email || '';
         this.wechatBound = Boolean(userInfo.user.wechat);
+        this.xhsBound = Boolean(userInfo.user.xhs);
         this.hasPassword = userInfo.user.has_password !== false;
         if (userInfo.user.can_curate !== false) this.loadCurationSummary(current);
       } catch (error) {
@@ -853,6 +867,82 @@ export default {
         notify({ title: (err && err.message) || '解绑失败，请检查网络后重试' });
       } finally {
         this.isBinding = false;
+      }
+    },
+    async onXhsMenuTap() {
+      const id = resolveSessionUserId();
+      if (this.isBindingXhs || !id) return;
+      if (this.xhsBound) {
+        await this.unbindXhs(id);
+        return;
+      }
+      if (!this.canUseXhsAuth) return;
+      await this.bindXhs(id);
+    },
+    async bindXhs(id) {
+      const confirmed = await confirmDialog({
+        title: '绑定当前小红书？',
+        content: '绑定后可在小红书小程序中使用这个账号一键登录。',
+        confirmText: '去授权',
+      });
+      if (!confirmed) return;
+      this.isBindingXhs = true;
+      try {
+        await bindingXhsService(id, false);
+        notifySuccess('绑定成功');
+        await this.getInfo();
+      } catch (err) {
+        await this.handleXhsBindError(id, err);
+      } finally {
+        this.isBindingXhs = false;
+      }
+    },
+    async handleXhsBindError(id, err) {
+      const message = err?.message || '绑定失败，请检查网络后重试';
+      if (err?.statusCode === 409 && message.includes('该账户已绑定小红书')) {
+        const overwrite = await confirmDialog({
+          title: '更换绑定的小红书？',
+          content: '这个账号已经绑过小红书。要用现在这个小红书账号替换吗？',
+          confirmText: '替换',
+        });
+        if (!overwrite) return;
+        try {
+          await bindingXhsService(id, true);
+          notifySuccess('绑定成功');
+          await this.getInfo();
+        } catch (retryError) {
+          notify({ title: retryError?.message || '绑定失败，请检查网络后重试' });
+        }
+        return;
+      }
+      notify({ title: message });
+    },
+    async unbindXhs(id) {
+      if (!this.email) {
+        const goEmail = await confirmDialog({
+          title: '还不能解绑',
+          content: '解绑前请先绑定邮箱，否则可能无法再登录这个账号。',
+          confirmText: '去绑定邮箱',
+        });
+        if (goEmail) goUserEmail();
+        return;
+      }
+      const confirmed = await confirmDialog({
+        title: '解绑小红书？',
+        content: '解绑后不能再用这个小红书账号一键登录，邮箱和密码登录不受影响。',
+        confirmText: '解绑',
+        danger: true,
+      });
+      if (!confirmed) return;
+      this.isBindingXhs = true;
+      try {
+        await cancelBindingXhsService(id);
+        notifySuccess('解绑成功');
+        await this.getInfo();
+      } catch (err) {
+        notify({ title: (err && err.message) || '解绑失败，请检查网络后重试' });
+      } finally {
+        this.isBindingXhs = false;
       }
     },
   },
