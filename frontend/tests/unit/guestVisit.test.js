@@ -36,6 +36,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   finishGuestVisit();
   vi.unstubAllGlobals();
 });
@@ -56,7 +57,7 @@ it('shares one server-issued id between startup requests, never on authenticated
 });
 
 it('links only the chosen account, carries local search terms without uploading them and isolates drafts', async () => {
-  const key = 'session_1000000000000_same';
+  const key = `session_${Date.now() - 60000}_same`;
   const source = `entry_search_history:v2:guest:${key}`;
   const target = 'entry_search_history:v2:user:7';
   storage.set('recording_drafts:guest_session:v2', key);
@@ -153,4 +154,53 @@ it('closes the visit and uses shared feedback when pending storage is full', asy
   expect(pendingVisit(7)).toBeNull();
   expect(send).toHaveBeenCalledWith('/visitor-sessions/end/', visit, expect.any(Object));
   expect(notify).toHaveBeenCalledWith({ title: '存储空间不足，未能带入足迹' });
+});
+
+it('stages and migrates local search history only when the guest session is currently active within 24 hours', async () => {
+  const now = 1_800_000_000_000;
+  const lifetime = 24 * 60 * 60 * 1000;
+  vi.useFakeTimers();
+  vi.setSystemTime(now);
+  const freshVisit = {
+    ...visit,
+    expires_at: new Date(now + 86400000).toISOString(),
+  };
+  send = vi.fn(async (path) => (path === '/visitor-sessions/' ? freshVisit
+    : { visitor_id: freshVisit.visitor_id, status: 'linked' }));
+
+  const assertInvalidScopeSkipped = async (label, scope) => {
+    storage.clear();
+    if (scope) {
+      storage.set('recording_drafts:guest_session:v2', scope);
+      storage.set(`entry_search_history:v2:guest:${scope}`, JSON.stringify([`过期词-${label}`]));
+    }
+    storage.set('entry_search_history:v2:user:7', '["既有记录"]');
+    await installGuestVisits(send);
+    selectTransfer(true);
+    login(7);
+    expect(pendingVisit(7)).toEqual({ visit: freshVisit });
+    expect(await transferVisit(7)).toBe(true);
+    expect(JSON.parse(storage.get('entry_search_history:v2:user:7'))).toEqual(['既有记录']);
+    if (scope) {
+      expect(storage.has(`entry_search_history:v2:guest:${scope}`)).toBe(true);
+    }
+    finishGuestVisit();
+  };
+
+  await assertInvalidScopeSkipped('missing', '');
+  await assertInvalidScopeSkipped('exact-24h', `session_${now - lifetime}_exact`);
+  await assertInvalidScopeSkipped('future', `session_${now + 1}_future`);
+
+  storage.clear();
+  const validScope = `session_${now - lifetime + 1}_valid`;
+  storage.set('recording_drafts:guest_session:v2', validScope);
+  storage.set(`entry_search_history:v2:guest:${validScope}`, '["有效新词"]');
+  storage.set('entry_search_history:v2:user:7', '["既有记录"]');
+  await installGuestVisits(send);
+  selectTransfer(true);
+  login(7);
+  expect(pendingVisit(7)).toEqual({ visit: freshVisit, scope: validScope });
+  expect(await transferVisit(7)).toBe(true);
+  expect(JSON.parse(storage.get('entry_search_history:v2:user:7'))).toEqual(['有效新词', '既有记录']);
+  expect(storage.has(`entry_search_history:v2:guest:${validScope}`)).toBe(false);
 });

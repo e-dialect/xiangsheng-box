@@ -1,5 +1,6 @@
 import { ref } from 'vue';
 import { notify } from './feedback';
+import { activeGuestDraftSession, validGuestDraftSession } from './guestDraftSession';
 
 const KEY = 'guest_visit_v1';
 const PENDING = 'pending_guest_visit:';
@@ -93,9 +94,9 @@ export function detachVisitForLogin(id) {
   const transfer = id && !uni.getStorageSync('token') && visit && selectedId === visit.visitor_id;
   clearVisit();
   if (!transfer) { close(visit); return; }
-  const scope = uni.getStorageSync('recording_drafts:guest_session:v2');
+  const scope = activeGuestDraftSession();
   try {
-    uni.setStorageSync(PENDING + id, { visit, scope });
+    uni.setStorageSync(PENDING + id, scope ? { visit, scope } : { visit });
   } catch {
     close(visit);
     notify({ title: '存储空间不足，未能带入足迹' });
@@ -110,7 +111,7 @@ export function pendingVisit(id) {
 }
 
 function carryHistory(id, scope) {
-  if (!/^session_[0-9]{13}_[a-z0-9-]+$/u.test(scope)) return;
+  if (!validGuestDraftSession(scope)) return;
   const guest = `entry_search_history:v2:guest:${scope}`;
   const account = `entry_search_history:v2:user:${id}`;
   try {
