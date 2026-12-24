@@ -11,10 +11,12 @@
     />
     <!-- #endif -->
     <BaseButton
+      class="lexicon-poster__trigger"
       icon="image"
+      text="生成词卡"
       size="small"
       variant="ghost"
-      shape="circle"
+      shape="round"
       :aria-label="label"
       :title="label"
       :loading="busy && !image"
@@ -164,6 +166,15 @@ export default {
 </script>
 
 <style scoped>
+.lexicon-poster {
+  flex: none;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.lexicon-poster__trigger {
+  margin: 0;
+  white-space: nowrap;
+}
 .lexicon-poster__canvas {
   position: fixed;
   left: -10px;

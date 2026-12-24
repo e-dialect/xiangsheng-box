@@ -118,6 +118,11 @@
             {{ missingAccentNotice }}
           </text>
         </view>
+        <PuxianSpellingToggle
+          class="entry-hero__spelling"
+          :writing="entryTitle(entry)"
+          :variants="spellingVariants"
+        />
         <view
           id="entry-reading-panel"
           class="entry-reading-panel"
@@ -539,6 +544,7 @@ import readingTab from '@/components/lexicon/readingTab';
 import replaceReadingLink from '@/services/readingSelectionLink';
 import { preferVariant } from '@/utils/regionalReadings';
 import EntryPhoneticGroup from '@/components/lexicon/EntryPhoneticGroup.vue';
+import PuxianSpellingToggle from '@/components/lexicon/PuxianSpellingToggle.vue';
 import SourceCitations from '@/components/lexicon/SourceCitations.vue';
 import {
   accentRank, orderByAccent, preferredReadings, primaryAccent, refreshReadingAccent,
@@ -645,6 +651,7 @@ export default {
     EmptyState,
     UnavailableContent,
     EntryRecordingCard,
+    PuxianSpellingToggle,
     PageShell,
   },
   mixins: [
@@ -738,6 +745,16 @@ export default {
         : `${this.readingAccentLabel}暂无读音资料。`;
     },
     heroReading() { return this.orderedVariants[0]; },
+    spellingVariants() {
+      if (this.entry?.revision?.questionable) return [];
+      return this.displayPhoneticGroups
+        .filter(({ variant, inferred }) => variant && !inferred)
+        .map(({ variant, senses }) => (
+          senses?.some((sense) => sense.revision?.questionable)
+            ? { ...variant, questionable: true }
+            : variant
+        ));
+    },
     phoneticGroups() {
       if (!this.entry) return [];
       const recordings = this.candidateRecordings;
@@ -1568,6 +1585,11 @@ export default {
   gap: var(--space-2);
 }
 .entry-hero__heading > :first-child { min-width: 0; }
+.entry-hero__spelling {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-1);
+}
 .detail-section,
 .detail-actions {
   padding: 28rpx;

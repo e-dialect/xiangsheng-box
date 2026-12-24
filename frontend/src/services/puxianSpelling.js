@@ -16,8 +16,7 @@ function preferenceKey() {
 }
 function known(value) { return spellingOptions.some((item) => item.value === value); }
 
-export function puxianSpelling() {
-  const key = preferenceKey();
+function readScheme(key) {
   const fallback = overrides.value.get(key);
   if (fallback) return fallback;
   try {
@@ -26,9 +25,7 @@ export function puxianSpelling() {
   } catch { return 'default'; }
 }
 
-export function setPuxianSpelling(value) {
-  if (!known(value)) return false;
-  const key = preferenceKey();
+function storeScheme(key, value) {
   let stored = false;
   try {
     uni.setStorageSync(key, value);
@@ -37,6 +34,23 @@ export function setPuxianSpelling(value) {
   } catch {
     overrides.value.set(key, value);
   }
+  return stored;
+}
+
+export function puxianSpelling() {
+  return readScheme(preferenceKey());
+}
+
+export function previousPuxianSpelling() {
+  return readScheme(`${preferenceKey()}:previous`) === 'contour' ? 'contour' : 'default';
+}
+
+export function setPuxianSpelling(value) {
+  if (!known(value)) return false;
+  const key = preferenceKey();
+  const current = readScheme(key);
+  if (value === 'buc' && current !== 'buc') storeScheme(`${key}:previous`, current);
+  const stored = storeScheme(key, value);
   triggerRef(overrides);
   return stored;
 }

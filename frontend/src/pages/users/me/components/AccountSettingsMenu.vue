@@ -18,10 +18,10 @@
         </view>
         <t-cell
           title="外观设置"
-          description="明暗、配色、字号和主题"
+          description="明暗、配色、字号、主题与拼音"
           arrow
           hover
-          aria-label="外观设置，调整明暗、配色、字号和主题"
+          aria-label="外观设置，调整明暗、配色、字号、主题与拼音"
           role="button"
           tabindex="0"
           @click="$emit('appearance')"

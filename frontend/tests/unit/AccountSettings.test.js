@@ -598,7 +598,7 @@ describe('mine page logout', () => {
     const theme = wrapper.get('.account-settings').getComponent({ name: 'TCell' });
     expect(theme.props()).toMatchObject({
       title: '外观设置',
-      description: '明暗、配色、字号和主题',
+      description: '明暗、配色、字号、主题与拼音',
     });
     expect(wrapper.findAll('.appearance__swatch')).toHaveLength(7);
     expect(wrapper.find('[aria-label="配色，朱砂"]').exists()).toBe(true);
