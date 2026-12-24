@@ -1762,6 +1762,51 @@ components:
           nullable: true
           readOnly: true
           description: 最近一次盒签或成员变更时间；迁移前未知时为 null
+        media:
+          $ref: "#/components/schemas/CulturalMedia"
+    CulturalMedia:
+      type: object
+      readOnly: true
+      properties:
+        url:
+          type: string
+          format: uri
+        thumb_url:
+          type: string
+          format: uri
+        alt:
+          type: string
+          maxLength: 240
+        credit:
+          type: string
+          maxLength: 160
+        license:
+          type: string
+          enum: [cc-by-4.0, cc-by-nc-4.0, cc0-1.0, authorized-display-v1]
+        license_label:
+          type: string
+        license_note:
+          type: string
+          maxLength: 240
+    CulturalMediaInput:
+      type: object
+      required: [asset_id, alt, credit, license]
+      properties:
+        asset_id:
+          type: string
+          format: uuid
+        alt:
+          type: string
+          maxLength: 240
+        credit:
+          type: string
+          maxLength: 160
+        license:
+          type: string
+          enum: [cc-by-4.0, cc-by-nc-4.0, cc0-1.0, authorized-display-v1]
+        license_note:
+          type: string
+          maxLength: 240
     CollectionCreate:
       allOf:
         - $ref: "#/components/schemas/CollectionWrite"
@@ -1779,6 +1824,11 @@ components:
         is_public:
           type: boolean
           default: false
+        media_input:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/CulturalMediaInput"
     CollectionPublicationState:
       type: string
       readOnly: true

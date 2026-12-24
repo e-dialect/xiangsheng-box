@@ -34,6 +34,12 @@
           <slot name="actions" />
         </view>
       </view>
+      <CulturalMediaFigure
+        v-if="media?.url"
+        :media="media"
+        :restricted="restricted"
+        variant="banner"
+      />
       <text
         v-if="description"
         class="box-cover-card__description"
@@ -70,15 +76,17 @@
 
 <script>
 import TIcon from '@tdesign/uniapp/icon/icon.vue';
+import CulturalMediaFigure from '@/components/lexicon/CulturalMediaFigure.vue';
 import CollectionPublicationTag from './CollectionPublicationTag.vue';
 import { resolveTopicVisual } from './topicVisuals';
 
 export default {
-  components: { CollectionPublicationTag, TIcon },
+  components: { CollectionPublicationTag, CulturalMediaFigure, TIcon },
   props: {
     title: { type: String, required: true },
     description: { type: String, default: '' },
     summary: { type: String, default: '' },
+    media: { type: Object, default: null },
     slug: { type: String, default: '' },
     preset: { type: String, default: '' },
     presentation: { type: Object, default: null },

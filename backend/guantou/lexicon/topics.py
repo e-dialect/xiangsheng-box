@@ -1,5 +1,8 @@
 from collections import defaultdict
+from types import SimpleNamespace
 
+from files.illustrations import public_illustrations
+from files.models import MediaReference
 from localtools.presentations import topic_presentations
 
 from .list_previews import exact_concept_audio, has_one_gloss, public_audio_previews
@@ -27,8 +30,8 @@ def recorded_concepts(scope, topic_ids):
     return covered
 
 
-def topic_data(item, counts, presentations, previews, children=()):
-    return {
+def topic_data(item, counts, presentations, previews, children=(), illustrations=None):
+    data = {
         "id": item.id,
         "slug": item.slug,
         "title": item.title,
@@ -37,14 +40,25 @@ def topic_data(item, counts, presentations, previews, children=()):
         "concept_count": counts.get(item.id, 0),
         "sort_order": item.sort_order,
         "children": [
-            topic_data(child, counts, presentations, previews) for child in children
+            topic_data(
+                child,
+                counts,
+                presentations,
+                previews,
+                illustrations=illustrations,
+            )
+            for child in children
         ],
         "presentation": presentations.get(item.pk),
         **previews.get(item.pk, {}),
     }
+    media = illustrations.get(item.pk) if illustrations else None
+    if media:
+        data["media"] = media
+    return data
 
 
-def public_topic_data(items, scope, *, shelf=False, audio_accent=None):
+def public_topic_data(items, scope, *, shelf=False, audio_accent=None, request=None):
     items = list(items)
     if not items:
         return []
@@ -105,6 +119,13 @@ def public_topic_data(items, scope, *, shelf=False, audio_accent=None):
                 (spoken[key][:1] for key in concepts if spoken.get(key)), []
             )
     presentations = topic_presentations({pk for pk in ids if counts[pk]}, scope)
+    illustrations = public_illustrations(
+        MediaReference.Kind.TOPIC,
+        ids,
+        request=(
+            request if request is not None else SimpleNamespace(station_scope_ids=scope)
+        ),
+    )
     return [
         topic_data(
             item,
@@ -112,6 +133,7 @@ def public_topic_data(items, scope, *, shelf=False, audio_accent=None):
             presentations,
             previews,
             [child for child in children[item.pk] if counts[child.pk]],
+            illustrations=illustrations,
         )
         for item in items
     ]

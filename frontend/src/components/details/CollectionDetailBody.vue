@@ -48,6 +48,7 @@
       <CollectionHeaderCard
         :title="box.title"
         :description="box.description"
+        :media="box.media"
         :restricted="box.is_public === false"
         :summary="boxSummary"
         :total="box.sections.length"

@@ -70,6 +70,11 @@
               :tokens="readerDefinition?.tokens"
               :headword="concept.label"
             />
+            <CulturalMediaFigure
+              v-if="concept?.media?.url"
+              :media="concept.media"
+              variant="inline"
+            />
           </view>
         </template>
       </ConceptComparisonMatrix>
@@ -186,6 +191,7 @@ import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import PageShell from '@/components/PageShell.vue';
 import ConceptComparisonMatrix from '@/components/lexicon/ConceptComparisonMatrix.vue';
+import CulturalMediaFigure from '@/components/lexicon/CulturalMediaFigure.vue';
 import RecommendationCards from '@/components/lexicon/RecommendationCards.vue';
 import ReaderText from '@/components/lexicon/ReaderText.vue';
 import RegionCompare from '@/components/lexicon/RegionCompare.vue';
@@ -211,6 +217,7 @@ export default {
     BaseLoading,
     EmptyState,
     ConceptComparisonMatrix,
+    CulturalMediaFigure,
     DialectStarMap,
     PageShell,
     ReaderText,

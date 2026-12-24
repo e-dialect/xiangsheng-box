@@ -43,6 +43,8 @@ from django.views.decorators.http import require_safe
 
 from utils.exceptions.types.not_found import NotFoundException
 
+from files.illustrations import public_illustrations
+from files.models import MediaIllustration, MediaReference
 from .models import ConceptAlias, ConceptRelation, DictionaryEdition, SenseRelation
 from .presentation import public_evidenced_gloss, public_regional_note
 from .queries import (
@@ -137,14 +139,17 @@ def page_response(request, queryset, serializer=None, extra=None, serialize_page
     )
 
 
-def concept_data(item):
-    return {
+def concept_data(item, media=None):
+    data = {
         "id": item.id,
         "code": item.code,
         "label": item.label,
         "definition": public_note(item.definition),
         "aliases": [alias.label for alias in getattr(item, "public_aliases", ())],
     }
+    if media:
+        data["media"] = media
+    return data
 
 
 def edition_data(item):
@@ -368,20 +373,40 @@ def concept_search(request):
 
 
 def concept_list_page(request, rows, scope, extra=None):
-    if request.GET.get("audio_previews") != "1":
-        return page_response(request, rows, concept_data, extra)
-
-    from .list_previews import preview_accent, public_audio_previews
+    # Skip the media query for pages without illustrations. The batch lookup
+    # still checks station visibility and asset permissions for every candidate.
+    rows = rows.annotate(
+        has_illustration=Exists(
+            MediaIllustration.objects.filter(
+                target_kind=MediaReference.Kind.CONCEPT,
+                target_id=OuterRef("pk"),
+                is_active=True,
+            )
+        )
+    )
+    audio = request.GET.get("audio_previews") == "1"
+    if audio:
+        from .list_previews import preview_accent, public_audio_previews
 
     def concepts_page(items):
         items = list(items)
+        illustrations = public_illustrations(
+            MediaReference.Kind.CONCEPT,
+            [item.pk for item in items if item.has_illustration],
+            request=request,
+        )
+        if not audio:
+            return [concept_data(item, illustrations.get(item.pk)) for item in items]
         variants = public_audio_previews(
             scope,
             (item.pk for item in items),
             accent=preview_accent(request.GET, scope),
         )
         return [
-            {**concept_data(item), "preview_variants": variants.get(item.pk, [])}
+            {
+                **concept_data(item, illustrations.get(item.pk)),
+                "preview_variants": variants.get(item.pk, []),
+            }
             for item in items
         ]
 
@@ -394,8 +419,16 @@ def concept_details(request, pk=None, code=None):
     selector = {"code": code} if code is not None else {"pk": pk}
     concept = public_object(public_concepts(scope), **selector)
     topics = public_topics(scope, concept_id=concept.pk)
+    illustrations = public_illustrations(
+        MediaReference.Kind.CONCEPT,
+        [concept.pk],
+        request=request,
+    )
     return JsonResponse(
-        {**concept_data(concept), "topics": public_topic_data(topics, scope)}
+        {
+            **concept_data(concept, illustrations.get(concept.pk)),
+            "topics": public_topic_data(topics, scope, request=request),
+        }
     )
 
 
@@ -764,7 +797,7 @@ def topic_list(request):
         request,
         topics,
         serialize_page=lambda items: public_topic_data(
-            items, scope, shelf=shelf, audio_accent=accent
+            items, scope, shelf=shelf, audio_accent=accent, request=request
         ),
     )
 
@@ -783,7 +816,10 @@ def topic_detail(request, pk):
         scope,
         {
             "topic": public_topic_data(
-                [topic], scope, shelf=request.GET.get("shelf") == "1"
+                [topic],
+                scope,
+                shelf=request.GET.get("shelf") == "1",
+                request=request,
             )[0]
         },
     )

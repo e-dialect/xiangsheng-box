@@ -14,32 +14,41 @@
       </text>
     </view>
     <view class="case__front">
-      <view
-        class="case__line"
-        role="button"
-        tabindex="0"
-        :aria-label="[box.title, caption, coverage].filter(Boolean).join('，')"
-        @keydown.enter.space.stop.prevent="$emit('open', box)"
-      >
+      <view class="case__head">
         <view
-          class="case__badge"
-          aria-hidden="true"
+          class="case__line"
+          role="button"
+          tabindex="0"
+          :aria-label="[box.title, caption, coverage].filter(Boolean).join('，')"
+          @keydown.enter.space.stop.prevent="$emit('open', box)"
         >
-          <TIcon
-            :name="visual.icon"
-            size="18px"
-            :aria-hidden="true"
-          />
+          <view
+            class="case__badge"
+            aria-hidden="true"
+          >
+            <TIcon
+              :name="visual.icon"
+              size="18px"
+              :aria-hidden="true"
+            />
+          </view>
+          <text class="case__title">
+            {{ box.title }}
+          </text>
+          <text
+            aria-hidden="true"
+            class="case__arrow"
+          >
+            ›
+          </text>
         </view>
-        <text class="case__title">
-          {{ box.title }}
-        </text>
-        <text
-          aria-hidden="true"
-          class="case__arrow"
-        >
-          ›
-        </text>
+        <CulturalMediaFigure
+          v-if="box.media?.url"
+          class="case__media"
+          :media="box.media"
+          :restricted="box.is_public === false"
+          variant="thumb"
+        />
       </view>
       <view
         v-if="examples.length || summary"
@@ -86,12 +95,13 @@
 
 <script>
 import TIcon from '@tdesign/uniapp/icon/icon.vue';
+import CulturalMediaFigure from '@/components/lexicon/CulturalMediaFigure.vue';
 import RegionalSoundPreviews from '@/components/lexicon/RegionalSoundPreviews.vue';
 import { resolveTopicVisual } from './topicVisuals';
 
 export default {
   name: 'CollectionBoxCard',
-  components: { RegionalSoundPreviews, TIcon },
+  components: { CulturalMediaFigure, RegionalSoundPreviews, TIcon },
   props: {
     box: { type: Object, required: true },
     index: { type: Number, default: 1 },
@@ -180,12 +190,21 @@ $topic-tones: (sky, earth, flora, fauna, kin, food, craft, time);
   padding: 11px 13px 12px; background: var(--surface-color); border: 1px solid var(--border-color);
   border-radius: 0 12px 12px 12px; box-shadow: 0 3px 0 var(--border-color);
 }
+.case__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
 .case__line, .case__progress {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
+.case__line { flex: 1; min-width: 0; }
+.case__media { flex: none; }
 .case__badge {
   flex: 0 0 auto;
   display: inline-flex;

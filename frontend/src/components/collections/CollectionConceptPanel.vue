@@ -6,6 +6,11 @@
     >
       {{ concept.label }}
     </view>
+    <CulturalMediaFigure
+      v-if="concept?.media?.url"
+      :media="concept.media"
+      variant="inline"
+    />
     <BaseLoading
       v-if="!state || state.loading"
       text="正在查找词条…"
@@ -54,13 +59,14 @@ import BaseButton from '@/components/BaseButton.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import CompactReadings from '@/components/lexicon/CompactReadings.vue';
+import CulturalMediaFigure from '@/components/lexicon/CulturalMediaFigure.vue';
 import { openConcept } from '@/services/lexicon';
 import { openPage, ROUTES } from '@/services/navigation';
 import CollectionReaderNav from './CollectionReaderNav.vue';
 
 export default {
   components: {
-    BaseButton, BaseLoading, EmptyState, CompactReadings, CollectionReaderNav,
+    BaseButton, BaseLoading, EmptyState, CompactReadings, CulturalMediaFigure, CollectionReaderNav,
   },
   props: {
     concept: { type: Object, required: true },

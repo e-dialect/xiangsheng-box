@@ -12,6 +12,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from .assets import asset_url, pending, restore_asset, scope_allows, thumbnail_image
+from .illustrations import can_view_illustration_asset
 from .models import MediaAsset, MediaReference, MediaUsageDaily
 from .permissions import allows_dialect, media_scope
 from .private_storage import MediaStorageError, private_media_storage
@@ -93,12 +94,23 @@ def can_view_admin_asset(request, asset):
 @api_view(["GET", "HEAD"])
 @permission_classes([AllowAny])
 def asset_content(request, asset_id):
+    variant = request.query_params.get("variant")
+    if variant in (None, ""):
+        thumbnail = False
+    elif variant == "thumb":
+        thumbnail = True
+    else:
+        return HttpResponse(status=400)
     asset = (
         MediaAsset.objects.select_related("object")
         .filter(pk=asset_id, kind=MediaAsset.Kind.IMAGE)
         .first()
     )
-    if asset is None or not scope_allows(request, asset.dialect_id):
+    if (
+        asset is None
+        or asset.object.purged_at is not None
+        or not scope_allows(request, asset.dialect_id)
+    ):
         raise Http404
     owner = (
         request.user.is_authenticated
@@ -116,13 +128,15 @@ def asset_content(request, asset_id):
             )
             .exists()
         )
+        if not public:
+            public = can_view_illustration_asset(request, asset)
     else:
         public = False
     if not public and not (
         owner and (pending(asset) or asset.state == MediaAsset.State.RETAINED)
     ):
         raise Http404
-    return deliver_asset(request, asset)
+    return deliver_asset(request, asset, thumbnail=thumbnail)
 
 
 @never_cache

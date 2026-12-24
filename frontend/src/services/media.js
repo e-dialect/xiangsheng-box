@@ -40,8 +40,8 @@ export function mediaPreviewPath(item) {
   throw new Error('文件预览地址无效');
 }
 
-export async function downloadMediaPreview(item, { requireLogin = true } = {}) {
-  const path = `${BASE_URL}${mediaPreviewPath(item)}`;
+export async function downloadMediaPreview(item, { requireLogin = true, thumb = false } = {}) {
+  const path = `${BASE_URL}${mediaPreviewPath(item)}${thumb ? '?variant=thumb' : ''}`;
   const token = requireLogin ? uni.getStorageSync('token') : '';
   if (requireLogin && !token) throw new Error('请先登录');
   const header = { ...stationHeaders(), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
