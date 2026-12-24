@@ -395,6 +395,39 @@ describe('mobile curator quick actions & submission receipt loop', () => {
       expect(wrapper.emitted('updated')).toHaveLength(1);
       wrapper.unmount();
     });
+
+    it('renders quick-review actions for mini-program superusers without H5 admin links or explicit grants', async () => {
+      const mpSuperuserDraft = {
+        ...draftRecording,
+        can_review: true,
+      };
+      const wrapper = mount(RecordingCuratorBar, {
+        props: {
+          recording: mpSuperuserDraft,
+          initialSummary: { grants: [], admin_links: [], can_review_all_regions: true },
+          initialDialects: DIALECTS,
+        },
+        global: { stubs: commonStubs },
+      });
+      await flushPromises();
+
+      expect(wrapper.text()).toContain('地区整理快捷操作');
+      expect(wrapper.findAll('button').some((btn) => btn.text() === '通过并发布')).toBe(true);
+      wrapper.unmount();
+
+      // Also verify fallback via summary.can_review_all_regions when can_review is absent
+      const fallbackWrapper = mount(RecordingCuratorBar, {
+        props: {
+          recording: draftRecording,
+          initialSummary: { grants: [], admin_links: [], can_review_all_regions: true },
+          initialDialects: DIALECTS,
+        },
+        global: { stubs: commonStubs },
+      });
+      await flushPromises();
+      expect(fallbackWrapper.text()).toContain('地区整理快捷操作');
+      fallbackWrapper.unmount();
+    });
   });
 
   describe('RecordingDetailBody.vue contributor guardian receipt & curator guard', () => {

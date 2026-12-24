@@ -296,15 +296,15 @@ export default {
       );
     },
     hasCuratorAccess() {
-      if (!this.isEligibleDraft || !this.summary) return false;
+      if (!this.isEligibleDraft) return false;
+      if (typeof this.recording.can_review === 'boolean') return this.recording.can_review;
+      if (!this.summary) return false;
+      if (this.summary.can_review_all_regions) return true;
       const activeGrants = (this.summary.grants || [])
         .filter((grant) => grant?.is_active !== false);
       const hasGrant = activeGrants.some((grant) => (
-        grant.role === 'lexical_curator'
-        || (
-          grant.role === 'regional_curator'
-          && dialectCoversTarget(grant.dialect, this.recording.usage_dialect, this.dialects)
-        )
+        grant.role === 'regional_curator'
+        && dialectCoversTarget(grant.dialect, this.recording.usage_dialect, this.dialects)
       ));
       if (hasGrant) return true;
       return Boolean(this.recording.admin_url || this.summary.admin_links?.length);
@@ -344,9 +344,14 @@ export default {
       if (!this.isEligibleDraft) return;
       this.bootVersion += 1;
       const version = this.bootVersion;
-      const summary = this.initialSummary || await loadCachedCurationSummary();
-      if (version !== this.bootVersion || !summary) return;
-      this.summary = summary;
+      if (typeof this.recording.can_review !== 'boolean') {
+        const summary = this.initialSummary || await loadCachedCurationSummary();
+        if (version !== this.bootVersion || !summary) return;
+        this.summary = summary;
+      } else if (this.initialSummary) {
+        this.summary = this.initialSummary;
+      }
+      if (!this.hasCuratorAccess) return;
       if (this.initialDialects?.length) {
         this.dialects = [...this.initialDialects];
         return;

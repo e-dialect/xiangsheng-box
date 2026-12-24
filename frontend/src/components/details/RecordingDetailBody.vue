@@ -498,6 +498,7 @@ export default {
         return false;
       }
       if (!row || row.visibility || row.status !== 'draft') return false;
+      if (typeof row.can_review === 'boolean') return row.can_review;
       const isOwn = row.recorder?.id && String(row.recorder.id) === String(this.sessionUserId);
       return !isOwn || Boolean(row.admin_url);
     },

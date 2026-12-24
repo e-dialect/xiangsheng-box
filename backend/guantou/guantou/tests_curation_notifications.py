@@ -280,3 +280,32 @@ class CurationReviewNotificationTests(APITestCase):
         recording.refresh_from_db()
         self.assertEqual(recording.usage_dialect_id, self.putian.id)
         self.assertEqual(len(response.data["evidence_ids"]), 1)
+
+    def test_miniprogram_superuser_without_grants_gets_explicit_review_capability(
+        self,
+    ):
+        superuser = User.objects.create_superuser(
+            username="mp-super",
+            email="mp-super@example.com",
+            password="test-password-123",
+        )
+        recording = self.create_draft_recording(gloss="小程序超管待审样本")
+        client = self.client_for(superuser)
+        summary = client.get("/curation/", HTTP_X_BOX_PLATFORM="mp-weixin")
+        self.assertEqual(summary.status_code, 200, summary.data)
+        self.assertEqual(summary.data["admin_links"], [])
+        self.assertEqual(summary.data["grants"], [])
+        self.assertTrue(summary.data["can_review_all_regions"])
+
+        detail = client.get(
+            f"/recordings/{recording.id}/", HTTP_X_BOX_PLATFORM="mp-weixin"
+        )
+        self.assertEqual(detail.status_code, 200, detail.data)
+        self.assertNotIn("admin_url", detail.data)
+        self.assertTrue(detail.data["can_review"])
+
+        contributor_detail = self.client_for(self.contributor).get(
+            f"/recordings/{recording.id}/", HTTP_X_BOX_PLATFORM="mp-weixin"
+        )
+        self.assertEqual(contributor_detail.status_code, 200)
+        self.assertFalse(contributor_detail.data["can_review"])
