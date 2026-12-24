@@ -743,7 +743,9 @@ export default {
       const topic = options.topic_id;
       this.topicId = /^[1-9]\d*$/u.test(topic || '') ? Number(topic) : null;
       this.preset = ['kinship', 'daily-expressions'].includes(options.preset) ? options.preset : '';
-      this.officialMode = ['calculator', 'list', 'comparison'].includes(options.mode) ? options.mode : '';
+      this.officialMode = ['calculator', 'list', 'comparison', 'gallery'].includes(options.mode)
+        ? options.mode
+        : '';
       this.officialDialect = readLocalParam(options.dialect);
       const concept = readLocalParam(options.concept);
       this.initialConcept = validConceptCode(concept) ? concept : '';
@@ -765,7 +767,7 @@ export default {
       }
       this.load();
     },
-    // #ifdef MP-WEIXIN || MP-QQ
+    // #ifdef MP-WEIXIN || MP-QQ || MP-XHS
     shareAppMessage() {
       if (isQQMiniProgram()) return qqContentShareMessage(this.shareMessage, 'collection');
       const { title, path } = this.shareMessage || defaultContentShareMessage();
