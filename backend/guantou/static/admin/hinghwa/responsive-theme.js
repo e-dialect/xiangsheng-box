@@ -222,11 +222,75 @@
       }
     }
 
+    const FOCUSABLE_SELECTOR = [
+      "button:not([disabled])",
+      "[href]",
+      "input:not([disabled]):not([type='hidden'])",
+      "select:not([disabled])",
+      "textarea:not([disabled])",
+      "[tabindex]:not([tabindex='-1'])",
+    ].join(",");
+    const NON_INERT_TAGS = new Set(["SCRIPT", "STYLE", "LINK", "META", "TITLE"]);
+    const inertRecords = new Map();
+
+    function getActiveDrawerPanel() {
+      if (root.dataset.adminFilterOpen === "true" && filterPanel) return filterPanel;
+      if (root.dataset.adminNavOpen === "true" && navSidebar) return navSidebar;
+      return null;
+    }
+
+    function getFocusableControls(panel) {
+      if (!panel) return [];
+      return Array.from(panel.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
+        (el) => !el.hidden && el.getAttribute("aria-hidden") !== "true"
+      );
+    }
+
+    function restoreBackgroundInert() {
+      for (const [el, prev] of inertRecords.entries()) {
+        el.inert = prev.inert;
+        if (prev.ariaHidden === null) {
+          el.removeAttribute("aria-hidden");
+        } else {
+          el.setAttribute("aria-hidden", prev.ariaHidden);
+        }
+      }
+      inertRecords.clear();
+    }
+
+    function isolateDrawerBackground(activePanel) {
+      restoreBackgroundInert();
+      if (!activePanel) return;
+      let current = activePanel;
+      while (current && current !== document.body && current.parentElement) {
+        const parent = current.parentElement;
+        for (const sibling of Array.from(parent.children || [])) {
+          if (
+            sibling === current ||
+            sibling === backdrop ||
+            NON_INERT_TAGS.has(sibling.tagName)
+          ) {
+            continue;
+          }
+          if (!inertRecords.has(sibling)) {
+            inertRecords.set(sibling, {
+              inert: Boolean(sibling.inert),
+              ariaHidden: sibling.getAttribute("aria-hidden"),
+            });
+          }
+          sibling.inert = true;
+          sibling.setAttribute("aria-hidden", "true");
+        }
+        current = parent;
+      }
+    }
+
     function syncBackdrop() {
-      const anyOpen =
-        root.dataset.adminFilterOpen === "true" || root.dataset.adminNavOpen === "true";
+      const activePanel = getActiveDrawerPanel();
+      const anyOpen = Boolean(activePanel);
       backdrop.hidden = !anyOpen;
       document.body.classList.toggle("has-admin-drawer-open", anyOpen);
+      isolateDrawerBackground(activePanel);
     }
 
     function setDrawerState(kind, open, { restoreFocus = false } = {}) {
@@ -247,11 +311,13 @@
         panel.classList.add("is-drawer-open");
         panel.setAttribute("role", "dialog");
         panel.setAttribute("aria-modal", "true");
+        if (!panel.hasAttribute("tabindex")) {
+          panel.setAttribute("tabindex", "-1");
+        }
         toggle?.setAttribute("aria-expanded", "true");
         syncBackdrop();
-        const firstTarget = panel.querySelector(
-          "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])"
-        );
+        const focusables = getFocusableControls(panel);
+        const firstTarget = focusables[0] || panel;
         firstTarget?.focus({ preventScroll: true });
       } else {
         delete root.dataset[attrName];
@@ -274,6 +340,7 @@
       if (root.dataset.adminNavOpen === "true") {
         setDrawerState("nav", false, options);
       }
+      restoreBackgroundInert();
     }
 
     filterToggle?.addEventListener("click", (event) => {
@@ -301,10 +368,34 @@
     });
 
     document.addEventListener("keydown", (event) => {
+      const activePanel = getActiveDrawerPanel();
+      if (!activePanel) return;
+
       if (event.key === "Escape") {
-        if (root.dataset.adminFilterOpen === "true" || root.dataset.adminNavOpen === "true") {
+        event.preventDefault();
+        closeAllDrawers({ restoreFocus: true });
+        return;
+      }
+
+      if (event.key === "Tab") {
+        const focusables = getFocusableControls(activePanel);
+        if (focusables.length === 0) {
           event.preventDefault();
-          closeAllDrawers({ restoreFocus: true });
+          activePanel.focus({ preventScroll: true });
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const current = document.activeElement;
+        const inside = activePanel.contains(current);
+        if (event.shiftKey) {
+          if (!inside || current === first || current === activePanel) {
+            event.preventDefault();
+            last.focus({ preventScroll: true });
+          }
+        } else if (!inside || current === last) {
+          event.preventDefault();
+          first.focus({ preventScroll: true });
         }
       }
     });

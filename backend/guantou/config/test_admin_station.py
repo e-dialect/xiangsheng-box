@@ -335,5 +335,8 @@ class StationAdminWorkbenchTests(TestCase):
             "筛选条件",
             "aria-expanded",
             "Escape",
+            "Tab",
+            "isolateDrawerBackground",
+            "inert",
         ):
             self.assertIn(token, js)
