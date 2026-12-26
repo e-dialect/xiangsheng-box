@@ -54,17 +54,40 @@ function markPageTransition() {
   // #endif
 }
 
+function decodeQueryComponent(part) {
+  const plusNormalized = String(part || '').replace(/\+/g, ' ');
+  try {
+    return decodeURIComponent(plusNormalized);
+  } catch {
+    return plusNormalized;
+  }
+}
+
+function parseQueryString(rawQuery) {
+  const parsed = Object.create(null);
+  String(rawQuery || '')
+    .replace(/^\?/, '')
+    .split('&')
+    .forEach((segment) => {
+      if (!segment) return;
+      const eqIndex = segment.indexOf('=');
+      const rawKey = eqIndex < 0 ? segment : segment.slice(0, eqIndex);
+      const rawValue = eqIndex < 0 ? '' : segment.slice(eqIndex + 1);
+      const key = decodeQueryComponent(rawKey);
+      if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype') return;
+      const value = decodeQueryComponent(rawValue);
+      if (value !== '') parsed[key] = value;
+    });
+  return { ...parsed };
+}
+
 function normalizeTarget(rawPath, params = {}) {
   const text = String(rawPath || '');
   const hashFree = text.split('#', 1)[0];
   const queryIndex = hashFree.indexOf('?');
   if (queryIndex < 0) return { targetPath: hashFree, targetParams: params };
   const targetPath = hashFree.slice(0, queryIndex);
-  const parsed = {};
-  const search = new URLSearchParams(hashFree.slice(queryIndex + 1));
-  search.forEach((value, key) => {
-    if (value !== '') parsed[key] = value;
-  });
+  const parsed = parseQueryString(hashFree.slice(queryIndex + 1));
   return {
     targetPath,
     targetParams: { ...parsed, ...params },

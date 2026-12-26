@@ -342,6 +342,56 @@ describe('notification center', () => {
     expect(uni.redirectTo).not.toHaveBeenCalled();
   });
 
+  it('parses target queries and routes split-view pages without global URLSearchParams', async () => {
+    vi.stubGlobal('URLSearchParams', undefined);
+    resizeLayout(960);
+    const frame = registerPaneFrame('me');
+    frame.currentUrl = '';
+    try {
+      expect(globalThis.URLSearchParams).toBeUndefined();
+      expect(resolveNotificationTarget({
+        type: '',
+        id: null,
+        url: '/pages/entries/details?id=42&sense=8&note=hello+world&bad=%E0%A4%A&empty=',
+      })).toEqual({
+        path: ROUTES.entryDetail,
+        params: {
+          id: '42',
+          sense: '8',
+          note: 'hello world',
+          bad: '%E0%A4%A',
+        },
+      });
+
+      listNotifications.mockResolvedValueOnce({
+        notifications: [{
+          ...notification,
+          id: 71,
+          verb: 'curation.review',
+          target: { type: '', id: null, url: '/pages/recordings/details?id=9&foo=bar' },
+          review: { status: 'published', reason: '' },
+        }],
+        page: 1,
+        pages: 1,
+        total: 1,
+        unread_count: 1,
+      });
+
+      const wrapper = await mountCenter({ filter: 'curation.review' });
+      expect(wrapper.vm.actionText(wrapper.vm.notifications[0])).toBe('查看已发布录音');
+      expect(wrapper.text()).toContain('查看已发布录音');
+
+      openPage('/pages/recordings/details?id=9&foo=bar');
+      expect(frame.detailTarget?.key).toBe('recording');
+      expect(frame.detailTarget?.params).toEqual({ id: '9' });
+      expect(uni.navigateTo).not.toHaveBeenCalled();
+    } finally {
+      removePaneFrame(frame);
+      resizeLayout(390);
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('leaves a detail letter unread until the recipient opens it', async () => {
     const wrapper = await mountCenter();
     const letter = { ...notification, target: null };

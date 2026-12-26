@@ -33,6 +33,33 @@ function positiveId(value) {
   return /^[1-9]\d{0,18}$/.test(text) ? value : null;
 }
 
+function decodeQueryComponent(part) {
+  const plusNormalized = String(part || '').replace(/\+/g, ' ');
+  try {
+    return decodeURIComponent(plusNormalized);
+  } catch {
+    return plusNormalized;
+  }
+}
+
+function parseQueryString(rawQuery) {
+  const parsed = Object.create(null);
+  String(rawQuery || '')
+    .replace(/^\?/, '')
+    .split('&')
+    .forEach((segment) => {
+      if (!segment) return;
+      const eqIndex = segment.indexOf('=');
+      const rawKey = eqIndex < 0 ? segment : segment.slice(0, eqIndex);
+      const rawValue = eqIndex < 0 ? '' : segment.slice(eqIndex + 1);
+      const key = decodeQueryComponent(rawKey);
+      if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype') return;
+      const value = decodeQueryComponent(rawValue);
+      if (value !== '') parsed[key] = value;
+    });
+  return { ...parsed };
+}
+
 function parseAllowlistedUrl(rawUrl, routes = REGISTERED_ROUTES) {
   if (typeof rawUrl !== 'string') return null;
   const trimmed = rawUrl.trim();
@@ -42,13 +69,7 @@ function parseAllowlistedUrl(rawUrl, routes = REGISTERED_ROUTES) {
   const pathname = queryIndex < 0 ? hashFree : hashFree.slice(0, queryIndex);
   const allowedPaths = Object.values(routes || {}).filter(Boolean);
   if (!allowedPaths.includes(pathname)) return null;
-  const params = {};
-  if (queryIndex >= 0) {
-    const search = new URLSearchParams(hashFree.slice(queryIndex + 1));
-    search.forEach((value, key) => {
-      if (value !== '') params[key] = value;
-    });
-  }
+  const params = queryIndex >= 0 ? parseQueryString(hashFree.slice(queryIndex + 1)) : {};
   return { path: pathname, params };
 }
 
