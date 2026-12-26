@@ -110,6 +110,10 @@ class BM25Index:
     def __init__(self):
         self.postings = Postings()
         self.lengths = [0] * 4
+        # Keep boundaries between attested alternatives. A bag of characters
+        # alone cannot distinguish a whole spelling from a Cartesian product.
+        self.forms = bytearray()
+        self.offsets = array("I", [0])
         self.ids = []
         self.regions = []
         self.concepts = defaultdict(set)
@@ -119,6 +123,8 @@ class BM25Index:
 
     def add(self, pk, region, fields):
         doc = len(self.ids)
+        self.forms.extend(normalize(fields[0]).encode())
+        self.offsets.append(len(self.forms))
         self.ids.append(pk)
         self.regions.append(region)
         for field, text in enumerate(fields):
@@ -134,6 +140,8 @@ class BM25Index:
         total = len(self.ids)
         scores = defaultdict(float)
         overlap = Counter()
+        needle = normalize(text).encode()
+        attested = set()
         terms = {t: self.postings.find(t) for t in set(tokens(text))}
         for term in sorted(terms, key=lambda t: (-len(t), terms[t][2], t))[:24]:
             _, head, df = terms[term]
@@ -145,6 +153,16 @@ class BM25Index:
                     continue
                 if doc not in scores and len(scores) >= LIMIT:
                     continue
+                if field == 0 and len(text) > 1 and doc not in attested:
+                    if (
+                        b"\0" in needle
+                        or self.forms.find(
+                            needle, self.offsets[doc], self.offsets[doc + 1]
+                        )
+                        < 0
+                    ):
+                        continue
+                    attested.add(doc)
                 weight, b = WEIGHTS[field]
                 frequencies[doc] += (
                     weight * tf / (1 - b + b * length * total / self.lengths[field])
@@ -290,7 +308,7 @@ class BM25Index:
                 pk,
                 region,
                 (
-                    " ".join(writings),
+                    "\0".join(writings),
                     " ".join(extra.pop(pk, ())),
                     " ".join(glosses),
                     " ".join(more),

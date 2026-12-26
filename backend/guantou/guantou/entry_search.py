@@ -176,7 +176,12 @@ def example_matches(query, scope=None):
         if connection.vendor == "sqlite"
         else Q(examples__icontains=query)
     )
-    legacy = EntrySense.objects.filter(literal & permit).values_list("pk", "examples")
+    # Avoid invoking json_each for the common empty array.
+    legacy = (
+        EntrySense.objects.exclude(examples=[])
+        .filter(literal & permit)
+        .values_list("pk", "examples")
+    )
     found = matching_examples(query, scope)
     term = query.casefold()
     for pk, examples in legacy.iterator(chunk_size=500):
@@ -357,6 +362,8 @@ class EntrySearch:
             # Several claim types read the same evidence text. Find a small
             # candidate set once, then check text and access in the final query.
             candidates = list(ids(sources, "pk")[: SMALL_EVIDENCE_MATCH_LIMIT + 1])
+            if not candidates:
+                return None
             if len(candidates) <= SMALL_EVIDENCE_MATCH_LIMIT:
                 sources = sources.filter(pk__in=candidates)
         return sources
@@ -405,9 +412,11 @@ class EntrySearch:
                         "pk",
                     ),
                     ids(EntrySense.objects.filter(gloss__icontains=self.term)),
-                    *self.cited_entry_branches(self.matching_evidence_text()),
                 ]
             )
+            sources = self.matching_evidence_text()
+            if sources is not None:
+                branches.extend(self.cited_entry_branches(sources))
         first, *others = branches
         return Q(pk__in=first.union(*others, all=True) if others else first)
 

@@ -911,8 +911,16 @@ def entry_suggestions(view, request, popular=False):
             getattr(request, "station_scope_ids", None),
             selected_dialect_ids(request),
         )
+        from .v2_serializers import page_register_annotations
+
+        entries = list(rows.filter(pk__in=suggested))
         cards = EntryCardSerializer(
-            rows.filter(pk__in=suggested), many=True, context={"request": request}
+            entries,
+            many=True,
+            context={
+                "request": request,
+                "page_register_annotations": page_register_annotations(entries),
+            },
         ).data
         indexed = {r["id"]: r for r in cards}
         result = []

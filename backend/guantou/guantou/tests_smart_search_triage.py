@@ -103,6 +103,44 @@ class SmartSearchTests(TestCase):
         self.assertEqual(r.status_code, 200)
         return r.json()
 
+    def test_page_registers_are_batched_without_changing_the_cards(self):
+        from unittest.mock import patch
+        from .pronunciation_register import reading_register_annotations
+
+        for path, query in (("/entries/", "例"), ("/entries/suggestions/", "例")):
+            with self.subTest(path=path):
+                with patch(
+                    "guantou.v2_serializers.reading_register_annotations",
+                    wraps=reading_register_annotations,
+                ) as resolve:
+                    response = self.client.get(path, {"q": query})
+                    self.assertEqual(response.status_code, 200)
+                    data = response.json()
+                    rows = data if isinstance(data, list) else data["results"]
+                    self.assertGreaterEqual(len(rows), 8)
+                    self.assertEqual(resolve.call_count, 1)
+                # Re-run the same request through the per-entry resolver.
+                with patch(
+                    (
+                        "guantou.v2_views.page_register_annotations"
+                        if path == "/entries/"
+                        else "guantou.v2_serializers.page_register_annotations"
+                    ),
+                    return_value=None,
+                ):
+                    self.assertEqual(data, self.client.get(path, {"q": query}).json())
+
+    def test_lexical_overlap_requires_one_contiguous_spelling(self):
+        from .search_profiles.bm25_index import BM25Index
+
+        index = BM25Index()
+        index.add(1, 1, ("甲乙丙\0乙丙丁", "", "其他", ""))
+        index.add(2, 1, ("例词", "", "甲乙丙丁", ""))
+        self.assertEqual(set(index.rank("甲乙丙丁")), {2})
+        self.assertNotIn(1, index.rank("甲丁"))
+        self.assertIn(1, index.rank("乙丙丁"))
+        self.assertIn(1, index.rank("乙丙"))
+
     def test_question_and_sound_slots(self):
         router = QueryTriageRouter()
         for raw, intent, core in [
@@ -314,7 +352,12 @@ class SearchSnapshotTests(TransactionTestCase):
         from django.db import transaction
         from .search_profiles.catalog import catalog
 
-        point = Dialect.objects.get(code="莆田", parent__code="莆仙")
+        # TransactionTestCase may run after a flush of the migration seed.
+        point = None
+        for code in ("闽", "莆仙", "莆田"):
+            point, _ = Dialect.objects.get_or_create(
+                parent=point, code=code, defaults={"name": code}
+            )
         e = SmartSearchTests.add("模拟甲", "合成标签", "dy1", point)
 
         def results(q):

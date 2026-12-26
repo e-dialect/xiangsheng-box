@@ -249,3 +249,55 @@ Synthetic projection: rows=10000 groups=9971 traced_retained=2515577 peak=338818
 mock inference: statuses={200: 100} first_ms=333.68 p50_ms=296.40 p95_ms=502.88
 no model: statuses={503: 100} first_ms=117.99 p50_ms=24.71 p95_ms=116.32
 ```
+
+## 首查开销排查与第二次优化
+
+原实现和报告对齐到 `70b5afe1` 后，三项补丁经 git range-diff 核对内容未变。以 `d7b374bf` 为对照，使用同一份独立合成库的两个副本，分别启动 Django 测试客户端。先预建文字与音系索引，然后按上文 H5 参数遍历查询，接着测联想。用 connection.execute_wrapper 统计每个请求的 SQL 次数，按 process_time 计进程 CPU 时间。诊断库为早期 10,000 条夹具，不用它推断含完整 IPA 的常驻内存。
+
+逐张卡片解析文白读标注时，每个有读音的词条都要另查证据和主写法。改为在词条列表和联想的当前页收集已按站点过滤的读音，复用原有的批量证据核验方法，按读音 ID 分发标注。空列表和单条详情仍保持各自契约。另在旧例句检索中排除空 JSON 数组，SQLite 没有候选证据时省去构造五条空的证据子查询。
+
+| 首次请求 | SQL 次数，前 → 后 | 进程 CPU ms，前 → 后 | 墙钟 ms，前 → 后 | 返回字节，前后相同 |
+| --- | --- | --- | --- | ---: |
+| a la，16 条 | 59 → 29 | 357.8 → 349.0 | 1622.9 → 3933.7 | 23998 |
+| langb，8 条联想 | 36 → 22 | 138.8 → 113.5 | 786.9 → 824.3 | 12025 |
+| lorng，8 条联想 | 36 → 22 | 135.3 → 115.2 | 651.0 → 648.5 | 11963 |
+
+每行仅一次诊断，SQL 次数下降，墙钟时间没有一致改善。回归另将批量和原有逐项输出按完整 JSON 对比，并验证两个读音中仅有证据的读音显示文白标注且遵守匿名来源设置。
+
+定向运行搜索模式、证据检索、读音范围、旧入口、SmartSearchTests、文白读和例句共 70 项通过，耗时 309.307 秒。加上匿名来源断言后，单独复测 test_variant_form_and_atlas_serialize_the_same_anonymous_reading 通过，耗时 12.353 秒。测试用本机合成库副本，已有 SimpleUI 发出两条 Django 弃用警告。
+
+### 整词边界与测试隔离
+
+[首次分支 CI](https://github.com/e-dialect/xiangsheng-box/actions/runs/51914370782/job/160506727925) 共跑 920 项，有 1 处断言失败、1 处错误及 2 项跳过。文白读批处理后仍需另外修复以下两项。
+
+- 异写不能逐字拼合。旧 BM25 的字频会把来自台鱼和杀𩵼的两个字合计为同一词条命中。现用带边界的 UTF-8 字节数组和每个词条的偏移表复核，只有同一个已收写法中的连续片段才能给多字查询计词形分。释义、概念和例句仍可独立贡献语义分。保留原有五种整词异写断言，另验证跨三字写法拼接、实际连续片段和独立释义。
+- 事务用例改为在临时库内按父级依次建立闽、莆仙和莆田节点。连续运行两次，覆盖上一个用例已清空迁移种子数据的场景。与原异写回归、SmartSearchTests 一起共 11 项通过，耗时 29.653 秒。
+
+### 追加原始输出
+
+第一次追加运行使用上文原始基准命令，含批量文白核验，尚未增加词形边界数组。第二次追加在同样的内存 SQLite 上复用已迁移的空测试库副本，直接调用相同的 seed、benchmark 和 Django Client，含词形边界数组。两轮均保留真实查询和计时，未从结果中剔除慢请求。
+
+最新一次的 100 次混合运算 P95 为 22.964 ms，GET /entries/ 为 333.556 ms，H5 请求为 235.635 ms，联想为 70.578 ms。重复查询分别为 9.688 和 11.579 ms。两轮都没有通过全部接口时延门槛。第二次含语音投影的索引 RSS 增量为 11,128,832 字节，HTTP 后进程增量为 30,732,288 字节，已超过 16 MB。后者包括测试客户端首次加载的依赖及整个请求链，不能全部归因于索引。尚缺同样预热条件下旧版与新版的独立 worker 对照，不能宣布真实服务内存达标。
+
+```text
+15:20  2 users, load averages: 468.77 390.75 364.46
+139 objects imported automatically (use -v 2 for details).
+
+System check identified no issues (0 silenced).
+{'phone_groups': 10000, 'combined_rss_delta_bytes': 9064448, 'rows': 10000, 'terms': 40125, 'router_bm25_build_ms': 10332.22, 'sounds_build_ms': 1774.13, 'rss_delta_bytes': 6197248, 'core': {'n': 100, 'p50_ms': 0.237, 'p95_ms': 55.516, 'counts': [1, 1, 1, 1, 1, 1, 16, 2, 1, 0]}}
+----------------------------------------------------------------------
+Ran 1 test in 83.917s
+
+OK
+{'phone_groups': 10000, 'combined_rss_delta_bytes': 9064448, 'rows': 10000, 'terms': 40125, 'router_bm25_build_ms': 10332.22, 'sounds_build_ms': 1774.13, 'rss_delta_bytes': 6197248, 'core': {'n': 100, 'p50_ms': 0.237, 'p95_ms': 55.516, 'counts': [1, 1, 1, 1, 1, 1, 16, 2, 1, 0]}, 'entries': {'n': 100, 'p50_ms': 6.086, 'p95_ms': 980.631, 'counts': [1, 1, 1, 1, 1, 1, 16, 2, 1, 0]}, 'suggestions': {'n': 100, 'p50_ms': 7.746, 'p95_ms': 154.735, 'counts': [1, 8, 8, 1]}, 'entries_repeat': {'n': 100, 'p50_ms': 6.803, 'p95_ms': 75.248, 'counts': [1, 1, 1, 1, 1, 1, 16, 2, 1, 0]}, 'suggestions_repeat': {'n': 100, 'p50_ms': 7.158, 'p95_ms': 146.024, 'counts': [1, 8, 8, 1]}, 'h5_params': {'n': 100, 'p50_ms': 8.764, 'p95_ms': 694.738, 'counts': [1, 1, 1, 1, 1, 1, 16, 2, 1, 0]}, 'after_http_rss_delta_bytes': 12345344, 'reused': True}
+15:27  2 users, load averages: 811.93 744.74 555.96
+```
+
+```text
+15:29  2 users, load averages: 284.53 591.23 517.94
+139 objects imported automatically (use -v 2 for details).
+
+{'phone_groups': 10000, 'combined_rss_delta_bytes': 11128832, 'rows': 10000, 'terms': 40125, 'router_bm25_build_ms': 8767.79, 'sounds_build_ms': 1341.24, 'rss_delta_bytes': 8310784, 'core': {'n': 100, 'p50_ms': 0.361, 'p95_ms': 22.964, 'counts': [1, 1, 1, 1, 1, 1, 16, 2, 1, 0]}}
+{'phone_groups': 10000, 'combined_rss_delta_bytes': 11128832, 'rows': 10000, 'terms': 40125, 'router_bm25_build_ms': 8767.79, 'sounds_build_ms': 1341.24, 'rss_delta_bytes': 8310784, 'core': {'n': 100, 'p50_ms': 0.361, 'p95_ms': 22.964, 'counts': [1, 1, 1, 1, 1, 1, 16, 2, 1, 0]}, 'entries': {'n': 100, 'p50_ms': 7.301, 'p95_ms': 333.556, 'counts': [1, 1, 1, 1, 1, 1, 16, 2, 1, 0]}, 'suggestions': {'n': 100, 'p50_ms': 7.962, 'p95_ms': 70.578, 'counts': [1, 8, 8, 1]}, 'entries_repeat': {'n': 100, 'p50_ms': 4.191, 'p95_ms': 9.688, 'counts': [1, 1, 1, 1, 1, 1, 16, 2, 1, 0]}, 'suggestions_repeat': {'n': 100, 'p50_ms': 4.498, 'p95_ms': 11.579, 'counts': [1, 8, 8, 1]}, 'h5_params': {'n': 100, 'p50_ms': 3.849, 'p95_ms': 235.635, 'counts': [1, 1, 1, 1, 1, 1, 16, 2, 1, 0]}, 'after_http_rss_delta_bytes': 30732288, 'reused': True}
+15:29  2 users, load averages: 358.30 569.73 513.91
+```

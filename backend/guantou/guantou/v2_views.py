@@ -81,6 +81,7 @@ from .v2_serializers import (
     CuratorGrantSerializer,
     DialectCircleSerializer,
     EntryCardSerializer,
+    page_register_annotations,
     EntrySenseSerializer,
     EntrySerializer,
     EvidenceRecordSerializer,
@@ -898,10 +899,10 @@ class EntryViewSet(viewsets.ModelViewSet):
                     request.user, direct_scope=picker
                 ).filter(pk__in=selected)
             }
-            serializer = self.get_serializer(
-                [by_id[pk] for pk in selected if pk in by_id],
-                many=True,
-            )
+            entries = [by_id[pk] for pk in selected if pk in by_id]
+            context = self.get_serializer_context()
+            context["page_register_annotations"] = page_register_annotations(entries)
+            serializer = self.get_serializer(entries, many=True, context=context)
             response = (
                 self.get_paginated_response(serializer.data)
                 if page is not None

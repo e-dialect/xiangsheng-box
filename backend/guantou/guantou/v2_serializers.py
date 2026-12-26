@@ -272,10 +272,22 @@ class ProtectedScopeUpdateMixin:
             return super().update(instance, validated_data)
 
 
+def page_register_annotations(entries):
+    """Resolve a page of prefetched, scoped variants in one evidence batch."""
+    return reading_register_annotations(
+        variant for entry in entries for variant in entry.pronunciation_variants.all()
+    )
+
+
 class PronunciationVariantListSerializer(serializers.ListSerializer):
     def to_representation(self, data):
         instances = list(data.all() if hasattr(data, "all") else data)
-        self.child.register_annotations = reading_register_annotations(instances)
+        annotations = self.context.get("page_register_annotations")
+        self.child.register_annotations = (
+            reading_register_annotations(instances)
+            if annotations is None
+            else annotations
+        )
         return super().to_representation(instances)
 
 
