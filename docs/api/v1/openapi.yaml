@@ -1024,6 +1024,120 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/EntryV2" } } }
       responses:
         "200": { description: 已更新, content: { application/json: { schema: { $ref: "#/components/schemas/EntryV2" } } } }
+  /entries/{entry_id}/suggestions/:
+    parameters:
+      - { $ref: "#/components/parameters/EntryId" }
+    get:
+      operationId: myEntrySuggestions
+      summary: 查看本人对当前词条最近 50 条修订建议与回执
+      responses:
+        "200":
+          description: 仅限本人，按编号倒序
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        field: { type: string, enum: [writing, summary] }
+                        dialect_id: { type: integer }
+                        original_value: { type: string }
+                        proposed_value: { type: string }
+                        status: { type: string, enum: [pending, accepted, returned] }
+                        review_reason: { type: string }
+                        created_at: { type: string, format: date-time }
+    post:
+      operationId: submitEntrySuggestion
+      summary: 提交词条修订建议，词条与方言点均须在本站开放纠错
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [field, entry_version, original_value, proposed_value, dialect_id, explanation, source]
+              properties:
+                field: { type: string, enum: [writing, summary] }
+                entry_version: { type: string, format: date-time, description: 详情的 updated_at }
+                original_value: { type: string, description: 详情中的 display_writing 或 summary }
+                proposed_value: { type: string, maxLength: 2000, description: 写法最多 160 字 }
+                dialect_id: { type: integer }
+                explanation: { type: string, maxLength: 2000 }
+                source: { type: string, maxLength: 1000 }
+      responses:
+        "201": { description: 已保存待审建议, content: { application/json: { schema: { $ref: "#/components/schemas/SuggestionStatus" } } } }
+        "400": { description: 原文或版本不符、字段无效或重复待审 }
+        "403": { description: 站点或客户端未开放 }
+        "409": { description: 并发写入冲突，刷新后核对 }
+  /curation/suggestions/:
+    get:
+      operationId: pendingSuggestions
+      summary: 在地区整理授权和本站范围内查询待审核的词条或文白读建议
+      parameters:
+        - { name: kind, in: query, schema: { type: string, enum: [entry, register], default: entry } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: 每页 12 条，按建议编号升序
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  page: { type: integer }
+                  has_next: { type: boolean }
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, entry_id, dialect, explanation]
+                      properties:
+                        id: { type: integer }
+                        entry_id: { type: integer }
+                        dialect: { type: string }
+                        explanation: { type: string }
+                        field: { type: string, enum: [writing, summary] }
+                        original_value: { type: string }
+                        proposed_value: { type: string }
+                        source: { type: string }
+                        version_changed: { type: boolean }
+                        writing: { type: string }
+                        sound: { type: string }
+                        units:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              character: { type: string }
+                              stratum: { type: string, nullable: true }
+        "403": { description: 无本站地区审核权限 }
+  /curation/suggestions/{kind}/{id}/:
+    post:
+      operationId: reviewSuggestion
+      summary: 采纳或退回建议，写入整理记录并向原建议人发私信
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [entry, register] } }
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, reason]
+              properties:
+                status: { type: string, enum: [accepted, returned] }
+                reason: { type: string, minLength: 1, maxLength: 1000 }
+      responses:
+        "200": { description: 审核成功, content: { application/json: { schema: { $ref: "#/components/schemas/SuggestionStatus" } } } }
+        "403": { description: 无本站地区审核权限 }
+        "404": { description: 目标不可见 }
+        "409": { description: 已处理、原文或读音变化、并发写冲突 }
   /entries/{entry_id}/bookmark/:
     parameters:
       - { $ref: "#/components/parameters/EntryId" }
@@ -2367,6 +2481,12 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/EntryComment"
+    SuggestionStatus:
+      type: object
+      required: [id, status]
+      properties:
+        id: { type: integer }
+        status: { type: string, enum: [pending, accepted, returned] }
     PersonalUsageSignal:
       type: object
       nullable: true

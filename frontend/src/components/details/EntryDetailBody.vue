@@ -521,7 +521,7 @@
             :aria-label="selectedSense ? '分享此义' : '分享词条'"
           />
           <BaseButton
-            v-if="canCorrect"
+            v-if="canSuggest"
             text="补充或纠正这个词条"
             variant="ghost"
             @click="correctEntry"
@@ -546,6 +546,12 @@
       </view>
     </view>
     <UsageSignalPicker ref="usagePicker" />
+    <EntrySuggestionSheet
+      v-if="suggesting && routeActive && entry && canSuggest"
+      :key="entry.id"
+      :entry="entry"
+      @close="suggesting = false"
+    />
   </PageShell>
 </template>
 
@@ -598,6 +604,7 @@ import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import UnavailableContent from '@/components/UnavailableContent.vue';
 import DialectLabel from '@/components/DialectLabel.vue';
+import EntrySuggestionSheet from '@/components/details/EntrySuggestionSheet.vue';
 import UsageSignalNote from '@/components/UsageSignalNote.vue';
 import UsageSignalPicker, { provideUsagePicker } from '@/components/UsageSignalPicker.vue';
 import EntryRecordingCard from '@/components/EntryRecordingCard.vue';
@@ -647,6 +654,7 @@ export default {
     // #endif
     UsageSignalPicker,
     UsageSignalNote,
+    EntrySuggestionSheet,
     EntryPhoneticGroup,
     // #ifdef H5 || MP-WEIXIN || MP-XHS
     LexiconPoster,
@@ -710,6 +718,7 @@ export default {
       // #ifdef H5
       adminViewer: null,
       // #endif
+      suggesting: false,
       readerEntryId: null,
       readerSenses: {},
       readerHeading: null,
@@ -965,6 +974,10 @@ export default {
     },
     visibleSenses() { return this.entry?.senses || []; },
     bookSourcesLine() { return bookSourceLine(this.entry?.book_sources); },
+    canSuggest() {
+      return Boolean(this.entry?.visibility && this.entry.updated_at
+        && this.entry.status !== 'redirected' && stationActionEnabled('correction'));
+    },
     canCorrect() {
       return Boolean(this.caps.hasCorrections && stationActionEnabled('correction'));
     },
@@ -1024,6 +1037,8 @@ export default {
     // The reader is a slot. Its content can update without re-rendering this owner.
     loading() { this.$nextTick(this.measureEntry); },
     // #endif
+    'entry.id': function closeSuggestion() { this.suggesting = false; },
+    routeActive(active) { if (!active) this.suggesting = false; },
     'entry.usage_dialect.qualified_code': 'setDetailDialect',
     scopedRecordingDialect(id) {
       this.loadAccentRecordings(id);
@@ -1239,7 +1254,9 @@ export default {
       }
     },
     correctEntry() {
-      openPage(ROUTES.record, { entry_id: this.entry.id, tab: 'correct' });
+      if (this.canSuggest && requireAuth('interact_entry', {
+        page: 'entry_detail', entryId: this.entry.id,
+      })) this.suggesting = true;
     },
     stopRecordingPlayback() {
       this.pendingPlay = null;

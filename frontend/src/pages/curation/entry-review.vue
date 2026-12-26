@@ -24,6 +24,11 @@
             当前地区：{{ dialectBreadcrumb(entry.usage_dialect) }}
           </view>
           <BaseButton
+            v-if="canReviewSuggestions"
+            text="审核词条与文白读建议"
+            @click="openSuggestions"
+          />
+          <BaseButton
             variant="ghost"
             text="返回词条"
             @click="openEntry"
@@ -307,6 +312,11 @@ export default {
     };
   },
   computed: {
+    canReviewSuggestions() {
+      return this.summary?.is_staff || this.summary?.grants?.some(
+        (grant) => grant.is_active && grant.role === 'regional_curator',
+      );
+    },
     statusLabel() {
       return ({
         draft: '初稿', reviewed: '已整理', disputed: '有分歧', redirected: '已合并跳转',
@@ -349,6 +359,7 @@ export default {
       this.ownerId = uni.getStorageSync('id') || 'guest';
       this.entryError = '账号已变更，请重新加载';
     },
+    openSuggestions() { openPage(ROUTES.suggestionReview); },
     openEntry() { openPage(ROUTES.entryDetail, { id: this.id }); },
     openAction(id) { openPage(ROUTES.curationActionDetail, { id, entry_id: this.id }); },
     selectDialect({ value }) { if (!this.busy) this.form.dialectId = value; },

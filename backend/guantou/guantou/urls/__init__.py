@@ -6,6 +6,7 @@ from ..restoration import (
     EntryCommentViewSet,
     RecordingCommentViewSet,
 )
+from ..v2_suggestions import EntrySuggestions, SuggestionQueue, SuggestionReview
 from ..usage_signals import UsageSignalView
 from ..v2_views import DialectCircleViewSet, DialectViewSet, MyContributionHistoryView
 from . import curation, entries, recordings
@@ -25,6 +26,17 @@ recordings.register(router)
 curation.register(router)
 
 urlpatterns = [
+    path(
+        "entries/<int:entry_id>/suggestions/",
+        EntrySuggestions.as_view(),
+        name="entry-suggestions",
+    ),
+    path("curation/suggestions/", SuggestionQueue.as_view(), name="suggestion-queue"),
+    path(
+        "curation/suggestions/<str:kind>/<int:pk>/",
+        SuggestionReview.as_view(),
+        name="suggestion-review",
+    ),
     path("usage-signals/", UsageSignalView.as_view(), name="usage-signals"),
     path("curation/", include(curation.urlpatterns)),
     path(

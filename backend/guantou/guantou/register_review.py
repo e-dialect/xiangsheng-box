@@ -6,7 +6,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from lexicon.models import RegisterSuggestion
-from .models import PronunciationVariant
+from .models import Entry, PronunciationVariant
 from .pronunciation_register import (
     _reading,
     _units,
@@ -15,7 +15,7 @@ from .pronunciation_register import (
     store_reading_register,
     REGISTER_TYPES,
 )
-from .v2_permissions import is_regional_curator
+from .suggestion_review import review_authority, record_decision
 
 
 def _combined(variant, writing, units):
@@ -73,17 +73,27 @@ def submit_suggestion(variant, user, payload):
 
 
 @transaction.atomic
-def review_suggestion(pk, reviewer, accept):
+def review_suggestion(pk, reviewer, accept, reason="", scope=None):
     from .v2_views import visible_entries_for_user
 
     item = RegisterSuggestion.objects.select_for_update().get(pk=pk)
     variant = PronunciationVariant.objects.select_for_update().get(pk=item.variant_id)
-    if not reviewer.is_staff or not is_regional_curator(reviewer, variant.dialect):
+    entry = Entry.objects.select_for_update().get(pk=variant.entry_id)
+    grants = review_authority(reviewer, (variant.dialect,), scope)
+    if (
+        item.reading.get("dialect_id") != variant.dialect_id
+        or item.reading.get("entry_id") != entry.pk
+    ):
+        raise PermissionDenied
+    if scope is not None and entry.usage_dialect_id not in scope:
         raise PermissionDenied
     if item.status != "pending":
         raise ValidationError("该建议已处理")
     if accept:
-        if not visible_entries_for_user(None).filter(pk=variant.entry_id).exists():
+        if (
+            entry.status == Entry.Status.REDIRECTED
+            or not visible_entries_for_user(None).filter(pk=variant.entry_id).exists()
+        ):
             raise ValidationError("关联词条已不可见")
         if _reading(variant) != item.reading:
             raise ValidationError("原读音已更新，不能直接采纳旧建议")
@@ -93,8 +103,11 @@ def review_suggestion(pk, reviewer, accept):
             {"writing": item.writing, "units": units, "evidence_id": None},
             reviewer,
             expected_reading=item.reading,
+            reviewed_suggestion=item,
         )
     item.status = "accepted" if accept else "returned"
     item.reviewer = reviewer
     item.reviewed_at = timezone.now()
     item.save(update_fields=["status", "reviewer", "reviewed_at"])
+    record_decision(item, reviewer, grants, reason, entry.pk)
+    return item

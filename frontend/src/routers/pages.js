@@ -80,6 +80,7 @@ export const ROUTES = Object.freeze({
 
   // pages/curation
   curationWorkbench: '/pages/curation/index',
+  suggestionReview: '/pages/curation/suggestions',
   entryReview: '/pages/curation/entry-review',
   curationActionDetail: '/pages/curation/action-detail',
   signalReview: '/pages/curation/signals',
