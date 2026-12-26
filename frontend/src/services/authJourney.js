@@ -112,11 +112,15 @@ export function resolveAuthDestination(intent) {
   }
   if (intent.action === 'record_recording') {
     if (context.page === 'main_navigation') return routeDestination(ROUTES.contributionHub);
+    const quick = validGuestObjectId(context.entryId)
+      && (context.quick === '1' || context.quick === 1 || context.quick === true)
+      ? '1' : undefined;
     return routeDestination(ROUTES.record, {
       entry_id: context.entryId || undefined,
       pron_id: validGuestObjectId(context.pronId) ? context.pronId : undefined,
       dialect_id: context.dialectId || undefined,
       circle_id: context.circleId || undefined,
+      quick,
     });
   }
 

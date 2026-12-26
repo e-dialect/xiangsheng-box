@@ -100,30 +100,54 @@
           :disabled="submitted || isSubmissionLocked() || savingDraft || !capabilityAvailable"
           @click="saveDraft"
         />
+        <QuickFollowTargetCard
+          v-if="isQuickFollowActive"
+          :entry="selectedEntry"
+          :headword="selectedEntry ? entryTitle(selectedEntry) : ''"
+          :gloss-summary="entryGlossSummary"
+          :target-group="targetGroup"
+          :example="entryExample"
+          :expanded="quickFormExpanded"
+          :loading="entryLoading"
+          :disabled="isSubmissionLocked()"
+          @toggle-expand="toggleQuickFormExpand"
+          @retry="loadEntry(linkedEntryId)"
+          @clear="clearEntry"
+        />
         <view
-          v-if="capabilityAvailable && linkedEntryId"
+          v-else-if="capabilityAvailable && linkedEntryId"
           class="record-entry-context"
         >
           <view class="selected-entry">
             <text class="record-entry-context__label">
               这次录这个词
             </text>
-            <BaseButton
-              v-if="!selectedEntry"
-              size="small"
-              variant="ghost"
-              :loading="entryLoading"
-              :disabled="entryLoading || isSubmissionLocked()"
-              text="重试读取词条"
-              @click="loadEntry(linkedEntryId)"
-            />
-            <BaseButton
-              size="small"
-              variant="text"
-              text="取消选词"
-              :disabled="isSubmissionLocked()"
-              @click="clearEntry"
-            />
+            <view class="selected-entry__actions">
+              <BaseButton
+                v-if="!selectedEntry"
+                size="small"
+                variant="ghost"
+                :loading="entryLoading"
+                :disabled="entryLoading || isSubmissionLocked()"
+                text="重试读取词条"
+                @click="loadEntry(linkedEntryId)"
+              />
+              <BaseButton
+                size="small"
+                variant="text"
+                text="取消选词"
+                :disabled="isSubmissionLocked()"
+                @click="clearEntry"
+              />
+              <BaseButton
+                v-if="selectedEntry && entryGlossSummary && !pane?.inlineRecord"
+                size="extra-small"
+                variant="text"
+                text="免填表跟录（沿用原词大意）"
+                :disabled="isSubmissionLocked()"
+                @click="enableQuickFollow"
+              />
+            </view>
           </view>
           <EntryPhoneticGroup
             v-if="targetGroup"
@@ -243,7 +267,10 @@
             </view>
           </view>
 
-          <view class="record-parameters">
+          <view
+            class="record-parameters"
+            :class="{ 'record-parameters--last': isQuickFollowActive && !quickFormExpanded }"
+          >
             <view
               id="record-required-dialect"
               class="record-section"
@@ -314,6 +341,7 @@
           </view>
 
           <view
+            v-show="!isQuickFollowActive || quickFormExpanded || !quickGlossMatchesSource"
             id="record-required-gloss"
             class="record-section"
           >
@@ -341,6 +369,7 @@
         </view>
 
         <t-collapse
+          v-show="!isQuickFollowActive || quickFormExpanded"
           v-model:value="optionalSections"
           class="record-optional"
           theme="card"
@@ -671,6 +700,7 @@ import { bindPromptCheck } from '@/services/recordings/quickPrompt';
 import ContributionEditor from './components/ContributionEditor.vue';
 import ExistingEntries from './components/ExistingEntries.vue';
 import PrivatePlacePicker from './components/PrivatePlacePicker.vue';
+import QuickFollowTargetCard from './components/QuickFollowTargetCard.vue';
 import { prepareRecordingAudio, removePreparedAudio } from './services/audioPreparation';
 import { completePrompt, promptCompleted } from './services/promptReceipts';
 
@@ -719,6 +749,7 @@ export default {
     RecordingReadingType,
     RecordingPlaceField,
     PrivatePlacePicker,
+    QuickFollowTargetCard,
     AudioCapture,
     BaseButton,
     BaseField,
@@ -785,6 +816,8 @@ export default {
       entrySearching: false,
       selectedEntry: null,
       linkedEntryId: null,
+      quickFollowMode: false,
+      quickFormExpanded: false,
       correctionSenseId: null,
       circleId: null,
       entryLoading: false,
@@ -851,6 +884,16 @@ export default {
     entryExample() {
       const sample = this.targetGroup?.senses[0]?.examples?.[0];
       return typeof sample === 'string' ? sample : sample?.content || sample?.text || sample?.writing || '';
+    },
+    entryGlossSummary() {
+      return this.resolveEntryGloss(this.selectedEntry);
+    },
+    quickGlossMatchesSource() {
+      return Boolean(this.entryGlossSummary)
+        && String(this.form.original_gloss || '').trim() === this.entryGlossSummary;
+    },
+    isQuickFollowActive() {
+      return Boolean(this.quickFollowMode && this.capabilityAvailable && this.linkedEntryId);
     },
     canUsePrivateLocation: canReadRecordingLocation,
     recordedPlaceError() {
@@ -926,7 +969,10 @@ export default {
     audio: { deep: true, handler() { this.scheduleDraft(); } },
     linkedEntryId() { this.scheduleDraft(); },
     recordedPlaceError(message) {
-      if (message) this.optionalSections = ['optional'];
+      if (message) {
+        this.optionalSections = ['optional'];
+        if (this.quickFollowMode) this.quickFormExpanded = true;
+      }
     },
     primaryDialect() { if (this.ownerScope) this.applyDefaultDialect(); },
     dialectOwnerScope(id) { this.updateDraftCount(); this.checkEditorOwner(id === 'guest' ? '' : `user:${id}`); },
@@ -1027,23 +1073,29 @@ export default {
       const context = { page: 'record' };
       if (options.entry_id) context.entryId = options.entry_id;
       if (options.pron_id) context.pronId = options.pron_id;
-      if (options.dialect_id) context.dialectId = options.dialect_id;
+      const quick = String(options.quick || '') === '1' && validEntryId(options.entry_id);
+      if (options.dialect_id && !quick) context.dialectId = options.dialect_id;
       if (options.circle_id) context.circleId = options.circle_id;
       if (options.draft_id) context.draftId = options.draft_id;
+      if (quick) context.quick = '1';
       if (!requireAuth('record_recording', context)) return;
       this.capabilityAvailable = ensureCapability(CAPABILITIES.RECORDING, 'record');
       if (!this.capabilityAvailable) return;
       this.ownerScope = draftOwner();
       const resume = takeResumedEditor('record_recording', {
         ...(options.entry_id ? { entryId: options.entry_id } : {}),
-        ...(options.dialect_id ? { dialectId: options.dialect_id } : {}),
+        ...(context.dialectId ? { dialectId: context.dialectId } : {}),
         ...(options.draft_id ? { draftId: options.draft_id } : {}),
       });
       const draftId = resume?.draftId || options.draft_id;
       const entryId = resume?.entryId || options.entry_id;
+      this.quickFollowMode = String(resume?.quick || options.quick || '') === '1'
+        && validEntryId(entryId);
+      this.quickFormExpanded = false;
       const pronId = resume?.pronId || options.pron_id;
       if (entryId && /^[1-9]\d*$/u.test(pronId)) this.form.target_pron_id = String(pronId);
-      const dialectId = resume?.dialectId ?? options.dialect_id;
+      // Older quick links include the *source* recording's region.
+      const dialectId = this.quickFollowMode ? null : resume?.dialectId ?? options.dialect_id;
       this.circleId = resume?.circleId || options.circle_id || null;
       if (draftId) this.dialectChosen = true;
       else if (dialectId != null) {
@@ -1122,6 +1174,7 @@ export default {
       };
       if (this.circleId) context.circleId = this.circleId;
       if (this.form.target_pron_id) context.pronId = this.form.target_pron_id;
+      if (this.quickFollowMode && this.linkedEntryId) context.quick = '1';
       if (this.savedDraftSignature !== this.draftSignature() && !this.submitting) {
         // Capture while the old owner is still known, even if login clears the session
         // before the audio file finishes saving.
@@ -1270,7 +1323,11 @@ export default {
           this.form.audio_selection = restoredForm.audio_selection === 'prepared' ? 'prepared' : '';
           this.prepareAudio({ restoring: true });
         }
+        const keepQuick = Boolean(this.quickFollowMode && draft.entryId);
         this.clearEntry();
+        this.quickFollowMode = keepQuick;
+        // A legacy draft may contain the source dialect as an automatic default.
+        if (keepQuick) this.form.usage_dialect_id = '';
         this.form.target_pron_id = draft.form?.target_pron_id || '';
         if (draft.entryId) this.loadEntry(draft.entryId);
       } catch (error) { notify({ title: error.message }); }
@@ -1393,7 +1450,7 @@ export default {
       this.onDialectChange({ value: this.suggestedDialect.id });
     },
     applyDefaultDialect() {
-      if (!this.dialects.length || this.dialectsError || this.dialectChosen
+      if (this.quickFollowMode || !this.dialects.length || this.dialectsError || this.dialectChosen
         || this.isSubmissionLocked()) return;
       if (this.ownerScope && this.ownerScope !== draftOwner()) return;
       const current = this.form.usage_dialect_id;
@@ -1439,10 +1496,12 @@ export default {
         const entry = await getEntry(id);
         if (current() && validEntryId(entry?.id) && String(entry.id) === String(id)) {
           this.selectedEntry = entry;
+          if (this.quickFollowMode) this.applyQuickFollowGloss(entry);
         }
       } catch (error) {
         if (current() && this.editorTab === 'record') {
           if (returnFromUnavailable(error.statusCode)) return;
+          if (this.quickFollowMode) this.expandQuickForm();
           notify({ title: '原词条暂时无法读取，关联已保留', icon: 'none' });
         }
       } finally {
@@ -1601,11 +1660,71 @@ export default {
       this.selectedEntry = entry;
       this.entryCandidates = [];
     },
+    resolveEntryGloss(entry = this.selectedEntry) {
+      if (!entry) return '';
+      const target = this.form.target_pron_id;
+      const senses = (entry.senses || []).filter(Boolean);
+      const usable = senses.filter((sense) => (!sense.status || sense.status === 'reviewed')
+        && !sense.readingUncertain && typeof sense.gloss === 'string' && sense.gloss.trim());
+      const specific = target && usable.find((sense) => (
+        String(sense.bound_pronunciation_id) === String(target)
+      ));
+      const general = usable.find((sense) => sense.bound_pronunciation_id == null);
+      // A summary can describe a different reading. Only use it for unsplit entries.
+      const summary = senses.some((sense) => sense.bound_pronunciation_id != null
+        || sense.readingUncertain || (sense.status && sense.status !== 'reviewed'))
+        ? '' : entry.summary;
+      const found = [specific?.gloss, summary, general?.gloss].find((value) => (
+        typeof value === 'string' && value.trim() && value.trim() !== '待整理词条'
+      ));
+      return found ? found.trim().slice(0, 300) : '';
+    },
+    applyQuickFollowGloss(entry = this.selectedEntry) {
+      if (!this.quickFollowMode || !this.form) return;
+      if (String(this.form.original_gloss || '').trim()) return;
+      const summary = this.resolveEntryGloss(entry);
+      if (!summary) {
+        this.expandQuickForm();
+        return;
+      }
+      const wasClean = !this.draftId && !this.audio?.path
+        && typeof this.draftSignature === 'function'
+        && this.savedDraftSignature === this.draftSignature();
+      this.form.original_gloss = summary;
+      this.clearFieldError?.('original_gloss');
+      if (wasClean) this.savedDraftSignature = this.draftSignature();
+    },
+    enableQuickFollow() {
+      if (this.isSubmissionLocked() || !this.linkedEntryId) return;
+      this.quickFollowMode = true;
+      if (!this.dialectChosen) this.form.usage_dialect_id = '';
+      this.quickFormExpanded = false;
+      this.optionalSections = [];
+      this.applyQuickFollowGloss();
+    },
+    expandQuickForm() {
+      this.quickFormExpanded = true;
+      const current = Array.isArray(this.optionalSections) ? this.optionalSections : [];
+      if (!current.includes('optional')) {
+        this.optionalSections = [...current, 'optional'];
+      }
+    },
+    toggleQuickFormExpand() {
+      if (this.isSubmissionLocked()) return;
+      if (this.quickFormExpanded) {
+        this.quickFormExpanded = false;
+        this.optionalSections = [];
+        return;
+      }
+      this.expandQuickForm();
+    },
     clearEntry() {
       if (this.isSubmissionLocked()) return;
       this.resetEntrySelection();
     },
     resetEntrySelection() {
+      this.quickFollowMode = false;
+      this.quickFormExpanded = false;
       this.correctionSenseId = null;
       this.entryLoadVersion += 1;
       this.entryLoading = false;
@@ -1632,6 +1751,9 @@ export default {
         errors.speaker_consent_source = '请选择发声人及其同意方式';
       }
       this.fieldErrors = errors;
+      if (errors.original_gloss && this.quickFollowMode && !this.quickFormExpanded) {
+        this.expandQuickForm();
+      }
       if (baseValid !== true || Object.keys(errors).length) {
         const firstMissing = Object.keys(errors)[0];
         const targets = {
@@ -1822,6 +1944,12 @@ export default {
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+.selected-entry__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
 .record-toolbar { margin-bottom: var(--space-2); }
 .record-toolbar :deep(.record-drafts) { margin-left: auto; }
 .record-tabs,
@@ -1932,6 +2060,9 @@ export default {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr));
   align-items: center;
   border-block: 1px solid var(--border-color);
+}
+.record-parameters--last {
+  border-bottom: 0;
 }
 .record-audio-selection {
   display: flex;

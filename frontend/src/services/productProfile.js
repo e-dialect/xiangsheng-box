@@ -192,7 +192,7 @@ function publicQueryKeys(path) {
     [ROUTES.synthesizer]: ['accent'],
     [ROUTES.recordingDetail]: ['id'],
     [ROUTES.collectionDetail]: ['id', 'topic_id', 'preset', 'mode', 'dialect', 'concept'],
-    [ROUTES.record]: ['entry_id', 'sense_id', 'pron_id', 'tab'],
+    [ROUTES.record]: ['entry_id', 'sense_id', 'pron_id', 'tab', 'quick'],
     [ROUTES.collections]: ['search', 'shelf'],
     [ROUTES.articleDetail]: ['id'],
     [ROUTES.circleDetail]: ['id'],

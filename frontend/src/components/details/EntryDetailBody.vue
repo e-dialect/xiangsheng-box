@@ -59,7 +59,7 @@
               :dialect="entry.usage_dialect"
               mode="detail"
             />
-            <!-- #ifdef H5 || MP-WEIXIN -->
+            <!-- #ifdef H5 || MP-WEIXIN || MP-XHS -->
             <LexiconPoster
               v-if="canMakePoster"
               :id="entry.id"
@@ -314,6 +314,24 @@
         class="detail-section detail-section--recordings"
         data-detail-section="recordings"
       >
+        <view class="entry-quick-follow">
+          <view class="entry-quick-follow__copy">
+            <text class="entry-quick-follow__title">
+              同义异音 · 乡音征集
+            </text>
+            <text class="entry-quick-follow__desc">
+              大意自动沿用，选好口音即可跟录
+            </text>
+          </view>
+          <BaseButton
+            class="entry-quick-follow__action"
+            size="small"
+            variant="ghost"
+            icon="microphone"
+            text="我们村说法不同？录一条"
+            @click="quickRecordChain"
+          />
+        </view>
         <view
           v-if="!regionalReading || availableRecordings.length"
           class="detail-section__heading"
@@ -562,11 +580,11 @@ import DialectTreeFilterBar from '@/components/DialectTreeFilterBar.vue';
 import { matchesDialect } from '@/utils/dialectTreeAggregation';
 import ReadingFamilyAtlas from '@/components/lexicon/ReadingFamilyAtlas.vue';
 import EntryLexicon from '@/components/lexicon/EntryLexicon.vue';
-// #ifdef H5 || MP-WEIXIN
+// #ifdef H5 || MP-WEIXIN || MP-XHS
 import LexiconPoster from '@/components/lexicon/LexiconPoster.vue';
 import { eligibleEntry } from '@/services/lexiconPoster';
 // #endif
-// #ifdef MP-WEIXIN
+// #ifdef MP-WEIXIN || MP-XHS
 import { canUseMiniPosterCanvas } from '@/utils/miniPosterCanvas';
 // #endif
 import { displayWritings } from '@/utils/orthography';
@@ -628,7 +646,7 @@ export default {
     UsageSignalPicker,
     UsageSignalNote,
     EntryPhoneticGroup,
-    // #ifdef H5 || MP-WEIXIN
+    // #ifdef H5 || MP-WEIXIN || MP-XHS
     LexiconPoster,
     // #endif
     ReadingHeadword,
@@ -781,6 +799,12 @@ export default {
         if (match) return match;
       }
       return groups[0];
+    },
+    activeDialectId() {
+      return this.activeReadingGroup?.dialect?.id || this.entry?.usage_dialect?.id || null;
+    },
+    activePronId() {
+      return this.activeReadingGroup?.variant?.id || null;
     },
     activeTab() {
       return this.readingTabs.find(({ key }) => key === this.activeReadingGroup?.key);
@@ -962,9 +986,9 @@ export default {
         && this.visibleSenses.some((item) => item.status === 'reviewed');
     },
     qqShare() { return Boolean(isQQMiniProgram() && this.shareMessage); },
-    // #ifdef H5 || MP-WEIXIN
+    // #ifdef H5 || MP-WEIXIN || MP-XHS
     canMakePoster() {
-      // #ifdef MP-WEIXIN
+      // #ifdef MP-WEIXIN || MP-XHS
       if (!canUseMiniPosterCanvas()) return false;
       // #endif
       return this.routeActive && this.entry?.id === this.id
@@ -1068,14 +1092,14 @@ export default {
       this.accentRecordingLoad = null;
       this.readerEntryId = null;
     },
-    // #ifdef MP-WEIXIN || MP-QQ
+    // #ifdef MP-WEIXIN || MP-QQ || MP-XHS
     shareAppMessage() {
       if (isQQMiniProgram()) return qqContentShareMessage(this.shareMessage, 'entry');
       const { title, path } = this.shareMessage || defaultContentShareMessage();
       return { title, path, imageUrl: this.shareMessage?.imageUrl || WECHAT_SHARE_IMAGE };
     },
     // #endif
-    // #ifdef MP-WEIXIN
+    // #ifdef MP-WEIXIN || MP-XHS
     shareTimeline() {
       const { title, query = 'id=' } = this.shareMessage || defaultContentShareMessage();
       return { title, query, imageUrl: this.shareMessage?.imageUrl || WECHAT_SHARE_IMAGE };
@@ -1415,17 +1439,22 @@ export default {
         if (version === this.loadVersion && entryId === this.id) this.recordingsLoading = false;
       }
     },
-    continueChain(dialectId, pronId) {
+    quickRecordChain() {
+      this.continueChain(null, this.activePronId, { quick: true });
+    },
+    continueChain(dialectId, pronId, { quick = false } = {}) {
       if (!requireAuth('record_recording', {
         page: 'entry_detail',
         entryId: this.id,
         ...(dialectId ? { dialectId } : {}),
         ...(pronId ? { pronId } : {}),
+        ...(quick ? { quick: '1' } : {}),
       })) return;
       goRecord({
         entry_id: this.id,
         ...(dialectId ? { dialect_id: dialectId } : {}),
         ...(pronId ? { pron_id: pronId } : {}),
+        ...(quick ? { quick: '1' } : {}),
       });
     },
     async resumeBookmark() {
@@ -1511,6 +1540,32 @@ export default {
   gap: 8px;
   font-size: 14px;
   color: var(--text-secondary-color);
+}
+.entry-quick-follow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--accent-subtle-color);
+}
+.entry-quick-follow__copy {
+  display: grid;
+  gap: 4rpx;
+  min-width: 0;
+}
+.entry-quick-follow__title {
+  color: var(--accent-color);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+}
+.entry-quick-follow__desc {
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-xs);
+  line-height: 1.45;
 }
 .entry-detail--regional {
   gap: var(--space-3);
