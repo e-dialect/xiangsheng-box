@@ -10,7 +10,11 @@ import {
   getThemeAnalyticsQueue,
   resetThemeAnalyticsQueue,
 } from '@/services/themeAnalytics';
-import { THEME_OVERLAY_STORAGE_KEY, resetThemeSessionState } from '@/services/themeCenter';
+import {
+  LOCAL_DRESS_ITEMS,
+  THEME_OVERLAY_STORAGE_KEY,
+  resetThemeSessionState,
+} from '@/services/themeCenter';
 import { resetThemeFaultAdapters } from '@/services/themeFault';
 import ThemeDressPage from '@/pages/users/theme-dress.vue';
 
@@ -273,5 +277,67 @@ describe('Theme dress page', () => {
       row.event === 'theme_apply_invalid_item'
       && row.params.item_status === '已下架'
     ))).toBe(true);
+  });
+
+  it('fetches an uncached remote decoration on deep-link onLoad and reactively refreshes list', async () => {
+    uni.request = vi.fn(async ({ url }) => {
+      if (url.endsWith('/decorations/remote-shared-card/')) {
+        return {
+          statusCode: 200,
+          data: {
+            decoration_id: 'remote-shared-card',
+            name: '分享直达远程录音卡',
+            desc: '首次直开分享链接拉取',
+            component_type: 'card',
+            group: 'cards',
+            privilege_type: 'free',
+            status: 'available',
+            style_json: {
+              borderRadius: '22px',
+            },
+          },
+        };
+      }
+      return { statusCode: 202, data: { ok: true } };
+    });
+    const removeSharedFixture = () => {
+      for (let i = LOCAL_DRESS_ITEMS.length - 1; i >= 0; i -= 1) {
+        if (LOCAL_DRESS_ITEMS[i]?.id === 'remote-shared-card') {
+          LOCAL_DRESS_ITEMS.splice(i, 1);
+        }
+      }
+    };
+
+    try {
+      const wrapper = mountPage();
+      // Built-in deep link resolves locally without fetching /decorations/cards-plain/.
+      await wrapper.vm.$options.onLoad.call(wrapper.vm, {
+        group: 'cards',
+        id: 'cards-plain',
+      });
+      expect(wrapper.vm.detailItem?.id).toBe('cards-plain');
+      expect(
+        uni.request.mock.calls.some(([req]) => req?.url?.includes('/decorations/cards-plain/')),
+      ).toBe(false);
+      wrapper.vm.closeDetail();
+
+      // Uncached remote deep link fetches detail, updates items reactively, and opens detail.
+      await wrapper.vm.$options.onLoad.call(wrapper.vm, {
+        group: 'cards',
+        id: 'remote-shared-card',
+      });
+      await wrapper.vm.$nextTick();
+      expect(
+        uni.request.mock.calls.some(([req]) => req?.url?.endsWith('/decorations/remote-shared-card/')),
+      ).toBe(true);
+      expect(wrapper.vm.items.some((item) => item.id === 'remote-shared-card')).toBe(true);
+      expect(wrapper.vm.detailItem).toMatchObject({
+        id: 'remote-shared-card',
+        name: '分享直达远程录音卡',
+        needsStyleHydration: false,
+      });
+    } finally {
+      removeSharedFixture();
+    }
   });
 });

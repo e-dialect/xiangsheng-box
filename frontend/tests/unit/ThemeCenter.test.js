@@ -90,6 +90,7 @@ import {
 } from '@/services/themeCenter';
 import {
   resetThemeFaultAdapters,
+  setThemeCatalogFetcher,
   THEME_ACTIVE_STYLE_CACHE_KEY,
   THEME_CATALOG_VERSION_KEY,
   THEME_FAULT_TOAST,
@@ -2320,6 +2321,138 @@ describe('Theme center page', () => {
     } finally {
       removeGuestFixtures();
       await resetAllDress();
+    }
+  });
+
+  it('invalidates cold-start restored remoteStyle when a newer catalog_version arrives', async () => {
+    const store = memoryStore({
+      [THEME_CATALOG_VERSION_KEY]: 20,
+      [THEME_PACK_STORAGE_KEY]: 'remote-ver-upgrade',
+      theme_cache: [{
+        id: 'remote-ver-upgrade',
+        name: '版本升级主题',
+        category: 'simple',
+        access: 'free',
+        available: true,
+      }],
+      [THEME_ACTIVE_STYLE_CACHE_KEY]: {
+        version: 20,
+        items: {
+          'theme:remote-ver-upgrade': {
+            accent: 'pine',
+            cardBorderRadius: '10px',
+          },
+        },
+      },
+    });
+    uni.request = vi.fn(async ({ url }) => {
+      if (url.endsWith('/themes/remote-ver-upgrade/')) {
+        return {
+          statusCode: 200,
+          data: {
+            theme_id: 'remote-ver-upgrade',
+            name: '版本升级主题',
+            style_tags: ['简约'],
+            privilege_type: 'free',
+            status: 'available',
+            style_json: {
+              accent: 'osmanthus',
+              cardBorderRadius: '30px',
+            },
+          },
+        };
+      }
+      return { statusCode: 200, data: {} };
+    });
+    const removeUpgradeFixtures = () => {
+      for (let i = GLOBAL_THEMES.length - 1; i >= 0; i -= 1) {
+        if (GLOBAL_THEMES[i]?.id === 'remote-ver-upgrade') GLOBAL_THEMES.splice(i, 1);
+      }
+    };
+
+    try {
+      // 1) Cold-start local restore at v20 populates in-memory remoteStyle.
+      hydrateOutfitStyle();
+      expect(getThemeById('remote-ver-upgrade')).toMatchObject({
+        needsStyleHydration: false,
+        remoteStyleVersion: 20,
+      });
+      expect(getThemeById('remote-ver-upgrade').style_json.cardBorderRadius).toBe('10px');
+
+      // 2) Server catalog advances to v21 (list response omits style_json).
+      delete store[THEME_ACTIVE_STYLE_CACHE_KEY];
+      store[THEME_CATALOG_VERSION_KEY] = 21;
+      mergeRemoteCatalog({
+        catalog_version: 21,
+        themes: [{
+          theme_id: 'remote-ver-upgrade',
+          name: '版本升级主题v21',
+          style_tags: ['简约'],
+          privilege_type: 'free',
+          status: 'available',
+        }],
+      });
+      expect(getThemeById('remote-ver-upgrade')).toMatchObject({
+        name: '版本升级主题v21',
+        needsStyleHydration: true,
+      });
+
+      // 3) Next hydration fetches updated v21 style_json from server instead of keeping v20.
+      const refreshed = await hydrateRemoteItemStyle('theme', 'remote-ver-upgrade', {
+        persistActive: true,
+      });
+      expect(refreshed).toMatchObject({ ok: true, hydrated: true, source: 'remote' });
+      expect(getThemeById('remote-ver-upgrade').style_json).toMatchObject({
+        accent: 'osmanthus',
+        cardBorderRadius: '30px',
+      });
+    } finally {
+      removeUpgradeFixtures();
+      await resetAllDress();
+    }
+  });
+
+  it('reactively updates visibleThemes when retryCatalog merges or prunes remote items', async () => {
+    const removeReactiveFixtures = () => {
+      for (let i = GLOBAL_THEMES.length - 1; i >= 0; i -= 1) {
+        if (GLOBAL_THEMES[i]?.id === 'remote-reactive-pack') GLOBAL_THEMES.splice(i, 1);
+      }
+    };
+    try {
+      const wrapper = mountPage();
+      expect(wrapper.vm.visibleThemes.some((item) => item.id === 'remote-reactive-pack'))
+        .toBe(false);
+
+      setThemeCatalogFetcher(async () => ({
+        catalog_version: 31,
+        themes: [{
+          id: 'remote-reactive-pack',
+          name: '响应式新上架主题',
+          description: '无需重挂载即可显示',
+          category: 'simple',
+          access: 'free',
+          available: true,
+        }],
+        dresses: [],
+      }));
+      await wrapper.vm.retryCatalog();
+      await wrapper.vm.$nextTick();
+      expect(wrapper.vm.visibleThemes.some((item) => item.id === 'remote-reactive-pack'))
+        .toBe(true);
+      expect(wrapper.text()).toContain('响应式新上架主题');
+
+      setThemeCatalogFetcher(async () => ({
+        catalog_version: 32,
+        themes: [],
+        dresses: [],
+      }));
+      await wrapper.vm.retryCatalog();
+      await wrapper.vm.$nextTick();
+      expect(wrapper.vm.visibleThemes.some((item) => item.id === 'remote-reactive-pack'))
+        .toBe(false);
+      expect(wrapper.text()).not.toContain('响应式新上架主题');
+    } finally {
+      removeReactiveFixtures();
     }
   });
 });

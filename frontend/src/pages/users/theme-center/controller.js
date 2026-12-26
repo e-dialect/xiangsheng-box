@@ -58,6 +58,7 @@ import {
   dressDisplayTags,
   FAVORITE_FILTERS,
   getActiveTheme,
+  getCatalogRevision,
   getDressGroup,
   getDressItem,
   getLocalDressMap,
@@ -65,6 +66,7 @@ import {
   getSavedOutfits,
   getThemeById,
   getThemeQuery,
+  hydrateOutfitStyle,
   hydrateRemoteItemStyle,
   isFavorited,
   isRemotePreviewSrc,
@@ -262,6 +264,7 @@ export default {
       };
     },
     visibleThemes() {
+      getCatalogRevision();
       return queryThemeCatalog({
         ...this.catalogQuery,
         dressCategory: 'all',
@@ -269,6 +272,7 @@ export default {
       }, { isMiniProgram: this.isMiniProgram }).themes.map((row) => row.item);
     },
     visibleDressItems() {
+      getCatalogRevision();
       return queryThemeCatalog({
         ...this.catalogQuery,
         category: 'all',
@@ -281,6 +285,7 @@ export default {
       return this.searchResult.all;
     },
     dressGroups() {
+      getCatalogRevision();
       return listDressGroupsByCategory(this.dressCategory, {
         isMiniProgram: this.isMiniProgram,
       }).map((group) => ({
@@ -411,6 +416,28 @@ export default {
       await this.retryCatalog();
       await this.syncAccountAndMember();
     },
+    rehydrateActiveRemoteStyles() {
+      const active = getActiveTheme();
+      const tasks = [];
+      if (active?.remoteOnly && active.needsStyleHydration) {
+        tasks.push(hydrateRemoteItemStyle('theme', active.id, { persistActive: true }));
+      }
+      Object.values(getLocalDressMap())
+        .filter(Boolean)
+        .forEach((dressId) => {
+          const dress = getDressItem(dressId);
+          if (dress?.remoteOnly && dress.needsStyleHydration) {
+            tasks.push(hydrateRemoteItemStyle('dress', dressId, { persistActive: true }));
+          }
+        });
+      if (!tasks.length) return;
+      Promise.all(tasks).then((results) => {
+        if (results.some((res) => res?.ok && res.hydrated)) {
+          hydrateOutfitStyle();
+          this.refreshOutfit();
+        }
+      });
+    },
     async retryCatalog() {
       this.catalogLoading = true;
       const started = Date.now();
@@ -420,6 +447,15 @@ export default {
         this.catalogFail = !catalog.ok && !catalog.stale;
         if (catalog.ok && catalog.data) {
           mergeRemoteCatalog(catalog.data);
+        }
+        if (catalog.ok || catalog.stale) {
+          this.refreshOutfit();
+          if (this.searching && this.searchForm.keyword) {
+            this.runSearch({ toast: false });
+          }
+        }
+        if (catalog.ok) {
+          this.rehydrateActiveRemoteStyles();
         }
         if (this.catalogStale) {
           notify({ title: THEME_FAULT_TOAST.catalogCache });

@@ -11,6 +11,7 @@ import {
   setThemeCatalogFetcher,
   setThemeCloudFlusher,
   setThemeMemberFetcher,
+  THEME_CATALOG_VERSION_KEY,
   writeCachedRemoteStyle,
 } from '@/services/themeFault';
 import {
@@ -260,9 +261,11 @@ function restoreCachedCatalogIntoRuntime(runtime) {
   ).filter((row) => row.id && !existingDressIds.has(row.id));
   if (cachedThemes.length || cachedDresses.length) {
     try {
+      const persistedVersion = Number(readThemeStorage(THEME_CATALOG_VERSION_KEY) || 0);
       runtime.mergeRemoteCatalog({
-        themes: cachedThemes,
-        dresses: cachedDresses,
+        seed_version: persistedVersion,
+        ...(cachedThemes.length ? { themes: cachedThemes } : {}),
+        ...(cachedDresses.length ? { dresses: cachedDresses } : {}),
       });
     } catch {
       // Ignore unbound runtime adapters in isolated unit tests.
