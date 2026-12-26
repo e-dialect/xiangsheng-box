@@ -9,6 +9,23 @@ vi.mock('@/services/entryRecording', async (importOriginal) => ({
   getCurationSummary: vi.fn(),
   getRecording: vi.fn(),
   listCurationTasks: vi.fn(),
+  listEntries: vi.fn(),
+}));
+vi.mock('@/utils/request', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    del: vi.fn(),
+  },
+}));
+vi.mock('@/services/recordingMedia', () => ({ default: vi.fn() }));
+vi.mock('@/utils/audio', async (importOriginal) => ({
+  ...(await importOriginal()),
+  onExternalStop: vi.fn(),
+  playManaged: vi.fn(() => ({ stop: vi.fn() })),
+  reservePlayback: vi.fn(() => vi.fn()),
+  stopManagedAudio: vi.fn(),
 }));
 vi.mock('@/services/guantou', () => ({
   listAllDialects: vi.fn(),
@@ -51,6 +68,8 @@ const entryRecording = await import('@/services/entryRecording');
 const { listAllDialects } = await import('@/services/guantou');
 const { notifySuccess } = await import('@/services/feedback');
 const navigation = await import('@/services/navigation');
+const recordingAudio = (await import('@/services/recordingMedia')).default;
+const request = (await import('@/utils/request')).default;
 const { hydrateAppSessionFromStorage } = await import('@/services/session');
 const { getUserInfo } = await import('@/services/user');
 const { default: MePage } = await import('@/pages/users/me.vue');
@@ -127,6 +146,10 @@ describe('mobile curator quick actions & submission receipt loop', () => {
     hydrateAppSessionFromStorage({ userInfo: { id: 8 } });
     listAllDialects.mockResolvedValue(DIALECTS);
     entryRecording.createCurationAction.mockResolvedValue({ id: 101 });
+    entryRecording.listEntries.mockResolvedValue({ results: [] });
+    request.get.mockResolvedValue({ results: [] });
+    request.post.mockResolvedValue({ id: 201 });
+    recordingAudio.mockImplementation(async (id) => ({ source: `blob:${id}`, release: vi.fn() }));
   });
 
   afterEach(() => {
@@ -259,8 +282,12 @@ describe('mobile curator quick actions & submission receipt loop', () => {
         reason: '读音与当地一致',
         changes: { status: 'reviewed' },
       });
+      // Continuous review stream: locally removes resolved non-recording task without full reload
+      expect(wrapper.vm.tasks).toEqual([linkTask]);
+      expect(wrapper.vm.summary.pending.pronunciations).toBe(0);
+      expect(entryRecording.listCurationTasks).toHaveBeenCalledTimes(1);
 
-      // Verify rejection preset chip on recording_link queue
+      // Verify rejection preset chip on remaining recording_link queue item
       wrapper.vm.choose(linkTask, 'rejected');
       await wrapper.vm.$nextTick();
       const rejectPresets = wrapper.find('[aria-label="快捷理由"]');
@@ -268,6 +295,114 @@ describe('mobile curator quick actions & submission receipt loop', () => {
       wrapper.vm.applyPresetReason('关联词条不匹配');
       expect(wrapper.vm.reason).toBe('关联词条不匹配');
       wrapper.unmount();
+    });
+
+    it('narrows accent scope inline inside a workbench recording card and advances audio pre-warming on resolve', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true })));
+      const clipTask = (id, dialect = DIALECTS[2], revision = `2026-12-25T0${id}:00:00Z`) => ({
+        kind: 'recording',
+        target_type: 'recording',
+        id,
+        title: `待审乡音 ${id}`,
+        summary: '核对地区范围与授权',
+        dialect,
+        revision,
+        media_id: `00000000-0000-4000-8000-${String(id).padStart(12, '0')}`,
+        actions: ['published', 'rejected'],
+      });
+      const r1 = clipTask(1);
+      const r2 = clipTask(2);
+      const r3 = clipTask(3);
+      const r4 = clipTask(4);
+
+      entryRecording.getCurationSummary.mockResolvedValue({
+        grants: [{ id: 1, role: 'regional_curator', dialect: DIALECTS[1] }],
+        pending: { recordings: 4 },
+      });
+      entryRecording.listCurationTasks.mockResolvedValue({
+        results: [r1, r2, r3, r4],
+        next_cursor: null,
+      });
+      entryRecording.getRecording.mockImplementation(async (id) => {
+        const match = [r1, r2, r3, r4].find((item) => item.id === id);
+        return {
+          id,
+          status: 'draft',
+          updated_at: id === 1 ? '2026-12-25T01:30:00Z' : match.revision,
+          media_id: match.media_id,
+          usage_dialect: id === 1 ? DIALECTS[4] : match.dialect,
+        };
+      });
+
+      try {
+        const wrapper = mount(WorkbenchPage, { global: { stubs: commonStubs } });
+        WorkbenchPage.onLoad.call(wrapper.vm, { queue: 'recording' });
+        await flushPromises();
+
+        // Inline narrow_scope inside recording card r1
+        const narrowBtn = wrapper.findAll('button')
+          .find((btn) => btn.text() === '缩小口音归属');
+        expect(narrowBtn).toBeTruthy();
+        await narrowBtn.trigger('click');
+
+        const childChip = wrapper.find('[aria-label="工作台下级口音选择"]')
+          .findAll('button')
+          .find((btn) => btn.text() === '城里');
+        expect(childChip).toBeTruthy();
+        await childChip.trigger('click');
+
+        const confirmNarrow = wrapper.findAll('button')
+          .find((btn) => btn.text() === '确认缩小口音归属');
+        await confirmNarrow.trigger('click');
+        await flushPromises();
+
+        expect(entryRecording.createCurationAction).toHaveBeenCalledWith({
+          action_type: 'narrow_scope',
+          target_type: 'recording',
+          target_id: 1,
+          reason: '经本地听辨核对，口音归属细分为城里',
+          changes: { dialect_id: 6, revision: '2026-12-25T01:00:00Z' },
+        });
+        // Task remains in place with refreshed dialect and updated revision!
+        expect(wrapper.vm.tasks).toHaveLength(4);
+        expect(wrapper.vm.tasks[0].dialect).toEqual(DIALECTS[4]);
+        expect(wrapper.vm.tasks[0].revision).toBe('2026-12-25T01:30:00Z');
+
+        // Start listening to r1 -> warms r2 and r3 (not r4 yet)
+        wrapper.vm.listen(wrapper.vm.tasks[0]);
+        await flushPromises();
+        expect(recordingAudio).toHaveBeenCalledWith(r1.media_id);
+        expect(recordingAudio).toHaveBeenCalledWith(r2.media_id);
+        expect(recordingAudio).toHaveBeenCalledWith(r3.media_id);
+        expect(recordingAudio).not.toHaveBeenCalledWith(r4.media_id);
+
+        // Approve r1 with its refreshed revision -> locally removes r1 and keeps [r2, r3] warm
+        wrapper.vm.choose(wrapper.vm.tasks[0], 'published');
+        wrapper.vm.reason = '经人工核对，同意公开此录音';
+        await wrapper.vm.submit(wrapper.vm.tasks[0]);
+        await flushPromises();
+
+        expect(entryRecording.createCurationAction).toHaveBeenLastCalledWith({
+          action_type: 'review',
+          target_type: 'recording',
+          target_id: 1,
+          reason: '经人工核对，同意公开此录音',
+          changes: { status: 'published', revision: '2026-12-25T01:30:00Z' },
+        });
+        expect(wrapper.vm.tasks.map((item) => item.id)).toEqual([2, 3, 4]);
+
+        // Resolve r2 next -> warm window shifts forward to [r3, r4] without needing a page reload
+        wrapper.vm.choose(wrapper.vm.tasks[0], 'published');
+        wrapper.vm.reason = '经人工核对，同意公开此录音';
+        await wrapper.vm.submit(wrapper.vm.tasks[0]);
+        await flushPromises();
+
+        expect(wrapper.vm.tasks.map((item) => item.id)).toEqual([3, 4]);
+        expect(recordingAudio).toHaveBeenCalledWith(r4.media_id);
+        wrapper.unmount();
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
   });
 
@@ -444,6 +579,107 @@ describe('mobile curator quick actions & submission receipt loop', () => {
       await flushPromises();
       expect(fallbackWrapper.text()).toContain('地区整理快捷操作');
       fallbackWrapper.unmount();
+    });
+
+    it('searches visible entries inline, links via POST /recording-entry-links/, and preserves competing explanations with revision lock', async () => {
+      entryRecording.listEntries.mockResolvedValue({
+        results: [
+          { id: 201, display_writing: '落大雨', usage_dialect: DIALECTS[2] },
+          { id: 202, display_writing: '沃大雨', usage_dialect: DIALECTS[3] },
+        ],
+      });
+      request.get.mockResolvedValue({ results: [{ id: 91 }] });
+
+      // 1) Unlinked draft recording links selected entry as primary
+      const unlinkedWrapper = mount(RecordingCuratorBar, {
+        props: {
+          recording: { ...draftRecording, original_gloss: '落大雨', entry_links: [] },
+          initialSummary: curatorSummary,
+          initialDialects: DIALECTS,
+        },
+        global: { stubs: commonStubs },
+      });
+      await flushPromises();
+
+      const openLinkBtn = unlinkedWrapper.findAll('button')
+        .find((btn) => btn.text() === '关联词条');
+      await openLinkBtn.trigger('click');
+      expect(unlinkedWrapper.vm.entryQuery).toBe('落大雨');
+
+      const searchBtn = unlinkedWrapper.findAll('button')
+        .find((btn) => btn.text() === '检索词条');
+      await searchBtn.trigger('click');
+      await flushPromises();
+
+      expect(entryRecording.listEntries).toHaveBeenCalledWith({ search: '落大雨', page_size: 8 });
+      const confirmLinkBtn = unlinkedWrapper.findAll('button')
+        .find((btn) => btn.text() === '关联所选词条');
+      await confirmLinkBtn.trigger('click');
+      await flushPromises();
+
+      expect(request.post).toHaveBeenCalledWith('/recording-entry-links/', {
+        recording_id: 55,
+        entry_id: 201,
+        role: 'primary',
+      });
+      expect(unlinkedWrapper.emitted('updated')).toHaveLength(1);
+      unlinkedWrapper.unmount();
+
+      // 2) Draft with accepted primary link preserves competing explanation with revision lock
+      const linkedWrapper = mount(RecordingCuratorBar, {
+        props: {
+          recording: {
+            ...draftRecording,
+            original_gloss: '大雨倾盆',
+            entry_links: [
+              {
+                id: 11,
+                role: 'primary',
+                status: 'accepted',
+                is_current: true,
+                entry: { id: 201, display_writing: '落大雨' },
+              },
+            ],
+          },
+          initialSummary: curatorSummary,
+          initialDialects: DIALECTS,
+        },
+        global: { stubs: commonStubs },
+      });
+      await flushPromises();
+
+      await linkedWrapper.findAll('button')
+        .find((btn) => btn.text() === '关联词条')
+        .trigger('click');
+      await linkedWrapper.findAll('button')
+        .find((btn) => btn.text() === '检索词条')
+        .trigger('click');
+      await flushPromises();
+
+      const secondCandidate = linkedWrapper.find('[aria-label="候选词条列表"]')
+        .findAll('button')
+        .find((btn) => btn.text().includes('沃大雨'));
+      await secondCandidate.trigger('click');
+
+      const preserveBtn = linkedWrapper.findAll('button')
+        .find((btn) => btn.text() === '保留竞争解释');
+      expect(preserveBtn).toBeTruthy();
+      await preserveBtn.trigger('click');
+      await flushPromises();
+
+      expect(entryRecording.createCurationAction).toHaveBeenCalledWith({
+        action_type: 'preserve_competing',
+        target_type: 'recording',
+        target_id: 55,
+        reason: '与「沃大雨」存在并列解释，保留竞争解释待补证',
+        evidence_ids: [91],
+        changes: {
+          entry_id: 202,
+          revision: '2026-12-24T12:00:00Z',
+        },
+      });
+      expect(linkedWrapper.emitted('updated')).toHaveLength(1);
+      linkedWrapper.unmount();
     });
   });
 

@@ -30,39 +30,88 @@
         </view>
       </view>
 
-      <view class="archive-section">
-        <BaseButton
-          size="small"
-          text="查看录音投稿状态"
-          :loading="submissionsLoading"
-          @click="loadSubmissions(1)"
+      <view class="archive-section submissions-section">
+        <view class="section-heading">
+          <view>
+            <view class="section-title">
+              录音投稿状态
+            </view>
+          </view>
+          <BaseButton
+            size="small"
+            variant="ghost"
+            text="刷新投稿状态"
+            :loading="submissionsLoading"
+            @click="loadSubmissions(1)"
+          />
+        </view>
+        <BaseLoading
+          v-if="submissionsLoading && submissions === null"
+          text="正在读取录音投稿…"
         />
-        <template v-if="submissions !== null">
+        <template v-else-if="submissions !== null">
           <text
             v-if="submissions.length"
             class="box-note"
           >
-            打开一条投稿可查看公开展示授权记录。支持撤回的录音可在详情页撤回。
+            打开一条投稿可查看公开展示授权记录；退回投稿可直接在详情页重录修改。
           </text>
-          <text v-if="!submissions.length && !submissionsError">
+          <view
+            v-if="!submissions.length && !submissionsError"
+            class="inline-empty"
+          >
             暂无录音投稿
-          </text>
-          <BaseButton
+          </view>
+          <view
             v-for="row in submissions"
             :key="row.id"
-            variant="ghost"
-            :text="`${recordingStatusLabel(row)} · ${row.original_gloss}`"
+            class="submission-card"
+            :class="{ 'submission-card--rejected': row.status === 'rejected' }"
             @click="goRecordingDetail(row.id)"
-          />
+          >
+            <view class="submission-card__head">
+              <text
+                class="submission-card__badge"
+                :class="{ 'submission-card__badge--rejected': row.status === 'rejected' }"
+              >
+                {{ recordingStatusLabel(row) }}
+              </text>
+              <text class="submission-card__title">
+                {{ row.original_gloss || '录音投稿' }}
+              </text>
+            </view>
+            <text
+              v-if="row.status === 'rejected' && row.review_reason"
+              class="submission-card__reason"
+            >
+              退回原因 · {{ row.review_reason }}
+            </text>
+            <view
+              class="submission-card__actions"
+              @click.stop
+            >
+              <BaseButton
+                size="small"
+                :variant="row.status === 'rejected' ? 'primary' : 'ghost'"
+                :text="submissionActionText(row)"
+                @click="goRecordingDetail(row.id)"
+              />
+            </view>
+          </view>
           <BaseButton
             v-if="submissionsNext"
+            size="small"
             variant="ghost"
             text="更多投稿"
             :disabled="submissionsLoading"
+            :loading="submissionsLoading"
             @click="loadSubmissions(submissionsPage + 1)"
           />
         </template>
-        <text v-if="submissionsError">
+        <text
+          v-if="submissionsError"
+          class="submission-error"
+        >
           {{ submissionsError }}
         </text>
       </view>
@@ -172,9 +221,18 @@ import DialectLabel from '@/components/DialectLabel.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import PageShell from '@/components/PageShell.vue';
 import { recordingStatusLabel } from '@/services/contributionStatus';
-import { getMyContributionHistory, listRecordings } from '@/services/entryRecording';
+import * as entryRecordingApi from '@/services/entryRecording';
 import { goRecord, goRecordingDetail } from '@/services/navigation';
 import { readAppSession } from '@/services/session';
+
+function optionalServiceFn(service, key) {
+  try {
+    const candidate = key in service ? service[key] : undefined;
+    return typeof candidate === 'function' ? candidate : null;
+  } catch {
+    return null;
+  }
+}
 
 export default {
   components: {
@@ -197,9 +255,13 @@ export default {
       reloadOnShow: false,
       submissionsNext: false,
       submissionsError: '',
+      viewerOwner: '',
     };
   },
   computed: {
+    accountOwner() {
+      return String(readAppSession().id || '');
+    },
     metrics() {
       const summary = this.history.summary || {};
       return [
@@ -210,38 +272,130 @@ export default {
       ];
     },
   },
+  watch: {
+    accountOwner(nextOwner) {
+      if (this.viewerOwner && nextOwner !== this.viewerOwner) {
+        this.clearPrivateState();
+        if (nextOwner) this.load();
+      }
+    },
+  },
   onLoad() { this.load(); },
   onShow() {
+    // #ifdef H5
+    if (typeof window !== 'undefined') window.addEventListener('storage', this.onStorageChange);
+    // #endif
+    const currentOwner = String(readAppSession().id || '');
+    if (this.viewerOwner && currentOwner !== this.viewerOwner) {
+      this.clearPrivateState();
+      if (currentOwner) this.load();
+      this.reloadOnShow = false;
+      return;
+    }
     if (this.reloadOnShow) this.load();
     this.reloadOnShow = false;
   },
   onHide() {
+    // #ifdef H5
+    if (typeof window !== 'undefined') window.removeEventListener('storage', this.onStorageChange);
+    // #endif
     this.reloadOnShow = true;
-    this.historyVersion += 1;
-    this.history = {};
-    this.submissionsVersion += 1;
-    this.submissionsLoading = false;
-    this.submissions = null;
-    this.submissionsNext = false;
+    this.clearPrivateState();
+  },
+  onUnload() {
+    // #ifdef H5
+    if (typeof window !== 'undefined') window.removeEventListener('storage', this.onStorageChange);
+    // #endif
+    this.clearPrivateState();
+  },
+  beforeUnmount() {
+    // #ifdef H5
+    if (typeof window !== 'undefined') window.removeEventListener('storage', this.onStorageChange);
+    // #endif
   },
   methods: {
     goRecordingDetail,
     goRecord,
     recordingStatusLabel,
-    async loadSubmissions(page) {
-      if (this.submissionsLoading) return;
+    clearPrivateState() {
+      this.viewerOwner = '';
+      this.historyVersion += 1;
+      this.history = {};
+      this.error = '';
+      this.submissionsVersion += 1;
+      this.submissionsLoading = false;
+      this.submissions = null;
+      this.submissionsPage = 0;
+      this.submissionsNext = false;
+      this.submissionsError = '';
+    },
+    onStorageChange(event) {
+      if (event && event.key && !['id', 'token'].includes(event.key)) return;
+      const nextOwner = String(readAppSession().id || '');
+      if (nextOwner !== this.viewerOwner) {
+        this.clearPrivateState();
+        if (nextOwner) this.load();
+      }
+    },
+    submissionActionText(row) {
+      if (row?.status === 'rejected') return '去重录修改';
+      return '查看录音详情';
+    },
+    async enrichRejectedReasons(rows, version, owner, token) {
+      const getRecordingFn = optionalServiceFn(entryRecordingApi, 'getRecording');
+      if (!getRecordingFn) return;
+      const targets = (rows || []).filter(
+        (item) => item?.status === 'rejected' && item.review_reason === undefined && item.id,
+      );
+      if (!targets.length) return;
+      const currentToken = () => (typeof uni !== 'undefined' && uni.getStorageSync?.('token')) || '';
+      await Promise.all(targets.map(async (item) => {
+        try {
+          const detail = await getRecordingFn(item.id);
+          if (
+            version !== this.submissionsVersion
+            || owner !== String(readAppSession().id || '')
+            || token !== currentToken()
+            || !Array.isArray(this.submissions)
+          ) return;
+          const reason = String(detail?.review_reason || '').trim();
+          if (!reason) return;
+          this.submissions = this.submissions.map((existing) => (
+            existing.id === item.id ? { ...existing, review_reason: reason } : existing
+          ));
+        } catch {
+          // Individual enrichment failure must not block the submission list.
+        }
+      }));
+    },
+    async loadSubmissions(page = 1) {
+      const listRecordingsFn = optionalServiceFn(entryRecordingApi, 'listRecordings');
+      if (!listRecordingsFn) return;
+      if (this.submissionsLoading && page !== 1) return;
+      this.submissionsVersion += 1;
       const version = this.submissionsVersion;
-      const token = uni.getStorageSync('token');
+      const owner = String(readAppSession().id || '');
+      const readToken = () => (typeof uni !== 'undefined' && uni.getStorageSync?.('token')) || '';
+      const token = readToken();
       this.submissionsLoading = true;
       this.submissionsError = '';
       try {
-        const data = await listRecordings({ mine: true, page });
-        if (version !== this.submissionsVersion || token !== uni.getStorageSync('token')) return;
-        this.submissions = page === 1 ? data.results : [...this.submissions, ...data.results];
+        const data = await listRecordingsFn({ mine: true, page });
+        if (
+          version !== this.submissionsVersion
+          || owner !== String(readAppSession().id || '')
+          || token !== readToken()
+        ) return;
+        const incoming = Array.isArray(data?.results) ? data.results : [];
+        const previous = Array.isArray(this.submissions) ? this.submissions : [];
+        this.submissions = page === 1 ? incoming : [...previous, ...incoming];
         this.submissionsPage = page;
-        this.submissionsNext = Boolean(data.next);
+        this.submissionsNext = Boolean(data?.next);
+        this.enrichRejectedReasons(incoming, version, owner, token);
       } catch (error) {
-        if (version === this.submissionsVersion) this.submissionsError = '录音投稿读取失败，请重试';
+        if (version === this.submissionsVersion && owner === String(readAppSession().id || '')) {
+          this.submissionsError = '录音投稿读取失败，请重试';
+        }
       } finally {
         if (version === this.submissionsVersion) this.submissionsLoading = false;
       }
@@ -266,13 +420,23 @@ export default {
       // Startup can renew the same account from a stored string ID to a number.
       const viewerId = () => String(readAppSession().id || '');
       const viewer = viewerId();
+      this.viewerOwner = viewer;
       const valid = () => version === this.historyVersion && viewer === viewerId();
       this.loading = true;
       this.error = '';
       this.history = {};
+      this.submissions = null;
+      this.submissionsPage = 0;
+      this.submissionsNext = false;
+      this.submissionsError = '';
+      this.loadSubmissions(1);
       try {
-        const result = await getMyContributionHistory();
+        const result = await entryRecordingApi.getMyContributionHistory();
         if (valid()) this.history = result || {};
+        else {
+          this.history = {};
+          this.submissions = null;
+        }
       } catch (error) {
         if (valid()) this.error = error?.message || '请检查网络或登录状态后重试';
       } finally {
@@ -447,5 +611,79 @@ export default {
   color: var(--text-color);
   line-height: 1.55;
   overflow-wrap: anywhere;
+}
+
+.box-note {
+  display: block;
+  margin-top: var(--space-2);
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-xs);
+  line-height: 1.55;
+}
+
+.submission-card {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle-color);
+  cursor: pointer;
+}
+
+.submission-card--rejected {
+  border-color: var(--danger-color);
+  background: linear-gradient(155deg, var(--danger-subtle-color), var(--surface-color) 72%);
+}
+
+.submission-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.submission-card__badge {
+  padding: 4rpx var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--accent-subtle-color);
+  color: var(--accent-color);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+}
+
+.submission-card__badge--rejected {
+  background: var(--danger-subtle-color);
+  color: var(--danger-color);
+}
+
+.submission-card__title {
+  color: var(--text-color);
+  font-size: var(--font-size-base);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.submission-card__reason {
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--danger-subtle-color);
+  color: var(--danger-color);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  line-height: 1.55;
+}
+
+.submission-card__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.submission-error {
+  display: block;
+  margin-top: var(--space-2);
+  color: var(--danger-color);
+  font-size: var(--font-size-sm);
 }
 </style>

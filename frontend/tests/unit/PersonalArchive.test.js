@@ -12,7 +12,9 @@ vi.mock('@/services/entryRecording', () => ({
   dialectLabel: (dialect) => dialect?.name || '',
   entryTitle: (entry) => entry?.display_writing || '待整理词条',
   getMyContributionHistory: vi.fn(),
+  getRecording: vi.fn(),
   listEntryBookmarks: vi.fn(),
+  listRecordings: vi.fn(),
   pageResults: (response) => response?.results || response || [],
   unbookmarkEntry: vi.fn(),
 }));
@@ -99,6 +101,8 @@ describe('personal contribution and bookmark archives', () => {
       }],
     });
     archive.listEntryBookmarks.mockResolvedValue({ results: [entry] });
+    archive.listRecordings.mockResolvedValue({ results: [], next: null });
+    archive.getRecording.mockResolvedValue({});
     archive.unbookmarkEntry.mockResolvedValue({ bookmarked: false });
   });
 
@@ -124,11 +128,96 @@ describe('personal contribution and bookmark archives', () => {
       '录音', '补证', '修订', '地区足迹',
     ]);
     expect(wrapper.text()).toContain('最近参与');
-    expect(wrapper.text()).toContain('查看录音投稿状态');
+    expect(wrapper.text()).toContain('录音投稿状态');
     expect(wrapper.text()).toContain('查看录音详情');
     expect(wrapper.text()).toContain('表示雨忽然下得很大、来得很急的一个很长的说法');
     expect(wrapper.text()).not.toContain('积分');
     expect(wrapper.text()).not.toContain('权威等级');
+  });
+
+  it('auto-loads V2 recording submissions, highlights rejected reasons with direct re-record CTA, and clears on hide or account switch', async () => {
+    let activeToken = 'owner-token-7';
+    vi.stubGlobal('uni', {
+      getStorageSync: vi.fn((key) => (key === 'token' ? activeToken : '7')),
+    });
+    const viewer = vi.spyOn(session, 'readAppSession').mockReturnValue({ id: '7' });
+    archive.listRecordings.mockResolvedValueOnce({
+      results: [
+        {
+          id: 301,
+          media_id: '00000000-0000-4000-8000-000000000301',
+          status: 'rejected',
+          original_gloss: '需要补录的乡音',
+        },
+        {
+          id: 302,
+          media_id: '00000000-0000-4000-8000-000000000302',
+          status: 'published',
+          visibility: true,
+          original_gloss: '已经公开的乡音',
+        },
+      ],
+      next: null,
+    });
+    archive.getRecording.mockResolvedValueOnce({
+      id: 301,
+      status: 'rejected',
+      review_reason: '录音杂音明显，请重新录制',
+    });
+
+    try {
+      const wrapper = mountPage(ContributionsPage);
+      ContributionsPage.onShow.call(wrapper.vm);
+      await wrapper.vm.load();
+      await flushPromises();
+
+      expect(archive.listRecordings).toHaveBeenCalledWith({ mine: true, page: 1 });
+      expect(archive.getRecording).toHaveBeenCalledWith(301);
+      expect(wrapper.text()).toContain('已退回');
+      expect(wrapper.text()).toContain('退回原因 · 录音杂音明显，请重新录制');
+      expect(wrapper.text()).not.toContain('积分');
+      expect(wrapper.text()).not.toContain('权威等级');
+
+      const fixButton = wrapper.findAll('button').find((btn) => btn.text() === '去重录修改');
+      expect(fixButton).toBeTruthy();
+      await fixButton.trigger('click');
+      expect(goRecordingDetail).toHaveBeenCalledWith(301);
+
+      const pubCard = wrapper.findAll('.submission-card')[1];
+      await pubCard.find('button').trigger('click');
+      expect(goRecordingDetail).toHaveBeenCalledWith(302);
+
+      // Account switch via storage event clears stale submissions immediately
+      viewer.mockReturnValue({ id: '' });
+      activeToken = '';
+      window.dispatchEvent(new StorageEvent('storage', { key: 'id' }));
+      await flushPromises();
+      expect(wrapper.vm.history).toEqual({});
+      expect(wrapper.vm.submissions).toBeNull();
+
+      // Reload then verify onHide clears private state
+      viewer.mockReturnValue({ id: '7' });
+      activeToken = 'owner-token-7';
+      archive.listRecordings.mockResolvedValueOnce({
+        results: [{
+          id: 303,
+          media_id: 'm3',
+          status: 'draft',
+          original_gloss: '待审录音',
+        }],
+        next: null,
+      });
+      await wrapper.vm.load();
+      await flushPromises();
+      expect(wrapper.vm.submissions).toHaveLength(1);
+
+      ContributionsPage.onHide.call(wrapper.vm);
+      expect(wrapper.vm.history).toEqual({});
+      expect(wrapper.vm.submissions).toBeNull();
+    } finally {
+      viewer.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it.each([

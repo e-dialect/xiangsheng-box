@@ -12,8 +12,13 @@ import { syncContentShareMenu } from '@/services/contentShare';
 vi.mock('@/services/dialectCapabilities', () => ({
   browsingCode: { value: 'all', __v_isRef: true },
   useDialectCapabilities: () => ({
-    ready: true, hasHeritage: true, hasRewards: true, hasArticleRead: true,
-    hasArticleWrite: true, hasCommentRead: true, hasCommentWrite: true,
+    ready: true,
+    hasHeritage: true,
+    hasRewards: true,
+    hasArticleRead: true,
+    hasArticleWrite: true,
+    hasCommentRead: true,
+    hasCommentWrite: true,
   }),
 }));
 vi.mock('@/services/heritage', () => ({
@@ -227,5 +232,52 @@ describe('personal heritage records', () => {
     await flushPromises();
     await button('查看词条').trigger('click');
     expect(openPage).toHaveBeenCalledWith(ROUTES.entryDetail, { id: 88 });
+  });
+
+  it('highlights rejected recordings with review_reason and direct re-record CTA while keeping legacy null recording_id non-clickable', async () => {
+    heritage.mockResolvedValueOnce(page([
+      {
+        id: 20,
+        title: '待修改的乡音',
+        status: '不采用',
+        date: '2026-12-25T10:00:00Z',
+        recording_id: 72,
+        review_reason: '环境杂音较大，请靠近麦克风重录',
+      },
+      {
+        id: 21,
+        title: '待审核的乡音',
+        status: '初稿',
+        date: '2026-12-25T11:00:00Z',
+        recording_id: 73,
+      },
+      {
+        id: 22,
+        title: '旧站未公开持留录音',
+        status: '录音 · 未公开',
+        date: '2021-05-01 08:00:00',
+        recording_id: null,
+      },
+    ]));
+
+    mountPage('recordings');
+    await flushPromises();
+
+    const cards = wrapper.findAll('.mine-record');
+    expect(cards).toHaveLength(3);
+    expect(cards[0].classes()).toContain('mine-record--rejected');
+    expect(cards[0].text()).toContain('退回原因 · 环境杂音较大，请靠近麦克风重录');
+
+    const fixBtn = button('去重录修改');
+    expect(fixBtn).toBeTruthy();
+    await fixBtn.trigger('click');
+    expect(openPage).toHaveBeenCalledWith(ROUTES.recordingDetail, { id: 72 });
+
+    await cards[1].trigger('click');
+    expect(openPage).toHaveBeenCalledWith(ROUTES.recordingDetail, { id: 73 });
+
+    openPage.mockClear();
+    await cards[2].trigger('click');
+    expect(openPage).not.toHaveBeenCalled();
   });
 });

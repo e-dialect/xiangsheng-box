@@ -240,12 +240,52 @@
             v-model="revision.reading_type"
             :disabled="busy"
           />
-          <BaseButton
-            variant="ghost"
-            :disabled="busy"
-            :text="replacement ? replacement.name : '更换录音（可选）'"
-            @click="chooseReplacement"
-          />
+          <view class="resubmit-audio">
+            <BaseButton
+              v-if="!resubmitCaptureOpen && !replacement"
+              variant="ghost"
+              :disabled="busy"
+              text="麦克风重录或更换音频（可选）"
+              @click="openResubmitCapture"
+            />
+            <template v-else>
+              <AudioCapture
+                ref="resubmitCapture"
+                :key="resubmitCaptureKey"
+                compact
+                :audio="replacement || {}"
+                :disabled="busy"
+                @change="applyReplacementAudio"
+                @clear="clearReplacementAudio"
+                @error="onReplacementAudioError"
+              />
+              <text
+                v-if="replacement && replacement.path"
+                class="resubmit-audio__note"
+                role="status"
+              >
+                已准备新录音 · {{ replacement.name || '刚录好的乡音' }}（提交前可点上方按钮试听）
+              </text>
+              <view class="box-actions">
+                <BaseButton
+                  v-if="replacement"
+                  size="small"
+                  variant="ghost"
+                  :disabled="busy"
+                  text="清除新录音，仅修改文字"
+                  @click="clearReplacementAudio"
+                />
+                <BaseButton
+                  v-else
+                  size="small"
+                  variant="ghost"
+                  :disabled="busy"
+                  text="收起录音面板"
+                  @click="closeResubmitCapture"
+                />
+              </view>
+            </template>
+          </view>
           <BaseField name="speaker_consent_source">
             <RecordingSpeakerDeclaration
               :source="revision.speaker_consent_source"
@@ -332,6 +372,7 @@ import recordingPoster from '@/utils/recordingPoster';
 import { buildMiniPoster, canMakeMiniPoster, saveMiniPoster } from '@/utils/miniRecordingPoster';
 // #endif
 import { observeSharedOpen } from '@/services/shareObservation';
+import AudioCapture from '@/components/AudioCapture.vue';
 import DiscussionThread from '@/components/DiscussionThread.vue';
 import PageShell from '@/components/PageShell.vue';
 import RecordingSpeakerDeclaration from '@/components/RecordingSpeakerDeclaration.vue';
@@ -366,6 +407,7 @@ import { recordingPlaceLabel } from '@/services/recordingLocation';
 import { readAppSession, resolveSessionUserId } from '@/services/session';
 import { recordingSubmissionStamp, takeRecordingSubmission } from '@/services/recordingSubmissionFeedback';
 import { chooseAudioFile, uploadFile } from '@/services/file';
+import { releaseDraftAudioUrl } from '@/services/recordingDraftAudio';
 import { confirm, notify } from '@/services/feedback';
 import { stopAudio } from '@/utils/audio';
 import {
@@ -389,12 +431,23 @@ import RecordingCuratorBar from './RecordingCuratorBar.vue';
 import RecordingSubmissionStamp from './RecordingSubmissionStamp.vue';
 import RecordingTabs from './RecordingTabs.vue';
 
+function safeReleaseAudioUrl(audio) {
+  if (
+    audio?.path?.startsWith('blob:')
+    && typeof URL !== 'undefined'
+    && typeof URL.revokeObjectURL === 'function'
+  ) {
+    releaseDraftAudioUrl(audio);
+  }
+}
+
 export default {
   name: 'RecordingDetailBody',
   components: {
     // #ifdef H5
     DetailAdminLink,
     // #endif
+    AudioCapture,
     RecordingCuratorBar,
     UsageSignalPicker,
     RecordingSubmissionStamp,
@@ -452,6 +505,7 @@ export default {
       speaker_consent_source: [{ required: true, message: '请选择发声人及其同意方式' }],
     },
     replacement: null,
+    resubmitCaptureOpen: false,
     takedown: { reason: '' },
     takedownRules: {
       reason: [{ validator: (value) => (value?.trim().length || 0) >= 4, message: '请写下至少 4 个字的下架理由' }],
@@ -571,8 +625,20 @@ export default {
         || String(this.recording?.id) !== String(this.id)) return null;
       return recordingShareMessage(this.recording);
     },
+    resubmitCaptureKey() {
+      return `resubmit-${this.id || ''}-${this.sessionToken || ''}`;
+    },
   },
   watch: {
+    id(nextId, prevId) {
+      if (String(nextId) !== String(prevId)) this.stopResubmitCapture({ clear: true });
+    },
+    sessionToken(nextToken, prevToken) {
+      if (nextToken !== prevToken) this.stopResubmitCapture({ clear: true });
+    },
+    sessionUserId(nextUser, prevUser) {
+      if (String(nextUser) !== String(prevUser)) this.stopResubmitCapture({ clear: true });
+    },
     // Navigation keeps the existing detail instance when the selected card is unchanged.
     incomingPoster(request) {
       if (!this.discussionActive || this.fromShare || !this.paneTarget
@@ -587,7 +653,9 @@ export default {
   },
   methods: {
     loadDetail(options = {}) {
-      this.id = validRecordingId(options.id) ? options.id : '';
+      const nextId = validRecordingId(options.id) ? options.id : '';
+      if (String(nextId) !== String(this.id)) this.stopResubmitCapture({ clear: true });
+      this.id = nextId;
       this.fromShare = options.share_kind === 'recording';
       const request = takeRecordingPosterRequest(this.id);
       this.requestedPoster = this.fromShare ? null : request;
@@ -613,10 +681,12 @@ export default {
       this.requestedPoster = null;
       this.closePoster();
       this.recordedPlaceLabel = '';
+      this.stopResubmitCapture({ clear: true });
       this.$refs.player?.stopPlayback?.();
       stopAudio();
     },
     disposeDetail() {
+      this.stopResubmitCapture({ clear: true });
       stopAudio();
     },
     // #ifdef MP-WEIXIN || MP-QQ || MP-XHS
@@ -646,6 +716,7 @@ export default {
       if (draft?.body && !draft.parentId && Number(draft.recordingId) === Number(this.id)) {
         this.tabState.drafts.set(Number(this.id), draft);
       } else this.tabState.drafts.delete(Number(this.id));
+      this.stopResubmitCapture({ clear: true });
       this.$refs.player?.stopPlayback?.();
       stopAudio();
       carryRecordingTabs(id, this.tabState);
@@ -756,7 +827,7 @@ export default {
         this.poster = filePath;
         if (save) {
           const saved = await saveMiniPoster(filePath);
-          if (current()) notify({ title: saved ? '图片已保存' : '未保存，请检查微信相册权限后重试' });
+          if (current()) notify({ title: saved ? '图片已保存' : '未保存，请检查系统相册权限后重试' });
         }
         // #endif
         // #ifdef H5
@@ -779,6 +850,7 @@ export default {
       this.error = '这段乡音已停止分享或暂时无法收听';
     },
     async load() {
+      this.stopResubmitCapture({ clear: true });
       this.closePoster();
       this.recordedPlaceLabel = '';
       this.placeBusy = false;
@@ -816,6 +888,7 @@ export default {
         this.adminViewer = recording.admin_url ? viewer : null;
         // #endif
         this.replacement = null;
+        this.resubmitCaptureOpen = false;
         this.takedown.reason = '';
         observeSharedOpen(recordingShareMessage(recording)?.path);
       } catch (error) {
@@ -861,14 +934,51 @@ export default {
       this.revision.speaker_consent_source = value;
       if (!value || value === 'self') this.revision.speaker_label = '';
     },
+    stopResubmitCapture({ clear = false } = {}) {
+      this.$refs?.resubmitCapture?.stopActiveSession?.();
+      if (clear) {
+        safeReleaseAudioUrl(this.replacement);
+        this.replacement = null;
+        this.resubmitCaptureOpen = false;
+      }
+    },
+    openResubmitCapture() {
+      if (this.busy) return;
+      this.$refs?.player?.stopPlayback?.();
+      stopAudio();
+      this.resubmitCaptureOpen = true;
+    },
+    closeResubmitCapture() {
+      if (this.busy) return;
+      this.stopResubmitCapture({ clear: true });
+    },
+    applyReplacementAudio(file) {
+      if (!file?.path || this.sessionToken !== uni.getStorageSync('token')) {
+        safeReleaseAudioUrl(file);
+        return;
+      }
+      if (this.replacement && this.replacement.path !== file.path) {
+        safeReleaseAudioUrl(this.replacement);
+      }
+      this.replacement = file;
+      this.resubmitCaptureOpen = true;
+      this.revision.reading_type = 'unknown';
+      this.chooseDeclaration('');
+    },
+    clearReplacementAudio() {
+      if (this.busy) return;
+      this.$refs?.resubmitCapture?.stopActiveSession?.();
+      safeReleaseAudioUrl(this.replacement);
+      this.replacement = null;
+      this.resubmitCaptureOpen = false;
+    },
+    onReplacementAudioError(error) {
+      notify({ title: error?.message || '录音失败，请检查麦克风权限后重试' });
+    },
     async chooseReplacement() {
       try {
         const file = await chooseAudioFile();
-        if (file && this.sessionToken === uni.getStorageSync('token')) {
-          this.replacement = file;
-          this.revision.reading_type = 'unknown';
-          this.chooseDeclaration('');
-        }
+        if (file) this.applyReplacementAudio(file);
       } catch (error) {
         notify({ title: error.message || '无法选择录音' });
       }
@@ -909,7 +1019,8 @@ export default {
           && (this.revision.reading_type !== 'unknown' || recordingReadingType(this.recording.reading_type) !== 'unknown')) {
           payload.reading_type = this.revision.reading_type;
         }
-        if (this.replacement) {
+        if (this.replacement?.path) {
+          this.$refs?.resubmitCapture?.stopActiveSession?.();
           const uploaded = await uploadFile(this.replacement.path, { formData: { purpose: 'recording' } });
           payload.audio_url = uploaded.url;
         }
@@ -985,5 +1096,15 @@ export default {
   color: var(--text-secondary-color);
   font-size: var(--font-size-sm);
   line-height: 1.65;
+}
+.resubmit-audio {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+.resubmit-audio__note {
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
 }
 </style>

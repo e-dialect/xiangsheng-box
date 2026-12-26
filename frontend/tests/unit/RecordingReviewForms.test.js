@@ -1,16 +1,23 @@
+import { readFileSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
 import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import RecordingDetails from '@/components/details/RecordingDetailBody.vue';
 import { createCurationAction, resubmitRecording } from '@/services/entryRecording';
-import { uploadFile } from '@/services/file';
+import { chooseAudioFile, uploadFile } from '@/services/file';
 
 vi.mock('@/services/entryRecording', async (original) => ({
   ...(await original()),
   createCurationAction: vi.fn(),
   resubmitRecording: vi.fn(),
 }));
-vi.mock('@/services/file', () => ({ chooseAudioFile: vi.fn(), uploadFile: vi.fn() }));
+vi.mock('@/services/feedback', () => ({ confirm: vi.fn(), notify: vi.fn() }));
+vi.mock('@/services/file', () => ({
+  chooseAudioFile: vi.fn(),
+  supportsAudioFileSelection: vi.fn(() => true),
+  uploadFile: vi.fn(),
+}));
 
 const sessionToken = 'test-moderation-session';
 function pageContext(refName, validate) {
@@ -102,7 +109,12 @@ it('distinguishes missing, unregistered and withdrawn consent only in the active
   vi.stubGlobal('uni', { getStorageSync: (key) => session[key] });
   try {
     const recording = { recorder: { id: 7 }, status: 'draft' };
-    const page = { recording, sessionToken, sessionUserId: 7, discussionActive: true };
+    const page = {
+      recording,
+      sessionToken,
+      sessionUserId: 7,
+      discussionActive: true,
+    };
     const message = () => RecordingDetails.computed.consentReceipt.call(page);
     expect(message()).toBe('');
     recording.publication_consent_version = null;
@@ -127,4 +139,134 @@ it('distinguishes missing, unregistered and withdrawn consent only in the active
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+describe('resubmit inline microphone capture, compliance interlocks and lifecycle stops', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal('uni', { getStorageSync: () => sessionToken });
+    uploadFile.mockResolvedValue({ url: '/uploaded-mic-audio' });
+  });
+
+  it('resets consent declaration and word reading_type on new audio, and falls back to text-only after clear', async () => {
+    const stopActiveSession = vi.fn();
+    const validate = vi.fn(async () => true);
+    const page = {
+      ...RecordingDetails.data(),
+      ...RecordingDetails.methods,
+      id: 58,
+      recording: {
+        id: 58,
+        recording_type: 'word',
+        reading_type: 'colloquial',
+        updated_at: 'rev-1',
+      },
+      revision: {
+        original_gloss: ' 补录后的新大意 ',
+        speaker_consent_source: 'other_confirmed',
+        speaker_label: '外婆',
+        reading_type: 'colloquial',
+      },
+      sessionToken,
+      $refs: {
+        revisionForm: { validate },
+        resubmitCapture: { stopActiveSession },
+      },
+      load: vi.fn(),
+    };
+
+    page.openResubmitCapture();
+    expect(page.resubmitCaptureOpen).toBe(true);
+
+    page.applyReplacementAudio({
+      path: 'blob:http://localhost/new-clip',
+      name: '刚录好的乡音',
+      origin: 'record',
+    });
+    expect(page.replacement).toMatchObject({
+      path: 'blob:http://localhost/new-clip',
+      origin: 'record',
+    });
+    expect(page.revision.speaker_consent_source).toBe('');
+    expect(page.revision.speaker_label).toBe('');
+    expect(page.revision.reading_type).toBe('unknown');
+
+    // Also verify file picker path triggers the same compliance reset
+    page.chooseDeclaration('self');
+    page.revision.reading_type = 'literary';
+    chooseAudioFile.mockResolvedValueOnce({ path: '/picked.m4a', name: '本地重录.m4a' });
+    await page.chooseReplacement();
+    expect(page.replacement).toMatchObject({ path: '/picked.m4a' });
+    expect(page.revision.speaker_consent_source).toBe('');
+    expect(page.revision.reading_type).toBe('unknown');
+
+    // Clear new audio -> fall back to text-only resubmission
+    page.clearReplacementAudio();
+    expect(stopActiveSession).toHaveBeenCalledTimes(1);
+    expect(page.replacement).toBeNull();
+    expect(page.resubmitCaptureOpen).toBe(false);
+
+    page.chooseDeclaration('self');
+    await page.resubmit();
+    expect(uploadFile).not.toHaveBeenCalled();
+    expect(resubmitRecording).toHaveBeenCalledWith(58, {
+      original_gloss: '补录后的新大意',
+      publication_consent: 'public-display-v1',
+      speaker_consent_source: 'self',
+      speaker_label: '',
+      reading_type: 'unknown',
+    });
+  });
+
+  it('stops active AudioCapture session on hideDetail, disposeDetail, recording switch and sessionToken change', () => {
+    const stopActiveSession = vi.fn();
+    const page = {
+      ...RecordingDetails.data(),
+      ...RecordingDetails.methods,
+      id: 42,
+      discussionActive: true,
+      sessionToken,
+      replacement: { path: '/temp-record.mp3', name: '刚录好的乡音' },
+      resubmitCaptureOpen: true,
+      tabState: { session: '', drafts: new Map(), feed: [] },
+      $refs: {
+        resubmitCapture: { stopActiveSession },
+        player: { stopPlayback: vi.fn() },
+      },
+      closePoster: vi.fn(),
+    };
+
+    page.hideDetail();
+    expect(stopActiveSession).toHaveBeenCalledTimes(1);
+    expect(page.replacement).toBeNull();
+    expect(page.resubmitCaptureOpen).toBe(false);
+
+    page.replacement = { path: '/temp-2.mp3' };
+    page.resubmitCaptureOpen = true;
+    page.disposeDetail();
+    expect(stopActiveSession).toHaveBeenCalledTimes(2);
+    expect(page.replacement).toBeNull();
+
+    page.replacement = { path: '/temp-3.mp3' };
+    page.resubmitCaptureOpen = true;
+    RecordingDetails.watch.id.call(page, 99, 42);
+    expect(stopActiveSession).toHaveBeenCalledTimes(3);
+    expect(page.replacement).toBeNull();
+
+    page.replacement = { path: '/temp-4.mp3' };
+    page.resubmitCaptureOpen = true;
+    RecordingDetails.watch.sessionToken.call(page, 'another-token', sessionToken);
+    expect(stopActiveSession).toHaveBeenCalledTimes(4);
+    expect(page.replacement).toBeNull();
+  });
+
+  it('uses platform-neutral album permission copy instead of WeChat-only wording', () => {
+    const detailPath = resolvePath(
+      process.cwd(),
+      'src/components/details/RecordingDetailBody.vue',
+    );
+    const sourceText = readFileSync(detailPath, 'utf8');
+    expect(sourceText).not.toContain('微信相册权限');
+    expect(sourceText).toContain('未保存，请检查系统相册权限后重试');
+  });
 });

@@ -42,6 +42,14 @@
         :disabled="isBusy"
         @click="togglePanel('narrow')"
       />
+      <BaseButton
+        size="small"
+        :variant="activePanel === 'link' ? 'primary' : 'ghost'"
+        text="关联词条"
+        :expanded="activePanel === 'link'"
+        :disabled="isBusy"
+        @click="togglePanel('link')"
+      />
     </view>
 
     <view
@@ -152,6 +160,97 @@
       </view>
     </view>
 
+    <view
+      v-if="activePanel === 'link'"
+      class="curator-bar__panel"
+      aria-live="polite"
+    >
+      <view class="curator-bar__label">
+        关联词条 / 保留竞争解释：检索可见词条后直接关联，或在已有词条关联时并列保留竞争解释
+      </view>
+      <text
+        v-if="linkedEntriesSummary"
+        class="curator-bar__scope"
+      >
+        当前已关联 · {{ linkedEntriesSummary }}
+      </text>
+      <view class="curator-bar__search">
+        <BaseField
+          v-model="entryQuery"
+          name="curator_entry_query"
+          label="检索可见词条"
+          placeholder="输入词面或释义关键词"
+          :maxlength="80"
+          :disabled="isBusy || entrySearching"
+        />
+        <BaseButton
+          size="small"
+          variant="light"
+          text="检索词条"
+          :loading="entrySearching"
+          :disabled="isBusy || entrySearching || !entryQuery.trim()"
+          @click="searchCandidateEntries"
+        />
+      </view>
+      <view
+        v-if="candidateEntries.length"
+        class="curator-bar__chips"
+        role="group"
+        aria-label="候选词条列表"
+      >
+        <BaseButton
+          v-for="entry in candidateEntries"
+          :key="entry.id"
+          size="small"
+          :variant="String(selectedEntryId) === String(entry.id) ? 'primary' : 'light'"
+          :disabled="isBusy"
+          :text="candidateEntryLabel(entry)"
+          @click="chooseCandidateEntry(entry)"
+        />
+      </view>
+      <text
+        v-else-if="entrySearched && !entrySearching"
+        class="curator-bar__label"
+      >
+        未找到匹配的可见词条，请换个关键词重试
+      </text>
+      <BaseField
+        v-if="canPreserveCompeting"
+        v-model="competingReason"
+        name="curator_competing_reason"
+        label="竞争解释依据"
+        placeholder="至少 4 个字说明保留并列解释的依据"
+        :maxlength="240"
+        :disabled="isBusy"
+      />
+      <view class="curator-bar__confirm">
+        <BaseButton
+          size="small"
+          variant="ghost"
+          text="收起"
+          :disabled="isBusy"
+          @click="activePanel = ''"
+        />
+        <BaseButton
+          size="small"
+          variant="primary"
+          text="关联所选词条"
+          :loading="submitting === 'link'"
+          :disabled="isBusy || !selectedEntryId"
+          @click="linkRecordingEntry"
+        />
+        <BaseButton
+          v-if="canPreserveCompeting"
+          size="small"
+          variant="light"
+          text="保留竞争解释"
+          :loading="submitting === 'competing'"
+          :disabled="isBusy || !selectedEntryId || competingReason.trim().length < 4"
+          @click="preserveCompetingEntry"
+        />
+      </view>
+    </view>
+
     <DialectSelector
       v-if="childDialects.length > quickChildDialects.length"
       v-model:visible="pickerVisible"
@@ -169,10 +268,17 @@ import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';
 import DialectSelector from '@/components/DialectSelector.vue';
 import { strictDescendants } from '@/services/curationReview';
-import { createCurationAction, getCurationSummary } from '@/services/entryRecording';
+import {
+  createCurationAction,
+  entryTitle,
+  getCurationSummary,
+  listEntries,
+  pageResults,
+} from '@/services/entryRecording';
 import { notify, notifySuccess } from '@/services/feedback';
 import { listAllDialects } from '@/services/guantou';
 import { dialectCardLabel, naturalDialectName } from '@/utils/dialectTree';
+import request from '@/utils/request';
 
 const REJECTION_PRESETS = Object.freeze([
   '录音听不清，请重录',
@@ -277,8 +383,16 @@ export default {
       selectedDialectId: '',
       narrowReason: '',
       pickerVisible: false,
+      entryQuery: '',
+      entrySearching: false,
+      entrySearched: false,
+      candidateEntries: [],
+      selectedEntryId: '',
+      competingReason: '',
+      autoCompetingReason: '',
       submitting: '',
       bootVersion: 0,
+      searchVersion: 0,
     };
   },
   computed: {
@@ -325,6 +439,29 @@ export default {
       if (preset && supplement) return `${preset}；${supplement}`;
       return preset || supplement;
     },
+    activeEntryLinks() {
+      return (this.recording?.entry_links || []).filter((link) => (
+        link && link.is_current !== false && link.status !== 'rejected' && link.entry?.id
+      ));
+    },
+    hasAcceptedPrimaryLink() {
+      return this.activeEntryLinks.some((link) => (
+        link.role === 'primary' && link.status === 'accepted'
+      ));
+    },
+    canPreserveCompeting() {
+      return this.activeEntryLinks.length > 0;
+    },
+    resolvedLinkRole() {
+      return this.hasAcceptedPrimaryLink ? 'mention' : 'primary';
+    },
+    linkedEntriesSummary() {
+      if (!this.activeEntryLinks.length) return '';
+      return this.activeEntryLinks
+        .map((link) => entryTitle(link.entry))
+        .filter(Boolean)
+        .join('、');
+    },
   },
   watch: {
     recording: {
@@ -332,6 +469,7 @@ export default {
         this.activePanel = '';
         this.selectedDialectId = '';
         this.narrowReason = '';
+        this.resetEntryLinkState();
         this.bootstrap();
       },
     },
@@ -368,6 +506,135 @@ export default {
       this.activePanel = this.activePanel === panel ? '' : panel;
       if (this.activePanel === 'narrow' && !this.selectedDialectId && this.childDialects.length) {
         this.chooseChildDialect(this.childDialects[0].id);
+      }
+      if (this.activePanel === 'link' && !this.entryQuery && this.recording?.original_gloss) {
+        this.entryQuery = String(this.recording.original_gloss).trim().slice(0, 40);
+      }
+    },
+    resetEntryLinkState() {
+      this.searchVersion += 1;
+      this.entryQuery = '';
+      this.entrySearching = false;
+      this.entrySearched = false;
+      this.candidateEntries = [];
+      this.selectedEntryId = '';
+      this.competingReason = '';
+      this.autoCompetingReason = '';
+    },
+    candidateEntryLabel(entry) {
+      const title = entryTitle(entry);
+      const dialectName = entry?.usage_dialect?.name;
+      return dialectName ? `${title} · ${dialectName}` : title;
+    },
+    chooseCandidateEntry(entry) {
+      if (this.isBusy || !entry?.id) return;
+      this.selectedEntryId = entry.id;
+      if (this.canPreserveCompeting) {
+        const suggested = `与「${entryTitle(entry)}」存在并列解释，保留竞争解释待补证`;
+        if (!this.competingReason.trim() || this.competingReason === this.autoCompetingReason) {
+          this.competingReason = suggested;
+          this.autoCompetingReason = suggested;
+        }
+      }
+    },
+    async searchCandidateEntries() {
+      const keyword = this.entryQuery.trim();
+      if (this.isBusy || this.entrySearching || !keyword || !this.hasCuratorAccess) return;
+      this.searchVersion += 1;
+      const version = this.searchVersion;
+      this.entrySearching = true;
+      try {
+        const res = await listEntries({ search: keyword, page_size: 8 });
+        if (version !== this.searchVersion) return;
+        const rows = pageResults(res).filter((item) => item?.id);
+        this.candidateEntries = rows;
+        this.entrySearched = true;
+        if (!rows.some((item) => String(item.id) === String(this.selectedEntryId))) {
+          this.selectedEntryId = '';
+          if (rows.length) this.chooseCandidateEntry(rows[0]);
+        }
+      } catch (error) {
+        if (version === this.searchVersion) {
+          notify({ title: error?.message || '词条检索失败，请重试' });
+        }
+      } finally {
+        if (version === this.searchVersion) this.entrySearching = false;
+      }
+    },
+    async resolveRecordingEvidenceIds() {
+      if (Array.isArray(this.recording?.evidence_ids) && this.recording.evidence_ids.length) {
+        return this.recording.evidence_ids
+          .map(Number)
+          .filter((value) => Number.isSafeInteger(value) && value > 0);
+      }
+      if (typeof request?.get !== 'function') return [];
+      const res = await request.get(
+        '/evidence-records/',
+        { recording_id: Number(this.recording.id), page_size: 20 },
+        true,
+        { loading: false, silent: true },
+      ).catch(() => null);
+      return pageResults(res)
+        .map((item) => Number(item?.id))
+        .filter((value) => Number.isSafeInteger(value) && value > 0);
+    },
+    async linkRecordingEntry() {
+      if (this.isBusy || !this.hasCuratorAccess || !this.selectedEntryId) return;
+      this.submitting = 'link';
+      try {
+        await request.post('/recording-entry-links/', {
+          recording_id: Number(this.recording.id),
+          entry_id: Number(this.selectedEntryId),
+          role: this.resolvedLinkRole,
+        });
+        notifySuccess('已关联所选词条');
+        this.activePanel = '';
+        this.resetEntryLinkState();
+        this.$emit('updated');
+      } catch (error) {
+        notify({ title: error?.message || '词条关联失败，请重试' });
+      } finally {
+        this.submitting = '';
+      }
+    },
+    async preserveCompetingEntry() {
+      const reason = this.competingReason.trim();
+      if (
+        this.isBusy
+        || !this.hasCuratorAccess
+        || !this.canPreserveCompeting
+        || !this.selectedEntryId
+        || reason.length < 4
+      ) {
+        return;
+      }
+      const revision = this.recording?.updated_at;
+      if (!revision) {
+        notify({ title: '缺少录音版本，请刷新并重新试听' });
+        return;
+      }
+      this.submitting = 'competing';
+      try {
+        const evidenceIds = await this.resolveRecordingEvidenceIds();
+        await createCurationAction({
+          action_type: 'preserve_competing',
+          target_type: 'recording',
+          target_id: Number(this.recording.id),
+          reason,
+          ...(evidenceIds.length ? { evidence_ids: evidenceIds } : {}),
+          changes: {
+            entry_id: Number(this.selectedEntryId),
+            revision,
+          },
+        });
+        notifySuccess('已保留竞争解释');
+        this.activePanel = '';
+        this.resetEntryLinkState();
+        this.$emit('updated');
+      } catch (error) {
+        notify({ title: error?.message || '保留竞争解释失败，请重试' });
+      } finally {
+        this.submitting = '';
       }
     },
     selectRejectPreset(preset) {
@@ -505,6 +772,10 @@ export default {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   background: var(--surface-color);
+}
+.curator-bar__search {
+  display: grid;
+  gap: var(--space-2);
 }
 .curator-bar__confirm {
   justify-content: flex-end;

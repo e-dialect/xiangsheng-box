@@ -127,7 +127,11 @@
       <view
         v-for="task in visibleTasks"
         :key="taskKey(task)"
-        :class="['task-card', 'task', { selected: selectedKey === taskKey(task) }]"
+        :class="[
+          'task-card',
+          'task',
+          { selected: selectedKey === taskKey(task) || narrowingKey === taskKey(task) },
+        ]"
       >
         <UniversalLexiconRow>
           <view class="task-head-main">
@@ -184,7 +188,7 @@
             size="small"
             variant="ghost"
             text="通过并发布"
-            :disabled="busy || !!selectedKey"
+            :disabled="busy || !!selectedKey || !!narrowingKey"
             @click="schedule(task, 'published', '经人工核对，同意公开此录音', '通过并发布')"
           />
           <template v-if="task.actions.includes('rejected')">
@@ -194,13 +198,13 @@
               size="small"
               variant="danger-ghost"
               :text="preset.label"
-              :disabled="busy || !!selectedKey"
+              :disabled="busy || !!selectedKey || !!narrowingKey"
               @click="schedule(task, 'rejected', preset.reason, preset.label)"
             />
           </template>
         </view>
         <view class="decision-label">
-          {{ reviewableAudio(task) ? '如需自填依据' : '选择处理结果' }}
+          {{ reviewableAudio(task) ? '如需自填依据或细分口音' : '选择处理结果' }}
         </view>
         <view class="task-actions">
           <BaseButton
@@ -212,6 +216,92 @@
             :aria-label="`${kindLabel(task.kind)}：${actionLabel(action)}`"
             :text="actionLabel(action)"
             @click="choose(task, action)"
+          />
+          <BaseButton
+            v-if="canNarrowRecordingTask(task)"
+            size="small"
+            :variant="narrowingKey === taskKey(task) ? 'primary' : 'ghost'"
+            :expanded="narrowingKey === taskKey(task)"
+            :disabled="busy"
+            :aria-label="`${kindLabel(task.kind)}：缩小口音归属`"
+            text="缩小口音归属"
+            @click="toggleNarrowTask(task)"
+          />
+        </view>
+
+        <view
+          v-if="narrowingKey === taskKey(task)"
+          class="decision-panel"
+          aria-live="polite"
+        >
+          <view class="decision-eyebrow">
+            卡片内细分口音归属
+          </view>
+          <view class="decision-title">
+            缩小口音归属
+          </view>
+          <view class="decision-copy">
+            点选更精确的下级乡镇或片区口音，更新后可继续在当前卡片直接审核。
+          </view>
+          <view
+            class="preset-reasons"
+            role="group"
+            aria-label="工作台下级口音选择"
+          >
+            <BaseButton
+              v-for="dialect in quickChildDialectsFor(task)"
+              :key="dialect.id"
+              size="small"
+              :variant="String(narrowDialectId) === String(dialect.id) ? 'primary' : 'light'"
+              :disabled="busy"
+              :text="subDialectLabel(dialect)"
+              @click="chooseNarrowDialect(task, dialect.id)"
+            />
+            <BaseButton
+              v-if="childDialectsFor(task).length > quickChildDialectsFor(task).length"
+              size="small"
+              variant="ghost"
+              :disabled="busy"
+              text="更多下级口音…"
+              @click="narrowPickerVisible = true"
+            />
+          </view>
+          <BaseField
+            v-model="narrowReason"
+            :name="`narrow-reason-${task.kind}-${task.id}`"
+            label="细分依据说明"
+            required
+            :maxlength="240"
+            placeholder="至少 4 个字说明口音细分依据"
+            :error="narrowError"
+            :disabled="busy"
+            @change="narrowError = ''"
+          />
+          <view class="confirm-row">
+            <BaseButton
+              size="small"
+              variant="ghost"
+              :disabled="busy"
+              text="收起"
+              @click="cancelNarrow"
+            />
+            <BaseButton
+              size="small"
+              variant="primary"
+              :loading="submittingKey === `${taskKey(task)}-narrow`"
+              :disabled="busy || !narrowDialectId || narrowReason.trim().length < 4"
+              text="确认缩小口音归属"
+              @click="submitNarrowTask(task)"
+            />
+          </view>
+          <DialectSelector
+            v-if="childDialectsFor(task).length > quickChildDialectsFor(task).length"
+            v-model:visible="narrowPickerVisible"
+            :value="narrowDialectId"
+            :dialects="childDialectsFor(task)"
+            :owner-scope="ownerScope"
+            title="选择更细口音归属"
+            @change="onNarrowPickerChange(task, $event)"
           />
         </view>
 
@@ -296,22 +386,30 @@ import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import DialectLabel from '@/components/DialectLabel.vue';
+import DialectSelector from '@/components/DialectSelector.vue';
 import DialectTreeFilterBar from '@/components/DialectTreeFilterBar.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import PageShell from '@/components/PageShell.vue';
+import { resolveChildDialects } from '@/components/details/RecordingCuratorBar.vue';
 import { createReviewPlayer, reviewableAudio } from '@/services/curationAudio';
 import { reviewIdentity } from '@/services/curationReview';
 import { CAPABILITIES, ensureCapability } from '@/services/capabilities';
-import {
-  createCurationAction,
-  getCurationSummary,
-  listCurationTasks,
-  pageResults,
-} from '@/services/entryRecording';
+import * as entryRecordingApi from '@/services/entryRecording';
 import { notify, notifySuccess } from '@/services/feedback';
+import { listAllDialects } from '@/services/guantou';
 import { openPage, ROUTES } from '@/services/navigation';
 import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
+import { dialectCardLabel, naturalDialectName } from '@/utils/dialectTree';
 import { matchesDialect } from '@/utils/dialectTreeAggregation';
+
+function optionalServiceFn(service, key) {
+  try {
+    const candidate = key in service ? service[key] : undefined;
+    return typeof candidate === 'function' ? candidate : null;
+  } catch {
+    return null;
+  }
+}
 
 const QUEUE_KINDS = [
   { kind: 'recording', count: 'recordings', label: '录音' },
@@ -377,6 +475,7 @@ export default {
     BaseField,
     BaseLoading,
     DialectLabel,
+    DialectSelector,
     DialectTreeFilterBar,
     EmptyState,
     PageShell,
@@ -405,11 +504,20 @@ export default {
       selectedAction: '',
       reason: '',
       reasonError: '',
+      dialects: [],
+      narrowingKey: '',
+      narrowDialectId: '',
+      narrowReason: '',
+      narrowError: '',
+      narrowPickerVisible: false,
       submittingKey: '',
     };
   },
   computed: {
     busy() { return Boolean(this.submittingKey || this.pendingDecision); },
+    ownerScope() {
+      return (typeof uni !== 'undefined' && uni.getStorageSync?.('id')) || 'curator';
+    },
     kindOptions() {
       return [{ kind: '', label: '全部类型' }, ...QUEUE_KINDS.filter(({ kind, count }) => (
         kind === this.taskKind || this.summary?.pending?.[count] > 0
@@ -460,15 +568,19 @@ export default {
   },
   methods: {
     reviewableAudio,
+    upcomingTasksAfter(startIndex = 0) {
+      const following = this.visibleTasks.slice(Math.max(0, startIndex));
+      const buffered = entryRecordingApi.pageResults(this.prefetchBuffer)
+        .filter((row) => matchesDialect(row.dialect, this.activePrefix));
+      return following.concat(buffered);
+    },
     listen(task) {
       if (this.busy || !this.checkSession()) return;
       this.player ||= createReviewPlayer(
         (row) => { this.playingKey = row ? this.taskKey(row) : ''; },
         (title) => notify({ title }),
       );
-      const following = this.visibleTasks.slice(this.visibleTasks.indexOf(task) + 1);
-      const upcoming = following.concat((this.prefetchBuffer?.results || [])
-        .filter((row) => matchesDialect(row.dialect, this.activePrefix)));
+      const upcoming = this.upcomingTasksAfter(this.visibleTasks.indexOf(task) + 1);
       this.player.toggle(task, upcoming, this.queueValid);
     },
     undo() {
@@ -480,8 +592,8 @@ export default {
       this.player?.clear();
     },
     schedule(task, status, reason, label) {
-      if (this.busy || this.selectedKey || !this.checkSession() || !reviewableAudio(task)
-        || !task.actions.includes(status)) return;
+      if (this.busy || this.selectedKey || this.narrowingKey || !this.checkSession()
+        || !reviewableAudio(task) || !task.actions.includes(status)) return;
       this.player?.stop();
       this.pendingDecision = { title: task.title, label };
       this.submitTimer = setTimeout(() => {
@@ -520,7 +632,9 @@ export default {
       this.appending = false;
       this.pageFailed = false;
       this.submittingKey = '';
+      this.dialects = [];
       this.cancel();
+      this.cancelNarrow();
     },
     // #ifdef H5
     visibilityChanged() {
@@ -543,7 +657,7 @@ export default {
       this.stopWatchingAdmin();
       const current = this.summary;
       if (!current || this.loading) return;
-      const fresh = await getCurationSummary().catch(() => null);
+      const fresh = await entryRecordingApi.getCurationSummary().catch(() => null);
       if (this.summary === current) {
         this.summary = { ...current, admin_links: fresh?.admin_links || [] };
       }
@@ -551,7 +665,7 @@ export default {
     // #endif
     canChangeFilter() {
       if (this.loading || this.busy || !this.checkSession()) return false;
-      if (!this.selectedKey) return true;
+      if (!this.selectedKey && !this.narrowingKey) return true;
       notify({ title: '请先提交或取消正在编辑的决定' });
       return false;
     },
@@ -602,6 +716,7 @@ export default {
     },
     choose(task, action) {
       if (this.busy) return;
+      this.cancelNarrow();
       this.selectedKey = this.taskKey(task);
       this.selectedAction = action;
       this.reason = '';
@@ -613,6 +728,132 @@ export default {
       this.selectedAction = '';
       this.reason = '';
       this.reasonError = '';
+    },
+    childDialectsFor(task) {
+      if (!task?.dialect?.id || !this.dialects.length) return [];
+      return resolveChildDialects(this.dialects, task.dialect);
+    },
+    quickChildDialectsFor(task) {
+      return this.childDialectsFor(task).slice(0, 8);
+    },
+    canNarrowRecordingTask(task) {
+      return Boolean(
+        task?.kind === 'recording'
+        && task.target_type === 'recording'
+        && task.revision
+        && this.childDialectsFor(task).length > 0,
+      );
+    },
+    subDialectLabel(dialect) {
+      return naturalDialectName(dialect?.name) || dialectCardLabel(dialect, this.dialects);
+    },
+    toggleNarrowTask(task) {
+      if (this.busy || !this.canNarrowRecordingTask(task)) return;
+      const key = this.taskKey(task);
+      if (this.narrowingKey === key) {
+        this.cancelNarrow();
+        return;
+      }
+      this.cancel();
+      this.narrowingKey = key;
+      this.narrowError = '';
+      const children = this.childDialectsFor(task);
+      if (children.length) this.chooseNarrowDialect(task, children[0].id);
+    },
+    chooseNarrowDialect(task, dialectId) {
+      if (this.busy) return;
+      this.narrowDialectId = dialectId;
+      this.narrowError = '';
+      const target = this.childDialectsFor(task)
+        .find((item) => String(item.id) === String(dialectId));
+      const label = target ? this.subDialectLabel(target) : '下级口音';
+      this.narrowReason = `经本地听辨核对，口音归属细分为${label}`;
+    },
+    onNarrowPickerChange(task, { value } = {}) {
+      if (value) this.chooseNarrowDialect(task, value);
+    },
+    cancelNarrow() {
+      if (this.busy) return;
+      this.narrowingKey = '';
+      this.narrowDialectId = '';
+      this.narrowReason = '';
+      this.narrowError = '';
+      this.narrowPickerVisible = false;
+    },
+    async submitNarrowTask(task) {
+      if (this.busy || !this.checkSession() || this.narrowingKey !== this.taskKey(task)) return;
+      const valid = this.reviewGuard();
+      const reason = this.narrowReason.trim();
+      if (!this.narrowDialectId || reason.length < 4) {
+        this.narrowError = '请写下至少 4 个字的细分依据';
+        return;
+      }
+      if (!task.revision) {
+        notify({ title: '缺少录音版本，请刷新后重新试听' });
+        return;
+      }
+      const key = this.taskKey(task);
+      const selectedDialect = this.childDialectsFor(task)
+        .find((item) => String(item.id) === String(this.narrowDialectId));
+      this.submittingKey = `${key}-narrow`;
+      try {
+        const actionRecord = await entryRecordingApi.createCurationAction({
+          action_type: 'narrow_scope',
+          target_type: 'recording',
+          target_id: task.id,
+          reason,
+          changes: {
+            dialect_id: Number(this.narrowDialectId),
+            revision: task.revision,
+          },
+        });
+        if (!valid()) return;
+        const getRecordingFn = optionalServiceFn(entryRecordingApi, 'getRecording');
+        const fresh = getRecordingFn
+          ? await Promise.resolve(getRecordingFn(task.id)).catch(() => null)
+          : null;
+        if (!valid()) return;
+        const nextDialect = fresh?.usage_dialect
+          || selectedDialect
+          || actionRecord?.after_snapshot?.usage_dialect
+          || task.dialect;
+        const nextRevision = fresh?.updated_at || task.revision;
+        this.tasks = this.tasks.map((item) => (
+          this.taskKey(item) === key
+            ? { ...item, dialect: nextDialect, revision: nextRevision }
+            : item
+        ));
+        this.submittingKey = '';
+        this.cancelNarrow();
+        notifySuccess('已更新为更精细的口音归属');
+      } catch (error) {
+        if (!valid()) return;
+        if ([401, 403].includes(error?.statusCode)) {
+          this.clearReview();
+          this.error = '整理权限已变化，请重新加载';
+        } else if (error?.statusCode === 400 && error.data?.['changes.revision']) {
+          notify({ title: '录音已更新，正在刷新待办' });
+          await this.load();
+          return;
+        } else {
+          notify({ title: error?.message || '口音归属更新失败，请重试' });
+        }
+      } finally {
+        if (valid()) this.submittingKey = '';
+      }
+    },
+    decrementSummaryPending(kind) {
+      const meta = QUEUE_KINDS.find((item) => item.kind === kind);
+      const countKey = meta?.count;
+      const current = countKey && this.summary?.pending?.[countKey];
+      if (!Number.isFinite(current) || current <= 0) return;
+      this.summary = {
+        ...this.summary,
+        pending: {
+          ...this.summary.pending,
+          [countKey]: current - 1,
+        },
+      };
     },
     queueParams(cursor) {
       return {
@@ -633,13 +874,18 @@ export default {
       this.loading = true;
       this.error = '';
       try {
-        const summary = await getCurationSummary();
+        const summary = await entryRecordingApi.getCurationSummary();
         if (!valid()) return;
-        const tasks = await listCurationTasks(this.queueParams());
+        const tasks = await entryRecordingApi.listCurationTasks(this.queueParams());
         if (!valid()) return;
         this.summary = summary;
-        this.tasks = [...pageResults(tasks)];
+        this.tasks = [...entryRecordingApi.pageResults(tasks)];
         this.nextCursor = tasks.next_cursor || null;
+        if (typeof listAllDialects === 'function') {
+          const dialects = await Promise.resolve(listAllDialects()).catch(() => []);
+          if (!valid()) return;
+          if (Array.isArray(dialects)) this.dialects = dialects;
+        }
       } catch (error) {
         if (valid()) this.error = error?.message || '请检查网络和整理权限后重试';
       } finally {
@@ -654,7 +900,7 @@ export default {
       if (this.prefetchRequest) return this.prefetchRequest;
       const valid = this.queueValid;
       const cursor = this.nextCursor;
-      const request = listCurationTasks(this.queueParams(cursor))
+      const request = entryRecordingApi.listCurationTasks(this.queueParams(cursor))
         .then((page) => {
           if (valid()) this.prefetchBuffer = page;
         })
@@ -681,7 +927,7 @@ export default {
       if (!page) return;
       this.prefetchBuffer = null;
       const seen = new Set(this.tasks.map(this.taskKey));
-      pageResults(page).forEach((task) => {
+      entryRecordingApi.pageResults(page).forEach((task) => {
         const key = this.taskKey(task);
         if (seen.has(key) || this.resolvedKeys.has(key)) return;
         seen.add(key);
@@ -720,7 +966,7 @@ export default {
       }
       this.submittingKey = `${this.taskKey(task)}-${this.selectedAction}`;
       try {
-        await createCurationAction(this.payloadFor(task));
+        await entryRecordingApi.createCurationAction(this.payloadFor(task));
         if (!valid()) return;
         trackProductEvent(PRODUCT_EVENTS.CURATION_TASK_COMPLETE, {
           surface: 'curation',
@@ -729,14 +975,22 @@ export default {
         });
         notifySuccess('判断和依据已保存');
         this.submittingKey = '';
-        const resolved = reviewableAudio(task);
+        const key = this.taskKey(task);
+        const wasAudio = reviewableAudio(task);
+        const visibleIndex = Math.max(
+          0,
+          this.visibleTasks.findIndex((item) => this.taskKey(item) === key),
+        );
         this.cancel();
-        if (resolved) {
-          this.resolvedKeys.add(this.taskKey(task));
-          this.player?.stop();
-          this.tasks = this.tasks.filter((item) => this.taskKey(item) !== this.taskKey(task));
-          if (this.visibleTasks.length < 3) this.appendPage();
-        } else await this.load();
+        this.cancelNarrow();
+        this.resolvedKeys.add(key);
+        if (wasAudio) this.player?.stop();
+        this.tasks = this.tasks.filter((item) => this.taskKey(item) !== key);
+        this.decrementSummaryPending(task.kind);
+        if (wasAudio) {
+          this.player?.warm?.(this.upcomingTasksAfter(visibleIndex), this.queueValid);
+        }
+        if (this.visibleTasks.length < 3) this.appendPage();
       } catch (error) {
         if (!valid()) return;
         trackProductEvent(PRODUCT_EVENTS.CURATION_TASK_COMPLETE, {
