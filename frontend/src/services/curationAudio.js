@@ -45,6 +45,27 @@ export function createReviewPlayer(onChange, onError) {
     warm.clear();
   }
 
+  function warmUpcoming(upcoming = [], valid = () => false) {
+    // #ifdef H5
+    if (typeof valid !== 'function' || !valid()) return;
+    const next = (Array.isArray(upcoming) ? upcoming : []).filter(reviewableAudio).slice(0, 2);
+    warm.forEach((pending, id) => {
+      if (!next.some((item) => item.media_id === id)) {
+        warm.delete(id);
+        pending.then((expired) => expired?.release());
+      }
+    });
+    next.forEach((item) => {
+      const id = item.media_id;
+      if (warm.has(id)) return;
+      const pending = checkDraft(item)
+        .then(() => (valid() && warm.get(id) === pending ? recordingAudio(id) : null))
+        .catch(() => null);
+      warm.set(id, pending);
+    });
+    // #endif
+  }
+
   async function toggle(task, upcoming, valid) {
     const active = current?.task === task;
     stop();
@@ -90,21 +111,7 @@ export function createReviewPlayer(onChange, onError) {
       });
       // #ifdef H5
       if (!live()) return;
-      const next = upcoming.filter(reviewableAudio).slice(0, 2);
-      warm.forEach((pending, id) => {
-        if (!next.some((item) => item.media_id === id)) {
-          warm.delete(id);
-          pending.then((expired) => expired?.release());
-        }
-      });
-      next.forEach((item) => {
-        const id = item.media_id;
-        if (warm.has(id)) return;
-        const pending = checkDraft(item)
-          .then(() => (valid() && warm.get(id) === pending ? recordingAudio(id) : null))
-          .catch(() => null);
-        warm.set(id, pending);
-      });
+      warmUpcoming(upcoming, valid);
       // #endif
     } catch (error) {
       if (live()) { stop(); onError(error?.message || '录音暂时无法试听'); }
@@ -112,5 +119,10 @@ export function createReviewPlayer(onChange, onError) {
       if (current === session && !valid()) clear();
     }
   }
-  return { toggle, stop, clear };
+  return {
+    toggle,
+    stop,
+    clear,
+    warm: warmUpcoming,
+  };
 }

@@ -203,8 +203,13 @@ def serialize(row, tab):
             title=row.original_gloss or "录音",
             status=row.get_status_display(),
             date=row.created_at,
-            recording_id=row.pk if row.visibility else None,
+            recording_id=(
+                row.pk if (row.visibility or row.media_id is not None) else None
+            ),
         )
+        review_reason = (row.review_reason or "").strip()
+        if row.status == Recording.Status.REJECTED and review_reason:
+            data["review_reason"] = review_reason
     return data
 
 
