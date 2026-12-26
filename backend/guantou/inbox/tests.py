@@ -255,3 +255,146 @@ class InboxApiTests(TestCase):
 
         self.assertIsNone(result)
         self.assertFalse(Notification.objects.exists())
+
+    def test_curation_review_notification_exposes_structured_review_and_url_fallback(
+        self,
+    ):
+        rejected = send_event_notification(
+            actor=self.sender,
+            recipient=self.recipient,
+            verb=Notification.Verb.CURATION_REVIEW,
+            description="你的录音暂未进入公开列表",
+            metadata={
+                "target_type": "recording",
+                "target_id": 18,
+                "url": "/pages/recordings/details?id=18",
+                "status": " rejected ",
+                "reason": " 录音前半段背景杂音较大，请重录后再提交。 ",
+                "action_type": "review",
+            },
+        )
+        malformed = Notification.objects.create(
+            actor=self.sender,
+            recipient=self.recipient,
+            verb=Notification.Verb.SYSTEM,
+            description="兼容非字典元数据",
+            metadata=["legacy-array"],
+        )
+
+        filtered = self.client.get(
+            "/notifications",
+            {"verb": "curation.review"},
+            HTTP_AUTHORIZATION=bearer(self.recipient),
+        )
+        self.assertEqual(filtered.status_code, 200)
+        payload = filtered.json()
+        self.assertEqual(payload["total"], 1)
+        self.assertEqual(payload["unread_count"], 2)
+        item = payload["notifications"][0]
+        self.assertEqual(item["id"], rejected.id)
+        self.assertEqual(item["title"], "整理审核结果")
+        self.assertEqual(item["verb"], "curation.review")
+        self.assertEqual(
+            item["target"],
+            {
+                "type": "recording",
+                "id": 18,
+                "url": "/pages/recordings/details?id=18",
+                "comment_id": None,
+                "parent_comment_id": None,
+            },
+        )
+        self.assertEqual(
+            item["review"],
+            {
+                "status": "rejected",
+                "reason": "录音前半段背景杂音较大，请重录后再提交。",
+                "action_type": "review",
+            },
+        )
+
+        detail = self.client.get(
+            f"/notifications/{malformed.id}",
+            HTTP_AUTHORIZATION=bearer(self.recipient),
+        )
+        self.assertEqual(detail.status_code, 200)
+        self.assertIsNone(detail.json()["review"])
+        self.assertEqual(detail.json()["target"]["url"], "")
+
+    def test_list_returns_global_unread_count_across_filters_and_pagination(self):
+        first = send_event_notification(
+            actor=self.sender,
+            recipient=self.recipient,
+            verb=Notification.Verb.CURATION_REVIEW,
+            description="审核反馈 1",
+            metadata={
+                "status": "published",
+                "target_type": "recording",
+                "target_id": 1,
+            },
+        )
+        send_event_notification(
+            actor=self.sender,
+            recipient=self.recipient,
+            verb=Notification.Verb.CURATION_REVIEW,
+            description="审核反馈 2",
+            metadata={"status": "reviewed", "target_type": "entry", "target_id": 2},
+        )
+        liked = send_event_notification(
+            actor=self.sender,
+            recipient=self.recipient,
+            verb=Notification.Verb.RECORDING_LIKE,
+            description="赞了你的录音",
+        )
+        liked.unread = False
+        liked.save(update_fields=["unread"])
+
+        # Switch to a verb tab whose own rows have 0 unread notifications:
+        # global unread_count must still report the 2 unread review notifications.
+        like_tab = self.client.get(
+            "/notifications",
+            {"verb": "recording.like"},
+            HTTP_AUTHORIZATION=bearer(self.recipient),
+        )
+        self.assertEqual(like_tab.status_code, 200)
+        self.assertEqual(like_tab.json()["total"], 1)
+        self.assertFalse(like_tab.json()["notifications"][0]["unread"])
+        self.assertEqual(like_tab.json()["unread_count"], 2)
+
+        # Pagination with pageSize=1 still reports global unread_count=2.
+        paged = self.client.get(
+            "/notifications",
+            {"page": 1, "pageSize": 1},
+            HTTP_AUTHORIZATION=bearer(self.recipient),
+        )
+        self.assertEqual(paged.status_code, 200)
+        self.assertEqual(len(paged.json()["notifications"]), 1)
+        self.assertEqual(paged.json()["unread_count"], 2)
+
+        # Mark one notification read and verify global unread_count drops to 1, then 0.
+        mark_one = self.client.put(
+            "/notifications/unread",
+            data=f'{{"notifications": [{first.id}]}}',
+            content_type="application/json",
+            HTTP_AUTHORIZATION=bearer(self.recipient),
+        )
+        self.assertEqual(mark_one.status_code, 200)
+        after_one = self.client.get(
+            "/notifications",
+            {"verb": "recording.like"},
+            HTTP_AUTHORIZATION=bearer(self.recipient),
+        )
+        self.assertEqual(after_one.json()["unread_count"], 1)
+
+        mark_all = self.client.put(
+            "/notifications/unread",
+            data="{}",
+            content_type="application/json",
+            HTTP_AUTHORIZATION=bearer(self.recipient),
+        )
+        self.assertEqual(mark_all.status_code, 200)
+        after_all = self.client.get(
+            "/notifications",
+            HTTP_AUTHORIZATION=bearer(self.recipient),
+        )
+        self.assertEqual(after_all.json()["unread_count"], 0)

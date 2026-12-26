@@ -54,16 +54,70 @@ function markPageTransition() {
   // #endif
 }
 
+function normalizeTarget(rawPath, params = {}) {
+  const text = String(rawPath || '');
+  const hashFree = text.split('#', 1)[0];
+  const queryIndex = hashFree.indexOf('?');
+  if (queryIndex < 0) return { targetPath: hashFree, targetParams: params };
+  const targetPath = hashFree.slice(0, queryIndex);
+  const parsed = {};
+  const search = new URLSearchParams(hashFree.slice(queryIndex + 1));
+  search.forEach((value, key) => {
+    if (value !== '') parsed[key] = value;
+  });
+  return {
+    targetPath,
+    targetParams: { ...parsed, ...params },
+  };
+}
+
+function isMiniProgramNavigation() {
+  let miniProgram = false;
+  // #ifndef H5
+  miniProgram = true;
+  // #endif
+  // #ifdef H5
+  miniProgram = false;
+  // #endif
+  if (miniProgram) return true;
+  if (typeof uni === 'undefined' || typeof uni.getSystemInfoSync !== 'function') return false;
+  try {
+    return String(uni.getSystemInfoSync()?.uniPlatform || '').startsWith('mp-');
+  } catch {
+    return false;
+  }
+}
+
+function navigateWithFallback(url) {
+  if (!isMiniProgramNavigation()) {
+    uni.navigateTo({ url });
+    return;
+  }
+  uni.navigateTo({
+    url,
+    fail(error) {
+      if (/tabbar/i.test(String(error?.errMsg || ''))) return;
+      if (typeof uni.redirectTo === 'function') {
+        uni.redirectTo({ url });
+      }
+    },
+  });
+}
+
 export function openPage(path, params = {}, options = {}) {
-  const url = pageUrl(path, params);
-  if (presentDetail(path, params, options)) return url;
+  const { targetPath, targetParams } = normalizeTarget(path, params);
+  const hasExplicitParams = Boolean(params && Object.keys(params).length);
+  const url = !hasExplicitParams && String(path || '').includes('?')
+    ? String(path)
+    : pageUrl(targetPath, targetParams);
+  if (presentDetail(targetPath, targetParams, options)) return url;
   markPageTransition();
   if (options.reset) {
     uni.reLaunch({ url });
   } else if (options.replace) {
     uni.redirectTo({ url });
   } else {
-    uni.navigateTo({ url });
+    navigateWithFallback(url);
   }
   return url;
 }

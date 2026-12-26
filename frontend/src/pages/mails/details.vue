@@ -87,6 +87,12 @@
           >
             {{ sent ? '已发送' : email.unread ? '未读消息' : '已读消息' }}
           </text>
+          <text
+            v-if="!sent && reviewBadge"
+            :class="['review-badge', `review-badge--${reviewBadge.tone}`]"
+          >
+            {{ reviewBadge.label }}
+          </text>
           <text class="time">
             {{ email.time }}
           </text>
@@ -96,13 +102,27 @@
           {{ email.title }}
         </view>
         <view class="mail-divider" />
-        <view class="mail-text">
-          {{ email.content || '这则消息没有附加正文。' }}
+        <view
+          v-if="summaryContent || !reviewReason"
+          class="mail-text"
+        >
+          {{ summaryContent || '这则消息没有附加正文。' }}
+        </view>
+        <view
+          v-if="reviewReason"
+          class="review-detail-box"
+        >
+          <view class="review-detail-label">
+            {{ reasonLabel }}
+          </view>
+          <view class="review-detail-reason">
+            {{ reviewReason }}
+          </view>
         </view>
       </view>
 
       <view
-        v-if="email.target?.url"
+        v-if="hasTarget"
         class="related-card"
       >
         <view>
@@ -126,7 +146,7 @@
       >
         <BaseButton
           block
-          :variant="email.target?.url ? 'ghost' : 'primary'"
+          :variant="hasTarget ? 'ghost' : 'primary'"
           text="回复这则消息"
           @click="reply"
         />
@@ -144,7 +164,18 @@ import { getMailDetails } from '@/services/mail';
 import { goMailSend, openPage, ROUTES } from '@/services/navigation';
 import { requireAuth } from '@/services/authGuard';
 import { membershipSession } from '@/services/circleMembership';
-import { carryMailSequence, matchesMailbox, takeMailSequence } from './services/mailSequence';
+import {
+  carryMailSequence,
+  extractNotificationReview,
+  matchesMailbox,
+  notificationActionCopy,
+  notificationSummaryContent,
+  resolveNotificationTarget,
+  reviewReasonLabel,
+  reviewStatusMeta,
+  reviewTargetDescription,
+  takeMailSequence,
+} from './services/mailSequence';
 import mailboxSession from './services/mailboxSession';
 
 const TARGET_COPY = {
@@ -189,13 +220,46 @@ export default {
     canReply() {
       return !this.sent && Number(this.email?.from?.id) > 0;
     },
+    reviewInfo() {
+      return extractNotificationReview(this.email);
+    },
+    reviewBadge() {
+      return reviewStatusMeta(this.email);
+    },
+    reviewReason() {
+      return this.reviewInfo.reason;
+    },
+    reasonLabel() {
+      return reviewReasonLabel(this.email);
+    },
+    summaryContent() {
+      return notificationSummaryContent(this.email);
+    },
+    resolvedTarget() {
+      return resolveNotificationTarget(this.email?.target, ROUTES);
+    },
+    fallbackTargetUrl() {
+      if (ROUTES.entryDetail) return '';
+      const rawUrl = this.email?.target?.url;
+      return typeof rawUrl === 'string' && /^\/pages\//.test(rawUrl) ? rawUrl : '';
+    },
+    hasTarget() {
+      return Boolean(this.resolvedTarget || this.fallbackTargetUrl);
+    },
     targetCopy() {
-      return TARGET_COPY[this.email?.target?.type] || ['这则消息附带了可继续查看的内容。', '查看相关内容'];
+      const defaultCopy = ['这则消息附带了可继续查看的内容。', '查看相关内容'];
+      return TARGET_COPY[this.email?.target?.type] || defaultCopy;
     },
     targetDescription() {
+      if (this.reviewInfo.isReview) {
+        return reviewTargetDescription(this.email);
+      }
       return this.targetCopy[0];
     },
     targetActionText() {
+      if (this.reviewInfo.isReview) {
+        return notificationActionCopy(this.email, this.sent ? 'sent' : 'inbox', this.hasTarget);
+      }
       return this.targetCopy[1];
     },
   },
@@ -241,7 +305,12 @@ export default {
     },
     retry() { if (this.currentMailRequest() && !this.loading) this.loadMail(); },
     openTarget() {
-      if (this.currentMailRequest() && this.email?.target?.url) openPage(this.email.target.url);
+      if (!this.currentMailRequest()) return;
+      if (this.resolvedTarget) {
+        openPage(this.resolvedTarget.path, this.resolvedTarget.params);
+      } else if (this.fallbackTargetUrl) {
+        openPage(this.fallbackTargetUrl);
+      }
     },
     reply() {
       if (!this.currentMailRequest() || !this.canReply) return;
@@ -348,23 +417,49 @@ export default {
 
 .mail-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   margin-top: var(--space-3);
 }
 
-.status-badge {
+.status-badge,
+.review-badge {
   padding: 2rpx var(--space-2);
   border-radius: var(--radius-pill);
-  background: var(--danger-subtle-color);
-  color: var(--danger-color);
   font-size: var(--font-size-xs);
   line-height: 1.6;
+}
+
+.status-badge {
+  background: var(--danger-subtle-color);
+  color: var(--danger-color);
 }
 
 .status-badge.read {
   background: var(--surface-subtle-color);
   color: var(--muted-color);
+}
+
+.review-badge {
+  background: var(--surface-subtle-color);
+  color: var(--text-secondary-color);
+  font-weight: 700;
+}
+
+.review-badge--positive {
+  background: var(--topic-tone-earth-bg);
+  color: var(--topic-tone-earth-ink);
+}
+
+.review-badge--caution {
+  background: var(--topic-tone-food-bg);
+  color: var(--topic-tone-food-ink);
+}
+
+.review-badge--danger {
+  background: var(--danger-subtle-color);
+  color: var(--danger-color);
 }
 
 .time {
@@ -394,6 +489,29 @@ export default {
   color: var(--text-secondary-color);
   font-size: var(--font-size-base);
   line-height: 1.8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.review-detail-box {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle-color);
+}
+
+.review-detail-label {
+  color: var(--accent-color);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.review-detail-reason {
+  margin-top: var(--space-1);
+  color: var(--text-color);
+  font-size: var(--font-size-base);
+  line-height: 1.75;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

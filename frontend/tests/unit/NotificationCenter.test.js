@@ -5,10 +5,16 @@ import {
 import { hydrateAppSessionFromStorage } from '@/services/session';
 import { requireAuth } from '@/services/authGuard';
 import { syncContentShareMenu } from '@/services/contentShare';
+import {
+  registerPaneFrame, removePaneFrame, resizeLayout, setLayoutMode,
+} from '@/services/layoutState';
+import { openPage, ROUTES } from '@/services/navigation';
 
 import NotificationCenter from '@/pages/mails/index.vue';
+import MailDetailsPage from '@/pages/mails/details.vue';
 import BaseButton from '@/components/BaseButton.vue';
-import { listNotifications, markNotificationsRead } from '@/services/mail';
+import { getMailDetails, listNotifications, markNotificationsRead } from '@/services/mail';
+import { resolveNotificationTarget } from '@/pages/mails/services/mailSequence';
 
 vi.mock('@/services/authGuard', () => ({ requireAuth: vi.fn() }));
 vi.mock('@/services/contentShare', () => ({ syncContentShareMenu: vi.fn() }));
@@ -16,6 +22,7 @@ enableAutoUnmount(afterEach);
 let owner;
 
 vi.mock('@/services/mail', () => ({
+  getMailDetails: vi.fn(),
   listNotifications: vi.fn(),
   markNotificationsRead: vi.fn(),
 }));
@@ -54,14 +61,20 @@ describe('notification center', () => {
       page: 1,
       pages: 1,
       total: 1,
+      unread_count: 1,
     });
     markNotificationsRead.mockResolvedValue({});
     owner = '1';
+    globalThis.getCurrentPages = vi.fn(() => []);
     globalThis.uni = {
       navigateTo: vi.fn(),
+      redirectTo: vi.fn(),
+      setStorageSync: vi.fn(),
       showToast: vi.fn(),
       getStorageSync: (key) => (key === 'id' ? owner : 'opaque-test-token'),
     };
+    setLayoutMode('auto');
+    resizeLayout(390);
     hydrateAppSessionFromStorage();
   });
 
@@ -93,27 +106,240 @@ describe('notification center', () => {
     expect(wrapper.vm.senderInitial(notification)).toBe('乡');
   });
 
-  it('renders every filter through BaseButton and sends grouped verbs', async () => {
+  it('renders every filter including review through BaseButton and sends grouped verbs', async () => {
     const wrapper = await mountCenter();
     const filters = wrapper.get('.filters').findAllComponents(BaseButton);
 
-    expect(filters).toHaveLength(5);
+    expect(filters).toHaveLength(6);
     expect(filters.map((filter) => filter.text())).toEqual([
       '全部',
       '未读 1',
+      '审核',
       '回复',
       '点赞',
       '收藏',
     ]);
 
+    wrapper.vm.setFilter('curation.review');
+    await flushPromises();
+
+    expect(listNotifications).toHaveBeenLastCalledWith({
+      page: 1,
+      pageSize: 20,
+      verb: 'curation.review',
+    }, expect.any(Object));
+
     wrapper.vm.setFilter('reply');
     await flushPromises();
 
-    expect(listNotifications).toHaveBeenCalledWith({
+    expect(listNotifications).toHaveBeenLastCalledWith({
       page: 1,
       pageSize: 20,
       verb: 'entry.comment,entry.reply,recording.comment,recording.reply',
     }, expect.any(Object));
+  });
+
+  it('preserves global unread_count and mark-all button across tabs without local unread rows', async () => {
+    const wrapper = await mountCenter();
+    listNotifications.mockResolvedValueOnce({
+      notifications: [{ ...notification, id: 55, unread: false }],
+      page: 1,
+      pages: 1,
+      total: 1,
+      unread_count: 3,
+    });
+
+    wrapper.vm.setFilter('like');
+    await flushPromises();
+
+    expect(wrapper.vm.unreadCount).toBe(3);
+    expect(wrapper.vm.headerActionText).toBe('全部已读');
+    expect(wrapper.get('[role="status"]').text()).toBe('已加载 1 条点赞消息 · 另有 3 条未读');
+
+    await wrapper.vm.markAllRead();
+    await flushPromises();
+
+    expect(markNotificationsRead).toHaveBeenCalledWith(null, expect.any(Object));
+    expect(wrapper.vm.unreadCount).toBe(0);
+    expect(wrapper.vm.headerActionText).toBe('');
+  });
+
+  it('renders structured review statuses, action copy, and inline expand/collapse without navigating', async () => {
+    const longReason = '这段录音前半段背景杂音较明显，且发音人授权声明尚未勾选同意来源；请在安静环境下重新录制并补充发音人说明后再次提交审核。';
+    const rejectedRecording = {
+      ...notification,
+      id: 31,
+      verb: 'curation.review',
+      title: '整理审核结果',
+      content: '你的录音暂未进入公开列表',
+      target: { type: 'recording', id: 18, url: '/pages/recordings/details?id=18' },
+      review: { status: 'rejected', reason: longReason },
+    };
+    const publishedRecording = {
+      ...notification,
+      id: 32,
+      unread: false,
+      verb: 'curation.review',
+      title: '整理审核结果',
+      content: '录音已完成核对',
+      target: { type: 'recording', id: 19, url: '/pages/recordings/details?id=19' },
+      review: { status: 'published', reason: '' },
+    };
+    const reviewedEntry = {
+      ...notification,
+      id: 33,
+      unread: false,
+      verb: 'curation.review',
+      title: '整理审核结果',
+      content: '词条结构已整理',
+      target: { type: 'entry', id: 20, url: '/pages/entries/details?id=20' },
+      review: { status: 'reviewed', reason: '' },
+    };
+    listNotifications.mockResolvedValueOnce({
+      notifications: [rejectedRecording, publishedRecording, reviewedEntry],
+      page: 1,
+      pages: 1,
+      total: 3,
+      unread_count: 1,
+    });
+
+    const wrapper = await mountCenter({ filter: 'curation.review' });
+    const cards = wrapper.findAll('.notification-card');
+
+    expect(cards).toHaveLength(3);
+    expect(cards[0].text()).toContain('已退回');
+    expect(cards[0].text()).toContain(`退回原因： ${longReason}`);
+    expect(cards[0].text()).toContain('去修改重提');
+    expect(cards[1].text()).toContain('已公开');
+    expect(cards[1].text()).toContain('查看已发布录音');
+    expect(cards[2].text()).toContain('已整理');
+    expect(cards[2].text()).toContain('查看词条');
+
+    const expandBtn = cards[0].findComponent(BaseButton);
+    expect(expandBtn.exists()).toBe(true);
+    expect(expandBtn.text()).toBe('展开全文');
+    expect(cards[0].find('.review-reason--expanded').exists()).toBe(false);
+
+    await cards[0].get('.expand-actions').trigger('tap');
+    expect(uni.navigateTo).not.toHaveBeenCalled();
+    expect(markNotificationsRead).not.toHaveBeenCalled();
+
+    expandBtn.vm.$emit('click');
+    await wrapper.vm.$nextTick();
+    expect(cards[0].find('.review-reason--expanded').exists()).toBe(true);
+    expect(expandBtn.text()).toBe('收起');
+
+    expandBtn.vm.$emit('click');
+    await wrapper.vm.$nextTick();
+    expect(cards[0].find('.review-reason--expanded').exists()).toBe(false);
+    expect(expandBtn.text()).toBe('展开全文');
+  });
+
+  it('presents notification targets in the H5 split-view detail pane and blocks untrusted URLs', async () => {
+    expect(resolveNotificationTarget({
+      type: 'unknown',
+      id: 9,
+      url: 'https://evil.invalid/phish',
+    })).toBeNull();
+    expect(resolveNotificationTarget({
+      type: '',
+      id: null,
+      url: '/pages/recordings/details?id=123',
+    })).toEqual({
+      path: ROUTES.recordingDetail,
+      params: { id: '123' },
+    });
+
+    const wrapper = await mountCenter();
+    const urlOnlyRecording = {
+      ...notification,
+      id: 41,
+      verb: 'curation.review',
+      target: { type: '', id: null, url: '/pages/recordings/details?id=123' },
+      review: { status: 'published', reason: '' },
+    };
+    wrapper.vm.notifications = [urlOnlyRecording];
+
+    resizeLayout(960);
+    const frame = registerPaneFrame('me');
+    frame.currentUrl = '';
+    try {
+      await wrapper.vm.openNotification(urlOnlyRecording);
+      expect(markNotificationsRead).toHaveBeenCalledWith([41], expect.any(Object));
+      expect(frame.detailTarget?.key).toBe('recording');
+      expect(frame.detailTarget?.params).toEqual({ id: '123' });
+      expect(uni.navigateTo).not.toHaveBeenCalled();
+    } finally {
+      removePaneFrame(frame);
+      resizeLayout(390);
+    }
+  });
+
+  it('renders structured review status and reason in mail details and routes into split pane', async () => {
+    const detailedReview = {
+      id: 61,
+      from: { id: -1, nickname: '乡声集盒', avatar: '' },
+      to: { id: 1, nickname: '收件者', avatar: '' },
+      time: '2026-08-12 09:00:00',
+      title: '整理审核结果',
+      verb: 'curation.review',
+      content: '词条保留了不同的整理意见',
+      unread: false,
+      public: false,
+      target: { type: 'entry', id: 77, url: '/pages/entries/details?id=77' },
+      review: {
+        status: 'disputed',
+        reason: '请补充该写法在当地老派与新派中的具体发音差异与例句来源。',
+      },
+    };
+    getMailDetails.mockResolvedValueOnce(detailedReview);
+
+    const detailWrapper = mount(MailDetailsPage, {
+      global: {
+        stubs: {
+          PageShell: { template: '<div><slot /></div>' },
+        },
+      },
+    });
+    detailWrapper.vm.$options.onLoad.call(detailWrapper.vm, { id: '61' });
+    MailDetailsPage.onShow.call(detailWrapper.vm);
+    await flushPromises();
+
+    expect(detailWrapper.text()).toContain('有不同说法');
+    expect(detailWrapper.text()).toContain('整理说明');
+    expect(detailWrapper.text()).toContain('请补充该写法在当地老派与新派中的具体发音差异与例句来源。');
+    expect(detailWrapper.text()).toContain('去修改重提');
+
+    resizeLayout(960);
+    const frame = registerPaneFrame('me');
+    frame.currentUrl = '';
+    try {
+      detailWrapper.vm.openTarget();
+      expect(frame.detailTarget?.key).toBe('entry');
+      expect(frame.detailTarget?.params).toEqual({ id: '77' });
+      expect(uni.navigateTo).not.toHaveBeenCalled();
+    } finally {
+      removePaneFrame(frame);
+      resizeLayout(390);
+    }
+  });
+
+  it('falls back to uni.redirectTo on mini-program stack overflow while excluding tabbar errors', () => {
+    globalThis.uni.getSystemInfoSync = vi.fn(() => ({ uniPlatform: 'mp-weixin' }));
+    globalThis.uni.navigateTo = vi.fn(({ fail }) => {
+      fail?.({ errMsg: 'navigateTo:fail webview count limit exceed' });
+    });
+
+    openPage(ROUTES.recordingDetail, { id: 88 });
+    expect(uni.redirectTo).toHaveBeenCalledWith({ url: '/pages/recordings/details?id=88' });
+
+    uni.redirectTo.mockClear();
+    globalThis.uni.navigateTo = vi.fn(({ fail }) => {
+      fail?.({ errMsg: 'navigateTo:fail can not navigateTo a tabbar page' });
+    });
+
+    openPage(ROUTES.home);
+    expect(uni.redirectTo).not.toHaveBeenCalled();
   });
 
   it('leaves a detail letter unread until the recipient opens it', async () => {
