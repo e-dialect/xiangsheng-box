@@ -20,6 +20,7 @@ const defaultAdapters = Object.freeze({
   hydrateSavedOutfits: unboundResult,
   mergeGuestThemeSnapshot: unboundResult,
   mergeRemoteCatalog: unboundResult,
+  rehydrateActiveRemoteStyles: async () => false,
   persistActiveTheme: async () => unboundResult(),
   persistLocalDress: async () => unboundResult(),
   postThemeEvent: async () => null,

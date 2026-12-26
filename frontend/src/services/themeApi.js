@@ -122,7 +122,7 @@ export async function fetchThemeCatalog() {
 export async function fetchThemeDetail(themeId) {
   const id = String(themeId || '').trim();
   if (!id) return null;
-  const key = `theme:${id}`;
+  const key = `theme:${id}:${readThemeStorage(THEME_CATALOG_VERSION_KEY)}`;
   if (detailInflight.has(key)) return detailInflight.get(key);
   const task = request(
     'GET',
@@ -141,7 +141,7 @@ export async function fetchThemeDetail(themeId) {
 export async function fetchDecorationDetail(decorationId) {
   const id = String(decorationId || '').trim();
   if (!id) return null;
-  const key = `dress:${id}`;
+  const key = `dress:${id}:${readThemeStorage(THEME_CATALOG_VERSION_KEY)}`;
   if (detailInflight.has(key)) return detailInflight.get(key);
   const task = request(
     'GET',

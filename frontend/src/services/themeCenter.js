@@ -26,6 +26,7 @@ import {
   mergeGuestThemeSnapshot,
   persistActiveTheme,
   persistLocalDress,
+  rehydrateActiveRemoteStyles,
   setOverlayLocalDress,
 } from '@/services/theme/sync';
 import { bindThemeRuntimeAdapters } from '@/services/themeRuntime';
@@ -94,5 +95,6 @@ bindThemeRuntimeAdapters({
   mergeRemoteCatalog,
   persistActiveTheme,
   persistLocalDress,
+  rehydrateActiveRemoteStyles,
   setOverlayLocalDress,
 });

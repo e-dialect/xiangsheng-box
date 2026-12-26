@@ -66,7 +66,7 @@ import {
   getSavedOutfits,
   getThemeById,
   getThemeQuery,
-  hydrateOutfitStyle,
+  rehydrateActiveRemoteStyles,
   hydrateRemoteItemStyle,
   isFavorited,
   isRemotePreviewSrc,
@@ -416,28 +416,6 @@ export default {
       await this.retryCatalog();
       await this.syncAccountAndMember();
     },
-    rehydrateActiveRemoteStyles() {
-      const active = getActiveTheme();
-      const tasks = [];
-      if (active?.remoteOnly && active.needsStyleHydration) {
-        tasks.push(hydrateRemoteItemStyle('theme', active.id, { persistActive: true }));
-      }
-      Object.values(getLocalDressMap())
-        .filter(Boolean)
-        .forEach((dressId) => {
-          const dress = getDressItem(dressId);
-          if (dress?.remoteOnly && dress.needsStyleHydration) {
-            tasks.push(hydrateRemoteItemStyle('dress', dressId, { persistActive: true }));
-          }
-        });
-      if (!tasks.length) return;
-      Promise.all(tasks).then((results) => {
-        if (results.some((res) => res?.ok && res.hydrated)) {
-          hydrateOutfitStyle();
-          this.refreshOutfit();
-        }
-      });
-    },
     async retryCatalog() {
       this.catalogLoading = true;
       const started = Date.now();
@@ -455,7 +433,9 @@ export default {
           }
         }
         if (catalog.ok) {
-          this.rehydrateActiveRemoteStyles();
+          rehydrateActiveRemoteStyles().then((changed) => {
+            if (changed) this.refreshOutfit();
+          });
         }
         if (this.catalogStale) {
           notify({ title: THEME_FAULT_TOAST.catalogCache });

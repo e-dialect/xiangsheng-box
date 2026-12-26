@@ -472,6 +472,12 @@ export async function loadThemeCatalog() {
   const fetcher = catalogFetcher || defaultCatalog;
   try {
     const data = await fetcher();
+    const version = Number(readThemeStorage(THEME_CATALOG_VERSION_KEY) || 0);
+    if (data.catalog_version && Number(data.catalog_version) < version) {
+      return {
+        ok: false, stale: true, source: 'cache', data: null,
+      };
+    }
     const partialThemes = Boolean(data?.partial?.themes);
     const partialDresses = Boolean(data?.partial?.dresses);
     const isPartial = partialThemes || partialDresses;
@@ -657,9 +663,10 @@ export function bindThemeNetworkFlush() {
     if (!status?.isConnected) return;
     flushThemeCloudQueue();
     if (!catalogFetcher) return;
-    loadThemeCatalog().then((result) => {
+    loadThemeCatalog().then(async (result) => {
       if (!result?.ok || !result.data) return;
       themeRuntime().mergeRemoteCatalog(result.data);
+      if (!result.stale) await themeRuntime().rehydrateActiveRemoteStyles();
     }).catch(() => {
       // Keep the current catalog; the next page show can retry.
     });

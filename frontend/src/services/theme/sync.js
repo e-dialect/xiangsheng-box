@@ -28,6 +28,7 @@ import {
   DEFAULT_THEME_ID,
 } from '@/services/theme/contracts';
 import {
+  THEME_CATALOG_VERSION_KEY,
   captureGuestThemeSnapshot,
   notifyThemePreviewStyleHydrated,
   parseThemeStyle,
@@ -94,7 +95,7 @@ let hydratingCloud = false;
 export async function hydrateRemoteItemStyle(
   kind,
   itemId,
-  { persistActive = false } = {},
+  { persistActive = false, stillSelected = null } = {},
 ) {
   const id = String(itemId || '').trim();
   if (!id) return { ok: false, reason: 'missing' };
@@ -153,7 +154,12 @@ export async function hydrateRemoteItemStyle(
     };
   }
   try {
+    const version = readThemeStorage(THEME_CATALOG_VERSION_KEY);
     const detail = await fetchDetail(id);
+    if (version !== readThemeStorage(THEME_CATALOG_VERSION_KEY)
+        || (stillSelected && !stillSelected())) {
+      return { ok: false, hydrated: false, reason: 'stale' };
+    }
     const parsed = parseThemeStyle(detail?.style_json);
     if (!parsed.ok || !parsed.style || !Object.keys(parsed.style).length) {
       return {
@@ -191,6 +197,29 @@ export async function hydrateRemoteItemStyle(
       reason: 'network',
     };
   }
+}
+
+export async function rehydrateActiveRemoteStyles() {
+  const tasks = [];
+  const enqueue = (kind, item, selected) => {
+    if (!item?.remoteOnly || !item.needsStyleHydration) return;
+    const stillSelected = () => selected() === item && !item.removed && !item.retired
+      && hasPermission(kind, item);
+    if (stillSelected()) {
+      tasks.push(hydrateRemoteItemStyle(kind, item.id, { persistActive: true, stillSelected }));
+    }
+  };
+  enqueue('theme', getActiveTheme(), getActiveTheme);
+  Object.entries(getLocalDressMap()).forEach(([group, id]) => {
+    const item = getDressItem(id);
+    if (item?.group === group) {
+      enqueue('dress', item, () => getDressItem(getLocalDressMap()[group]));
+    }
+  });
+  const results = await Promise.all(tasks);
+  if (!results.some((result) => result.ok && result.hydrated)) return false;
+  hydrateOutfitStyle();
+  return true;
 }
 
 export function recordRecentUse(kind, item) {
