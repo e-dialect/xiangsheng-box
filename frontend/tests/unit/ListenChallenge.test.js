@@ -123,7 +123,7 @@ it('plays on demand, reveals evidence, collects cards and opens existing routes'
     await click(row.answer);
     expect(wrapper.text()).toContain(row.explanation);
     await click('查这个词');
-    expect(nav.openPage).toHaveBeenCalledWith('search', { q: row.headword });
+    expect(nav.openPage).toHaveBeenCalledWith('search', { q: row.headword, keywords: row.headword });
     if (i < 2) await click('下一题');
   }
   expect(wrapper.text()).toContain('3/3');

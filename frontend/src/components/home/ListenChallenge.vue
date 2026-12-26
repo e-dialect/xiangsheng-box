@@ -449,7 +449,11 @@ export default {
       });
     },
     record() { this.stop(); goRecord({ dialect_id: this.round.point.id }); },
-    lookup(q) { this.stop(); openPage(ROUTES.search, { q }); },
+    lookup(q) {
+      this.stop();
+      // Current search pages read keywords. Preserve the challenge's q link as well.
+      openPage(ROUTES.search, { q, keywords: q });
+    },
     reveal() { this.choose('reveal'); },
     openRecording() { this.stop(); goRecordingDetail(this.round.id); },
     compare() { this.stop(); goAccents(); },
