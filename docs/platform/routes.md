@@ -68,6 +68,7 @@
 | [`/pages/mails/details`](../../frontend/src/pages/mails/details.vue) | `mailDetail` | 消息详情 |
 | [`/pages/mails/send`](../../frontend/src/pages/mails/send.vue) | `mailSend` | 发消息 |
 | [`/pages/curation/index`](../../frontend/src/pages/curation/index.vue) | `curationWorkbench` | 整理任务 |
+| [`/pages/curation/suggestions`](../../frontend/src/pages/curation/suggestions.vue) | `suggestionReview` | 审核词条与文白读建议 |
 | [`/pages/curation/entry-review`](../../frontend/src/pages/curation/entry-review.vue) | `entryReview` | 审阅词条 |
 | [`/pages/curation/action-detail`](../../frontend/src/pages/curation/action-detail.vue) | `curationActionDetail` | 整理记录 |
 | [`/pages/curation/apply`](../../frontend/src/pages/curation/apply.vue) | `curatorApplication` | 申请整理权限 |
