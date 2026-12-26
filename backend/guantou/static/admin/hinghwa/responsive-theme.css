@@ -142,8 +142,8 @@ html[data-theme="light"] {
     --default-button-hover-bg: #f08a73;
     --close-button-bg: #36322d;
     --close-button-hover-bg: #4a453e;
-    --delete-button-bg: #e05259;
-    --delete-button-hover-bg: #f06d73;
+    --delete-button-bg: #bd3642;
+    --delete-button-hover-bg: #a22d37;
     --object-tools-fg: #f2efe9;
     --object-tools-bg: #36322d;
     --object-tools-hover-bg: #4a453e;
@@ -211,8 +211,8 @@ html[data-theme="dark"] {
   --default-button-hover-bg: #f08a73;
   --close-button-bg: #36322d;
   --close-button-hover-bg: #4a453e;
-  --delete-button-bg: #e05259;
-  --delete-button-hover-bg: #f06d73;
+  --delete-button-bg: #bd3642;
+  --delete-button-hover-bg: #a22d37;
   --object-tools-fg: #f2efe9;
   --object-tools-bg: #36322d;
   --object-tools-hover-bg: #4a453e;
@@ -648,6 +648,26 @@ textarea:focus,
   border-color: currentColor;
 }
 
+.station-drawer a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--workbench-accent);
+}
+
+.station-drawer h3 {
+  color: var(--workbench-text);
+  margin-top: 12px;
+}
+
+@media screen and (max-width: 1179px) {
+  html[data-admin-js="ready"] #nav-sidebar,
+  html[data-admin-js="ready"] #changelist-filter {
+    display: block;
+    overscroll-behavior: contain;
+  }
+}
+
 .station-filter-toggle,
 .station-nav-toggle {
   display: inline-flex;
@@ -883,7 +903,7 @@ body.has-admin-drawer-open {
     -webkit-overflow-scrolling: touch;
     transform: translateY(105%);
     visibility: hidden;
-    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.24s;
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   html[data-admin-js="ready"][data-admin-filter-open="true"] #changelist-filter,
@@ -909,7 +929,7 @@ body.has-admin-drawer-open {
     overflow-y: auto;
     transform: translateX(-105%);
     visibility: hidden;
-    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.24s;
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   html[data-admin-js="ready"][data-admin-nav-open="true"] #nav-sidebar,
@@ -1007,7 +1027,7 @@ body.has-admin-drawer-open {
     overflow-y: auto;
     transform: translateX(105%);
     visibility: hidden;
-    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.24s;
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   html[data-admin-js="ready"][data-admin-filter-open="true"] #changelist-filter,
@@ -1032,7 +1052,7 @@ body.has-admin-drawer-open {
     overflow-y: auto;
     transform: translateX(-105%);
     visibility: hidden;
-    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.24s;
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   html[data-admin-js="ready"][data-admin-nav-open="true"] #nav-sidebar,
@@ -1100,6 +1120,7 @@ body.has-admin-drawer-open {
     margin-inline: auto;
   }
 
+  .station-drawer,
   .station-filter-toggle,
   .station-nav-toggle,
   .station-drawer-header,

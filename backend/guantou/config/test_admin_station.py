@@ -261,6 +261,25 @@ class StationAdminWorkbenchTests(TestCase):
                 self.assertContains(response, 'aria-label="切换后台主题"')
                 self.assertContains(response, "主题：跟随系统")
 
+    def test_simpleui_drawers_include_allowed_modules_and_working_list_filters(self):
+        self.client.force_login(User.objects.create_superuser(username="drawer-admin"))
+        listing = self.client.get("/admin/auth/user/")
+        self.assertContains(listing, "data-station-drawers")
+        self.assertContains(listing, 'id="nav-sidebar"', count=1)
+        self.assertContains(listing, 'id="changelist-filter"', count=1)
+        panel = listing.content.decode().split('id="changelist-filter"', 1)[1]
+        self.assertIn('href="?is_superuser__exact=1"', panel.split("</aside>", 1)[0])
+        filtered = self.client.get("/admin/auth/user/?is_superuser__exact=1")
+        self.assertEqual(
+            [user.username for user in filtered.context["cl"].result_list],
+            ["drawer-admin"],
+        )
+        self.client.force_login(self.staff)
+        self.grant("issuer")
+        restricted = self.client.get("/admin/exams/certificate/")
+        self.assertContains(restricted, 'id="nav-sidebar"')
+        self.assertNotContains(restricted, 'href="/admin/auth/user/"')
+
     def test_responsive_xuan_theme_static_assets_define_breakpoints_and_palettes(self):
         css_response = self.client.get("/static/admin/hinghwa/responsive-theme.css")
         self.assertEqual(css_response.status_code, 200)

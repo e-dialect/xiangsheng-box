@@ -134,6 +134,11 @@
    * ------------------------------------------------------------------------ */
 
   function initResponsiveDrawers() {
+    // Mount outside SimpleUI's Vue-managed forms and clipping containers.
+    const drawers = document.querySelector("template[data-station-drawers]");
+    for (const panel of Array.from(drawers?.content.children || [])) {
+      if (!document.getElementById(panel.id)) document.body.appendChild(panel);
+    }
     const filterPanel = document.getElementById("changelist-filter");
     const navSidebar = document.getElementById("nav-sidebar");
     if (!filterPanel && !navSidebar) return;
@@ -189,12 +194,13 @@
         filterToggle.textContent = activeCount > 0 ? `筛选条件（${activeCount}）` : "筛选条件";
 
         const host =
+          document.querySelector(".station-nav") ||
           document.querySelector("#toolbar #changelist-search .simpleui-form") ||
           document.querySelector("#toolbar #changelist-search > div") ||
           document.querySelector("#toolbar") ||
           document.querySelector("#changelist .actions");
         if (host) {
-          host.appendChild(filterToggle);
+          host.prepend(filterToggle);
         } else {
           filterPanel.parentElement?.insertBefore(filterToggle, filterPanel);
         }
@@ -242,7 +248,7 @@
     function getFocusableControls(panel) {
       if (!panel) return [];
       return Array.from(panel.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
-        (el) => !el.hidden && el.getAttribute("aria-hidden") !== "true"
+        (el) => !el.hidden && el.getAttribute("aria-hidden") !== "true" && el.getClientRects().length > 0
       );
     }
 

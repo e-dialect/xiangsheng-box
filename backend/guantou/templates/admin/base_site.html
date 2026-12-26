@@ -48,7 +48,7 @@
 {% block nav-global %}{% endblock %}
 
 {% block pretitle %}
-  {% load station_workflow %}
+  {% load station_workflow admin_list %}
   {% if not is_popup %}
     <nav class="station-nav" aria-label="后台导航">
       {% if has_permission %}
@@ -75,5 +75,30 @@
         </form>
       {% endif %}
     </nav>
+    {% if has_permission %}
+      {# SimpleUI has no native sidebar or changelist filter panel. #}
+      <template data-station-drawers>
+        {% workflow_sections available_apps as sections %}
+        {% if sections %}
+          <nav id="nav-sidebar" class="station-drawer" aria-label="模块目录">
+            <div class="station-drawer-header">
+              <strong>模块目录</strong>
+              <button type="button" class="station-drawer-close" data-admin-drawer-close="nav" aria-label="关闭模块目录">关闭</button>
+            </div>
+            {% for section in sections %}
+              <h3>{{ section.name }}</h3>
+              {% for model in section.models %}
+                <a href="{% firstof model.admin_url model.add_url %}">{{ model.name }}</a>
+              {% endfor %}
+            {% endfor %}
+          </nav>
+        {% endif %}
+        {% if cl.has_filters %}
+          <aside id="changelist-filter" class="station-drawer" aria-label="筛选条件">
+            {% for spec in cl.filter_specs %}{% admin_list_filter cl spec %}{% endfor %}
+          </aside>
+        {% endif %}
+      </template>
+    {% endif %}
   {% endif %}
 {% endblock %}
