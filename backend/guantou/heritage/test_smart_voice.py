@@ -27,7 +27,7 @@ from lexicon.models import DictionaryEdition, SourceRecord
 from lexicon.sources import DICTIONARY
 from . import phone_search as audio
 from .models import Reading
-from .smart_voice import _compiled, _watermark
+from .smart_voice import _compiled
 
 
 def synthetic_model():
@@ -78,8 +78,6 @@ class SmartVoiceTests(APITestCase):
         self.enterContext(patch.object(audio, "engine", return_value=synthetic_model()))
         cache.clear()
         _compiled.cache_clear()
-        _watermark.cache_clear()
-        self.addCleanup(_watermark.cache_clear)
         self.addCleanup(cache.clear)
         self.addCleanup(_compiled.cache_clear)
 
@@ -106,11 +104,24 @@ class SmartVoiceTests(APITestCase):
         self.assertEqual(items[0]["variant_id"], self.second.pk)
         self.assertEqual(items[0]["match_info"]["kind"], "voice_ctc")
         self.assertEqual(items[0]["entry"]["summary"], "合成释义")
+        self.assertEqual(len(self.items(self.post())), 2)
+        self.assertTrue(_compiled.cache_info().hits)
         Entry.objects.filter(pk=self.second.entry_id).update(visibility=False)
         self.assertEqual([i["text"] for i in self.items(self.post())], ["甲"])
-        self.assertTrue(_compiled.cache_info().hits)
         PronunciationVariant.objects.filter(pk=self.first.pk).update(status="rejected")
         self.assertEqual(self.post().status_code, 422)
+
+    def test_bulk_ipa_change_and_republication_refresh_the_projection(self):
+        variant = PronunciationVariant.objects.filter(pk=self.second.pk)
+        variant.update(ipa="at53")
+        self.assertEqual([i["text"] for i in self.items(self.post())], ["甲"])
+        variant.update(ipa="ta53")
+        self.assertEqual({i["text"] for i in self.items(self.post())}, {"甲", "乙"})
+        entry = Entry.objects.filter(pk=self.second.entry_id)
+        entry.update(visibility=False)
+        self.assertEqual([i["text"] for i in self.items(self.post())], ["甲"])
+        entry.update(visibility=True)
+        self.assertEqual({i["text"] for i in self.items(self.post())}, {"甲", "乙"})
 
     def test_explicit_scope_general_station_and_unrelated_sibling(self):
         self.client.credentials(HTTP_X_BOX_STATION="general")

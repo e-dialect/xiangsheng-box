@@ -3,11 +3,10 @@
 from collections import defaultdict
 from functools import lru_cache
 import re
-from time import monotonic
 
 from django.conf import settings
 from django.core.files.uploadhandler import MemoryFileUploadHandler
-from django.db.models import Count, Exists, Max, OuterRef, Prefetch, Value
+from django.db.models import Exists, OuterRef, Prefetch, Value
 from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
@@ -30,6 +29,7 @@ from lexicon.atlas import public_audio
 from lexicon.credits import public_note
 from lexicon.accents import CHARACTER_SITES, visible_points
 from guantou.search_profiles.bm25_index import reviewed
+from guantou.search_profiles.revision import revision
 from utils.exceptions.types.bad_request import BadRequestException
 
 from . import phone_search as audio
@@ -99,23 +99,9 @@ def _localities(scope):
 
 
 def _revision():
-    return _watermark(int(monotonic() // 10))
-
-
-@lru_cache(maxsize=1)
-def _watermark(window):
-    # Native ORM updates invalidate the projection; legacy imports replace
-    # immutable rows. Revalidate every hit even if a bulk edit bypassed auto_now.
-    return tuple(
-        tuple(model.objects.aggregate(total=Count("pk"), latest=Max(field)).values())
-        for model, field in (
-            (Entry, "updated_at"),
-            (PronunciationVariant, "updated_at"),
-            (EntryWriting, "pk"),
-            (Reading, "pk"),
-            (Dialect, "updated_at"),
-        )
-    )
+    # The random SQLite token changes even on bulk edits that skip auto_now.
+    # Without verified triggers, don't reuse a previous projection.
+    return revision() or object()
 
 
 class CompiledPhoneLexicon:
