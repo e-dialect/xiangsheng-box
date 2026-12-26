@@ -119,7 +119,12 @@ import DualPaneFrame from '@/components/DualPaneFrame.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import ArticleStream from '@/components/home/ArticleStream.vue';
 import CircleStream from '@/components/home/CircleStream.vue';
+// #ifdef H5
+import { defineAsyncComponent } from 'vue';
+// #endif
+// #ifndef H5
 import ListenChallenge from '@/components/home/ListenChallenge.vue';
+// #endif
 import PhraseStream from '@/components/home/PhraseStream.vue';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
 import HomeFeed from '@/components/home/RecordingFeed.vue';
@@ -162,7 +167,14 @@ export default {
     BaseButton,
     ArticleStream,
     CircleStream,
+    // #ifdef H5
+    ...{
+      ListenChallenge: defineAsyncComponent(() => import('@/components/home/ListenChallenge.vue')),
+    },
+    // #endif
+    // #ifndef H5
     ListenChallenge,
+    // #endif
     PhraseStream,
     DialectSelector,
     HomeFeed,

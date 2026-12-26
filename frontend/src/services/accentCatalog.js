@@ -5,9 +5,14 @@ import { productProfile } from '@/services/productProfile';
 // station in memory, never the user's address, coordinates, answers or voice.
 let cached;
 
+export function peekAccentCatalog() {
+  return cached?.key === productProfile.key && cached.expires > Date.now() ? cached.response : null;
+}
+
 export function loadAccentCatalog() {
   const { key } = productProfile;
-  if (cached?.key === key && cached.expires > Date.now()) return cached.response;
+  const hit = peekAccentCatalog();
+  if (hit) return hit;
   const item = { key, expires: Date.now() + 5 * 60_000 };
   item.response = rawRequest.get('/lexicon/accents/', {}, {
     auth: false, visitor: false, loading: false,
