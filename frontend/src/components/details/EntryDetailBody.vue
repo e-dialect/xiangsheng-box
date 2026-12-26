@@ -1440,7 +1440,7 @@ export default {
       }
     },
     quickRecordChain() {
-      this.continueChain(this.activeDialectId, this.activePronId, { quick: true });
+      this.continueChain(null, this.activePronId, { quick: true });
     },
     continueChain(dialectId, pronId, { quick = false } = {}) {
       if (!requireAuth('record_recording', {

@@ -1069,19 +1069,18 @@ export default {
       const context = { page: 'record' };
       if (options.entry_id) context.entryId = options.entry_id;
       if (options.pron_id) context.pronId = options.pron_id;
-      if (options.dialect_id) context.dialectId = options.dialect_id;
+      const quick = String(options.quick || '') === '1' && validEntryId(options.entry_id);
+      if (options.dialect_id && !quick) context.dialectId = options.dialect_id;
       if (options.circle_id) context.circleId = options.circle_id;
       if (options.draft_id) context.draftId = options.draft_id;
-      if (String(options.quick || '') === '1' && validEntryId(options.entry_id)) {
-        context.quick = '1';
-      }
+      if (quick) context.quick = '1';
       if (!requireAuth('record_recording', context)) return;
       this.capabilityAvailable = ensureCapability(CAPABILITIES.RECORDING, 'record');
       if (!this.capabilityAvailable) return;
       this.ownerScope = draftOwner();
       const resume = takeResumedEditor('record_recording', {
         ...(options.entry_id ? { entryId: options.entry_id } : {}),
-        ...(options.dialect_id ? { dialectId: options.dialect_id } : {}),
+        ...(context.dialectId ? { dialectId: context.dialectId } : {}),
         ...(options.draft_id ? { draftId: options.draft_id } : {}),
       });
       const draftId = resume?.draftId || options.draft_id;
@@ -1091,7 +1090,8 @@ export default {
       this.quickFormExpanded = false;
       const pronId = resume?.pronId || options.pron_id;
       if (entryId && /^[1-9]\d*$/u.test(pronId)) this.form.target_pron_id = String(pronId);
-      const dialectId = resume?.dialectId ?? options.dialect_id;
+      // Older quick links include the *source* recording's region.
+      const dialectId = this.quickFollowMode ? null : resume?.dialectId ?? options.dialect_id;
       this.circleId = resume?.circleId || options.circle_id || null;
       if (draftId) this.dialectChosen = true;
       else if (dialectId != null) {
@@ -1322,6 +1322,8 @@ export default {
         const keepQuick = Boolean(this.quickFollowMode && draft.entryId);
         this.clearEntry();
         this.quickFollowMode = keepQuick;
+        // A legacy draft may contain the source dialect as an automatic default.
+        if (keepQuick) this.form.usage_dialect_id = '';
         this.form.target_pron_id = draft.form?.target_pron_id || '';
         if (draft.entryId) this.loadEntry(draft.entryId);
       } catch (error) { notify({ title: error.message }); }
@@ -1444,7 +1446,7 @@ export default {
       this.onDialectChange({ value: this.suggestedDialect.id });
     },
     applyDefaultDialect() {
-      if (!this.dialects.length || this.dialectsError || this.dialectChosen
+      if (this.quickFollowMode || !this.dialects.length || this.dialectsError || this.dialectChosen
         || this.isSubmissionLocked()) return;
       if (this.ownerScope && this.ownerScope !== draftOwner()) return;
       const current = this.form.usage_dialect_id;
@@ -1495,6 +1497,7 @@ export default {
       } catch (error) {
         if (current() && this.editorTab === 'record') {
           if (returnFromUnavailable(error.statusCode)) return;
+          if (this.quickFollowMode) this.expandQuickForm();
           notify({ title: '原词条暂时无法读取，关联已保留', icon: 'none' });
         }
       } finally {
@@ -1655,19 +1658,31 @@ export default {
     },
     resolveEntryGloss(entry = this.selectedEntry) {
       if (!entry) return '';
-      const candidates = [
-        entry.summary,
-        entry.senses?.[0]?.gloss,
-        entryTitle(entry),
-      ];
-      const found = candidates.find((item) => typeof item === 'string' && item.trim());
+      const target = this.form.target_pron_id;
+      const senses = (entry.senses || []).filter(Boolean);
+      const usable = senses.filter((sense) => (!sense.status || sense.status === 'reviewed')
+        && !sense.readingUncertain && typeof sense.gloss === 'string' && sense.gloss.trim());
+      const specific = target && usable.find((sense) => (
+        String(sense.bound_pronunciation_id) === String(target)
+      ));
+      const general = usable.find((sense) => sense.bound_pronunciation_id == null);
+      // A summary can describe a different reading. Only use it for unsplit entries.
+      const summary = senses.some((sense) => sense.bound_pronunciation_id != null
+        || sense.readingUncertain || (sense.status && sense.status !== 'reviewed'))
+        ? '' : entry.summary;
+      const found = [specific?.gloss, summary, general?.gloss].find((value) => (
+        typeof value === 'string' && value.trim() && value.trim() !== '待整理词条'
+      ));
       return found ? found.trim().slice(0, 300) : '';
     },
     applyQuickFollowGloss(entry = this.selectedEntry) {
       if (!this.quickFollowMode || !this.form) return;
       if (String(this.form.original_gloss || '').trim()) return;
       const summary = this.resolveEntryGloss(entry);
-      if (!summary) return;
+      if (!summary) {
+        this.expandQuickForm();
+        return;
+      }
       const wasClean = !this.draftId && !this.audio?.path
         && typeof this.draftSignature === 'function'
         && this.savedDraftSignature === this.draftSignature();
@@ -1678,6 +1693,7 @@ export default {
     enableQuickFollow() {
       if (this.isSubmissionLocked() || !this.linkedEntryId) return;
       this.quickFollowMode = true;
+      if (!this.dialectChosen) this.form.usage_dialect_id = '';
       this.quickFormExpanded = false;
       this.optionalSections = [];
       this.applyQuickFollowGloss();

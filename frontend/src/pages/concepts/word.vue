@@ -923,19 +923,16 @@ export default {
     quickRecordVariant() {
       const entryId = this.primaryRecord?.id;
       if (!entryId) return;
-      const dialectId = this.active?.dialect?.id;
       const pronId = this.primaryRecord.reading;
       if (!requireAuth('record_recording', {
         page: 'written_form',
         entryId,
-        ...(dialectId ? { dialectId } : {}),
         ...(pronId ? { pronId } : {}),
         quick: '1',
       })) return;
       goRecord({
         entry_id: entryId,
         quick: '1',
-        ...(dialectId ? { dialect_id: dialectId } : {}),
         ...(pronId ? { pron_id: pronId } : {}),
       });
     },

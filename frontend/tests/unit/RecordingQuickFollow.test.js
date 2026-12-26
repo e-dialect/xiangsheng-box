@@ -168,12 +168,12 @@ describe('quick synonym follow-record mode in create.vue', () => {
     expect(wrapper.findComponent(QuickFollowTargetCard).exists()).toBe(true);
     expect(wrapper.find('.record-entry-context').exists()).toBe(false);
     expect(wrapper.get('.quick-follow-card').text()).toContain('太阳');
-    expect(wrapper.get('.quick-follow-card').text()).toContain('只需选好你们村的口音并录下读法，大意已自动沿用');
+    expect(wrapper.get('.quick-follow-card').text()).toContain('请确认发声人的口音并核对大意');
     expect(wrapper.get('#record-required-gloss').element.style.display).toBe('none');
     expect(wrapper.get('.stub-collapse').element.style.display).toBe('none');
   });
 
-  it('falls back to first sense gloss or headword when entry summary is empty', async () => {
+  it('uses a general sense but requires input when only a headword exists', async () => {
     getEntry.mockResolvedValueOnce({
       id: 42,
       display_writing: '甲禾',
@@ -195,7 +195,50 @@ describe('quick synonym follow-record mode in create.vue', () => {
     const second = mountCreatePage();
     await RecordingCreate.onLoad.call(second, { entry_id: '43', quick: '1' });
     await flushPromises();
-    expect(second.form.original_gloss).toBe('落雨');
+    expect(second.form.original_gloss).toBe('');
+    expect(second.quickFormExpanded).toBe(true);
+    expect(wrapper.get('#record-required-gloss').element.style.display).not.toBe('none');
+    expect(second.resolveEntryGloss({ summary: '待整理词条' })).toBe('');
+    expect(await second.validateForm()).toBe(false);
+    expect(second.fieldErrors.original_gloss).toBeTruthy();
+  });
+
+  it('resumes the chosen reading but requires each speaker to confirm their own region', async () => {
+    uni.getStorageSync = (key) => ({ id: 1, token: 'fixture' }[key] || '');
+    globalThis.getApp = () => ({
+      globalData: { userInfo: { id: 1, primary_dialect: { id: 8, name: '仙游话' } } },
+    });
+    takeResumedEditor.mockReturnValueOnce({ entryId: '42', pronId: '5', dialectId: 3, quick: '1' });
+    getEntry.mockResolvedValueOnce({
+      id: 42, display_writing: '甲', summary: '其他读音的大意',
+      pronunciation_variants: [{ id: 5, dialect: { id: 3, name: '城里' } }],
+      senses: [
+        { bound_pronunciation_id: 2, gloss: '另一个读音' },
+        { bound_pronunciation_id: 5, gloss: '未审定', status: 'draft' },
+        { bound_pronunciation_id: 5, gloss: '目标大意', status: 'reviewed' },
+      ],
+    });
+    const page = mountCreatePage();
+    await RecordingCreate.onLoad.call(page, { entry_id: '42', pron_id: '5', quick: '1' });
+    await flushPromises();
+    expect(page.form.target_pron_id).toBe('5');
+    expect(page.form.original_gloss).toBe('目标大意');
+    expect(page.resolveEntryGloss({
+      summary: '其他读音的大意', senses: [{ bound_pronunciation_id: 2, gloss: '其他读音的大意' }],
+    })).toBe('');
+    expect(page.form.usage_dialect_id).toBe('');
+    expect(await page.validateForm()).toBe(false);
+    expect(page.fieldErrors.usage_dialect_id).toBeTruthy();
+    page.confirmPreferredDialect();
+    expect(page.form.usage_dialect_id).toBe(8);
+    page.toggleElderRecording();
+    page.applyDefaultDialect();
+    expect(page.form.usage_dialect_id).toBe('');
+    expect(page.suggestedDialect).toBeNull();
+    page.onDialectChange({ value: 3 });
+    expect(page.form.usage_dialect_id).toBe(3);
+    page.toggleElderRecording();
+    expect(page.form.usage_dialect_id).toBe('');
   });
 
   it('preserves existing draft gloss and expands full form on toggle or missing gloss validation', async () => {
@@ -220,6 +263,8 @@ describe('quick synonym follow-record mode in create.vue', () => {
 
     expect(page.quickFollowMode).toBe(true);
     expect(page.form.original_gloss).toBe('我们村专指晒太阳');
+    expect(page.form.usage_dialect_id).toBe('');
+    page.onDialectChange({ value: 8 });
 
     const expandButton = wrapper.get('.quick-follow-card').findAll('button')
       .find((btn) => btn.text() === '补充差异写法 / 修改大意');
@@ -290,7 +335,6 @@ describe('quick synonym follow-record mode in create.vue', () => {
     expect(requireAuth).toHaveBeenCalledWith('record_recording', {
       page: 'record',
       entryId: '42',
-      dialectId: '3',
       quick: '1',
     });
     wrapper.unmount();
@@ -309,7 +353,7 @@ describe('quick synonym follow-record mode in create.vue', () => {
       context: {
         page: 'record',
         entryId: '42',
-        dialectId: 3,
+        dialectId: '',
         pronId: '5',
         quick: '1',
       },
@@ -399,7 +443,7 @@ describe('quick parameter allow-list across services', () => {
 });
 
 describe('reading quick-follow triggers on EntryDetailBody and word.vue', () => {
-  it('triggers quick=1 with active dialect and pronunciation on EntryDetailBody for guests and members', async () => {
+  it('triggers quick=1 with only the target entry and pronunciation on EntryDetailBody for guests and members', async () => {
     const entryWrapper = mount(EntryDetails, {
       global: {
         stubs: {
@@ -453,7 +497,6 @@ describe('reading quick-follow triggers on EntryDetailBody and word.vue', () => 
       expect(requireAuth).toHaveBeenLastCalledWith('record_recording', {
         page: 'entry_detail',
         entryId: 21,
-        dialectId: 8,
         pronId: 19,
         quick: '1',
       });
@@ -463,7 +506,6 @@ describe('reading quick-follow triggers on EntryDetailBody and word.vue', () => 
       await quickBtn().trigger('click');
       expect(goRecord).toHaveBeenCalledWith({
         entry_id: 21,
-        dialect_id: 8,
         pron_id: 19,
         quick: '1',
       });
@@ -472,7 +514,7 @@ describe('reading quick-follow triggers on EntryDetailBody and word.vue', () => 
     }
   });
 
-  it('triggers quick=1 with primaryRecord entry, active dialect and reading on word.vue', async () => {
+  it('triggers quick=1 with primaryRecord entry and reading on word.vue', async () => {
     const dialect = { id: 11, name: '城里', qualified_code: '示例.城里' };
     listWrittenForms.mockResolvedValueOnce({
       writing: '日头',
@@ -531,7 +573,6 @@ describe('reading quick-follow triggers on EntryDetailBody and word.vue', () => 
       expect(requireAuth).toHaveBeenLastCalledWith('record_recording', {
         page: 'written_form',
         entryId: '55',
-        dialectId: 11,
         pronId: 109,
         quick: '1',
       });
@@ -541,7 +582,6 @@ describe('reading quick-follow triggers on EntryDetailBody and word.vue', () => 
       await quickBtn.trigger('click');
       expect(goRecord).toHaveBeenCalledWith({
         entry_id: '55',
-        dialect_id: 11,
         pron_id: 109,
         quick: '1',
       });

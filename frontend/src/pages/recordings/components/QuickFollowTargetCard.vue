@@ -73,7 +73,7 @@
     </text>
 
     <text class="quick-follow-card__tip">
-      只需选好你们村的口音并录下读法，大意已自动沿用
+      {{ glossSummary ? '请确认发声人的口音并核对大意' : '请确认发声人的口音并填写大意' }}
     </text>
   </view>
 </template>
