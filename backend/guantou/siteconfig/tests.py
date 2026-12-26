@@ -1,12 +1,13 @@
 from django.contrib.auth.models import User
-from django.test import Client, TestCase
+from django.test import Client, TestCase, override_settings
 from django.core.exceptions import ValidationError
 
 from announcements.models import Announcement
+from guantou.models import Dialect
 from user.models import UserInfo
 from user.tokens import generate_token
 
-from .models import SiteSettings
+from .models import ProductProfile, SiteSettings, StationRule
 
 
 def bearer(user):
@@ -109,7 +110,71 @@ class SiteSettingsTests(TestCase):
         self.assertFalse(payload["capabilities"]["recording"])
         self.assertTrue(payload["capabilities"]["listen_feed"])
         self.assertTrue(payload["capabilities"]["wechat_auth"])
+        self.assertFalse(payload["capabilities"]["xhs_auth"])
         self.assertEqual(payload["cache_seconds"], 300)
+
+    @override_settings(
+        XHS_MINI_APP_ID="xhs_app_1",
+        XHS_MINI_APP_SECRET="xhs_secret_1",
+    )
+    def test_xhs_auth_capability_requires_both_credentials_and_remote_switch(self):
+        settings = SiteSettings.get_solo()
+        settings.remote_capabilities = {}
+        settings.save(update_fields=["remote_capabilities"])
+        enabled = self.client.get("/site-settings/capabilities").json()
+        self.assertTrue(enabled["capabilities"]["xhs_auth"])
+
+        settings.remote_capabilities = {"xhs_auth": False}
+        settings.full_clean()
+        settings.save(update_fields=["remote_capabilities"])
+        disabled = self.client.get("/site-settings/capabilities").json()
+        self.assertFalse(disabled["capabilities"]["xhs_auth"])
+
+    def test_mp_xhs_platform_header_enforces_mini_program_ceiling_and_station_rules(
+        self,
+    ):
+        dialect = Dialect.objects.create(name="测试点", code="xhs-test-point")
+        profile, _ = ProductProfile.objects.get_or_create(pk="general")
+
+        default_xhs = self.client.get(
+            "/site-settings/capabilities",
+            {"dialect_id": dialect.pk},
+            HTTP_X_BOX_PLATFORM="mp-xhs",
+        ).json()["actions"]
+        self.assertFalse(default_xhs["comment_write"])
+        self.assertFalse(default_xhs["article_write"])
+        self.assertTrue(default_xhs["recording"])
+
+        StationRule.objects.create(
+            profile=profile,
+            dialect=dialect,
+            platform="mp-xhs",
+            action="comment_write",
+            enabled=True,
+        )
+        granted_xhs = self.client.get(
+            "/site-settings/capabilities",
+            {"dialect_id": dialect.pk},
+            HTTP_X_BOX_PLATFORM="mp-xhs",
+        ).json()["actions"]
+        self.assertTrue(granted_xhs["comment_write"])
+        self.assertFalse(granted_xhs["article_write"])
+
+        # Independent from mp-weixin rules on the same dialect.
+        default_wechat = self.client.get(
+            "/site-settings/capabilities",
+            {"dialect_id": dialect.pk},
+            HTTP_X_BOX_PLATFORM="mp-weixin",
+        ).json()["actions"]
+        self.assertFalse(default_wechat["comment_write"])
+        with override_settings(BOX_MINI_API_HOSTS={"testserver": "general"}):
+            pinned = self.client.get(
+                "/site-settings/capabilities",
+                {"dialect_id": dialect.pk},
+                HTTP_X_BOX_PLATFORM="mp-xhs",
+            )
+            self.assertEqual(pinned.wsgi_request.station_platform, "mp-weixin")
+            self.assertFalse(pinned.json()["actions"]["comment_write"])
 
     def test_remote_capability_validator_rejects_unknown_and_non_boolean_values(self):
         settings = SiteSettings.get_solo()

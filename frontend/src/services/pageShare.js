@@ -24,7 +24,14 @@ export function hasShareTarget() {
 
 export function showWechatShareMenu() {
   // #ifdef MP-WEIXIN
-  uni.showShareMenu({ menus: ['shareAppMessage', 'shareTimeline'], fail() {} });
+  if (typeof uni !== 'undefined' && typeof uni.showShareMenu === 'function') {
+    uni.showShareMenu({ menus: ['shareAppMessage', 'shareTimeline'], fail() {} });
+  }
+  // #endif
+  // #ifdef MP-XHS
+  if (typeof uni !== 'undefined' && typeof uni.showShareMenu === 'function') {
+    uni.showShareMenu({ fail() {} });
+  }
   // #endif
 }
 

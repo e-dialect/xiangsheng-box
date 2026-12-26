@@ -83,7 +83,7 @@ def effective_actions(request, dialect_id=None, *, settings_row=None):
     allowed, denied = set(), set()
     for key, enabled in rules:
         (allowed if enabled else denied).add(key)
-    if platform == "mp-weixin":
+    if platform in ("mp-weixin", "mp-xhs"):
         # Missing configuration preserves the original read-only mini program.
         # An explicit grant can cover one subtree without enabling its siblings.
         denied.update({"comment_write", "article_write"} - allowed)
@@ -121,11 +121,13 @@ class StationMiddleware:
             or request.headers.get("X-Box-Station")
             or "general"
         )
-        platform = (
-            "mp-weixin"
-            if host in ports or request.headers.get("X-Box-Platform") == "mp-weixin"
-            else "h5"
-        )
+        requested_platform = request.headers.get("X-Box-Platform")
+        if host in ports:
+            platform = "mp-weixin"
+        elif requested_platform in ("mp-xhs", "mp-weixin"):
+            platform = requested_platform
+        else:
+            platform = "h5"
         request.station_platform = platform
         request.station_key = key
         request.pinned_station_key = pinned

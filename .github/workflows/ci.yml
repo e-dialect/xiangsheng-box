@@ -154,6 +154,9 @@ jobs:
       - name: Build WeChat mini program frontend
         run: yarn build:mp-weixin:checked
 
+      - name: Build Xiaohongshu mini program frontend
+        run: yarn build:mp-xhs:checked
+
   e2e-h5-shards:
     name: H5 E2E (${{ matrix.suite }})
     runs-on: ubuntu-latest

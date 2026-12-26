@@ -192,7 +192,7 @@ export default {
   .app-shell--wide .app-shell__content { padding-inline: 8px; }
   .app-shell--wide .app-shell__header { padding-inline: 10px; gap: 4px; }
 }
-/* #ifdef MP-WEIXIN */
+/* #ifdef MP-WEIXIN || MP-XHS */
 .app-shell__header { padding-right: 100px; }
 /* #endif */
 </style>

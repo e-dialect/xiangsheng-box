@@ -246,9 +246,11 @@
 </template>
 
 <script>
+import { publicPageShareMessage } from '@/services/contentShare';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
-import { isWechatMiniProgram } from '@/services/platform';
-import { showWechatShareMenu } from '@/services/pageShare';
+import { paneShareMessage } from '@/services/layoutState';
+import * as platform from '@/services/platform';
+import { showWechatShareMenu, WECHAT_SHARE_IMAGE } from '@/services/pageShare';
 import BaseButton from '@/components/BaseButton.vue';
 import DialectTreeFilterBar from '@/components/DialectTreeFilterBar.vue';
 import { matchingPreviews, previewDialects } from '@/components/collections/conceptPreviews';
@@ -272,6 +274,14 @@ import { productProfile } from '@/services/productProfile';
 import { captureSessionCheck, readAppSession } from '@/services/session';
 
 const DISCOVERY_TOPIC_LIMIT = 4;
+
+function hasNativeMiniShare() {
+  return Boolean(
+    ('canUseNativeMiniProgramShare' in platform && platform.canUseNativeMiniProgramShare?.())
+    || ('isWechatMiniProgram' in platform && platform.isWechatMiniProgram?.())
+    || ('isXhsMiniProgram' in platform && platform.isXhsMiniProgram?.()),
+  );
+}
 
 export default {
   components: {
@@ -364,8 +374,28 @@ export default {
   },
   onShow() {
     if (this.sessionIsCurrent && !this.sessionIsCurrent()) this.load(1);
-    if (isWechatMiniProgram()) showWechatShareMenu();
+    if (hasNativeMiniShare()) showWechatShareMenu();
   },
+  // #ifdef MP-WEIXIN || MP-XHS
+  onShareAppMessage() {
+    const message = paneShareMessage() || publicPageShareMessage(ROUTES.concepts, {}, this);
+    return {
+      title: message.title,
+      path: message.path,
+      imageUrl: message.imageUrl || WECHAT_SHARE_IMAGE,
+    };
+  },
+  // #endif
+  // #ifdef MP-WEIXIN
+  onShareTimeline() {
+    const message = paneShareMessage() || publicPageShareMessage(ROUTES.concepts, {}, this);
+    return {
+      title: message.title,
+      query: message.query || '',
+      imageUrl: message.imageUrl || WECHAT_SHARE_IMAGE,
+    };
+  },
+  // #endif
   onLoad(options) {
     const safeId = (value) => /^[1-9][0-9]*$/.test(value || '');
     if (safeId(options?.source_id)) {

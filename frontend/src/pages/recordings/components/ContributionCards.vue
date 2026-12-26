@@ -24,7 +24,7 @@
           {{ dialect.name }} · {{ mode === 'prompt' ? '待补录词条' : '公开录音' }}
         </text>
       </UniversalLexiconRow>
-      <!-- #ifdef H5 || MP-WEIXIN -->
+      <!-- #ifdef H5 || MP-WEIXIN || MP-XHS -->
       <PromptQuickRecording
         v-if="quickSeed"
         :key="card.id"

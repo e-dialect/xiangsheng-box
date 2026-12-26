@@ -13,6 +13,9 @@ class UserInfo(models.Model):
     wechat = models.CharField(
         max_length=128, blank=True, verbose_name="微信标识码"
     )  # openid
+    xhs = models.CharField(
+        max_length=128, blank=True, verbose_name="小红书标识码"
+    )  # openid
     qq = models.CharField(max_length=128, blank=True, verbose_name="qq标识码")  # openid
     nickname = models.CharField(blank=True, max_length=100, verbose_name="昵称")
     birthday = models.DateField(
@@ -88,6 +91,11 @@ class UserInfo(models.Model):
                 fields=["wechat"],
                 condition=~models.Q(wechat=""),
                 name="unique_nonempty_user_wechat",
+            ),
+            models.UniqueConstraint(
+                fields=["xhs"],
+                condition=~models.Q(xhs=""),
+                name="unique_nonempty_user_xhs",
             ),
             models.UniqueConstraint(
                 fields=["qq"],

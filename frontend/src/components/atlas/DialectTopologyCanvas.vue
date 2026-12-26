@@ -32,7 +32,7 @@ export default {
     }
     this.draw();
     // #endif
-    // #ifdef MP-WEIXIN
+    // #ifdef MP-WEIXIN || MP-XHS
     if (typeof uni !== 'undefined' && typeof uni.createSelectorQuery === 'function') {
       uni.createSelectorQuery().in(this).select('.topology-canvas')
         .fields({ node: true })
@@ -57,7 +57,7 @@ export default {
       this.canvas.height = this.canvas.clientHeight;
       context.setTransform(this.canvas.width / size, 0, 0, this.canvas.height / size, 0, 0);
       // #endif
-      // #ifdef MP-WEIXIN
+      // #ifdef MP-WEIXIN || MP-XHS
       this.canvas.width = size;
       this.canvas.height = size;
       // #endif

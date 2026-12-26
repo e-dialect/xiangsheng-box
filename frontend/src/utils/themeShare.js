@@ -1,6 +1,12 @@
 import { currentProductName } from '@/services/productProfile';
-import { isWechatMiniProgram } from '@/services/platform';
+import * as platform from '@/services/platform';
 import { setClipboardQuiet } from '@/utils/clipboard';
+
+function isMiniTarget() {
+  return ['isMiniProgram', 'isWechatMiniProgram', 'isXhsMiniProgram', 'isQQMiniProgram'].some(
+    (name) => name in platform && typeof platform[name] === 'function' && Boolean(platform[name]()),
+  );
+}
 
 const SHARE_QUERY_SAFE = /[^a-zA-Z0-9_-]/g;
 
@@ -158,7 +164,7 @@ function requestAlbumAuth() {
 }
 
 export async function saveThemePoster(kind, item) {
-  if (!isWechatMiniProgram()) {
+  if (!isMiniTarget()) {
     return saveH5Poster(kind, item);
   }
   const allowed = await requestAlbumAuth();

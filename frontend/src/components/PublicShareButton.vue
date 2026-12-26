@@ -5,7 +5,7 @@
     toolbar
     icon="share"
     :title="label"
-    :open-type="wechat ? 'share' : ''"
+    :open-type="nativeShare ? 'share' : ''"
     :aria-label="label + ' · ' + message.title"
     size="small"
     variant="ghost"
@@ -16,7 +16,13 @@
 <script>
 import BaseButton from '@/components/BaseButton.vue';
 import { hasShareTarget, sharePage } from '@/services/pageShare';
-import { isWechatMiniProgram } from '@/services/platform';
+import * as platform from '@/services/platform';
+
+function callPlatform(name) {
+  return name in platform && typeof platform[name] === 'function'
+    ? Boolean(platform[name]())
+    : false;
+}
 
 export default {
   components: { BaseButton },
@@ -25,7 +31,11 @@ export default {
     label: { type: String, default: '分享' },
   },
   computed: {
-    wechat: isWechatMiniProgram,
+    nativeShare() {
+      return callPlatform('canUseNativeMiniProgramShare')
+        || callPlatform('isWechatMiniProgram')
+        || callPlatform('isXhsMiniProgram');
+    },
     supported() {
       // #ifdef MP-QQ
       if (typeof qq !== 'undefined') return false;
@@ -35,7 +45,7 @@ export default {
   },
   methods: {
     share() {
-      if (this.wechat || !this.message) return;
+      if (this.nativeShare || !this.message) return;
       sharePage(this.message, this.message.text ? '已复制内容和链接' : '已复制分享链接');
     },
   },

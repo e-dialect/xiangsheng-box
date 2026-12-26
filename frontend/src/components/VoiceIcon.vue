@@ -34,10 +34,10 @@ export default {
   vertical-align: middle;
 }
 .voice-icon__bitmap { display: block; width: 100%; height: 100%; }
-/* #ifdef MP-WEIXIN */
+/* #ifdef MP-WEIXIN || MP-XHS */
 .voice-icon {
   /* High-contrast backing for the unmasked bitmap on dark/custom palettes. */
-  background: #f8faf8;
+  background: rgb(248, 250, 248);
   padding: 2px;
   box-sizing: content-box;
   border-radius: 50%;

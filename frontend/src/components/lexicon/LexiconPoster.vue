@@ -3,7 +3,7 @@
     class="lexicon-poster"
     @keydown.esc.stop="close"
   >
-    <!-- #ifdef MP-WEIXIN -->
+    <!-- #ifdef MP-WEIXIN || MP-XHS -->
     <canvas
       id="lexicon-poster-canvas"
       class="lexicon-poster__canvas"
@@ -34,6 +34,30 @@
         aria-modal="true"
         :aria-label="label"
       >
+        <view
+          class="lexicon-poster__ratios"
+          role="group"
+          aria-label="词卡画幅比例"
+        >
+          <BaseButton
+            size="extra-small"
+            shape="round"
+            :variant="aspectRatio === '4:5' ? 'primary' : 'ghost'"
+            text="经典 4:5"
+            :aria-pressed="String(aspectRatio === '4:5')"
+            :disabled="busy"
+            @click="switchAspectRatio('4:5')"
+          />
+          <BaseButton
+            size="extra-small"
+            shape="round"
+            :variant="aspectRatio === '3:4' ? 'primary' : 'ghost'"
+            text="小红书 3:4"
+            :aria-pressed="String(aspectRatio === '3:4')"
+            :disabled="busy"
+            @click="switchAspectRatio('3:4')"
+          />
+        </view>
         <!-- #ifdef H5 -->
         <img
           v-if="!isMini"
@@ -42,7 +66,7 @@
           :alt="description"
         >
         <!-- #endif -->
-        <!-- #ifdef MP-WEIXIN -->
+        <!-- #ifdef MP-WEIXIN || MP-XHS -->
         <image
           v-if="isMini"
           class="lexicon-poster__image"
@@ -51,11 +75,17 @@
           :aria-label="description"
         />
         <!-- #endif -->
-        <view class="box-actions">
+        <view class="box-actions lexicon-poster__actions">
           <BaseButton
             text="保存图片"
             :loading="busy"
             @click="make(true)"
+          />
+          <BaseButton
+            variant="ghost"
+            text="复制小红书文案"
+            :disabled="busy || !lastFields"
+            @click="copyXhsNote"
           />
           <BaseButton
             variant="ghost"
@@ -71,11 +101,22 @@
 <script>
 import TPopup from '@tdesign/uniapp/popup/popup.vue';
 import BaseButton from '@/components/BaseButton.vue';
-import { notify } from '@/services/feedback';
+import { notify, notifySuccess } from '@/services/feedback';
 import lexiconPosterFields from '@/services/lexiconPoster';
-import { isWechatMiniProgram } from '@/services/platform';
+import * as platform from '@/services/platform';
+import { setClipboard } from '@/utils/clipboard';
 import { renderMiniPoster, saveMiniPosterToAlbum } from '@/utils/miniPosterCanvas';
-import drawPoster from '@/utils/posterCanvas';
+import drawPoster, { buildXhsNoteCopy } from '@/utils/posterCanvas';
+
+function callPlatform(name) {
+  return name in platform && typeof platform[name] === 'function'
+    ? Boolean(platform[name]())
+    : false;
+}
+
+function defaultPosterAspectRatio() {
+  return callPlatform('isXhsMiniProgram') ? '3:4' : '4:5';
+}
 
 export default {
   components: { BaseButton, TPopup },
@@ -86,10 +127,21 @@ export default {
     sense: { type: Number, default: 0 },
   },
   data: () => ({
-    image: '', preview: '', description: '', busy: false, version: 0,
+    image: '',
+    preview: '',
+    description: '',
+    lastFields: null,
+    aspectRatio: defaultPosterAspectRatio(),
+    busy: false,
+    version: 0,
   }),
   computed: {
-    isMini() { return isWechatMiniProgram(); },
+    isMini() {
+      return callPlatform('isMiniProgram')
+        || callPlatform('isWechatMiniProgram')
+        || callPlatform('isXhsMiniProgram')
+        || callPlatform('isQQMiniProgram');
+    },
     label() { return this.kind === 'entry' ? '生成词条卡片' : '生成各地说法卡片'; },
   },
   beforeUnmount() { this.close(); },
@@ -101,6 +153,10 @@ export default {
       }
       return undefined;
     },
+    withAspectRatio(fields) {
+      if (!fields) return null;
+      return this.aspectRatio === '3:4' ? { ...fields, aspectRatio: '3:4' } : fields;
+    },
     visibleChanged({ visible }) {
       if (!visible) this.close();
     },
@@ -110,6 +166,38 @@ export default {
       this.image = '';
       this.preview = '';
       this.description = '';
+      this.lastFields = null;
+      this.aspectRatio = defaultPosterAspectRatio();
+    },
+    copyXhsNote() {
+      if (!this.lastFields) return;
+      const copy = buildXhsNoteCopy(this.lastFields);
+      if (!copy) return;
+      setClipboard(copy, true, () => {
+        notifySuccess('小红书文案已复制');
+      });
+    },
+    async switchAspectRatio(nextRatio) {
+      const normalized = nextRatio === '3:4' ? '3:4' : '4:5';
+      if (this.busy || normalized === this.aspectRatio) return;
+      this.aspectRatio = normalized;
+      if (!this.lastFields) return;
+      const { version } = this;
+      this.busy = true;
+      try {
+        const payload = this.withAspectRatio(this.lastFields);
+        const rendered = this.isMini
+          ? await renderMiniPoster(this, '#lexicon-poster-canvas', payload)
+          : drawPoster(payload, this.$el);
+        if (this.version !== version) return;
+        this.image = rendered;
+        this.preview = JSON.stringify(payload);
+      } catch {
+        if (this.version !== version) return;
+        notify({ title: '暂时无法切换画幅，请重试' });
+      } finally {
+        if (version === this.version) this.busy = false;
+      }
     },
     async saveCurrentPoster(version) {
       if (this.isMini) {
@@ -125,7 +213,8 @@ export default {
       }
       const link = document.createElement('a');
       link.href = this.image;
-      link.download = this.kind === 'entry' ? '词条卡.png' : '各地说法.png';
+      const suffix = this.aspectRatio === '3:4' ? '-小红书3x4' : '';
+      link.download = `${this.kind === 'entry' ? '词条卡' : '各地说法'}${suffix}.png`;
       link.click();
     },
     async make(save) {
@@ -140,15 +229,17 @@ export default {
           notify({ title: '公开内容不足，暂时无法生成卡片' });
           return;
         }
-        const signature = JSON.stringify(fields);
+        const payload = this.withAspectRatio(fields);
+        const signature = JSON.stringify(payload);
         if (save && this.preview === signature) {
           await this.saveCurrentPoster(version);
           return;
         }
         const rendered = this.isMini
-          ? await renderMiniPoster(this, '#lexicon-poster-canvas', fields)
-          : drawPoster(fields, this.$el);
+          ? await renderMiniPoster(this, '#lexicon-poster-canvas', payload)
+          : drawPoster(payload, this.$el);
         if (this.version !== version) return;
+        this.lastFields = fields;
         this.image = rendered;
         this.preview = signature;
         this.description = [fields.title, fields.dialect, fields.caption].filter(Boolean).join('，');
@@ -187,12 +278,32 @@ export default {
 .lexicon-poster__dialog {
   display: grid;
   justify-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
+  max-width: 100%;
+  box-sizing: border-box;
   padding: var(--space-3) var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom));
   background: var(--surface-color);
 }
+.lexicon-poster__ratios {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle-color);
+}
+.lexicon-poster__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  max-width: 100%;
+}
 .lexicon-poster__image {
-  width: min(86vw, 390px, 52vh);
+  width: min(86vw, 390px, 50vh);
   height: auto;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-color);

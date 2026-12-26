@@ -28,7 +28,7 @@
       />
     </view>
     <!-- #endif -->
-    <!-- #ifdef MP-WEIXIN -->
+    <!-- #ifdef MP-WEIXIN || MP-XHS -->
     <view
       @touchstart="touchStart"
       @touchend="touchEnd"

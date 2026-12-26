@@ -65,16 +65,33 @@ function analyzePCM(pcm) {
   };
 }
 
-// #ifdef MP-WEIXIN
+// #ifdef MP-WEIXIN || MP-XHS
+function resolveMiniAudioRuntime() {
+  const candidates = [
+    globalThis.xhs,
+    globalThis.wx,
+    typeof uni !== 'undefined' ? uni : null,
+  ].filter(Boolean);
+  const fsHost = candidates.find((host) => typeof host.getFileSystemManager === 'function');
+  const envHost = candidates.find((host) => Boolean(host.env?.USER_DATA_PATH));
+  if (!fsHost || !envHost) return null;
+  const audioHost = candidates.find((host) => typeof host.createWebAudioContext === 'function');
+  return {
+    getFileSystemManager: () => fsHost.getFileSystemManager(),
+    createWebAudioContext: () => audioHost?.createWebAudioContext?.(),
+    env: envHost.env,
+  };
+}
+
 function localFile(fs, method, options) {
   return new Promise((resolve, reject) => {
     fs[method]({ ...options, success: resolve, fail: reject });
   });
 }
 
-async function prepareWechat(platform, audio) {
-  const fs = platform.getFileSystemManager?.();
-  const directory = platform.env?.USER_DATA_PATH;
+async function prepareMiniProgram(runtime, audio) {
+  const fs = runtime.getFileSystemManager?.();
+  const directory = runtime.env?.USER_DATA_PATH;
   if (!fs?.readFile || !fs?.writeFile || !directory) return { reason: 'unavailable' };
   const { data } = await localFile(fs, 'readFile', { filePath: audio.path });
   if (!(data instanceof ArrayBuffer)) return { reason: 'format' };
@@ -83,7 +100,7 @@ async function prepareWechat(platform, audio) {
   if (!pcm && !audio.durationMs && data.byteLength > UNTIMED_COMPRESSED_LIMIT) {
     return { reason: 'unavailable' };
   }
-  if (!pcm) pcm = await decodedPCM(platform.createWebAudioContext?.(), data);
+  if (!pcm) pcm = await decodedPCM(runtime.createWebAudioContext?.(), data);
   const analysis = analyzePCM(pcm);
   if (!analysis.result) return analysis;
   const { result, originalDurationMs } = analysis;
@@ -157,8 +174,9 @@ export async function prepareRecordingAudio(audio) {
   if (!audio?.path || audio.invalid) return { reason: 'unavailable' };
   if (audio.durationMs > MAX_PROCESS_SECONDS * 1000) return { reason: 'long' };
   if (audio.size > MAX_AUDIO_BYTES) return { reason: 'size' };
-  // #ifdef MP-WEIXIN
-  if (globalThis.wx) return prepareWechat(globalThis.wx, audio);
+  // #ifdef MP-WEIXIN || MP-XHS
+  const miniRuntime = resolveMiniAudioRuntime();
+  if (miniRuntime) return prepareMiniProgram(miniRuntime, audio);
   // #endif
   // #ifdef H5
   if (typeof window !== 'undefined') return prepareWeb(audio);
@@ -171,11 +189,11 @@ export function removePreparedAudio(audio) {
   // #ifdef H5
   if (audio.path.startsWith('blob:')) URL.revokeObjectURL(audio.path);
   // #endif
-  // #ifdef MP-WEIXIN
-  const platform = globalThis.wx;
-  if (platform?.env?.USER_DATA_PATH
-    && audio.path.startsWith(`${platform.env.USER_DATA_PATH}/${FILE_PREFIX}`)) {
-    platform.getFileSystemManager?.()?.unlink?.({ filePath: audio.path, fail() {} });
+  // #ifdef MP-WEIXIN || MP-XHS
+  const miniRuntime = resolveMiniAudioRuntime();
+  if (miniRuntime?.env?.USER_DATA_PATH
+    && audio.path.startsWith(`${miniRuntime.env.USER_DATA_PATH}/${FILE_PREFIX}`)) {
+    miniRuntime.getFileSystemManager?.()?.unlink?.({ filePath: audio.path, fail() {} });
   }
   // #endif
 }

@@ -2639,6 +2639,7 @@ components:
         usage_attestation: { type: boolean }
         curation_workbench: { type: boolean }
         wechat_auth: { type: boolean }
+        xhs_auth: { type: boolean }
     ProductEventWrite:
       type: object
       required: [session_id, event_name, platform, surface, result]

@@ -22,7 +22,7 @@ export default function installRareHanFont(apiBase = BASE_URL, path = configured
   }
   // #endif
 
-  // #ifdef MP-WEIXIN
+  // #ifdef MP-WEIXIN || MP-XHS
   if (typeof document !== 'undefined' || !origin.startsWith('https://')
       || typeof uni === 'undefined' || typeof uni.loadFontFace !== 'function') return;
   registered = true;

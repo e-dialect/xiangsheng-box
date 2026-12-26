@@ -238,6 +238,7 @@ PLATFORM_SCHEMAS = {
         "usage_attestation",
         "curation_workbench",
         "wechat_auth",
+        "xhs_auth",
     },
     "ProductEventWrite": {
         "session_id",
