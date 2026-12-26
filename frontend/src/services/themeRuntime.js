@@ -17,6 +17,7 @@ const defaultAdapters = Object.freeze({
   getThemeSorts: () => [],
   hydrateFavoriteMap: unboundResult,
   hydrateFromCloudConfig: unboundResult,
+  hydrateRemoteItemStyle: async () => unboundResult(),
   hydrateSavedOutfits: unboundResult,
   mergeGuestThemeSnapshot: unboundResult,
   mergeRemoteCatalog: unboundResult,

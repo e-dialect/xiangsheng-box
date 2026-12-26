@@ -2,6 +2,7 @@ import { shallowMount, flushPromises } from '@vue/test-utils';
 import {
   afterEach, beforeEach, expect, it, vi,
 } from 'vitest';
+import { postThemeEvent } from '@/services/themeApi';
 import AppShell from '@/components/AppShell.vue';
 import PageShell from '@/components/PageShell.vue';
 import {
@@ -10,7 +11,8 @@ import {
 } from '@/services/themeCenter';
 import {
   bindThemeNetworkFlush, loadThemeCatalog, readCachedRemoteStyle, resetThemeFaultAdapters,
-  setThemeCatalogFetcher, THEME_ACTIVE_STYLE_CACHE_KEY, THEME_CATALOG_VERSION_KEY,
+  onThemePreviewStyleHydrated, setThemeCatalogFetcher,
+  THEME_ACTIVE_STYLE_CACHE_KEY, THEME_CATALOG_VERSION_KEY,
   writeCachedRemoteStyle,
 } from '@/services/themeFault';
 
@@ -170,4 +172,63 @@ it('does not persist a deselected item if its detail arrives after the switch', 
   expect(readCachedRemoteStyle('dress', dress.id)).toBeNull();
   expect(getDressItem(dress.id).needsStyleHydration).toBe(true);
   expect(readCachedRemoteStyle('theme', theme.id)).toEqual({ navBackground: '#123456' });
+});
+
+it.each([
+  ['theme', theme, getThemeById],
+  ['dress', dress, getDressItem],
+])('rejects a late %s preview after removal or replacement, but accepts current details', async (kind, item, lookup) => {
+  const pending = [];
+  uni.request.mockImplementation(({ method, url }) => {
+    if (method === 'POST') return Promise.resolve({ statusCode: 202, data: {} });
+    return new Promise((resolve) => { pending.push(() => resolve(reply(url))); });
+  });
+  const notified = vi.fn();
+  const unsubscribe = onThemePreviewStyleHydrated(notified);
+  async function startPreview() {
+    version += 1;
+    mergeRemoteCatalog((await loadThemeCatalog()).data);
+    expect(lookup(item.id).needsStyleHydration).toBe(true);
+    await postThemeEvent('theme_preview_click', item.id);
+    expect(pending).toHaveLength(1);
+  }
+  try {
+    await startPreview();
+    version += 1;
+    setThemeCatalogFetcher(async () => ({ catalog_version: version, themes: [], dresses: [] }));
+    mergeRemoteCatalog((await loadThemeCatalog()).data);
+    pending.shift()();
+    await flushPromises();
+    expect(lookup(item.id)).toBeNull();
+    expect(notified).not.toHaveBeenCalled();
+
+    setThemeCatalogFetcher(async () => catalog(version));
+    await startPreview();
+    version += 1;
+    const updated = {
+      ...item, name: '新版', access: 'member', style_json: { borderRadius: '30px' },
+    };
+    setThemeCatalogFetcher(async () => ({
+      catalog_version: version,
+      themes: kind === 'theme' ? [updated] : [],
+      dresses: kind === 'dress' ? [updated] : [],
+    }));
+    mergeRemoteCatalog((await loadThemeCatalog()).data);
+    pending.shift()();
+    await flushPromises();
+    expect(lookup(item.id)).toMatchObject({
+      name: '新版', access: 'member', remoteStyleVersion: version, remoteStyle: updated.style_json,
+    });
+    expect(notified).not.toHaveBeenCalled();
+
+    setThemeCatalogFetcher(async () => catalog(version));
+    await startPreview();
+    pending.shift()();
+    await flushPromises();
+    expect(lookup(item.id).needsStyleHydration).toBe(false);
+    expect(notified).toHaveBeenCalledWith({ kind, id: item.id });
+    expect(readCachedRemoteStyle(kind, item.id)).toBeNull();
+  } finally {
+    unsubscribe();
+  }
 });

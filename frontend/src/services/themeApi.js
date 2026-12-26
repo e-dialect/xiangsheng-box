@@ -6,7 +6,6 @@ import {
   flushThemeCloudQueue,
   guestThemeSnapshot,
   handleThemeAccountLogin,
-  notifyThemePreviewStyleHydrated,
   readThemeStorage,
   setThemeCatalogFetcher,
   setThemeCloudFlusher,
@@ -429,30 +428,12 @@ function maybeHydratePreviewStyle(event, itemId) {
   if (event !== 'theme_preview_click' || !itemId) return;
   const runtime = themeRuntime();
   const catalog = runtime.defaultCatalog?.() || { themes: [], dresses: [] };
-  const themeMatch = (catalog.themes || []).find((row) => row.id === itemId);
-  if (themeMatch?.needsStyleHydration) {
-    fetchThemeDetail(itemId)
-      .then((detail) => {
-        if (detail?.style_json && Object.keys(detail.style_json).length) {
-          runtime.mergeRemoteCatalog({ themes: [detail] });
-          clearThemeStyleCache();
-          notifyThemePreviewStyleHydrated({ kind: 'theme', id: itemId });
-        }
-      })
-      .catch(() => null);
-    return;
-  }
-  const dressMatch = (catalog.dresses || []).find((row) => row.id === itemId);
-  if (dressMatch?.needsStyleHydration) {
-    fetchDecorationDetail(itemId)
-      .then((detail) => {
-        if (detail?.style_json && Object.keys(detail.style_json).length) {
-          runtime.mergeRemoteCatalog({ dresses: [detail] });
-          clearThemeStyleCache();
-          notifyThemePreviewStyleHydrated({ kind: 'dress', id: itemId });
-        }
-      })
-      .catch(() => null);
+  // Use the same version guard as the active outfit, without persisting a preview.
+  const pending = (row) => row.id === itemId && row.needsStyleHydration;
+  if (catalog.themes?.some(pending)) {
+    runtime.hydrateRemoteItemStyle('theme', itemId).catch(() => null);
+  } else if (catalog.dresses?.some(pending)) {
+    runtime.hydrateRemoteItemStyle('dress', itemId).catch(() => null);
   }
 }
 
