@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { fixtureWav, installVisualFixture, openVisualRoute } from './helpers/visualReviewFixture';
 
-for (const theme of ['light', 'dark']) {
+['light', 'dark'].forEach((theme) => {
   test(`smart search keeps source evidence and cancels inferred scopes in ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await installVisualFixture(page, { theme, persona: 'member' });
@@ -11,23 +11,31 @@ for (const theme of ['light', 'dark']) {
       queries.push(query);
       const scoped = query.infer_dialect !== '0';
       const entry = {
-        id: 22, display_writing: '近音词', summary: '相近候选',
+        id: 22,
+        display_writing: '近音词',
+        summary: '相近候选',
         match_info: { kind: 'reverse_sandhi', label: '按连读实音匹配' },
       };
-      return route.fulfill({ json: {
-        count: scoped ? 2 : 0, results: scoped ? [
-          { id: 21, display_writing: '示例词', summary: '示例大意' }, entry,
-        ] : [],
-        search_meta: {
-          normalized_query: '示例词',
-          inferred_dialect: scoped ? { id: 3, name: '仙游' } : null,
-          answer_summary: scoped ? [{
-            entry_id: 21, writings: ['示例词', '示例辭'], glosses: ['示例大意', '第二义项'],
-            readings: [{ dialect: '仙游', ipa: 'a', recording_ids: [] }],
-            source_count: 2, recording_count: 0,
-          }] : [],
+      return route.fulfill({
+        json: {
+          count: scoped ? 2 : 0,
+          results: scoped ? [
+            { id: 21, display_writing: '示例词', summary: '示例大意' }, entry,
+          ] : [],
+          search_meta: {
+            normalized_query: '示例词',
+            inferred_dialect: scoped ? { id: 3, name: '仙游' } : null,
+            answer_summary: scoped ? [{
+              entry_id: 21,
+              writings: ['示例词', '示例辭'],
+              glosses: ['示例大意', '第二义项'],
+              readings: [{ dialect: '仙游', ipa: 'a', recording_ids: [] }],
+              source_count: 2,
+              recording_count: 0,
+            }] : [],
+          },
         },
-      } });
+      });
     });
     await openVisualRoute(page, '/pages/search', { persona: 'member' });
     const input = page.getByRole('searchbox', { name: '写法、意思或读音' });
@@ -76,7 +84,7 @@ for (const theme of ['light', 'dark']) {
     await panel.getByRole('button', { name: '乙' }).click();
     await expect(page).toHaveURL(/entries\/detail\S*id=22/);
   });
-}
+});
 
 test('a model outage leaves the text and approximate spelling route available', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -86,12 +94,16 @@ test('a model outage leaves the text and approximate spelling route available', 
       ? { json: { phone_search: { lookup: true } } }
       : { status: 503, json: { message: '模型不可用' } },
   ));
-  await page.route(/\/entries\/\?/, (route) => route.fulfill({ json: {
-    count: 1, results: [{
-      id: 21, display_writing: '示例字',
-      match_info: { kind: 'homophone_approx', label: '近音候选', matched_text: '阿巴' },
-    }],
-  } }));
+  await page.route(/\/entries\/\?/, (route) => route.fulfill({
+    json: {
+      count: 1,
+      results: [{
+        id: 21,
+        display_writing: '示例字',
+        match_info: { kind: 'homophone_approx', label: '近音候选', matched_text: '阿巴' },
+      }],
+    },
+  }));
   await openVisualRoute(page, '/pages/search?dialect_id=3');
   const mic = page.getByRole('button', { name: '听音查字词' });
   await mic.click();
@@ -105,4 +117,33 @@ test('a model outage leaves the text and approximate spelling route available', 
   await input.press('Enter');
   await expect(page.getByText('按近音「阿巴」为你找到以下词条')).toBeVisible();
   await expect(page.getByText('近音候选', { exact: true })).toBeVisible();
+});
+
+test('empty meaning lookup carries an editable gloss and leaves the speaker region unconfirmed', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installVisualFixture(page, { theme: 'light', persona: 'member' });
+  await page.route(/\/entries\/\?/, (route) => route.fulfill({
+    json: {
+      count: 0,
+      results: [],
+      search_meta: {
+        normalized_query: '吃早饭',
+        intent: 'ASK_HOW_TO_SAY',
+        route: 'ROUTE_CONCEPT_BM25',
+        inferred_dialect: { id: 3, name: '仙游' },
+        answer_summary: [],
+      },
+    },
+  }));
+  await openVisualRoute(page, '/pages/search', { persona: 'member' });
+  const input = page.getByRole('searchbox', { name: '写法、意思或读音' });
+  await input.fill('吃早饭用仙游话怎么说？');
+  await input.press('Enter');
+  await page.getByRole('button', { name: '录一段，让大家帮忙整理' }).click();
+  const gloss = page.locator('#record-required-gloss textarea');
+  await expect(gloss).toHaveValue('吃早饭');
+  await expect(page.getByText('由查词带入，请核对大意后再投稿。')).toBeVisible();
+  await expect(page.getByRole('button', { name: /确认使用搜索地区/ })).toBeVisible();
+  await gloss.fill('早上吃饭');
+  await expect(gloss).toHaveValue('早上吃饭');
 });

@@ -367,6 +367,12 @@
               @change="clearFieldError('original_gloss')"
             />
             <view
+              v-if="initialPrefillGloss && form.original_gloss === initialPrefillGloss"
+              class="field-hint"
+            >
+              由查词带入，请核对大意后再投稿。
+            </view>
+            <view
               v-if="fieldErrors.original_gloss"
               class="field-error"
               role="alert"
@@ -651,6 +657,7 @@
 </template>
 
 <script>
+import sanitizeInitialGloss from '@/utils/initialGloss';
 import TCell from '@tdesign/uniapp/cell/cell.vue';
 import TCollapse from '@tdesign/uniapp/collapse/collapse.vue';
 import TCollapsePanel from '@tdesign/uniapp/collapse-panel/collapse-panel.vue';
@@ -827,6 +834,7 @@ export default {
       linkedEntryId: null,
       quickFollowMode: false,
       quickFormExpanded: false,
+      initialPrefillGloss: '',
       correctionSenseId: null,
       circleId: null,
       entryLoading: false,
@@ -1090,6 +1098,9 @@ export default {
       if (options.circle_id) context.circleId = options.circle_id;
       if (options.draft_id) context.draftId = options.draft_id;
       if (quick) context.quick = '1';
+      const initialGloss = !options.entry_id && !options.draft_id
+        ? sanitizeInitialGloss(options.initial_gloss) : '';
+      if (initialGloss) context.initialGloss = initialGloss;
       if (typeof options.clue === 'string') context.clue = options.clue.trim().slice(0, 120);
       if (validEntryId(options.clue_dialect)) context.clueDialect = options.clue_dialect;
       if (!requireAuth('record_recording', context)) return;
@@ -1104,6 +1115,10 @@ export default {
       });
       const draftId = resume?.draftId || options.draft_id;
       const entryId = resume?.entryId || options.entry_id;
+      const prefillGloss = !entryId && !draftId
+        ? sanitizeInitialGloss(resume?.initialGloss ?? options.initial_gloss)
+        : '';
+      this.initialPrefillGloss = '';
       this.quickFollowMode = String(resume?.quick || options.quick || '') === '1'
         && validEntryId(entryId);
       this.quickFormExpanded = false;
@@ -1112,7 +1127,7 @@ export default {
       // Older quick links include the *source* recording's region.
       const dialectId = this.quickFollowMode ? null : resume?.dialectId ?? options.dialect_id;
       this.circleId = resume?.circleId || options.circle_id || null;
-      // A query may be a guessed spelling. Keep it in the entry finder only.
+      // A phonetic clue goes only to the finder. A separate meaning hint may prefill the editor.
       const clue = resume?.clue || context.clue;
       const region = resume?.clueDialect || context.clueDialect;
       if (!draftId && !entryId && dialectId == null && (clue || region)) {
@@ -1129,8 +1144,10 @@ export default {
       }
       await this.loadDialects();
       if (draftOwner() !== this.ownerScope) return;
+      let restoredLocalDraft = false;
       if (draftId) {
         await this.restoreDraft(draftId);
+        restoredLocalDraft = true;
       } else if (entryId) {
         const matchingDraft = listRecordingDrafts(this.ownerScope)
           .filter((draft) => String(draft.entryId) === String(entryId)
@@ -1151,8 +1168,10 @@ export default {
             cancelText: '稍后处理',
           });
           if (draftOwner() !== this.ownerScope) return;
-          if (restore) await this.restoreDraft(latestDraft.id);
-          else if (await confirm({
+          if (restore) {
+            await this.restoreDraft(latestDraft.id);
+            restoredLocalDraft = true;
+          } else if (await confirm({
             title: '放弃这份草稿？',
             content: '放弃后将删除这份草稿及其临时音频，文字也无法恢复。',
             confirmText: '放弃草稿',
@@ -1166,6 +1185,12 @@ export default {
         }
       }
       if (draftOwner() !== this.ownerScope) return;
+      if (prefillGloss && !entryId && !this.linkedEntryId && !restoredLocalDraft && !this.draftId
+        && !String(this.form.original_gloss || '').trim()) {
+        this.form.original_gloss = prefillGloss;
+        this.initialPrefillGloss = prefillGloss;
+        this.clearFieldError('original_gloss');
+      }
       this.savedDraftSignature = this.draftSignature();
       this.draftReady = true;
     },
@@ -1184,6 +1209,7 @@ export default {
       this.accentPlaceCode = '';
       this.clearPrivateLocation();
       this.resetEntrySelection();
+      this.initialPrefillGloss = '';
       this.draftId = '';
       this.reservedDraftId = '';
       this.dialectPickerVisible = false;
@@ -1217,6 +1243,10 @@ export default {
       }
       const draftId = this.draftId || this.reservedDraftId;
       if (draftId) context.draftId = draftId;
+      else if (!this.linkedEntryId && this.initialPrefillGloss
+        && this.form.original_gloss === this.initialPrefillGloss) {
+        context.initialGloss = this.initialPrefillGloss;
+      }
       return { action: 'record_recording', context };
     },
     ensureDraftId() {

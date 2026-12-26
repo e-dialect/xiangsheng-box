@@ -91,8 +91,12 @@ describe('writing type compatibility', () => {
     expect(request.get).not.toHaveBeenCalled();
     reply.resolve({ supports_reviewed_writing_types: true });
     await Promise.all([opened, startup]);
-    expect(request.get).toHaveBeenCalledWith('/entries/', expect.objectContaining({ writing_type: type }),
-      true, { loading: false });
+    expect(request.get).toHaveBeenCalledWith(
+      '/entries/',
+      expect.objectContaining({ writing_type: type }),
+      true,
+      { loading: false },
+    );
     expect(page.appliedFilters.writingType).toBe(type);
   });
 
@@ -665,7 +669,9 @@ describe('entry-first search page orchestration', () => {
 
   it('shows the actual suggestion label and pronunciation', () => {
     expect(pageContext().suggestionLabel({
-      display_writing: '郎罢', plan_romanization: 'lorng2 ba5', summary: '父亲',
+      display_writing: '郎罢',
+      plan_romanization: 'lorng2 ba5',
+      summary: '父亲',
       match_info: { label: '近音候选' },
     })).toBe('郎罢 · lorng2 ba5 · 父亲 · 近音候选');
   });
@@ -1638,5 +1644,112 @@ describe('search controls and reading cards', () => {
     expect(ornaments.length).toBeGreaterThan(0);
     ornaments.forEach((node) => expect(node.attributes('aria-hidden')).toBe('true'));
     wrapper.unmount();
+  });
+
+  it('prefills sanitized clue <= 80 chars on empty-state record CTA while keeping exact label', async () => {
+    const navigateTo = vi.fn();
+    vi.stubGlobal('uni', { navigateTo });
+    const longTerm = `  ${'外婆怎么说'.repeat(20)}  `;
+    const wrapper = mountSearch({
+      searched: true,
+      entries: [],
+      appliedFilters: { keyword: longTerm, searchMode: 'all' },
+    });
+    const empty = wrapper.find('[data-search-state="empty"]').findComponent({ name: 'EmptyState' });
+    expect(empty.props('actionText')).toBe('录一段，让大家帮忙整理');
+    const remember = vi.spyOn(wrapper.vm, 'rememberResultPosition');
+    empty.vm.$emit('action');
+    expect(remember).toHaveBeenCalledOnce();
+    expect(navigateTo).toHaveBeenCalledOnce();
+    const url = new URL(navigateTo.mock.calls[0][0].url, 'http://localhost');
+    expect(url.pathname).toBe('/pages/recordings/create');
+    const clue = url.searchParams.get('initial_gloss');
+    expect(Array.from(clue)).toHaveLength(80);
+    expect(clue.startsWith('外婆怎么说')).toBe(true);
+    wrapper.unmount();
+  });
+
+  it('resets searchMode and soundScope on quickSearch history click without forcing input focus', () => {
+    const page = pageContext();
+    page.searchMode = 'sound';
+    page.filters.soundScope = 'cross_accent';
+    page.filters.hasRecording = false;
+    page.search = vi.fn();
+
+    page.quickSearch('月亮');
+
+    expect(page.searchMode).toBe('all');
+    expect(page.filters.soundScope).toBe('');
+    expect(page.filters.keyword).toBe('月亮');
+    expect(page.filters.hasRecording).toBe(false);
+    expect(page.focusSearch).toBe(false);
+    expect(page.search).toHaveBeenCalledOnce();
+  });
+
+  it('re-triggers scroll restoration on consecutive returns from the same scrollTop and remembers position on relatedSayings', async () => {
+    const navigateTo = vi.fn();
+    vi.stubGlobal('uni', { navigateTo });
+    const wrapper = mountSearch({
+      searched: true,
+      entries: [{ id: 1, display_writing: '甲禾', concepts: [{ id: 9, code: 'MOON', label: '月亮' }] }],
+      appliedFilters: { keyword: '甲禾', searchMode: 'literal' },
+      showRelatedSayings: true,
+    });
+    const remember = vi.spyOn(wrapper.vm, 'rememberResultPosition');
+    await wrapper.get('#related-sayings button').trigger('click');
+    expect(remember).toHaveBeenCalledOnce();
+    expect(navigateTo).toHaveBeenCalledWith({ url: '/pages/concepts/details?code=MOON' });
+
+    wrapper.vm.searchScrollTop = 360;
+    SearchPage.onHide.call(wrapper.vm);
+    SearchPage.onShow.call(wrapper.vm);
+    expect(wrapper.vm.restoreScrollTop).toBe(-1);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.vm.restoreScrollTop).toBe(360);
+    expect(wrapper.vm.restoreScrollNonce).toBe(1);
+
+    // Second return from the exact same scrollTop must transition again so watchers fire.
+    SearchPage.onHide.call(wrapper.vm);
+    SearchPage.onShow.call(wrapper.vm);
+    expect(wrapper.vm.restoreScrollTop).toBe(-1);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.vm.restoreScrollTop).toBe(360);
+    expect(wrapper.vm.restoreScrollNonce).toBe(2);
+    wrapper.unmount();
+  });
+
+  it('loads popularEntries on region-scoped zero-query landing and when clearing keyword back to discover state', async () => {
+    listAllDialects.mockResolvedValue([station, city]);
+    request.get.mockImplementation(async (path) => (
+      path === '/entries/popular/'
+        ? { results: [{ id: 51, display_writing: '落大雨' }] }
+        : { results: [] }
+    ));
+
+    const scopedLanding = pageContext();
+    await SearchPage.onLoad.call(scopedLanding, { dialect: station.qualified_code });
+    await flushPromises();
+    expect(scopedLanding.searched).toBe(false);
+    expect(scopedLanding.popular).toEqual([{ id: 51, display_writing: '落大雨' }]);
+
+    request.get.mockClear();
+    const allLanding = pageContext();
+    await SearchPage.onLoad.call(allLanding, { dialect: 'all' });
+    await flushPromises();
+    expect(allLanding.searched).toBe(false);
+    expect(allLanding.popular).toEqual([{ id: 51, display_writing: '落大雨' }]);
+
+    request.get.mockClear();
+    const fromKeyword = pageContext();
+    await SearchPage.onLoad.call(fromKeyword, { key: '行' });
+    await flushPromises();
+    expect(fromKeyword.popular).toEqual([]);
+    expect(request.get.mock.calls.some(([path]) => path === '/entries/popular/')).toBe(false);
+
+    fromKeyword.filters.keyword = '';
+    SearchPage.watch['filters.keyword'].call(fromKeyword, '');
+    await flushPromises();
+    expect(fromKeyword.searched).toBe(false);
+    expect(fromKeyword.popular).toEqual([{ id: 51, display_writing: '落大雨' }]);
   });
 });

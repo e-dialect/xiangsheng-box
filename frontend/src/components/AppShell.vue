@@ -55,6 +55,7 @@
         variant="app-shell"
         :scroll-into-view="scrollIntoView"
         :restore-scroll-top="restoreScrollTop"
+        :restore-scroll-nonce="restoreScrollNonce"
         @scroll="scrolled"
         @scrolltolower="$emit('scrolltolower')"
       >
@@ -98,6 +99,7 @@ export default {
   inject: { pane: { from: 'detailPane', default: null } },
   props: {
     restoreScrollTop: { type: Number, default: 0 },
+    restoreScrollNonce: { type: Number, default: 0 },
     scrollIntoView: { type: String, default: '' },
     title: { type: String, required: true },
     active: { type: String, required: true },

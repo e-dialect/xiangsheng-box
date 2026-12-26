@@ -1,3 +1,4 @@
+import sanitizeInitialGloss from '@/utils/initialGloss';
 import { reactive, shallowReactive } from 'vue';
 import { PANEL_PATHS, ROUTES } from '@/routers/pages';
 import { notify } from '@/services/feedback';
@@ -21,7 +22,9 @@ const sharedKeys = {
   collection: ['id', 'topic_id', 'preset', 'mode', 'dialect', 'concept', 'section'],
   recording: ['id', 'comment', 'root', 'share_kind'],
   article: ['id', 'mode'],
-  record: ['entry_id', 'pron_id', 'sense_id', 'dialect_id', 'circle_id', 'tab', 'quick'],
+  record: [
+    'entry_id', 'pron_id', 'sense_id', 'dialect_id', 'circle_id', 'tab', 'quick', 'initial_gloss',
+  ],
 };
 
 const workingTools = new Set([
@@ -109,6 +112,12 @@ function publicParams(key, source) {
     if (name === 'share_kind' && value !== 'recording') return [];
     if (name === 'tab' && key === 'record' && !['record', 'correct', 'write'].includes(value)) return [];
     if (name === 'quick' && (key !== 'record' || String(value) !== '1')) return [];
+    if (name === 'initial_gloss') {
+      if (key !== 'record' || source?.entry_id || typeof value !== 'string') return [];
+      const cleaned = sanitizeInitialGloss(value);
+      if (!cleaned) return [];
+      return [[name, cleaned]];
+    }
     return [[name, String(value)]];
   }));
 }
@@ -144,7 +153,7 @@ function targetFor(key, params, { fromMenu = false } = {}) {
     word: safe.writing,
     concept: safe.id || safe.code,
     collection: safe.id || safe.topic_id || ['kinship', 'daily-expressions'].includes(safe.preset),
-    record: safe.entry_id || safe.tab,
+    record: safe.entry_id || safe.tab || safe.initial_gloss,
   };
   if (!required[key]) return null;
   sequence += 1;
