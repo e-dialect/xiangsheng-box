@@ -54,16 +54,93 @@ function markPageTransition() {
   // #endif
 }
 
+function decodeQueryComponent(part) {
+  const plusNormalized = String(part || '').replace(/\+/g, ' ');
+  try {
+    return decodeURIComponent(plusNormalized);
+  } catch {
+    return plusNormalized;
+  }
+}
+
+function parseQueryString(rawQuery) {
+  const parsed = Object.create(null);
+  String(rawQuery || '')
+    .replace(/^\?/, '')
+    .split('&')
+    .forEach((segment) => {
+      if (!segment) return;
+      const eqIndex = segment.indexOf('=');
+      const rawKey = eqIndex < 0 ? segment : segment.slice(0, eqIndex);
+      const rawValue = eqIndex < 0 ? '' : segment.slice(eqIndex + 1);
+      const key = decodeQueryComponent(rawKey);
+      if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype') return;
+      const value = decodeQueryComponent(rawValue);
+      if (value !== '') parsed[key] = value;
+    });
+  return { ...parsed };
+}
+
+function normalizeTarget(rawPath, params = {}) {
+  const text = String(rawPath || '');
+  const hashFree = text.split('#', 1)[0];
+  const queryIndex = hashFree.indexOf('?');
+  if (queryIndex < 0) return { targetPath: hashFree, targetParams: params };
+  const targetPath = hashFree.slice(0, queryIndex);
+  const parsed = parseQueryString(hashFree.slice(queryIndex + 1));
+  return {
+    targetPath,
+    targetParams: { ...parsed, ...params },
+  };
+}
+
+function isMiniProgramNavigation() {
+  let miniProgram = false;
+  // #ifndef H5
+  miniProgram = true;
+  // #endif
+  // #ifdef H5
+  miniProgram = false;
+  // #endif
+  if (miniProgram) return true;
+  if (typeof uni === 'undefined' || typeof uni.getSystemInfoSync !== 'function') return false;
+  try {
+    return String(uni.getSystemInfoSync()?.uniPlatform || '').startsWith('mp-');
+  } catch {
+    return false;
+  }
+}
+
+function navigateWithFallback(url) {
+  if (!isMiniProgramNavigation()) {
+    uni.navigateTo({ url });
+    return;
+  }
+  uni.navigateTo({
+    url,
+    fail(error) {
+      if (/tabbar/i.test(String(error?.errMsg || ''))) return;
+      if (typeof uni.redirectTo === 'function') {
+        uni.redirectTo({ url });
+      }
+    },
+  });
+}
+
 export function openPage(path, params = {}, options = {}) {
-  const url = pageUrl(path, params);
-  if (presentDetail(path, params, options)) return url;
+  const { targetPath, targetParams } = normalizeTarget(path, params);
+  const hasExplicitParams = Boolean(params && Object.keys(params).length);
+  const url = !hasExplicitParams && String(path || '').includes('?')
+    ? String(path)
+    : pageUrl(targetPath, targetParams);
+  if (presentDetail(targetPath, targetParams, options)) return url;
   markPageTransition();
   if (options.reset) {
     uni.reLaunch({ url });
   } else if (options.replace) {
     uni.redirectTo({ url });
   } else {
-    uni.navigateTo({ url });
+    navigateWithFallback(url);
   }
   return url;
 }
