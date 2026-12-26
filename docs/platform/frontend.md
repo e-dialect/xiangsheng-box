@@ -80,6 +80,14 @@
 
 相关改动沿用[录音阅读体验](https://github.com/e-dialect/xiangsheng-box/issues/404)和[中文缩放与可读性](https://github.com/e-dialect/xiangsheng-box/issues/705)的验收场景。
 
+## 词条修订和文白读审核
+
+[词条修订 #731](https://github.com/e-dialect/xiangsheng-box/issues/731) 的入口在词条底部「收藏与投稿 → 补充或纠正这个词条」。选择大意或主要写法、适用方言点，提交新内容、说明和依据。这里也显示本人对该词最近 50 条建议及处理结果。具体义项继续使用原来的纠错入口。
+
+地区整理员从词条的「查依据 → 查看整理记录 → 审核词条与文白读建议」进入独立待办。采纳时服务端复核原文和时间戳，文白读还要核对原读音和主写法。原文有变时请核对后退回，说明将通过站内信送达。采纳主写法会保留原关联的历史，字源审定仍需单独核实。审核意见、投稿说明和依据不写进可见范围更广的整理历史。
+
+独立页面位于 `/pages/curation/suggestions`。工作台总队列和「我的贡献」的整合等待 [#872](https://github.com/e-dialect/xiangsheng-box/pull/872)。移动端回归见 [端到端用例](../../frontend/tests/e2e/mobile-entry-suggestions.spec.js)。
+
 ## 贡献履历
 
 直接打开[贡献履历](../../frontend/src/pages/users/contributions.vue)时，自动续期与履历请求可并行完成。同一账号的编号在本地存储和续期响应中可能采用不同的类型。比较编号的文本值，保留页面版本校验，换账号或离开后丢弃旧响应。浏览器回归见 [contribution-renewal](../../frontend/tests/e2e/contribution-renewal.spec.js)，涉及 [有声卡 PR 的履历检查](https://github.com/e-dialect/xiangsheng-box/pull/806)。

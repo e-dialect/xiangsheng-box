@@ -42,6 +42,7 @@ from .models import (
     DialectCircle,
     Entry,
     EntryBookmark,
+    EntrySuggestion,
     EntrySense,
     EntrySenseConcept,
     EntryWriting,
@@ -1123,6 +1124,54 @@ class LocationAccessAdmin(admin.ModelAdmin):
         return False
 
     has_delete_permission = has_change_permission
+
+
+@admin.register(EntrySuggestion)
+class EntrySuggestionAdmin(admin.ModelAdmin):
+    list_display = (
+        "original_entry_id",
+        "dialect",
+        "field",
+        "original_value",
+        "proposed_value",
+        "status",
+        "created_at",
+    )
+    list_filter = ("status", "field")
+    readonly_fields = tuple(field.name for field in EntrySuggestion._meta.fields)
+
+    def get_queryset(self, request):
+        scope = _regional_scope(request)
+        if scope is None:
+            scope = getattr(request, "station_scope_ids", None)
+        rows = super().get_queryset(request).select_related("dialect", "entry")
+        return (
+            rows
+            if scope is None
+            else rows.filter(dialect_id__in=scope, entry__usage_dialect_id__in=scope)
+        )
+
+    def has_view_permission(self, request, obj=None):
+        scope = _regional_scope(request)
+        return (
+            scope is None
+            or bool(scope)
+            and (
+                obj is None
+                or (
+                    obj.dialect_id in scope
+                    and obj.entry
+                    and obj.entry.usage_dialect_id in scope
+                )
+            )
+        )
+
+    has_module_permission = has_view_permission
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    has_delete_permission = has_add_permission = has_change_permission
 
 
 @admin.register(RegisterSuggestion)

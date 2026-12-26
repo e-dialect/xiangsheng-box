@@ -46,6 +46,9 @@ export const ROUTE_VISUAL_MATRIX = Object.freeze([
     route: '/pages/incentives/records', target: '/pages/incentives/records?tab=liked', slug: 'heritage-mine', issues: [], plan: 'docs/platform/product.md', persona: 'member',
   },
   {
+    route: '/pages/curation/suggestions', target: '/pages/curation/suggestions', slug: 'suggestion-review', issues: [731], plan: 'docs/platform/curation.md', persona: 'member',
+  },
+  {
     route: '/pages/curation/entry-review', target: '/pages/curation/entry-review?entry_id=21', slug: 'entry-review', issues: [], plan: 'docs/platform/curation.md', persona: 'member',
   },
   {

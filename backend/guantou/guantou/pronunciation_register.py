@@ -226,7 +226,9 @@ def reading_register_editor_state(variant):
 
 
 @transaction.atomic
-def store_reading_register(variant, value, actor, *, expected_reading=None):
+def store_reading_register(
+    variant, value, actor, *, expected_reading=None, reviewed_suggestion=None
+):
     """Append a reviewed annotation or withdrawal, leaving its evidence intact."""
     variant = PronunciationVariant.objects.select_for_update().get(pk=variant.pk)
     if not (is_lexical_curator(actor) or is_regional_curator(actor, variant.dialect)):
@@ -260,7 +262,18 @@ def store_reading_register(variant, value, actor, *, expected_reading=None):
         if len(writing) == 1 and variant.reading_type in REGISTER_TYPES:
             raise ValidationError("此单字已有文白标注，请先核对原读音")
         if evidence_id is None:
-            if not actor.is_staff:
+            # Ordinary direct edits still require staff or published evidence.
+            from lexicon.models import RegisterSuggestion
+
+            authorized_review = (
+                isinstance(reviewed_suggestion, RegisterSuggestion)
+                and reviewed_suggestion.variant_id == variant.pk
+                and reviewed_suggestion.status == "pending"
+                and reviewed_suggestion.reading == reading
+                and reviewed_suggestion.writing == writing
+                and is_regional_curator(actor, variant.dialect)
+            )
+            if not actor.is_staff and not authorized_review:
                 raise ValidationError("无书证标注仅限获授权的管理员核定")
         else:
             if type(evidence_id) is not int or not 0 < evidence_id <= 2**63 - 1:
