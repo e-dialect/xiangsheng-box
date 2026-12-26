@@ -1506,6 +1506,85 @@ paths:
       responses:
         "204": { description: 已解除 }
         "404": { description: 找不到本人关联 }
+  /curation/usage-signals/:
+    get:
+      operationId: reviewUsageSignals
+      summary: 按地区查看匿名分歧，每页 12 组
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: closed, in: query, schema: { type: string, enum: ["0", "1"] } }
+        - { name: entry_id, in: query, schema: { type: integer } }
+        - { name: recording_id, in: query, schema: { type: integer } }
+      responses:
+        "200":
+          description: 仅提供授权范围内的聚合人数与公开录音编号
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count: { type: integer }
+                  page: { type: integer }
+                  has_next: { type: boolean }
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [group_id, entry_id, summary, area, decision, agree, dissent, accents, recording_ids, revision]
+                      properties:
+                        group_id: { type: integer }
+                        entry_id: { type: integer }
+                        summary: { type: string }
+                        area:
+                          type: object
+                          additionalProperties: false
+                          properties:
+                            id: { type: integer }
+                            name: { type: string }
+                        decision: { type: string, enum: [open, coexist, subregions, audio, dismiss] }
+                        agree: { type: integer }
+                        dissent: { type: integer }
+                        accents:
+                          type: array
+                          items:
+                            type: object
+                            additionalProperties: false
+                            properties:
+                              id: { type: integer }
+                              name: { type: string }
+                              agree: { type: integer }
+                              dissent: { type: integer }
+                        recording_ids: { type: array, items: { type: integer } }
+                        revision: { type: string, pattern: '^[a-f0-9]{64}$' }
+        "403": { description: 未获授权 }
+        "409": { description: 数据正在变化，请刷新核对 }
+    post:
+      operationId: decideUsageSignals
+      summary: 按打开时的反馈快照确认处理或重新打开
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [group_id, decision, revision]
+              properties:
+                group_id: { type: integer }
+                decision: { type: string, enum: [open, coexist, subregions, audio, dismiss] }
+                revision: { type: string, pattern: '^[a-f0-9]{64}$' }
+      responses:
+        "200":
+          description: 已处理
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  group_id: { type: integer }
+                  decision: { type: string, enum: [open, coexist, subregions, audio, dismiss] }
+        "403": { description: 未获授权 }
+        "409": { description: 反馈或处理状态已变，请刷新核对 }
   /usage-signals/:
     get:
       tags: [Recordings]
@@ -2309,6 +2388,15 @@ components:
       required: [entry_id, regions, mine]
       properties:
         entry_id: { type: integer }
+        requests:
+          type: array
+          description: 仅当裁决要求按子片核对或补录且仍符合分歧公开门槛时返回
+          items:
+            type: object
+            required: [dialect, kind]
+            properties:
+              dialect: { $ref: "#/components/schemas/DialectRef" }
+              kind: { type: string, enum: [subregions, audio] }
         regions:
           type: array
           items:

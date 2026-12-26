@@ -250,6 +250,10 @@
           "style": {}
         },
         {
+          "path": "signals",
+          "style": {}
+        },
+        {
           "path": "apply",
           "style": {}
         }

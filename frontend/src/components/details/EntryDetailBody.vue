@@ -213,6 +213,8 @@
         <UsageSignalNote
           v-if="routeActive && entry.id"
           :entry-id="entry.id"
+          solicit
+          @record="continueChain($event, null)"
         />
         <BaseButton
           v-if="heroConcept"
