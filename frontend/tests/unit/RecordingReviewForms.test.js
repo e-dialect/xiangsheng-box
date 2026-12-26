@@ -5,6 +5,7 @@ import {
 } from 'vitest';
 import RecordingDetails from '@/components/details/RecordingDetailBody.vue';
 import { createCurationAction, resubmitRecording } from '@/services/entryRecording';
+import { notify } from '@/services/feedback';
 import { chooseAudioFile, uploadFile } from '@/services/file';
 
 vi.mock('@/services/entryRecording', async (original) => ({
@@ -268,5 +269,70 @@ describe('resubmit inline microphone capture, compliance interlocks and lifecycl
     const sourceText = readFileSync(detailPath, 'utf8');
     expect(sourceText).not.toContain('微信相册权限');
     expect(sourceText).toContain('未保存，请检查系统相册权限后重试');
+  });
+
+  it('keeps capture panel mounted on AudioCapture @clear for re-recording and blocks resubmit while capture is active', async () => {
+    const stopActiveSession = vi.fn();
+    const captureInstance = {
+      starting: false,
+      recording: false,
+      selectingFile: false,
+      nativeBusy: false,
+      stopActiveSession,
+    };
+    const validate = vi.fn(async () => true);
+    const page = {
+      ...RecordingDetails.data(),
+      ...RecordingDetails.methods,
+      id: 77,
+      recording: {
+        id: 77,
+        recording_type: 'word',
+        reading_type: 'literary',
+        updated_at: 'rev-77',
+      },
+      revision: {
+        original_gloss: '重新录制中',
+        speaker_consent_source: 'self',
+        speaker_label: '',
+        reading_type: 'literary',
+      },
+      sessionToken,
+      $refs: { revisionForm: { validate } },
+      load: vi.fn(),
+    };
+
+    page.openResubmitCapture();
+    page.setResubmitCaptureRef(captureInstance);
+    page.applyReplacementAudio({
+      path: 'blob:http://localhost/take-1',
+      name: '第一遍录音',
+      origin: 'record',
+    });
+    page.chooseDeclaration('self');
+    expect(page.resubmitCaptureOpen).toBe(true);
+
+    // Clicking AudioCapture's internal "重新录制" emits @clear before starting next take:
+    // panel MUST stay open and stopActiveSession must NOT abort the impending restart!
+    page.onResubmitCaptureClear();
+    expect(page.replacement).toBeNull();
+    expect(page.resubmitCaptureOpen).toBe(true);
+    expect(page.revision.speaker_consent_source).toBe('');
+    expect(stopActiveSession).not.toHaveBeenCalled();
+
+    // While microphone is starting or actively recording, resubmit is blocked
+    captureInstance.recording = true;
+    page.chooseDeclaration('self');
+    expect(page.isResubmitCaptureBusy()).toBe(true);
+    await page.resubmit();
+    expect(notify).toHaveBeenCalledWith({ title: '请先完成或停止当前录音后再提交' });
+    expect(validate).not.toHaveBeenCalled();
+    expect(resubmitRecording).not.toHaveBeenCalled();
+
+    // Once recording stops, resubmit proceeds normally
+    captureInstance.recording = false;
+    expect(page.isResubmitCaptureBusy()).toBe(false);
+    await page.resubmit();
+    expect(resubmitRecording).toHaveBeenCalledTimes(1);
   });
 });

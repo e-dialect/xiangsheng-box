@@ -135,7 +135,7 @@ describe('personal contribution and bookmark archives', () => {
     expect(wrapper.text()).not.toContain('权威等级');
   });
 
-  it('auto-loads V2 recording submissions, highlights rejected reasons with direct re-record CTA, and clears on hide or account switch', async () => {
+  it('loads V2 recording submissions on demand, highlights rejected reasons with direct re-record CTA, and clears on hide or account switch', async () => {
     let activeToken = 'owner-token-7';
     vi.stubGlobal('uni', {
       getStorageSync: vi.fn((key) => (key === 'token' ? activeToken : '7')),
@@ -171,6 +171,12 @@ describe('personal contribution and bookmark archives', () => {
       await wrapper.vm.load();
       await flushPromises();
 
+      const viewSubmissionsBtn = wrapper.findAll('button')
+        .find((btn) => btn.text() === '查看录音投稿状态');
+      expect(viewSubmissionsBtn).toBeTruthy();
+      await viewSubmissionsBtn.trigger('click');
+      await flushPromises();
+
       expect(archive.listRecordings).toHaveBeenCalledWith({ mine: true, page: 1 });
       expect(archive.getRecording).toHaveBeenCalledWith(301);
       expect(wrapper.text()).toContain('已退回');
@@ -183,8 +189,11 @@ describe('personal contribution and bookmark archives', () => {
       await fixButton.trigger('click');
       expect(goRecordingDetail).toHaveBeenCalledWith(301);
 
-      const pubCard = wrapper.findAll('.submission-card')[1];
-      await pubCard.find('button').trigger('click');
+      const pubDetailButton = wrapper.findAll('.submission-card')[1]
+        .findAll('button')
+        .find((btn) => btn.text() === '查看录音详情');
+      expect(pubDetailButton).toBeTruthy();
+      await pubDetailButton.trigger('click');
       expect(goRecordingDetail).toHaveBeenCalledWith(302);
 
       // Account switch via storage event clears stale submissions immediately
@@ -208,6 +217,7 @@ describe('personal contribution and bookmark archives', () => {
         next: null,
       });
       await wrapper.vm.load();
+      await wrapper.vm.loadSubmissions(1);
       await flushPromises();
       expect(wrapper.vm.submissions).toHaveLength(1);
 
@@ -251,6 +261,63 @@ describe('personal contribution and bookmark archives', () => {
 
     expect(wrapper.vm.error).toBe('履历服务不可用');
     expect(wrapper.vm.history).toEqual({});
+  });
+
+  it('ignores an outdated history response without wiping fresh history or submissions from a newer load', async () => {
+    let resolveFirstHistory;
+    archive.getMyContributionHistory
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        resolveFirstHistory = resolve;
+      }))
+      .mockResolvedValueOnce({
+        summary: {
+          recordings: 9,
+          evidence: 2,
+          revisions: 1,
+          dialects: 1,
+        },
+        dialect_footprint: [],
+        recent_activity: [{
+          kind: 'recording',
+          target_id: 88,
+          label: '新一轮加载出的乡音',
+          created_at: '2026-12-26T00:00:00Z',
+        }],
+      });
+    archive.listRecordings
+      .mockResolvedValueOnce({
+        results: [{
+          id: 88,
+          media_id: 'm88',
+          status: 'draft',
+          original_gloss: '新一轮投稿',
+        }],
+        next: null,
+      });
+
+    const wrapper = mountPage(ContributionsPage);
+    const staleLoad = wrapper.vm.load();
+    await wrapper.vm.load();
+    await wrapper.vm.loadSubmissions(1);
+    await flushPromises();
+
+    expect(wrapper.vm.history.summary.recordings).toBe(9);
+    expect(wrapper.vm.submissions).toHaveLength(1);
+
+    resolveFirstHistory({
+      summary: {
+        recordings: 1,
+        evidence: 0,
+        revisions: 0,
+        dialects: 0,
+      },
+    });
+    await staleLoad;
+    await flushPromises();
+
+    expect(wrapper.vm.history.summary.recordings).toBe(9);
+    expect(wrapper.vm.submissions).toHaveLength(1);
+    expect(wrapper.vm.submissions[0].original_gloss).toBe('新一轮投稿');
   });
 
   it('shows bookmark metadata without squeezing a long entry title into the actions', async () => {

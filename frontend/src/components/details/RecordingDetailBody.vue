@@ -250,13 +250,13 @@
             />
             <template v-else>
               <AudioCapture
-                ref="resubmitCapture"
+                :ref="setResubmitCaptureRef"
                 :key="resubmitCaptureKey"
                 compact
                 :audio="replacement || {}"
                 :disabled="busy"
                 @change="applyReplacementAudio"
-                @clear="clearReplacementAudio"
+                @clear="onResubmitCaptureClear"
                 @error="onReplacementAudioError"
               />
               <text
@@ -271,8 +271,8 @@
                   v-if="replacement"
                   size="small"
                   variant="ghost"
-                  :disabled="busy"
-                  text="清除新录音，仅修改文字"
+                  :disabled="busy || isResubmitCaptureBusy()"
+                  text="取消更换录音，仅修改文字"
                   @click="clearReplacementAudio"
                 />
                 <BaseButton
@@ -296,7 +296,12 @@
             />
           </BaseField>
           <BaseButton
-            :disabled="busy || !revision.original_gloss.trim() || !revision.speaker_consent_source"
+            :disabled="
+              busy
+                || isResubmitCaptureBusy()
+                || !revision.original_gloss.trim()
+                || !revision.speaker_consent_source
+            "
             text="同意并重新提交审核"
             @click="resubmit"
           />
@@ -441,6 +446,32 @@ function safeReleaseAudioUrl(audio) {
   }
 }
 
+function activeResubmitCaptureOf(vm) {
+  return vm?.resubmitCaptureInstance || vm?.$refs?.resubmitCapture || null;
+}
+
+function isResubmitCaptureBusyOn(vm) {
+  const capture = activeResubmitCaptureOf(vm);
+  return Boolean(
+    capture?.starting
+    || capture?.recording
+    || capture?.selectingFile
+    || capture?.nativeBusy,
+  );
+}
+
+function stopResubmitCaptureOn(vm, { clear = false } = {}) {
+  if (!vm) return;
+  activeResubmitCaptureOf(vm)?.stopActiveSession?.();
+  if (clear) {
+    safeReleaseAudioUrl(vm.replacement);
+    // eslint-disable-next-line no-param-reassign
+    vm.replacement = null;
+    // eslint-disable-next-line no-param-reassign
+    vm.resubmitCaptureOpen = false;
+  }
+}
+
 export default {
   name: 'RecordingDetailBody',
   components: {
@@ -506,6 +537,7 @@ export default {
     },
     replacement: null,
     resubmitCaptureOpen: false,
+    resubmitCaptureInstance: null,
     takedown: { reason: '' },
     takedownRules: {
       reason: [{ validator: (value) => (value?.trim().length || 0) >= 4, message: '请写下至少 4 个字的下架理由' }],
@@ -631,13 +663,13 @@ export default {
   },
   watch: {
     id(nextId, prevId) {
-      if (String(nextId) !== String(prevId)) this.stopResubmitCapture({ clear: true });
+      if (String(nextId) !== String(prevId)) stopResubmitCaptureOn(this, { clear: true });
     },
     sessionToken(nextToken, prevToken) {
-      if (nextToken !== prevToken) this.stopResubmitCapture({ clear: true });
+      if (nextToken !== prevToken) stopResubmitCaptureOn(this, { clear: true });
     },
     sessionUserId(nextUser, prevUser) {
-      if (String(nextUser) !== String(prevUser)) this.stopResubmitCapture({ clear: true });
+      if (String(nextUser) !== String(prevUser)) stopResubmitCaptureOn(this, { clear: true });
     },
     // Navigation keeps the existing detail instance when the selected card is unchanged.
     incomingPoster(request) {
@@ -654,7 +686,7 @@ export default {
   methods: {
     loadDetail(options = {}) {
       const nextId = validRecordingId(options.id) ? options.id : '';
-      if (String(nextId) !== String(this.id)) this.stopResubmitCapture({ clear: true });
+      if (String(nextId) !== String(this.id)) stopResubmitCaptureOn(this, { clear: true });
       this.id = nextId;
       this.fromShare = options.share_kind === 'recording';
       const request = takeRecordingPosterRequest(this.id);
@@ -681,12 +713,12 @@ export default {
       this.requestedPoster = null;
       this.closePoster();
       this.recordedPlaceLabel = '';
-      this.stopResubmitCapture({ clear: true });
-      this.$refs.player?.stopPlayback?.();
+      stopResubmitCaptureOn(this, { clear: true });
+      this.$refs?.player?.stopPlayback?.();
       stopAudio();
     },
     disposeDetail() {
-      this.stopResubmitCapture({ clear: true });
+      stopResubmitCaptureOn(this, { clear: true });
       stopAudio();
     },
     // #ifdef MP-WEIXIN || MP-QQ || MP-XHS
@@ -716,8 +748,8 @@ export default {
       if (draft?.body && !draft.parentId && Number(draft.recordingId) === Number(this.id)) {
         this.tabState.drafts.set(Number(this.id), draft);
       } else this.tabState.drafts.delete(Number(this.id));
-      this.stopResubmitCapture({ clear: true });
-      this.$refs.player?.stopPlayback?.();
+      stopResubmitCaptureOn(this, { clear: true });
+      this.$refs?.player?.stopPlayback?.();
       stopAudio();
       carryRecordingTabs(id, this.tabState);
       goRecordingDetail(id, { replace: true, sibling: true });
@@ -850,7 +882,7 @@ export default {
       this.error = '这段乡音已停止分享或暂时无法收听';
     },
     async load() {
-      this.stopResubmitCapture({ clear: true });
+      stopResubmitCaptureOn(this, { clear: true });
       this.closePoster();
       this.recordedPlaceLabel = '';
       this.placeBusy = false;
@@ -934,13 +966,17 @@ export default {
       this.revision.speaker_consent_source = value;
       if (!value || value === 'self') this.revision.speaker_label = '';
     },
-    stopResubmitCapture({ clear = false } = {}) {
-      this.$refs?.resubmitCapture?.stopActiveSession?.();
-      if (clear) {
-        safeReleaseAudioUrl(this.replacement);
-        this.replacement = null;
-        this.resubmitCaptureOpen = false;
-      }
+    setResubmitCaptureRef(instance) {
+      this.resubmitCaptureInstance = instance || null;
+    },
+    activeResubmitCapture() {
+      return activeResubmitCaptureOf(this);
+    },
+    isResubmitCaptureBusy() {
+      return isResubmitCaptureBusyOn(this);
+    },
+    stopResubmitCapture(options = {}) {
+      stopResubmitCaptureOn(this, options);
     },
     openResubmitCapture() {
       if (this.busy) return;
@@ -950,7 +986,7 @@ export default {
     },
     closeResubmitCapture() {
       if (this.busy) return;
-      this.stopResubmitCapture({ clear: true });
+      stopResubmitCaptureOn(this, { clear: true });
     },
     applyReplacementAudio(file) {
       if (!file?.path || this.sessionToken !== uni.getStorageSync('token')) {
@@ -965,12 +1001,17 @@ export default {
       this.revision.reading_type = 'unknown';
       this.chooseDeclaration('');
     },
-    clearReplacementAudio() {
+    onResubmitCaptureClear() {
       if (this.busy) return;
-      this.$refs?.resubmitCapture?.stopActiveSession?.();
       safeReleaseAudioUrl(this.replacement);
       this.replacement = null;
-      this.resubmitCaptureOpen = false;
+      this.revision.reading_type = 'unknown';
+      this.chooseDeclaration('');
+      this.resubmitCaptureOpen = true;
+    },
+    clearReplacementAudio() {
+      if (this.busy) return;
+      stopResubmitCaptureOn(this, { clear: true });
     },
     onReplacementAudioError(error) {
       notify({ title: error?.message || '录音失败，请检查麦克风权限后重试' });
@@ -1008,6 +1049,10 @@ export default {
       });
     },
     resubmit() {
+      if (isResubmitCaptureBusyOn(this)) {
+        notify({ title: '请先完成或停止当前录音后再提交' });
+        return Promise.resolve();
+      }
       return this.changeSubmission(async (isCurrent) => {
         const payload = {
           original_gloss: this.revision.original_gloss.trim(),
@@ -1020,7 +1065,7 @@ export default {
           payload.reading_type = this.revision.reading_type;
         }
         if (this.replacement?.path) {
-          this.$refs?.resubmitCapture?.stopActiveSession?.();
+          activeResubmitCaptureOf(this)?.stopActiveSession?.();
           const uploaded = await uploadFile(this.replacement.path, { formData: { purpose: 'recording' } });
           payload.audio_url = uploaded.url;
         }

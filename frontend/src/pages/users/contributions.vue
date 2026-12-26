@@ -39,12 +39,18 @@
           </view>
           <BaseButton
             size="small"
-            variant="ghost"
-            text="刷新投稿状态"
+            :variant="submissions === null ? 'primary' : 'ghost'"
+            text="查看录音投稿状态"
             :loading="submissionsLoading"
             @click="loadSubmissions(1)"
           />
         </view>
+        <text
+          v-if="submissions === null && !submissionsLoading && !submissionsError"
+          class="box-note"
+        >
+          查看本人录音投稿的审核进度、退回原因，或直接进入详情页麦克风重录修改。
+        </text>
         <BaseLoading
           v-if="submissionsLoading && submissions === null"
           text="正在读取录音投稿…"
@@ -69,16 +75,15 @@
             :class="{ 'submission-card--rejected': row.status === 'rejected' }"
             @click="goRecordingDetail(row.id)"
           >
-            <view class="submission-card__head">
-              <text
-                class="submission-card__badge"
-                :class="{ 'submission-card__badge--rejected': row.status === 'rejected' }"
-              >
-                {{ recordingStatusLabel(row) }}
-              </text>
-              <text class="submission-card__title">
-                {{ row.original_gloss || '录音投稿' }}
-              </text>
+            <view
+              class="submission-card__head"
+              @click.stop
+            >
+              <BaseButton
+                variant="ghost"
+                :text="`${recordingStatusLabel(row)} · ${row.original_gloss || '录音投稿'}`"
+                @click="goRecordingDetail(row.id)"
+              />
             </view>
             <text
               v-if="row.status === 'rejected' && row.review_reason"
@@ -87,6 +92,7 @@
               退回原因 · {{ row.review_reason }}
             </text>
             <view
+              v-if="row.status === 'rejected' || row.status === 'published' || row.visibility"
               class="submission-card__actions"
               @click.stop
             >
@@ -425,18 +431,10 @@ export default {
       this.loading = true;
       this.error = '';
       this.history = {};
-      this.submissions = null;
-      this.submissionsPage = 0;
-      this.submissionsNext = false;
-      this.submissionsError = '';
-      this.loadSubmissions(1);
       try {
         const result = await entryRecordingApi.getMyContributionHistory();
-        if (valid()) this.history = result || {};
-        else {
-          this.history = {};
-          this.submissions = null;
-        }
+        if (!valid()) return;
+        this.history = result || {};
       } catch (error) {
         if (valid()) this.error = error?.message || '请检查网络或登录状态后重试';
       } finally {
