@@ -72,6 +72,8 @@ export const THEME_EPHEMERAL_STORAGE_KEYS = [
 ];
 
 const APPLY_GAP_MS = 800;
+const MAX_ACTIVE_THEME_STYLES = 2;
+const MAX_ACTIVE_DRESS_STYLES = 24;
 let lastApplyAt = 0;
 let lastApplyKey = '';
 let previewEpoch = 0;
@@ -205,6 +207,25 @@ export function readCachedRemoteStyle(kind, itemId) {
   return { ...parsed.style };
 }
 
+function activeDressIdSet() {
+  const raw = readThemeStorage('ui_local_dress');
+  if (!raw) return new Set();
+  let map = raw;
+  if (typeof raw === 'string') {
+    try {
+      map = JSON.parse(raw);
+    } catch {
+      return new Set();
+    }
+  }
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return new Set();
+  return new Set(
+    Object.values(map)
+      .map((value) => String(value || '').trim())
+      .filter(Boolean),
+  );
+}
+
 export function writeCachedRemoteStyle(kind, itemId, styleJson) {
   const id = String(itemId || '').trim();
   if (!id || (kind !== 'theme' && kind !== 'dress')) {
@@ -222,20 +243,54 @@ export function writeCachedRemoteStyle(kind, itemId, styleJson) {
   const prevItems = sameVersion && existing.items && typeof existing.items === 'object'
     ? existing.items
     : {};
+  const targetKey = `${kind}:${id}`;
+  const activeThemeId = String(readThemeStorage('ui_theme_pack') || '').trim();
+  const activeThemeKey = activeThemeId ? `theme:${activeThemeId}` : '';
+  const selectedDressIds = activeDressIdSet();
+
+  const prevThemeKeys = Object.keys(prevItems).filter(
+    (entryKey) => entryKey.startsWith('theme:') && entryKey !== targetKey,
+  );
+  const prevDressKeys = Object.keys(prevItems).filter(
+    (entryKey) => entryKey.startsWith('dress:') && entryKey !== targetKey,
+  );
+
   const nextItems = {};
-  if (kind === 'dress') {
-    Object.keys(prevItems).slice(-8).forEach((entryKey) => {
-      nextItems[entryKey] = prevItems[entryKey];
-    });
-  } else {
-    Object.keys(prevItems)
-      .filter((entryKey) => entryKey.startsWith('dress:'))
-      .slice(-8)
-      .forEach((entryKey) => {
-        nextItems[entryKey] = prevItems[entryKey];
-      });
+  const themeQuota = kind === 'theme'
+    ? MAX_ACTIVE_THEME_STYLES - 1
+    : MAX_ACTIVE_THEME_STYLES;
+  const keptThemeKeys = [];
+  if (activeThemeKey && prevThemeKeys.includes(activeThemeKey) && themeQuota > 0) {
+    keptThemeKeys.push(activeThemeKey);
   }
-  nextItems[`${kind}:${id}`] = { ...parsed.style };
+  prevThemeKeys
+    .filter((entryKey) => entryKey !== activeThemeKey)
+    .slice(-Math.max(0, themeQuota - keptThemeKeys.length))
+    .forEach((entryKey) => {
+      if (keptThemeKeys.length < themeQuota) keptThemeKeys.push(entryKey);
+    });
+  keptThemeKeys.forEach((entryKey) => {
+    nextItems[entryKey] = prevItems[entryKey];
+  });
+
+  const dressQuota = kind === 'dress'
+    ? MAX_ACTIVE_DRESS_STYLES - 1
+    : MAX_ACTIVE_DRESS_STYLES;
+  const protectedDressKeys = prevDressKeys.filter(
+    (entryKey) => selectedDressIds.has(entryKey.slice('dress:'.length)),
+  );
+  const evictableDressKeys = prevDressKeys.filter(
+    (entryKey) => !selectedDressIds.has(entryKey.slice('dress:'.length)),
+  );
+  const keptDressKeys = [
+    ...evictableDressKeys.slice(-Math.max(0, dressQuota - protectedDressKeys.length)),
+    ...protectedDressKeys.slice(-dressQuota),
+  ];
+  keptDressKeys.forEach((entryKey) => {
+    nextItems[entryKey] = prevItems[entryKey];
+  });
+
+  nextItems[targetKey] = { ...parsed.style };
   return writeThemeStorage(THEME_ACTIVE_STYLE_CACHE_KEY, {
     version,
     items: nextItems,
@@ -330,8 +385,40 @@ function catalogMetaList(items) {
     if (!item || typeof item !== 'object') return item;
     const copy = { ...item };
     delete copy.style_json;
+    delete copy.remoteStyle;
+    delete copy.remoteStyleVersion;
+    delete copy.needsStyleHydration;
     return copy;
   });
+}
+
+export function upsertCatalogCacheItem(kind, item) {
+  if (!item || typeof item !== 'object') {
+    return { ok: false, reason: 'invalid' };
+  }
+  const isDress = kind === 'dress' || kind === 'decoration';
+  const id = String(
+    item.id || (isDress ? item.decoration_id : item.theme_id) || '',
+  ).trim();
+  if (!id) return { ok: false, reason: 'invalid' };
+  const storageKey = isDress ? 'decoration_cache' : 'theme_cache';
+  const existing = readThemeStorage(storageKey);
+  const list = Array.isArray(existing) ? [...existing] : [];
+  const clean = catalogMetaList([{ ...item, id }])[0];
+  const index = list.findIndex((row) => (
+    String(row?.id || row?.theme_id || row?.decoration_id || '') === id
+  ));
+  if (index >= 0) {
+    const merged = { ...list[index], ...clean, id };
+    delete merged.style_json;
+    delete merged.remoteStyle;
+    delete merged.remoteStyleVersion;
+    delete merged.needsStyleHydration;
+    list[index] = merged;
+  } else {
+    list.push(clean);
+  }
+  return writeThemeStorage(storageKey, list);
 }
 
 function rememberCatalogVersion(version) {

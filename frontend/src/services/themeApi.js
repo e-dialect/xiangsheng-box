@@ -12,6 +12,7 @@ import {
   setThemeCloudFlusher,
   setThemeMemberFetcher,
   THEME_CATALOG_VERSION_KEY,
+  upsertCatalogCacheItem,
   writeCachedRemoteStyle,
 } from '@/services/themeFault';
 import {
@@ -290,6 +291,9 @@ async function hydrateCloudConfigRemoteStyles(config, runtime) {
       const detail = await fetchThemeDetail(themeId);
       if (detail) {
         runtime.mergeRemoteCatalog({ themes: [detail] });
+        if (!remoteTheme) {
+          upsertCatalogCacheItem('theme', detail);
+        }
         if (detail.style_json && Object.keys(detail.style_json).length) {
           writeCachedRemoteStyle('theme', themeId, detail.style_json);
         }
@@ -310,10 +314,14 @@ async function hydrateCloudConfigRemoteStyles(config, runtime) {
   });
   if (missingDresses.length) {
     await Promise.all(missingDresses.map(async (id) => {
+      const wasInCatalog = Boolean((catalog.dresses || []).find((row) => row.id === id));
       try {
         const detail = await fetchDecorationDetail(id);
         if (detail) {
           runtime.mergeRemoteCatalog({ dresses: [detail] });
+          if (!wasInCatalog) {
+            upsertCatalogCacheItem('dress', detail);
+          }
           if (detail.style_json && Object.keys(detail.style_json).length) {
             writeCachedRemoteStyle('dress', id, detail.style_json);
           }

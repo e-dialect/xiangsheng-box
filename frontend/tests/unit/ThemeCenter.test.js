@@ -89,11 +89,13 @@ import {
   toggleFavorite,
 } from '@/services/themeCenter';
 import {
+  readCachedRemoteStyle,
   resetThemeFaultAdapters,
   setThemeCatalogFetcher,
   THEME_ACTIVE_STYLE_CACHE_KEY,
   THEME_CATALOG_VERSION_KEY,
   THEME_FAULT_TOAST,
+  writeCachedRemoteStyle,
 } from '@/services/themeFault';
 import ThemeCenterPage from '@/pages/users/theme-center.vue';
 import { cleanThemeShareQuery, themeShareCopy } from '@/utils/themeShare';
@@ -2030,6 +2032,12 @@ describe('Theme center page', () => {
         '--dress-card-border-radius': '20px',
       });
       expect(store.theme_cache[0].style_json).toBeUndefined();
+      const cachedFreshTheme = store.theme_cache.find((row) => row.id === 'remote-cold-fresh');
+      const cachedFreshCard = store.decoration_cache.find((row) => row.id === 'remote-cold-card');
+      expect(cachedFreshTheme).toMatchObject({ id: 'remote-cold-fresh', name: '冷启动新主题' });
+      expect(cachedFreshTheme.style_json).toBeUndefined();
+      expect(cachedFreshCard).toMatchObject({ id: 'remote-cold-card', group: 'cards' });
+      expect(cachedFreshCard.style_json).toBeUndefined();
       expect(store[THEME_ACTIVE_STYLE_CACHE_KEY]).toMatchObject({
         version: 11,
         items: {
@@ -2454,5 +2462,51 @@ describe('Theme center page', () => {
     } finally {
       removeReactiveFixtures();
     }
+  });
+
+  it('preserves active theme style and all 9 applied dress slots when pruning style cache', () => {
+    const appliedDresses = {
+      navbar: 'remote-dress-1',
+      tabbar: 'remote-dress-2',
+      actions: 'remote-dress-3',
+      cards: 'remote-dress-4',
+      profile: 'remote-dress-5',
+      avatar: 'remote-dress-6',
+      'comment-bubble': 'remote-dress-7',
+      'topic-card': 'remote-dress-8',
+      'input-compose': 'remote-dress-9',
+    };
+    const store = memoryStore({
+      [THEME_CATALOG_VERSION_KEY]: 40,
+      [THEME_PACK_STORAGE_KEY]: 'remote-theme-keep',
+      ui_local_dress: appliedDresses,
+    });
+
+    writeCachedRemoteStyle('theme', 'remote-theme-keep', {
+      accent: 'osmanthus',
+      navBackground: '#fff7e8',
+    });
+    Object.values(appliedDresses).forEach((dressId, index) => {
+      writeCachedRemoteStyle('dress', dressId, {
+        borderRadius: `${10 + index}px`,
+      });
+    });
+    // Write 20 additional unapplied dress previews/old entries to trigger eviction.
+    for (let index = 0; index < 20; index += 1) {
+      writeCachedRemoteStyle('dress', `remote-old-unused-${index}`, {
+        borderRadius: '4px',
+      });
+    }
+
+    expect(readCachedRemoteStyle('theme', 'remote-theme-keep')).toEqual({
+      accent: 'osmanthus',
+      navBackground: '#fff7e8',
+    });
+    Object.values(appliedDresses).forEach((dressId, index) => {
+      expect(readCachedRemoteStyle('dress', dressId)).toEqual({
+        borderRadius: `${10 + index}px`,
+      });
+    });
+    expect(Object.keys(store[THEME_ACTIVE_STYLE_CACHE_KEY].items).length).toBeLessThanOrEqual(26);
   });
 });

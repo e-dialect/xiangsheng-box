@@ -11,10 +11,13 @@ import {
   resetThemeAnalyticsQueue,
 } from '@/services/themeAnalytics';
 import {
+  getDressItem,
+  hydrateOutfitStyle,
   LOCAL_DRESS_ITEMS,
   THEME_OVERLAY_STORAGE_KEY,
   resetThemeSessionState,
 } from '@/services/themeCenter';
+import { getAppliedOutfitVars } from '@/services/themeSchema';
 import { resetThemeFaultAdapters } from '@/services/themeFault';
 import ThemeDressPage from '@/pages/users/theme-dress.vue';
 
@@ -335,6 +338,31 @@ describe('Theme dress page', () => {
         id: 'remote-shared-card',
         name: '分享直达远程录音卡',
         needsStyleHydration: false,
+      });
+
+      // Stripped metadata (without style_json) is persisted into decoration_cache
+      // so applying from the deep link survives a subsequent cold-start reboot.
+      const cachedDresses = uni.getStorageSync('decoration_cache');
+      const cachedMeta = cachedDresses.find((row) => row.id === 'remote-shared-card');
+      expect(cachedMeta).toMatchObject({
+        id: 'remote-shared-card',
+        name: '分享直达远程录音卡',
+        group: 'cards',
+      });
+      expect(cachedMeta.style_json).toBeUndefined();
+
+      uni.setStorageSync(THEME_OVERLAY_STORAGE_KEY, '0');
+      await wrapper.vm.onApply(wrapper.vm.detailItem);
+      removeSharedFixture();
+      expect(getDressItem('remote-shared-card')).toBeNull();
+
+      hydrateOutfitStyle();
+      expect(getDressItem('remote-shared-card')).toMatchObject({
+        id: 'remote-shared-card',
+        group: 'cards',
+      });
+      expect(getAppliedOutfitVars()).toMatchObject({
+        '--dress-card-border-radius': '22px',
       });
     } finally {
       removeSharedFixture();

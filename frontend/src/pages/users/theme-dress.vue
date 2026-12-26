@@ -505,6 +505,7 @@ import {
   isThemePreviewActive,
   isThemeSdkSupported,
   THEME_FAULT_TOAST,
+  upsertCatalogCacheItem,
 } from '@/services/themeFault';
 import { cleanThemeShareQuery, themeSharePayload } from '@/utils/themeShare';
 
@@ -583,6 +584,7 @@ export default {
           const detail = await fetchDecorationDetail(shareId);
           if (detail) {
             mergeRemoteCatalog({ dresses: [detail] });
+            upsertCatalogCacheItem('dress', detail);
             match = this.items.find((item) => item.id === shareId);
           }
         } catch {
