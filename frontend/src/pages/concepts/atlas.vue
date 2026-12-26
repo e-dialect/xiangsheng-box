@@ -13,11 +13,22 @@
 </template>
 
 <script>
-import { isWechatMiniProgram } from '@/services/platform';
-import { showWechatShareMenu } from '@/services/pageShare';
 import PageShell from '@/components/PageShell.vue';
 import LexiconAtlas from '@/components/lexicon/LexiconAtlas.vue';
+import { publicPageShareMessage } from '@/services/contentShare';
+import { paneShareMessage } from '@/services/layoutState';
 import { LEXICON_ROUTE } from '@/services/lexicon';
+import { ROUTES } from '@/services/navigation';
+import { showWechatShareMenu, WECHAT_SHARE_IMAGE } from '@/services/pageShare';
+import * as platform from '@/services/platform';
+
+function hasNativeMiniShare() {
+  return Boolean(
+    ('canUseNativeMiniProgramShare' in platform && platform.canUseNativeMiniProgramShare?.())
+    || ('isWechatMiniProgram' in platform && platform.isWechatMiniProgram?.())
+    || ('isXhsMiniProgram' in platform && platform.isXhsMiniProgram?.()),
+  );
+}
 
 export default {
   components: { LexiconAtlas, PageShell },
@@ -37,8 +48,28 @@ export default {
     };
   },
   onShow() {
-    if (isWechatMiniProgram()) showWechatShareMenu();
+    if (hasNativeMiniShare()) showWechatShareMenu();
   },
+  // #ifdef MP-WEIXIN || MP-XHS
+  onShareAppMessage() {
+    const message = paneShareMessage() || publicPageShareMessage(ROUTES.dialectAtlas, {}, this);
+    return {
+      title: message.title,
+      path: message.path,
+      imageUrl: message.imageUrl || WECHAT_SHARE_IMAGE,
+    };
+  },
+  // #endif
+  // #ifdef MP-WEIXIN
+  onShareTimeline() {
+    const message = paneShareMessage() || publicPageShareMessage(ROUTES.dialectAtlas, {}, this);
+    return {
+      title: message.title,
+      query: message.query || '',
+      imageUrl: message.imageUrl || WECHAT_SHARE_IMAGE,
+    };
+  },
+  // #endif
 };
 </script>
 

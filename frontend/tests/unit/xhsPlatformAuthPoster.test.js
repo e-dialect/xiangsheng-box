@@ -11,8 +11,13 @@ import {
 
 import BaseButton from '@/components/BaseButton.vue';
 import * as ConfirmDialogModule from '@/components/ConfirmDialog';
+import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
 import LexiconPoster from '@/components/lexicon/LexiconPoster.vue';
+import AtlasPage from '@/pages/concepts/atlas.vue';
+import ConceptsIndexPage from '@/pages/concepts/index.vue';
+import ExamPage from '@/pages/exams/index.vue';
 import LoginPage from '@/pages/login/login.vue';
+import LocalToolsPage from '@/pages/phonology/filter.vue';
 import MePage from '@/pages/users/me.vue';
 import AccountSettingsMenu from '@/pages/users/me/components/AccountSettingsMenu.vue';
 import {
@@ -23,8 +28,13 @@ import {
   resetCapabilitiesForTests,
   stationActionEnabled,
 } from '@/services/capabilities';
+import * as examsService from '@/services/exams';
+import * as lexiconService from '@/services/lexicon';
+import * as localToolsService from '@/services/localTools';
 import * as loginService from '@/services/login';
+import * as pageShareService from '@/services/pageShare';
 import * as platform from '@/services/platform';
+import * as playbackAvailability from '@/services/playbackAvailability';
 import {
   productPlatform,
   resetProductAnalyticsSessionForTests,
@@ -43,6 +53,8 @@ import * as posterCanvas from '@/utils/posterCanvas';
 import rawRequest from '@/utils/rawRequest';
 import requestWrapper from '@/utils/request';
 /* eslint-disable import/extensions */
+import { MAX_INLINE_ICON_FONT_BYTES, miniIconStyles } from '../../build/miniIconStyles.mjs';
+import { parseWoffTables, sfntChecksum } from '../../build/subsetWoffFont.mjs';
 import { auditXhsMarkup } from '../../scripts/build-with-warning-audit.mjs';
 /* eslint-enable import/extensions */
 
@@ -494,5 +506,239 @@ describe('Xiaohongshu 3:4 vertical poster, copywriting, and .xhsml markup audit'
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('miniIconStyles WOFF1 subsetting and base64 inline @font-face', () => {
+  it('replaces external tdesign.gtimg.com URLs with a deterministic <=20KB subsetted WOFF1 data URL', () => {
+    const frontendRoot = resolve('.');
+    const iconCssPath = resolve(frontendRoot, 'node_modules/@tdesign/uniapp/dist/icon/icon.css');
+    const sourceCss = readFileSync(iconCssPath, 'utf8');
+
+    const pluginA = miniIconStyles(frontendRoot);
+    const transformed = pluginA.transform(sourceCss, iconCssPath);
+    const transformedAgain = miniIconStyles(frontendRoot).transform(sourceCss, iconCssPath);
+
+    expect(transformed).toBeTypeOf('string');
+    expect(transformed).toBe(transformedAgain);
+    expect(transformed).not.toContain('tdesign.gtimg.com');
+    expect(transformed).not.toMatch(/https?:\/\//iu);
+    expect(transformed).toContain('.t-icon {');
+    expect(transformed).toContain('.t-icon-share:before');
+    expect(transformed).toContain('.t-icon-search:before');
+
+    const dataUrlMatch = transformed.match(/url\("data:font\/woff;base64,([A-Za-z0-9+/=]+)"\)\s*format\("woff"\)/u);
+    expect(dataUrlMatch).not.toBeNull();
+    const base64Payload = dataUrlMatch[1];
+    expect(base64Payload.length).toBeLessThan(30000);
+
+    const woffBytes = Buffer.from(base64Payload, 'base64');
+    expect(woffBytes.length).toBeLessThanOrEqual(MAX_INLINE_ICON_FONT_BYTES);
+    expect(woffBytes.length).toBeGreaterThan(2000);
+    expect(woffBytes.readUInt32BE(8)).toBe(woffBytes.length);
+
+    const { tables } = parseWoffTables(woffBytes);
+    expect(Object.keys(tables).sort()).toEqual([
+      'OS/2', 'cmap', 'glyf', 'head', 'hhea', 'hmtx', 'loca', 'maxp', 'name', 'post',
+    ]);
+    const headCopy = Buffer.from(tables.head);
+    const headOffsetIndex = Object.keys(tables).sort().indexOf('head');
+    const recordedHeadCsum = woffBytes.readUInt32BE(44 + headOffsetIndex * 20 + 16);
+    headCopy.writeUInt32BE(0, 8);
+    expect(sfntChecksum(headCopy)).toBe(recordedHeadCsum);
+  });
+});
+
+describe('mp-xhs native share on tool/exam pages and inline poster entries', () => {
+  beforeEach(() => {
+    globalThis.getApp = vi.fn(() => ({ globalData: {} }));
+    vi.stubGlobal('uni', {
+      getStorageSync: vi.fn(() => ''),
+      setStorageSync: vi.fn(),
+      removeStorageSync: vi.fn(),
+      showShareMenu: vi.fn(),
+      hideShareMenu: vi.fn(),
+      setClipboardData: vi.fn(),
+      showToast: vi.fn(),
+      onThemeChange: vi.fn(),
+      offThemeChange: vi.fn(),
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('enables native open-type="share" on phonology quiz and preserves narrow-screen .tools-selector wrap', async () => {
+    vi.spyOn(platform, 'canUseNativeMiniProgramShare').mockReturnValue(true);
+    const sharePageSpy = vi.spyOn(pageShareService, 'sharePage');
+    const showMenuSpy = vi.spyOn(pageShareService, 'showWechatShareMenu');
+    vi.spyOn(localToolsService, 'loadLocalMaterials').mockResolvedValueOnce({
+      dialect: { name: '闽语 · 莆仙片 · 仙游县 · 度尾长名称点', qualified_code: '闽.莆仙.仙游' },
+      packs: {
+        quiz: {
+          version: 'quiz-v1',
+          title: '口音挑战',
+          source: '测试题源',
+          content: {
+            questions: [{ prompt: '听音辨字', options: ['甲', '乙'], answer: 0 }],
+          },
+        },
+      },
+      quiz_unavailable: false,
+    });
+
+    const wrapper = mount(LocalToolsPage, {
+      global: { stubs: { PageShell: { template: '<main><slot /></main>' } } },
+    });
+    await LocalToolsPage.onLoad.call(wrapper.vm, { tool: 'quiz', dialect: '闽.莆仙.仙游' });
+    await flushPromises();
+    LocalToolsPage.onShow.call(wrapper.vm);
+
+    expect(showMenuSpy).toHaveBeenCalled();
+    const shareBtn = wrapper.findAllComponents(BaseButton)
+      .find((btn) => btn.props('ariaLabel') === '分享这组题' || btn.attributes('title') === '分享这组题');
+    expect(shareBtn).toBeDefined();
+    expect(shareBtn.props('openType')).toBe('share');
+
+    shareBtn.vm.$emit('click');
+    expect(sharePageSpy).not.toHaveBeenCalled();
+
+    const shared = LocalToolsPage.onShareAppMessage.call(wrapper.vm);
+    const expectedQuizPath = '/pages/phonology/filter'
+      + '?dialect=%E9%97%BD.%E8%8E%86%E4%BB%99.%E4%BB%99%E6%B8%B8&tool=quiz&quiz=quiz-v1';
+    expect(shared.path).toBe(expectedQuizPath);
+    expect(shared.path).not.toMatch(/score|answer|result|token/iu);
+    wrapper.unmount();
+
+    const filterSource = readFileSync(resolve('src/pages/phonology/filter.vue'), 'utf8');
+    expect(filterSource).toMatch(/\/\/ #ifdef MP-WEIXIN \|\| MP-XHS\s+onShareAppMessage\(/u);
+    expect(filterSource).toMatch(/\/\/ #ifdef MP-WEIXIN\s+onShareTimeline\(/u);
+    expect(filterSource).toMatch(/\.tools-selector\s*\{[^}]*flex-wrap:\s*wrap;/u);
+  });
+
+  it('enables native open-type="share" on exams/index.vue without leaking score, answers, or token', async () => {
+    vi.spyOn(platform, 'canUseNativeMiniProgramShare').mockReturnValue(true);
+    const sharePageSpy = vi.spyOn(pageShareService, 'sharePage');
+    const showMenuSpy = vi.spyOn(pageShareService, 'showWechatShareMenu');
+    const token = 't'.repeat(43);
+    const publicShareId = 'r'.repeat(32);
+    const questions = Array.from({ length: 20 }, (_, index) => ({
+      id: index + 1,
+      question: `题目 ${index + 1}`,
+      options: ['甲', '乙'],
+      audio_url: '',
+    }));
+
+    vi.spyOn(examsService, 'readExamToken').mockReturnValue(token);
+    vi.spyOn(examsService, 'resumeExam').mockResolvedValueOnce({
+      token,
+      questions,
+      result: {
+        score: 95, level: '熟练', correct: 19, total: 20,
+      },
+      share_id: '',
+      expires_at: '',
+    });
+    vi.spyOn(examsService, 'setExamSharing').mockResolvedValueOnce(publicShareId);
+
+    const wrapper = mount(ExamPage, {
+      global: { stubs: { PageShell: { template: '<main><slot /></main>' } } },
+    });
+    ExamPage.onLoad.call(wrapper.vm);
+    await flushPromises();
+
+    // Before enabling public report sharing, onShareAppMessage shares only the clean exam route.
+    const beforeOptIn = ExamPage.onShareAppMessage.call(wrapper.vm);
+    expect(beforeOptIn.path).toBe('/pages/exams/index');
+    expect(JSON.stringify(beforeOptIn)).not.toMatch(/95|token|answer|correct/iu);
+
+    await wrapper.vm.enableShare();
+    expect(showMenuSpy).toHaveBeenCalled();
+    await wrapper.vm.$nextTick();
+
+    const shareBtn = wrapper.findAllComponents(BaseButton)
+      .find((btn) => btn.props('ariaLabel') === '分享成绩' || btn.attributes('title') === '分享成绩');
+    expect(shareBtn).toBeDefined();
+    expect(shareBtn.props('openType')).toBe('share');
+    await shareBtn.vm.$emit('click');
+    expect(sharePageSpy).not.toHaveBeenCalled();
+
+    const afterOptIn = ExamPage.onShareAppMessage.call(wrapper.vm);
+    expect(afterOptIn.path).toBe(`/pages/exams/report?id=${publicShareId}`);
+    expect(JSON.stringify(afterOptIn)).not.toContain(token);
+    expect(JSON.stringify(afterOptIn)).not.toContain('95');
+    wrapper.unmount();
+  });
+
+  it('wires mp-xhs native share menu and onShareAppMessage on concepts/index.vue and concepts/atlas.vue', async () => {
+    vi.spyOn(platform, 'canUseNativeMiniProgramShare').mockReturnValue(true);
+    const showMenuSpy = vi.spyOn(pageShareService, 'showWechatShareMenu');
+    vi.spyOn(lexiconService, 'listLexiconTopics').mockResolvedValue({ results: [], next: null });
+
+    const conceptsWrapper = mount(ConceptsIndexPage, {
+      global: {
+        stubs: {
+          PageShell: { template: '<main><slot /></main>' },
+          DialectTreeFilterBar: true,
+          RegionalSoundPreviews: true,
+        },
+      },
+    });
+    ConceptsIndexPage.onShow.call(conceptsWrapper.vm);
+    expect(showMenuSpy).toHaveBeenCalledTimes(1);
+    expect(ConceptsIndexPage.onShareAppMessage.call(conceptsWrapper.vm)).toMatchObject({
+      path: '/pages/concepts/index',
+    });
+    conceptsWrapper.unmount();
+
+    const atlasWrapper = mount(AtlasPage, {
+      global: {
+        stubs: {
+          PageShell: { template: '<main><slot /></main>' },
+          LexiconAtlas: true,
+        },
+      },
+    });
+    AtlasPage.onLoad.call(atlasWrapper.vm, {});
+    AtlasPage.onShow.call(atlasWrapper.vm);
+    expect(showMenuSpy).toHaveBeenCalledTimes(2);
+    expect(AtlasPage.onShareAppMessage.call(atlasWrapper.vm)).toMatchObject({
+      path: '/pages/concepts/atlas',
+    });
+    atlasWrapper.unmount();
+
+    ['src/pages/concepts/index.vue', 'src/pages/concepts/atlas.vue'].forEach((rel) => {
+      const src = readFileSync(resolve(rel), 'utf8');
+      expect(src).toMatch(/\/\/ #ifdef MP-WEIXIN \|\| MP-XHS\s+onShareAppMessage\(/u);
+      expect(src).toMatch(/\/\/ #ifdef MP-WEIXIN\s+onShareTimeline\(/u);
+    });
+  });
+
+  it('exposes inline recording poster entry on MP-XHS in InlinePhonetic and ConceptComparisonMatrix', async () => {
+    const inlineSource = readFileSync(resolve('src/components/lexicon/InlinePhonetic.vue'), 'utf8');
+    const matrixSource = readFileSync(resolve('src/components/lexicon/ConceptComparisonMatrix.vue'), 'utf8');
+    expect(inlineSource).toContain('<!-- #ifdef H5 || MP-WEIXIN || MP-XHS -->');
+    expect(matrixSource).toContain('// #ifdef MP-WEIXIN || MP-XHS');
+
+    vi.spyOn(playbackAvailability, 'canPlayRecording').mockResolvedValueOnce(true);
+    const openReadingPoster = vi.fn();
+    const wrapper = mount(InlinePhonetic, {
+      props: {
+        recordingId: 77,
+        iconOnly: true,
+        label: '莆田 落雨',
+      },
+      global: {
+        provide: { openReadingPoster },
+      },
+    });
+    await flushPromises();
+    const posterBtn = wrapper.findComponent(BaseButton);
+    expect(posterBtn.exists()).toBe(true);
+    posterBtn.vm.$emit('click');
+    expect(openReadingPoster).toHaveBeenCalledWith(77);
+    wrapper.unmount();
   });
 });

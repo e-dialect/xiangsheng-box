@@ -4,6 +4,7 @@
     "credit": "",
     "dialect": "",
     "appid": "wx0000000000000001",
+    "xhs_appid": "",
     "api": {
       "test": "https://api.test.example.invalid",
       "production": "https://api.example.invalid"
@@ -21,6 +22,7 @@
     "credit": "由乡声集盒提供技术支持",
     "dialect": "闽.莆仙",
     "appid": "wx0000000000000002",
+    "xhs_appid": "",
     "api": {
       "test": "https://api.pxm.test.example.invalid",
       "production": "https://api.pxm.example.invalid"

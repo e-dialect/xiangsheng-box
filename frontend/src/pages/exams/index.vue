@@ -52,7 +52,7 @@
             icon="share"
             title="分享成绩"
             aria-label="分享成绩"
-            :open-type="wechat ? 'share' : ''"
+            :open-type="nativeMiniShare ? 'share' : ''"
             @click="shareResult"
           />
           <BaseButton
@@ -230,9 +230,17 @@ import {
   submitExam,
 } from '@/services/exams';
 import { openPage, ROUTES } from '@/services/navigation';
-import { isWechatMiniProgram } from '@/services/platform';
+import * as platform from '@/services/platform';
 import { sharePage, showWechatShareMenu, WECHAT_SHARE_IMAGE } from '@/services/pageShare';
 import { currentProductName, productShareTitle } from '@/services/productProfile';
+
+function hasNativeMiniShare() {
+  return Boolean(
+    ('canUseNativeMiniProgramShare' in platform && platform.canUseNativeMiniProgramShare?.())
+    || ('isWechatMiniProgram' in platform && platform.isWechatMiniProgram?.())
+    || ('isXhsMiniProgram' in platform && platform.isXhsMiniProgram?.()),
+  );
+}
 
 export default {
   components: {
@@ -255,10 +263,12 @@ export default {
       audio: null,
       playingIndex: -1,
       active: true,
-      wechat: isWechatMiniProgram(),
     };
   },
   computed: {
+    nativeMiniShare() {
+      return hasNativeMiniShare();
+    },
     firstMissing() {
       return this.questions.findIndex(({ id }) => this.answers[String(id)] === undefined);
     },
@@ -274,7 +284,7 @@ export default {
     this.load();
   },
   onShow() {
-    if (this.shareId && isWechatMiniProgram()) showWechatShareMenu();
+    if (this.shareId && hasNativeMiniShare()) showWechatShareMenu();
   },
   onHide() {
     this.stopAudio();
@@ -384,7 +394,7 @@ export default {
       this.error = '';
       try {
         this.shareId = await setExamSharing(this.token, true);
-        if (isWechatMiniProgram()) showWechatShareMenu();
+        if (hasNativeMiniShare()) showWechatShareMenu();
       } catch (error) {
         this.error = error.message || '暂时无法生成分享链接。';
       } finally {
@@ -397,7 +407,7 @@ export default {
       this.error = '';
       try {
         this.shareId = await setExamSharing(this.token, false);
-        if (isWechatMiniProgram() && typeof uni.hideShareMenu === 'function') {
+        if (hasNativeMiniShare() && typeof uni.hideShareMenu === 'function') {
           uni.hideShareMenu({ fail() {} });
         }
       } catch (error) {
@@ -414,7 +424,7 @@ export default {
     async shareResult() {
       const message = this.reportMessage();
       if (!message) return;
-      if (isWechatMiniProgram()) return;
+      if (hasNativeMiniShare()) return;
       await sharePage(message, '成绩链接已复制');
     },
     toggleAudio(question, index) {
@@ -447,6 +457,7 @@ export default {
       this.playingIndex = -1;
     },
   },
+  // #ifdef MP-WEIXIN || MP-XHS
   onShareAppMessage() {
     const message = this.reportMessage();
     return {
@@ -455,6 +466,8 @@ export default {
       imageUrl: WECHAT_SHARE_IMAGE,
     };
   },
+  // #endif
+  // #ifdef MP-WEIXIN
   onShareTimeline() {
     const message = this.reportMessage();
     return {
@@ -463,6 +476,7 @@ export default {
       imageUrl: WECHAT_SHARE_IMAGE,
     };
   },
+  // #endif
 };
 </script>
 
