@@ -9,6 +9,7 @@ from django.contrib.messages import get_messages
 from django.db import OperationalError, connection, connections
 from django.test import TransactionTestCase
 from django.urls import reverse
+from rest_framework.test import APIClient
 
 from user.models import UserInfo
 from .models import (
@@ -42,6 +43,8 @@ class DisputeTransactionTests(TransactionTestCase):
             user=staff, dialect=self.area, role="regional_curator"
         )
         self.client.force_login(staff)
+        self.mobile = APIClient()
+        self.mobile.force_authenticate(staff)
         self.url = reverse("admin:guantou_usagesignalgroup_changelist")
         same = UsageSignal.Kind.SAME
         for index, kind in enumerate(
@@ -70,13 +73,21 @@ class DisputeTransactionTests(TransactionTestCase):
                 kind=kind,
             )
 
-    def assert_interleaving(self, rows, changes):
+    def assert_interleaving(self, rows, changes, *, mobile=False):
         (row,) = self.client.get(self.url).context_data["page"]
         posted = {
             "group_id": row.pk,
             "revision": row.form_revision,
             "decision": "coexist",
         }
+
+        def submit():
+            if mobile:
+                return self.mobile.post(
+                    "/curation/usage-signals/", posted, format="json"
+                )
+            return self.client.post(self.url, posted)
+
         reserved, verified, attempted, finished = (Event() for _ in range(4))
         with connection.cursor() as cursor:
             mode = cursor.execute("PRAGMA journal_mode").fetchone()[0]
@@ -122,32 +133,43 @@ class DisputeTransactionTests(TransactionTestCase):
             try:
                 self.assertTrue(reserved.wait(10))
                 with patch(
-                    "guantou.admin_usage_signals.review_revisions",
+                    "guantou.usage_signal_review.review_revisions",
                     side_effect=interleave,
                 ) as compare:
-                    response = self.client.post(self.url, posted)
+                    response = submit()
                 compare.assert_called_once()
-                self.assertEqual(response.status_code, 302)
+                self.assertEqual(response.status_code, 409 if mobile else 302)
             finally:
                 finished.set()
                 pending.result(timeout=15)
         self.assertTrue(rows.filter(**changes).exists())
-        self.assertIn(
-            "反馈正被更新，请重新核对。",
-            [str(m) for m in get_messages(response.wsgi_request)],
-        )
-        # Resubmitting the same form against the new committed evidence also fails.
-        response = self.client.post(self.url, posted, follow=True)
-        self.assertIn(
-            "反馈有变化，请重新核对。",
-            [str(m) for m in get_messages(response.wsgi_request)],
-        )
+        if mobile:
+            self.assertIn("刷新", response.json()["message"])
+            self.assertEqual(submit().status_code, 409)
+        else:
+            self.assertIn(
+                "反馈正被更新，请重新核对。",
+                [str(m) for m in get_messages(response.wsgi_request)],
+            )
+            # Resubmitting the same form against the new committed evidence also fails.
+            response = self.client.post(self.url, posted, follow=True)
+            self.assertIn(
+                "反馈有变化，请重新核对。",
+                [str(m) for m in get_messages(response.wsgi_request)],
+            )
         self.group.refresh_from_db()
         self.assertEqual(self.group.decision, UsageSignalGroup.Decision.OPEN)
         self.assertIsNone(self.group.reviewed_at)
         self.assertIsNone(self.group.reviewed_by_id)
         self.assertEqual(self.group.evidence_version, row.evidence_version)
         self.assertFalse(LogEntry.objects.exists())
+
+    def test_mobile_review_conflicts_with_external_publication_change(self):
+        self.assert_interleaving(
+            Recording.objects.filter(pk=self.clip.pk),
+            {"status": Recording.Status.WITHDRAWN, "visibility": False},
+            mobile=True,
+        )
 
     def test_external_evidence_changes_cannot_commit_an_old_decision(self):
         for obj, changes in (
