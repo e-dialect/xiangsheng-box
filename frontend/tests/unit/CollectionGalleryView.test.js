@@ -447,6 +447,51 @@ describe('图文集盒图鉴画廊点播视图', () => {
     view.unmount();
   });
 
+  it('resolves the exact second-page clip and rejects mismatched or ambiguous targets', async () => {
+    const row = {
+      entry_id: 42, writing: '红团', region: cityDialect,
+      recordings: [{ id: 501, region: cityDialect }],
+    };
+    const other = { ...row, entry_id: 21, recordings: [{ id: 502, region: xianyouDialect }] };
+    const grid = mount(CollectionGalleryGrid, {
+      props: { concepts: [conceptWithMedia], expressions: { 101: { rows: [other], next: '?page=2' } } },
+      global: { stubs: { BaseButton: buttonStub, InlinePhonetic: true, TIcon: iconStub } },
+    });
+    listExpressions.mockResolvedValueOnce({ results: [other], next: '?page=2' })
+      .mockResolvedValueOnce({ results: [row], next: null });
+    const record = () => findButton(grid.get('.gallery-card'), '我来录').trigger('click');
+    await record();
+    await flushPromises();
+    expect(listExpressions).toHaveBeenCalledWith(101, 2);
+    expect(grid.emitted('record')).toEqual([[42]]);
+    await grid.setProps({ activePrefix: xianyouDialect.qualified_code });
+    await record();
+    expect(grid.emitted('open-concept')).toHaveLength(1);
+    await grid.setProps({ activePrefix: '', expressions: { 101: { rows: [row, { ...row, entry_id: 43 }] } } });
+    await record();
+    await grid.setProps({ expressions: { 101: { rows: [other] } } });
+    await record();
+    expect(grid.emitted('open-concept')).toHaveLength(3);
+    expect(grid.emitted('record')).toHaveLength(1);
+    grid.unmount();
+  });
+
+  it('discards a late response after changing filters', async () => {
+    let finish;
+    listExpressions.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const grid = mount(CollectionGalleryGrid, {
+      props: { concepts: [conceptWithMedia] },
+      global: { stubs: { BaseButton: buttonStub, InlinePhonetic: true, TIcon: iconStub } },
+    });
+    await findButton(grid.get('.gallery-card'), '我来录').trigger('click');
+    await grid.setProps({ activePrefix: xianyouDialect.qualified_code });
+    finish({ results: [] });
+    await flushPromises();
+    expect(grid.emitted('open-concept')).toBeUndefined();
+    expect(grid.emitted('record')).toBeUndefined();
+    grid.unmount();
+  });
+
   it('wires options.mode=gallery in CollectionDetailBody and generates mode=gallery share links', async () => {
     getLexiconTopic.mockResolvedValue({
       topic: foodTopic,
@@ -456,6 +501,7 @@ describe('图文集盒图鉴画廊点播视图', () => {
     listExpressions.mockResolvedValueOnce({
       results: [{
         id: 1, entry_id: 308, writing: '红团', region: cityDialect,
+        recordings: [{ id: 501, region: cityDialect }],
       }],
       next: null,
     });
@@ -569,6 +615,7 @@ describe('图文集盒图鉴画廊点播视图', () => {
       error: false,
       rows: [{
         id: 1, entry_id: 409, writing: '红团', region: cityDialect,
+        recordings: [{ id: 501, region: cityDialect }],
       }],
     };
     await view.vm.$nextTick();

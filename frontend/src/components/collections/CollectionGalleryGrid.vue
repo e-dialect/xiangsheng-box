@@ -208,13 +208,11 @@ import EmptyState from '@/components/EmptyState.vue';
 import CulturalMediaFigure from '@/components/lexicon/CulturalMediaFigure.vue';
 import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
 import RubyWordBlock from '@/components/lexicon/RubyWordBlock.vue';
-import { wordReadings } from '@/components/lexicon/wordPresentation';
 import { notify } from '@/services/feedback';
 import { listExpressions } from '@/services/lexicon';
 import { validRecordingId } from '@/services/sharedRecording';
 import { matchesDialect } from '@/utils/dialectTreeAggregation';
 import { formatSpelling } from '@/utils/phoneticFormat';
-import { primaryAccent } from '@/utils/readingPreference';
 import { resolveTopicVisual } from './topicVisuals';
 
 function positiveEntryId(value) {
@@ -314,6 +312,10 @@ export default {
     },
   },
   watch: {
+    activePrefix() {
+      this.generation += 1;
+      this.resolvingRecord = {};
+    },
     'topic.id': {
       handler() {
         this.generation += 1;
@@ -344,7 +346,8 @@ export default {
     },
     cachedExpressionRows(conceptId) {
       const external = this.expressions?.[conceptId];
-      if (external && !external.loading && !external.error && Array.isArray(external.rows)) {
+      if (external && !external.next && !external.loading && !external.error
+          && Array.isArray(external.rows)) {
         return external.rows;
       }
       if (Object.prototype.hasOwnProperty.call(this.loadedExpressions, conceptId)) {
@@ -353,43 +356,22 @@ export default {
       return null;
     },
     resolveEntryId(concept, rows) {
-      const eligible = (rows || []).filter((row) => (
-        positiveEntryId(row?.entry_id)
-        && (!row.status || row.status === 'reviewed')
-        && (!row.entry_status || row.entry_status === 'reviewed')
-      ));
-      if (!eligible.length) return null;
-      const leadVariant = (concept.preview_variants || []).find((row) => row?.headword) || null;
-      const sounds = wordReadings(eligible, {}, primaryAccent());
-      const scoped = this.activePrefix
-        ? sounds.filter((sound) => matchesDialect(sound.dialect, this.activePrefix))
-        : sounds;
-      const pool = scoped.length ? scoped : sounds;
-      const byClip = leadVariant?.featured_recording_id
-        ? pool.find((sound) => (sound.recordings || []).some(
-          (clip) => String(clip.id) === String(leadVariant.featured_recording_id),
-        ))
-        : null;
-      const leadCode = leadVariant?.dialect?.qualified_code;
-      const byLead = !byClip && leadVariant?.headword
-        ? pool.find((sound) => (
-          sound.writing === leadVariant.headword
-          && (!leadCode || matchesDialect(sound.dialect, leadCode))
-        ))
-        : null;
-      const chosen = byClip || byLead || pool[0];
-      const soundEntry = positiveEntryId(chosen?.originals?.[0]?.id || chosen?.entry?.id);
-      if (soundEntry) return soundEntry;
-      if (this.activePrefix) {
-        const matchedRow = eligible.find((row) => (
-          matchesDialect(row.region, this.activePrefix)
-          || (row.pronunciations || []).some(
-            (pron) => matchesDialect(pron.region || pron.dialect, this.activePrefix),
-          )
+      const lead = (concept.preview_variants || []).find((row) => row?.headword);
+      if (!validRecordingId(lead?.featured_recording_id)) return null;
+      const ids = new Set();
+      rows.forEach((row) => {
+        const id = positiveEntryId(row?.entry_id);
+        if (!id || (row.status && row.status !== 'reviewed')
+            || (row.entry_status && row.entry_status !== 'reviewed')) return;
+        if (row.writing !== lead.headword && !row.writings?.includes(lead.headword)) return;
+        const matched = row.recordings?.some((clip) => (
+          String(clip.id) === String(lead.featured_recording_id)
+          && matchesDialect(clip.region, this.activePrefix)
+          && (!lead.dialect?.id || String(clip.region?.id) === String(lead.dialect.id))
         ));
-        if (matchedRow) return positiveEntryId(matchedRow.entry_id);
-      }
-      return positiveEntryId(eligible[0].entry_id);
+        if (matched) ids.add(id);
+      });
+      return ids.size === 1 ? [...ids][0] : null;
     },
     async handleRecord(concept) {
       if (!concept?.id || this.resolvingRecord[concept.id]) return;
@@ -398,9 +380,29 @@ export default {
         const currentGen = this.generation;
         this.resolvingRecord = { ...this.resolvingRecord, [concept.id]: true };
         try {
-          const response = await listExpressions(concept.id, 1);
-          if (currentGen !== this.generation) return;
-          rows = response?.results || [];
+          rows = [];
+          const seen = new Set();
+          let page = 1;
+          let next;
+          do {
+            // Check every page: one clip may be linked to multiple entries.
+            // eslint-disable-next-line no-await-in-loop
+            const response = await listExpressions(concept.id, page);
+            if (currentGen !== this.generation) return;
+            if (!Array.isArray(response?.results)) {
+              this.$emit('open-concept', concept);
+              return;
+            }
+            rows.push(...response.results);
+            next = response.next;
+            if (!next) break;
+            if (!response.results.length || seen.has(next)) {
+              this.$emit('open-concept', concept);
+              return;
+            }
+            seen.add(next);
+            page += 1;
+          } while (next);
           this.loadedExpressions = { ...this.loadedExpressions, [concept.id]: rows };
         } catch {
           if (currentGen === this.generation) {
