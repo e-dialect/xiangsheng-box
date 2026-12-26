@@ -227,3 +227,135 @@ class StationAdminWorkbenchTests(TestCase):
         grant.save(update_fields=["revoked_at"])
         self.assertEqual(self.client.get(queue).status_code, 403)
         self.assertNotContains(self.client.get("/admin/"), queue)
+
+    def test_admin_pages_load_responsive_xuan_theme_assets_and_toggle(self):
+        self.grant("issuer")
+        cert = Certificate.objects.create(
+            name="宣纸主题测试",
+            place="测试考点",
+            level=1,
+            sequence=2,
+            grade="合格",
+            scores=[20, 20, 20, 20],
+            issuer=self.staff,
+        )
+        pages = (
+            "/admin/",
+            "/admin/exams/certificate/",
+            "/admin/exams/certificate/add/",
+            f"/admin/exams/certificate/{cert.pk}/change/",
+        )
+        for path in pages:
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assertNotContains(response, "app_label")
+                self.assertContains(response, "admin/hinghwa/responsive-theme.css")
+                self.assertContains(response, "admin/hinghwa/responsive-theme.js")
+                self.assertContains(
+                    response,
+                    'content="width=device-width, initial-scale=1, viewport-fit=cover"',
+                )
+                self.assertContains(response, "xsb_admin_theme")
+                self.assertContains(response, "data-admin-theme-toggle")
+                self.assertContains(response, 'aria-label="切换后台主题"')
+                self.assertContains(response, "主题：跟随系统")
+
+    def test_simpleui_drawers_include_allowed_modules_and_working_list_filters(self):
+        self.client.force_login(User.objects.create_superuser(username="drawer-admin"))
+        listing = self.client.get("/admin/auth/user/")
+        self.assertContains(listing, "data-station-drawers")
+        self.assertContains(listing, 'id="nav-sidebar"', count=1)
+        self.assertContains(listing, 'id="changelist-filter"', count=1)
+        panel = listing.content.decode().split('id="changelist-filter"', 1)[1]
+        self.assertIn('href="?is_superuser__exact=1"', panel.split("</aside>", 1)[0])
+        filtered = self.client.get("/admin/auth/user/?is_superuser__exact=1")
+        self.assertEqual(
+            [user.username for user in filtered.context["cl"].result_list],
+            ["drawer-admin"],
+        )
+        self.client.force_login(self.staff)
+        self.grant("issuer")
+        restricted = self.client.get("/admin/exams/certificate/")
+        self.assertContains(restricted, 'id="nav-sidebar"')
+        self.assertNotContains(restricted, 'href="/admin/auth/user/"')
+
+    def test_responsive_xuan_theme_static_assets_define_breakpoints_and_palettes(self):
+        css_response = self.client.get("/static/admin/hinghwa/responsive-theme.css")
+        self.assertEqual(css_response.status_code, 200)
+        css = b"".join(css_response.streaming_content).decode("utf-8")
+
+        for breakpoint_rule in (
+            "@media (max-width: 767px)",
+            "@media (min-width: 768px) and (max-width: 1179px)",
+            "@media (min-width: 1180px)",
+        ):
+            self.assertIn(breakpoint_rule, css)
+
+        for palette_token in (
+            "--workbench-bg: #f6f3ec",
+            "--body-bg: #faf9f6",
+            "--workbench-surface: #ffffff",
+            "--workbench-text: #1f1d1a",
+            "--workbench-muted: #5c564e",
+            "--workbench-border: #e2dcd0",
+            "--workbench-accent: #c43c29",
+            "--workbench-focus: #b45309",
+            "--workbench-bg: #121110",
+            "--workbench-surface: #1c1a18",
+            "--workbench-text: #f2efe9",
+            "--workbench-muted: #b5aea3",
+            "--workbench-border: #36322d",
+            "--workbench-accent: #e26d54",
+            "--workbench-focus: #fbbf24",
+        ):
+            self.assertIn(palette_token, css)
+
+        for django_var in (
+            "--primary:",
+            "--secondary:",
+            "--accent:",
+            "--body-bg:",
+            "--body-fg:",
+            "--body-quiet-color:",
+            "--body-loud-color:",
+            "--darkened-bg:",
+            "--selected-bg:",
+            "--selected-row:",
+            "--hairline-color:",
+            "--border-color:",
+            "--link-fg:",
+            "--link-hover-color:",
+            "--button-bg:",
+            "--button-hover-bg:",
+            "--default-button-bg:",
+            "--default-button-hover-bg:",
+            "--close-button-bg:",
+            "--message-success-bg:",
+            "--message-warning-bg:",
+            "--message-error-bg:",
+        ):
+            self.assertIn(django_var, css)
+
+        self.assertIn("min-height: 44px", css)
+        self.assertIn("font-size: 16px", css)
+        self.assertIn("safe-area-inset-bottom", css)
+        self.assertIn("max-width: 1440px", css)
+        self.assertIn("#result_list thead th", css)
+
+        js_response = self.client.get("/static/admin/hinghwa/responsive-theme.js")
+        self.assertEqual(js_response.status_code, 200)
+        js = b"".join(js_response.streaming_content).decode("utf-8")
+        for token in (
+            "xsb_admin_theme",
+            "主题：跟随系统",
+            "主题：素笺",
+            "主题：玄墨",
+            "筛选条件",
+            "aria-expanded",
+            "Escape",
+            "Tab",
+            "isolateDrawerBackground",
+            "inert",
+        ):
+            self.assertIn(token, js)
