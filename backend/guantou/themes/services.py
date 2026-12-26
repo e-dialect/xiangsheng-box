@@ -1,14 +1,20 @@
 import re
 import uuid
 from datetime import timedelta
+from ipaddress import ip_address
 
+from django.conf import settings
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import F
 from django.db.models.functions import Greatest
 from django.utils import timezone
-from rest_framework.exceptions import APIException
+from django.utils.crypto import salted_hmac
+from rest_framework.exceptions import (
+    APIException,
+    ValidationError as DRFValidationError,
+)
 
 from utils.exceptions.types.bad_request import BadRequestException
 from utils.exceptions.types.not_found import NotFoundException
@@ -541,16 +547,157 @@ def delete_mix(user, mix_id):
         raise NotFoundException("装扮不存在或已下架")
 
 
-def record_event(user, visitor_id, event_name, item_id=""):
+DEFAULT_THEME_EVENT_RETENTION_DAYS = 90
+ALLOWED_THEME_EVENTS = frozenset(
+    {
+        "theme_center_enter",
+        "theme_center_leave",
+        "theme_tab_switch",
+        "theme_item_enter_detail",
+        "theme_list_scroll",
+        "theme_filter_click",
+        "theme_search",
+        "theme_hot_search_click",
+        "theme_collect_click",
+        "theme_share_click",
+        "theme_preview_click",
+        "theme_apply_click",
+        "theme_get_click",
+        "theme_save_mix",
+        "theme_mix_manage",
+        "theme_apply_mix",
+        "theme_reset_all",
+        "theme_switch_conflict",
+        "theme_unsupported_env",
+        "theme_apply_invalid_item",
+        "theme_empty_show",
+        "theme_empty_click",
+        "theme_fault",
+        "theme_perf_list_ready",
+        "theme_perf_scroll",
+        "theme_perf_style",
+        "theme_perf_error",
+        "theme_open",
+    }
+)
+EVENT_ITEM_TYPE_ALIASES = {
+    ItemType.THEME: ItemType.THEME,
+    "全局主题": ItemType.THEME,
+    ItemType.DECORATION: ItemType.DECORATION,
+    "dress": ItemType.DECORATION,
+    "局部装扮": ItemType.DECORATION,
+}
+
+
+def request_peer_ip(request):
+    if request is None:
+        return "unknown"
+    meta = getattr(request, "META", None) or {}
+    peer = str(meta.get("REMOTE_ADDR") or "").strip() or "unknown"
+    trusted = getattr(settings, "SMS_TRUSTED_PROXY_IPS", ()) or ()
+    if peer in trusted:
+        headers = getattr(request, "headers", None) or {}
+        forwarded = (
+            headers.get("X-Real-IP")
+            or meta.get("HTTP_X_REAL_IP")
+            or (meta.get("HTTP_X_FORWARDED_FOR") or "").split(",", 1)[0].strip()
+            or ""
+        )
+        try:
+            peer = str(ip_address(str(forwarded).strip()))
+        except ValueError:
+            pass
+    return peer
+
+
+def client_ip_digest(client_ip):
+    ip_text = str(client_ip or "").strip() or "unknown"
+    return salted_hmac(
+        "theme-event-client-ip",
+        ip_text,
+        secret=settings.SECRET_KEY,
+        algorithm="sha256",
+    ).hexdigest()
+
+
+def _normalize_event_item_type(raw_type):
+    if raw_type in (None, ""):
+        return ""
+    if not isinstance(raw_type, str):
+        raise DRFValidationError({"item_type": "参数无效"})
+    normalized = EVENT_ITEM_TYPE_ALIASES.get(raw_type.strip())
+    if not normalized:
+        raise DRFValidationError({"item_type": "参数无效"})
+    return normalized
+
+
+def _acquire_share_dedup(*, user, visitor_id, ip_hash, item_id):
+    ttl = 3600
+    if user is not None:
+        return bool(
+            cache.add(f"theme-share-dedup:user:{user.id}:{item_id}", 1, timeout=ttl)
+        )
+    if not visitor_id:
+        return False
+    visit_key = f"theme-share-dedup:visit:{visitor_id}:{item_id}"
+    if not cache.add(visit_key, 1, timeout=ttl):
+        return False
+    if ip_hash and not cache.add(
+        f"theme-share-dedup:ip:{ip_hash}:{item_id}", 1, timeout=ttl
+    ):
+        return False
+    return True
+
+
+def record_event(
+    user,
+    visitor_id,
+    event_name,
+    item_id="",
+    *,
+    item_type="",
+    client_ip="",
+    verified_visit=False,
+):
     from .models import ThemeEventLog
 
-    name = str(event_name or "")[:64]
-    if not name:
-        raise BadRequestException("参数无效")
-    owner = getattr(user, "id", None) or visitor_id or "anon"
+    if not isinstance(event_name, str):
+        raise DRFValidationError({"event": "参数无效"})
+    name = event_name.strip()
+    if not name or len(name) > 64 or name not in ALLOWED_THEME_EVENTS:
+        raise DRFValidationError({"event": "参数无效"})
+
+    if item_id not in (None, "") and not isinstance(item_id, str):
+        raise DRFValidationError({"item_id": "参数无效"})
+    item = (item_id or "").strip()
+    if len(item) > 64:
+        raise DRFValidationError({"item_id": "参数无效"})
+    resolved_type = _normalize_event_item_type(item_type)
+
+    is_authed = bool(getattr(user, "is_authenticated", False))
+    visitor_str = str(visitor_id or "").strip()[:64]
+    owner = user.id if is_authed else (visitor_str or "anon")
     if rate_count(f"theme-event:{owner}", 60, 60):
         raise ThemeAPIError(429, "操作过于频繁，请稍后再试", "rate")
-    item = str(item_id or "")[:64]
+    ip_hash = ""
+    if not is_authed:
+        ip_hash = client_ip_digest(client_ip)
+        if rate_count(f"theme-event-ip:{ip_hash}", 60, 60):
+            raise ThemeAPIError(429, "操作过于频繁，请稍后再试", "rate")
+
+    if item:
+        if resolved_type == ItemType.THEME:
+            exists = ThemeItem.objects.filter(theme_id=item).exists()
+        elif resolved_type == ItemType.DECORATION:
+            exists = DecorationItem.objects.filter(decoration_id=item).exists()
+        else:
+            exists = (
+                ThemeItem.objects.filter(theme_id=item).exists()
+                or DecorationItem.objects.filter(decoration_id=item).exists()
+            )
+        if not exists:
+            raise DRFValidationError({"item_id": "装扮不存在"})
+
     window = timezone.now() - timedelta(hours=1)
     counted = True
     if item:
@@ -559,10 +706,10 @@ def record_event(user, visitor_id, event_name, item_id=""):
             item_id=item,
             created_at__gte=window,
         )
-        if user:
+        if is_authed:
             counted = not logs.filter(user=user).exists()
-        elif visitor_id:
-            counted = not logs.filter(visitor_id=str(visitor_id)[:64]).exists()
+        elif visitor_str:
+            counted = not logs.filter(visitor_id=visitor_str).exists()
         else:
             counted = False
         if not counted and name in {
@@ -572,25 +719,47 @@ def record_event(user, visitor_id, event_name, item_id=""):
         }:
             return None
     row = ThemeEventLog.objects.create(
-        user=user if getattr(user, "is_authenticated", False) else None,
-        visitor_id=str(visitor_id or "")[:64],
+        user=user if is_authed else None,
+        visitor_id=visitor_str,
         event_name=name,
         item_id=item,
     )
-    if counted and name == "theme_share_click" and item:
-        _bump_share(item)
+    can_bump_share = is_authed or bool(verified_visit)
+    if counted and can_bump_share and name == "theme_share_click" and item:
+        if _acquire_share_dedup(
+            user=user if is_authed else None,
+            visitor_id=visitor_str,
+            ip_hash=ip_hash,
+            item_id=item,
+        ):
+            _bump_share(item, item_type=resolved_type)
     return row
 
 
-def _bump_share(item_id):
-    updated = ThemeItem.objects.filter(theme_id=item_id).update(
-        share_count=F("share_count") + 1
-    )
-    if updated:
-        return
-    DecorationItem.objects.filter(decoration_id=item_id).update(
-        share_count=F("share_count") + 1
-    )
+def _bump_share(item_id, item_type=""):
+    if item_type != ItemType.DECORATION:
+        updated = (
+            ThemeItem.objects.filter(theme_id=item_id)
+            .exclude(status=ItemStatus.COMING)
+            .update(share_count=F("share_count") + 1)
+        )
+        if updated or item_type == ItemType.THEME:
+            return
+    DecorationItem.objects.filter(decoration_id=item_id).exclude(
+        status=ItemStatus.COMING
+    ).update(share_count=F("share_count") + 1)
+
+
+def prune_theme_events(days=DEFAULT_THEME_EVENT_RETENTION_DAYS, now=None):
+    from .models import ThemeEventLog
+
+    retention_days = int(days)
+    if retention_days < 1:
+        raise ValueError("保留天数必须大于等于 1")
+    reference = now or timezone.now()
+    cutoff = reference - timedelta(days=retention_days)
+    deleted_count, _ = ThemeEventLog.objects.filter(created_at__lt=cutoff).delete()
+    return deleted_count
 
 
 def item_is_referenced(item_type, item_id):

@@ -1266,3 +1266,255 @@ class ThemeApiTests(TestCase):
             is_staff=True,
         )
         self.assertFalse(admin.has_delete_permission(request, draft))
+
+    def test_catalog_version_atomic_bump_and_admin_delete_hooks(self):
+        from django.contrib.admin.sites import AdminSite
+        from django.test import RequestFactory
+
+        from .admin import DecorationItemAdmin, ThemeItemAdmin
+
+        CatalogVersion.objects.all().delete()
+        self.assertEqual(CatalogVersion.bump(), 2)
+        stale_copy = CatalogVersion.objects.get(pk=1)
+        stale_copy.value = 1
+        self.assertEqual(CatalogVersion.bump(), 3)
+        self.assertEqual(CatalogVersion.current(), 3)
+
+        request = RequestFactory().post("/admin/themes/themeitem/")
+        request.user = User.objects.create_superuser(
+            username="catalog-del-admin",
+            password="pw",
+            email="catalog-del-admin@example.com",
+        )
+        theme_admin = ThemeItemAdmin(ThemeItem, AdminSite())
+        deco_admin = DecorationItemAdmin(DecorationItem, AdminSite())
+
+        draft_one = ThemeItem.objects.create(
+            theme_id="draft-del-1",
+            name="待删主题一",
+            status=ItemStatus.COMING,
+            support_terminal=["h5"],
+        )
+        before = CatalogVersion.current()
+        theme_admin.delete_model(request, draft_one)
+        self.assertFalse(ThemeItem.objects.filter(pk="draft-del-1").exists())
+        self.assertEqual(CatalogVersion.current(), before + 1)
+
+        draft_deco = DecorationItem.objects.create(
+            decoration_id="draft-deco-1",
+            name="待删装扮",
+            component_type=ComponentType.CARD,
+            group="cards",
+            status=ItemStatus.COMING,
+            support_terminal=["h5"],
+        )
+        deco_admin.delete_model(request, draft_deco)
+        self.assertFalse(DecorationItem.objects.filter(pk="draft-deco-1").exists())
+        self.assertEqual(CatalogVersion.current(), before + 2)
+
+        ThemeItem.objects.create(
+            theme_id="draft-batch-1",
+            name="批量待删一",
+            status=ItemStatus.COMING,
+            support_terminal=["h5"],
+        )
+        ThemeItem.objects.create(
+            theme_id="draft-batch-2",
+            name="批量待删二",
+            status=ItemStatus.COMING,
+            support_terminal=["h5"],
+        )
+        theme_admin.delete_queryset(
+            request,
+            ThemeItem.objects.filter(theme_id__in=["draft-batch-1", "draft-batch-2"]),
+        )
+        self.assertEqual(CatalogVersion.current(), before + 3)
+
+        # Empty queryset deletion should not spuriously bump version.
+        theme_admin.delete_queryset(
+            request, ThemeItem.objects.filter(theme_id="non-existent")
+        )
+        self.assertEqual(CatalogVersion.current(), before + 3)
+
+    def test_theme_events_enforce_allowlist_and_item_existence(self):
+        from .models import ThemeEventLog
+        from .services import ALLOWED_THEME_EVENTS
+
+        self.assertEqual(len(ALLOWED_THEME_EVENTS), 28)
+        self.assertIn("theme_open", ALLOWED_THEME_EVENTS)
+
+        opened = self.client.post(
+            "/users/theme/events/",
+            data={"event": "theme_open"},
+            content_type="application/json",
+        )
+        self.assertEqual(opened.status_code, 202)
+
+        deco_ok = self.client.post(
+            "/users/theme/events/",
+            data={
+                "event": "theme_item_enter_detail",
+                "item_id": "cards-plain",
+                "item_type": "decoration",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(deco_ok.status_code, 202)
+
+        for bad_payload in (
+            {"event": "arbitrary_custom_event"},
+            {"event": ""},
+            {},
+            {"event": "theme_center_enter", "item_id": "fake-nonexistent-item"},
+            {
+                "event": "theme_item_enter_detail",
+                "item_id": "default",
+                "item_type": "decoration",
+            },
+            {
+                "event": "theme_item_enter_detail",
+                "item_id": "default",
+                "item_type": "invalid_kind",
+            },
+        ):
+            with self.subTest(payload=bad_payload):
+                before_count = ThemeEventLog.objects.count()
+                res = self.client.post(
+                    "/users/theme/events/",
+                    data=bad_payload,
+                    content_type="application/json",
+                )
+                self.assertEqual(res.status_code, 400)
+                self.assertEqual(ThemeEventLog.objects.count(), before_count)
+
+    def test_anonymous_events_rate_limit_by_salted_ip_hash_against_visitor_rotation(
+        self,
+    ):
+        from .services import client_ip_digest
+
+        digest = client_ip_digest("198.51.100.25")
+        self.assertEqual(len(digest), 64)
+        self.assertNotIn("198.51.100.25", digest)
+
+        for index in range(60):
+            res = self.client.post(
+                "/users/theme/events/",
+                data={"event": "theme_center_enter"},
+                content_type="application/json",
+                REMOTE_ADDR="198.51.100.25",
+                HTTP_X_VISITOR_ID=f"rotated-visitor-{index}",
+                HTTP_X_FORWARDED_FOR=f"203.0.113.{(index % 200) + 1}",
+            )
+            self.assertEqual(res.status_code, 202, index)
+
+        blocked = self.client.post(
+            "/users/theme/events/",
+            data={"event": "theme_center_enter"},
+            content_type="application/json",
+            REMOTE_ADDR="198.51.100.25",
+            HTTP_X_VISITOR_ID="rotated-visitor-61",
+            HTTP_X_FORWARDED_FOR="203.0.113.250",
+        )
+        self.assertEqual(blocked.status_code, 429)
+        self.assertEqual(blocked.json()["data"]["reason"], "rate")
+
+    def test_share_count_ignores_unverified_guests_and_accepts_verified_visit_once(
+        self,
+    ):
+        for idx in range(3):
+            bare = self.client.post(
+                "/users/theme/events/",
+                data={"event": "theme_share_click", "item_id": "default"},
+                content_type="application/json",
+                REMOTE_ADDR="198.51.100.88",
+                HTTP_X_VISITOR_ID=f"forged-visitor-{idx}",
+                HTTP_X_VISITOR_PROOF="invalid-proof",
+            )
+            self.assertEqual(bare.status_code, 202)
+        self.assertEqual(ThemeItem.objects.get(theme_id="default").share_count, 0)
+
+        issued = self.client.post("/visitor-sessions/", REMOTE_ADDR="198.51.100.99")
+        self.assertEqual(issued.status_code, 201)
+        visit_payload = issued.json()
+        verified_headers = {
+            "REMOTE_ADDR": "198.51.100.99",
+            "HTTP_X_VISITOR_ID": visit_payload["visitor_id"],
+            "HTTP_X_VISITOR_PROOF": visit_payload["proof"],
+        }
+        shared = self.client.post(
+            "/users/theme/events/",
+            data={"event": "theme_share_click", "item_id": "default"},
+            content_type="application/json",
+            **verified_headers,
+        )
+        self.assertEqual(shared.status_code, 202)
+        self.assertEqual(ThemeItem.objects.get(theme_id="default").share_count, 1)
+
+        # Duplicate from same verified session or newly minted session on same IP does not re-bump.
+        again = self.client.post(
+            "/users/theme/events/",
+            data={"event": "theme_share_click", "item_id": "default"},
+            content_type="application/json",
+            **verified_headers,
+        )
+        self.assertEqual(again.status_code, 202)
+        self.assertEqual(ThemeItem.objects.get(theme_id="default").share_count, 1)
+
+        issued_second = self.client.post(
+            "/visitor-sessions/", REMOTE_ADDR="198.51.100.99"
+        )
+        second_payload = issued_second.json()
+        second_try = self.client.post(
+            "/users/theme/events/",
+            data={"event": "theme_share_click", "item_id": "default"},
+            content_type="application/json",
+            REMOTE_ADDR="198.51.100.99",
+            HTTP_X_VISITOR_ID=second_payload["visitor_id"],
+            HTTP_X_VISITOR_PROOF=second_payload["proof"],
+        )
+        self.assertEqual(second_try.status_code, 202)
+        self.assertEqual(ThemeItem.objects.get(theme_id="default").share_count, 1)
+
+        # Coming/unreleased items never increment public share_count.
+        coming_share = self.client.post(
+            "/users/theme/events/",
+            data={"event": "theme_share_click", "item_id": "chuankiang"},
+            content_type="application/json",
+            **verified_headers,
+        )
+        self.assertEqual(coming_share.status_code, 202)
+        self.assertEqual(ThemeItem.objects.get(theme_id="chuankiang").share_count, 0)
+
+    def test_prune_theme_events_management_command(self):
+        from datetime import timedelta
+        from io import StringIO
+
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        from django.utils import timezone
+
+        from .models import ThemeEventLog
+
+        ThemeEventLog.objects.all().delete()
+        now = timezone.now()
+        expired = ThemeEventLog.objects.create(
+            visitor_id="old-v", event_name="theme_open"
+        )
+        fresh = ThemeEventLog.objects.create(
+            visitor_id="new-v", event_name="theme_center_enter", item_id="default"
+        )
+        ThemeEventLog.objects.filter(pk=expired.pk).update(
+            created_at=now - timedelta(days=45)
+        )
+        ThemeEventLog.objects.filter(pk=fresh.pk).update(
+            created_at=now - timedelta(days=7)
+        )
+
+        out = StringIO()
+        call_command("prune_theme_events", "--days", "30", stdout=out)
+        self.assertIn("deleted 1 theme events", out.getvalue())
+        self.assertFalse(ThemeEventLog.objects.filter(pk=expired.pk).exists())
+        self.assertTrue(ThemeEventLog.objects.filter(pk=fresh.pk).exists())
+
+        with self.assertRaises(CommandError):
+            call_command("prune_theme_events", "--days", "0")

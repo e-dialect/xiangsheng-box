@@ -35,12 +35,14 @@ import {
   getOverlayLocalDress,
   getRecentRaw,
   getSavedOutfits,
+  getThemeById,
   GLOBAL_THEMES,
   getRenderableTheme,
   hasPermission,
   hydrateFavoriteMap,
   hydrateFromCloudConfig,
   hydrateOutfitStyle,
+  hydrateRemoteItemStyle,
   hydrateSavedOutfits,
   isFavorited,
   isRemotePreviewSrc,
@@ -88,6 +90,8 @@ import {
 } from '@/services/themeCenter';
 import {
   resetThemeFaultAdapters,
+  THEME_ACTIVE_STYLE_CACHE_KEY,
+  THEME_CATALOG_VERSION_KEY,
   THEME_FAULT_TOAST,
 } from '@/services/themeFault';
 import ThemeCenterPage from '@/pages/users/theme-center.vue';
@@ -394,6 +398,130 @@ describe('themeCenter catalog', () => {
     paper.style_json = before;
   });
 
+  it('adopts newly added remote themes and decorations and hydrates style_json on demand', async () => {
+    const store = memoryStore({
+      [THEME_CATALOG_VERSION_KEY]: 9,
+      [THEME_OVERLAY_STORAGE_KEY]: '0',
+    });
+    const detailSpy = vi.spyOn(themeApi, 'fetchThemeDetail').mockResolvedValue({
+      id: 'remote-osmanthus',
+      name: '桂影新笺',
+      description: '服务端新上架桂金主题',
+      category: 'guofeng',
+      access: 'free',
+      available: true,
+      style_json: {
+        accent: 'osmanthus',
+        cardBorderRadius: '18px',
+      },
+    });
+    const removeRemoteFixtures = () => {
+      for (let i = GLOBAL_THEMES.length - 1; i >= 0; i -= 1) {
+        if (GLOBAL_THEMES[i]?.id === 'remote-osmanthus') GLOBAL_THEMES.splice(i, 1);
+      }
+      for (let i = LOCAL_DRESS_ITEMS.length - 1; i >= 0; i -= 1) {
+        if (LOCAL_DRESS_ITEMS[i]?.id === 'remote-avatar-bamboo') {
+          LOCAL_DRESS_ITEMS.splice(i, 1);
+        }
+      }
+    };
+    try {
+      mergeRemoteCatalog({
+        catalog_version: 9,
+        themes: [
+          {
+            theme_id: 'remote-osmanthus',
+            name: '桂影新笺',
+            desc: '服务端新上架桂金主题',
+            style_tags: ['国风'],
+            dialect_tags: ['江南吴语'],
+            privilege_type: 'free',
+            status: 'available',
+          },
+        ],
+        dresses: [
+          {
+            decoration_id: 'remote-avatar-bamboo',
+            name: '青竹头像框',
+            desc: '服务端新增装扮',
+            component_type: 'avatar_frame',
+            group: '',
+            style_tags: ['国风'],
+            privilege_type: 'free',
+            status: 'available',
+          },
+        ],
+      });
+
+      const addedTheme = getThemeById('remote-osmanthus');
+      const addedDress = getDressItem('remote-avatar-bamboo');
+      expect(addedTheme).toMatchObject({
+        id: 'remote-osmanthus',
+        name: '桂影新笺',
+        category: 'guofeng',
+        region: 'wuyu',
+        access: 'free',
+        available: true,
+        remoteOnly: true,
+        needsStyleHydration: true,
+      });
+      expect(addedTheme.style_json.cardBorderRadius).toBeTruthy();
+      expect(addedDress).toMatchObject({
+        id: 'remote-avatar-bamboo',
+        group: 'avatar',
+        component_type: 'avatar_frame',
+        available: true,
+        remoteOnly: true,
+      });
+      expect(queryThemeCatalog({ keyword: '桂影新笺' }).themes.map((row) => row.item.id))
+        .toContain('remote-osmanthus');
+
+      // On-demand preview hydration loads /themes/{id}/ without caching to storage list.
+      const previewed = await hydrateRemoteItemStyle('theme', 'remote-osmanthus');
+      expect(previewed).toMatchObject({ ok: true, hydrated: true, source: 'remote' });
+      expect(detailSpy).toHaveBeenCalledTimes(1);
+      expect(detailSpy).toHaveBeenCalledWith('remote-osmanthus');
+      expect(getThemeById('remote-osmanthus').style_json).toMatchObject({
+        accent: 'osmanthus',
+        cardBorderRadius: '18px',
+      });
+      expect(store[THEME_ACTIVE_STYLE_CACHE_KEY]).toBeUndefined();
+
+      // Applying persists only the active item's style_json scoped to catalog_version.
+      const applied = await persistActiveTheme('remote-osmanthus');
+      expect(applied.ok).toBe(true);
+      expect(detailSpy).toHaveBeenCalledTimes(1);
+      expect(getAccentPreference()).toBe('osmanthus');
+      expect(getAppliedOutfitVars()).toMatchObject({
+        '--dress-card-border-radius': '18px',
+      });
+      expect(store[THEME_ACTIVE_STYLE_CACHE_KEY]).toEqual({
+        version: 9,
+        items: {
+          'theme:remote-osmanthus': {
+            accent: 'osmanthus',
+            cardBorderRadius: '18px',
+          },
+        },
+      });
+      expect(store.theme_cache).toBeUndefined();
+
+      // Admin deletion reflected in a newer full catalog version prunes remote-only item.
+      mergeRemoteCatalog({
+        catalog_version: 10,
+        themes: [{ id: 'default', available: true }],
+        dresses: [{ id: 'cards-plain', available: true }],
+      });
+      expect(getThemeById('remote-osmanthus')).toBeNull();
+      expect(getDressItem('remote-avatar-bamboo')).toBeNull();
+      expect(getThemeById('paper')).not.toBeNull();
+    } finally {
+      detailSpy.mockRestore();
+      removeRemoteFixtures();
+      await resetAllDress();
+    }
+  });
+
   it('keeps local dress when overlay is on, including after enabling a global pack', async () => {
     memoryStore({ [THEME_OVERLAY_STORAGE_KEY]: '1' });
     expect(await persistLocalDress('navbar', 'navbar-plain')).toMatchObject({
@@ -596,19 +724,28 @@ describe('themeCenter catalog', () => {
     const theme = getRenderableTheme();
     const original = { ...theme };
     try {
-      mergeRemoteCatalog({ themes: [{
-        id: 'default', available: true, description: '乡野松绿｜统一导航、按钮和卡片配色',
-        style_json: { accent: 'pine' },
-      }] });
+      mergeRemoteCatalog({
+        themes: [{
+          id: 'default',
+          available: true,
+          description: '乡野松绿｜统一导航、按钮和卡片配色',
+          style_json: { accent: 'pine' },
+        }],
+      });
       hydrateOutfitStyle();
       expect(getAccentPreference()).toBe('vermilion');
       expect(getAppliedOutfitVars()).toMatchObject({
         '--dress-nav-bar-background': 'var(--page-color)',
         '--dress-tab-bar-background': 'var(--page-color)',
       });
-      mergeRemoteCatalog({ themes: [{
-        id: 'default', available: true, description: '本站自定义', style_json: { accent: 'tea' },
-      }] });
+      mergeRemoteCatalog({
+        themes: [{
+          id: 'default',
+          available: true,
+          description: '本站自定义',
+          style_json: { accent: 'tea' },
+        }],
+      });
       hydrateOutfitStyle();
       hydrateOutfitStyle();
       expect(getAccentPreference()).toBe('tea');
@@ -618,9 +755,14 @@ describe('themeCenter catalog', () => {
       store.ui_accent = 'pine';
       hydrateOutfitStyle();
       expect(getAccentPreference()).toBe('pine');
-      mergeRemoteCatalog({ themes: [{
-        id: 'default', available: true, description: '本站自定义', style_json: { accent: 'tea' },
-      }] });
+      mergeRemoteCatalog({
+        themes: [{
+          id: 'default',
+          available: true,
+          description: '本站自定义',
+          style_json: { accent: 'tea' },
+        }],
+      });
       expect(getRenderableTheme().style_json.accent).toBe('tea');
       hydrateOutfitStyle();
       expect(getAccentPreference()).toBe('pine');

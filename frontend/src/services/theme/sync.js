@@ -1,14 +1,6 @@
 /** Theme mutations, history and remote synchronization orchestration. */
 import { isLoggedIn } from '@/services/authGuard';
-import {
-  applyThemeRemote,
-  claimThemeRemote,
-  collectThemeRemote,
-  createMixRemote,
-  deleteMixRemote,
-  renameMixRemote,
-  uncollectThemeRemote,
-} from '@/services/themeApi';
+import * as themeApi from '@/services/themeApi';
 import {
   canShareOrFavorite,
   cleanSearchKeyword,
@@ -37,12 +29,16 @@ import {
 } from '@/services/theme/contracts';
 import {
   captureGuestThemeSnapshot,
+  parseThemeStyle,
+  readCachedRemoteStyle,
   scheduleThemeCloudFlush,
   setThemeLogoutHandler,
   themeResourceHealth,
+  writeCachedRemoteStyle,
   writeThemeStorage,
 } from '@/services/themeFault';
 import { hydrateOutfitStyle } from '@/services/theme/renderPort';
+import { themeRuntime } from '@/services/themeRuntime';
 import {
   LOCAL_DRESS_STORAGE_KEY,
   THEME_CLOUD_QUEUE_KEY,
@@ -82,6 +78,7 @@ import {
 } from '@/services/theme/store';
 import {
   clearThemeStyleCache,
+  cloneSkinStyle,
   fromCurrentConfig,
   fromSavedMix,
   THEME_DATA_KEYS,
@@ -91,6 +88,106 @@ import {
 } from '@/services/themeSchema';
 
 let hydratingCloud = false;
+
+export async function hydrateRemoteItemStyle(
+  kind,
+  itemId,
+  { persistActive = false } = {},
+) {
+  const id = String(itemId || '').trim();
+  if (!id) return { ok: false, reason: 'missing' };
+  const isDress = kind === 'dress' || kind === 'decoration';
+  const normalizedKind = isDress ? 'dress' : 'theme';
+  const current = isDress ? getDressItem(id) : getThemeById(id);
+  if (!current) return { ok: false, reason: 'missing' };
+  if (!current.remoteOnly) {
+    return { ok: true, item: current, hydrated: false };
+  }
+  if (!current.needsStyleHydration) {
+    if (persistActive) {
+      const styleToCache = current.remoteStyle || current.style_json;
+      if (styleToCache && Object.keys(styleToCache).length) {
+        writeCachedRemoteStyle(normalizedKind, id, styleToCache);
+      }
+    }
+    return {
+      ok: true,
+      item: current,
+      hydrated: true,
+      source: 'memory',
+    };
+  }
+  const cached = readCachedRemoteStyle(normalizedKind, id);
+  if (cached && Object.keys(cached).length) {
+    const patch = { ...current, style_json: cached };
+    themeRuntime().mergeRemoteCatalog(
+      isDress ? { dresses: [patch] } : { themes: [patch] },
+    );
+    const refreshed = (isDress ? getDressItem(id) : getThemeById(id)) || current;
+    if (refreshed.needsStyleHydration) {
+      Object.assign(refreshed, {
+        remoteStyle: cloneSkinStyle(cached),
+        style_json: cloneSkinStyle({ ...(refreshed.style_json || {}), ...cached }),
+        needsStyleHydration: false,
+      });
+    }
+    clearThemeStyleCache();
+    if (persistActive) writeCachedRemoteStyle(normalizedKind, id, cached);
+    return {
+      ok: true,
+      item: refreshed,
+      hydrated: true,
+      source: 'cache',
+    };
+  }
+  const fetchDetail = isDress ? themeApi.fetchDecorationDetail : themeApi.fetchThemeDetail;
+  if (typeof fetchDetail !== 'function') {
+    return {
+      ok: false,
+      item: current,
+      hydrated: false,
+      reason: 'unbound',
+    };
+  }
+  try {
+    const detail = await fetchDetail(id);
+    const parsed = parseThemeStyle(detail?.style_json);
+    if (!parsed.ok || !parsed.style || !Object.keys(parsed.style).length) {
+      return {
+        ok: false,
+        item: current,
+        hydrated: false,
+        reason: parsed.ok ? 'empty' : 'style',
+      };
+    }
+    themeRuntime().mergeRemoteCatalog(
+      isDress ? { dresses: [detail] } : { themes: [detail] },
+    );
+    const refreshed = (isDress ? getDressItem(id) : getThemeById(id)) || current;
+    if (refreshed.needsStyleHydration) {
+      Object.assign(refreshed, {
+        remoteStyle: cloneSkinStyle(parsed.style),
+        style_json: cloneSkinStyle({ ...(refreshed.style_json || {}), ...parsed.style }),
+        needsStyleHydration: false,
+      });
+    }
+    clearThemeStyleCache();
+    if (persistActive) writeCachedRemoteStyle(normalizedKind, id, parsed.style);
+    return {
+      ok: true,
+      item: refreshed,
+      hydrated: true,
+      source: 'remote',
+    };
+  } catch {
+    return {
+      ok: false,
+      item: current,
+      hydrated: false,
+      reason: 'network',
+    };
+  }
+}
 
 export function recordRecentUse(kind, item) {
   if (!item?.available || item.retired || item.removed) return getRecentRaw();
@@ -345,7 +442,7 @@ export function claimSkin(kind, id) {
     return { ok: true, owned };
   }
   const itemType = kind === 'theme' ? 'theme' : 'decoration';
-  return claimThemeRemote(itemType, id)
+  return themeApi.claimThemeRemote(itemType, id)
     .then(() => {
       queueCloudSync();
       return { ok: true, owned: getOwnedMap() };
@@ -536,7 +633,7 @@ export function saveCurrentOutfit(name) {
     return { ok: false, reason: written.reason, persisted: false };
   }
   if (isLoggedIn()) {
-    Promise.resolve(createMixRemote(toSavedMix(outfit))).catch(() => {});
+    Promise.resolve(themeApi.createMixRemote(toSavedMix(outfit))).catch(() => {});
   }
   queueCloudSync({ social: true });
   return {
@@ -555,7 +652,7 @@ export function renameSavedOutfit(id, name) {
   ));
   writeStorage(THEME_OUTFIT_STORAGE_KEY, next);
   if (isLoggedIn()) {
-    Promise.resolve(renameMixRemote(id, trimmed)).catch(() => {});
+    Promise.resolve(themeApi.renameMixRemote(id, trimmed)).catch(() => {});
   }
   queueCloudSync();
   return { ok: true, outfits: next };
@@ -565,7 +662,7 @@ export function deleteSavedOutfit(id) {
   const next = getSavedOutfits().filter((item) => item.id !== id);
   writeStorage(THEME_OUTFIT_STORAGE_KEY, next);
   if (isLoggedIn()) {
-    Promise.resolve(deleteMixRemote(id)).catch(() => {});
+    Promise.resolve(themeApi.deleteMixRemote(id)).catch(() => {});
   }
   queueCloudSync();
   return { ok: true, outfits: next };
@@ -674,8 +771,8 @@ export function toggleFavorite(kind, item) {
   }
   const itemType = kind === 'theme' ? 'theme' : 'decoration';
   const remote = favorited
-    ? collectThemeRemote(itemType, item.id)
-    : uncollectThemeRemote(itemType, item.id);
+    ? themeApi.collectThemeRemote(itemType, item.id)
+    : themeApi.uncollectThemeRemote(itemType, item.id);
   return remote
     .then(() => {
       queueCloudSync({ social: true });
@@ -738,9 +835,11 @@ export async function persistActiveTheme(themeId) {
   const previous = getActiveThemeId();
   const result = setActiveThemeId(themeId);
   if (!result.ok) return result;
+  await hydrateRemoteItemStyle('theme', themeId, { persistActive: true });
+  const hydratedTheme = getThemeById(themeId) || result.theme;
   if (isLoggedIn()) {
     try {
-      await applyThemeRemote('theme', themeId);
+      await themeApi.applyThemeRemote('theme', themeId);
     } catch (error) {
       if (isRemoteApplyRejected(error)) {
         writeStorage(THEME_PACK_STORAGE_KEY, previous);
@@ -748,13 +847,22 @@ export async function persistActiveTheme(themeId) {
         return remoteApplyFail(error);
       }
       if (isRemoteRateLimited(error)) {
-        recordRecentUse('theme', result.theme);
-        return { ...result, queued: queueCloudSync(), reason: 'rate' };
+        recordRecentUse('theme', hydratedTheme);
+        return {
+          ...result,
+          theme: hydratedTheme,
+          queued: queueCloudSync(),
+          reason: 'rate',
+        };
       }
     }
   }
-  recordRecentUse('theme', result.theme);
-  return { ...result, queued: queueCloudSync() };
+  recordRecentUse('theme', hydratedTheme);
+  return {
+    ...result,
+    theme: hydratedTheme,
+    queued: queueCloudSync(),
+  };
 }
 
 export async function persistCurrentOutfit() {
@@ -791,9 +899,11 @@ export async function persistLocalDress(groupId, itemId) {
   const previous = getLocalDressMap();
   const next = { ...previous, [groupId]: item.id };
   const written = writeStorage(LOCAL_DRESS_STORAGE_KEY, next);
+  await hydrateRemoteItemStyle('dress', item.id, { persistActive: true });
+  const hydratedDress = getDressItem(item.id) || item;
   if (isLoggedIn()) {
     try {
-      await applyThemeRemote('decoration', item.id);
+      await themeApi.applyThemeRemote('decoration', item.id);
     } catch (error) {
       if (isRemoteApplyRejected(error)) {
         writeStorage(LOCAL_DRESS_STORAGE_KEY, previous);
@@ -801,10 +911,10 @@ export async function persistLocalDress(groupId, itemId) {
         return remoteApplyFail(error);
       }
       if (isRemoteRateLimited(error)) {
-        if (written.ok) recordRecentUse('dress', item);
+        if (written.ok) recordRecentUse('dress', hydratedDress);
         return {
           ok: true,
-          item,
+          item: hydratedDress,
           group,
           suppressed: getOverlayLocalDress(),
           queued: queueCloudSync(),
@@ -814,10 +924,10 @@ export async function persistLocalDress(groupId, itemId) {
       }
     }
   }
-  if (written.ok) recordRecentUse('dress', item);
+  if (written.ok) recordRecentUse('dress', hydratedDress);
   const result = {
     ok: true,
-    item,
+    item: hydratedDress,
     group,
     suppressed: getOverlayLocalDress(),
     queued: queueCloudSync(),
