@@ -1,4 +1,5 @@
 /** Theme catalog data, discovery and access rules. */
+import { ref } from 'vue';
 import { bindThemeCatalogPort } from '@/services/theme/catalogPort';
 import {
   ACCESS_CREATOR,
@@ -8,11 +9,22 @@ import {
   DEFAULT_ACCENT,
   DEFAULT_THEME_ID,
 } from '@/services/theme/contracts';
-import { themeResourceHealth } from '@/services/themeFault';
 import {
+  readCachedRemoteStyle,
+  readThemeStorage,
+  THEME_CATALOG_VERSION_KEY,
+  themeResourceHealth,
+} from '@/services/themeFault';
+import {
+  categoryFromStyleTags,
   cloneSkinStyle,
   componentTypeOf,
   defaultSupportTerminal,
+  fromDecorationItem,
+  fromPrivilegeType,
+  fromThemeItem,
+  groupOfComponentType,
+  regionFromDialectTags,
   supportsTerminal,
 } from '@/services/themeSchema';
 import {
@@ -20,6 +32,7 @@ import {
   THEME_SEARCH_CACHE_KEY,
   THEME_SEARCH_KEYWORD_MAX,
   creatorUnlocked,
+  getLocalDressMap,
   getMemberStatus,
   getStoredThemeId,
   isFavorited,
@@ -3818,7 +3831,22 @@ export function describeAccess(item, kind, { group, isMiniProgram } = {}) {
   };
 }
 
+const catalogRevision = ref(0);
+
+export function getCatalogRevision() {
+  return catalogRevision.value;
+}
+
+function trackCatalogRevision() {
+  return catalogRevision.value;
+}
+
+function bumpCatalogRevision() {
+  catalogRevision.value += 1;
+}
+
 export function listAcquireOffers() {
+  trackCatalogRevision();
   const themes = GLOBAL_THEMES.filter((item) => {
     if (!item.available) return false;
     if (hasPermission('theme', item)) return false;
@@ -3847,16 +3875,19 @@ export function accessActionLabel(accessInfo, { applied = false, kind = 'theme' 
 }
 
 export function getThemeById(id) {
+  trackCatalogRevision();
   return GLOBAL_THEMES.find((item) => item.id === id) || null;
 }
 
 export function getActiveThemeId() {
+  trackCatalogRevision();
   const saved = getStoredThemeId();
   const match = GLOBAL_THEMES.find((item) => item.id === saved && item.available && !item.removed);
   return match?.id || DEFAULT_THEME_ID;
 }
 
 export function getActiveTheme() {
+  trackCatalogRevision();
   return GLOBAL_THEMES.find((item) => item.id === getActiveThemeId()) || GLOBAL_THEMES[0];
 }
 
@@ -3867,6 +3898,7 @@ export function getRenderableTheme() {
 }
 
 export function listThemesByCategory(category = 'all', region = 'all', sort = 'newest') {
+  trackCatalogRevision();
   const source = !category || category === 'all'
     ? GLOBAL_THEMES
     : GLOBAL_THEMES.filter((item) => item.category === category);
@@ -3877,6 +3909,7 @@ export function listThemesByCategory(category = 'all', region = 'all', sort = 'n
 }
 
 export function listDressGroupsByCategory(category = 'all', { isMiniProgram = false } = {}) {
+  trackCatalogRevision();
   const source = !category || category === 'all'
     ? LOCAL_DRESS_GROUPS
     : LOCAL_DRESS_GROUPS.filter((item) => item.category === category);
@@ -3895,6 +3928,7 @@ export function getDressGroup(groupId) {
 }
 
 export function listDressItems(groupId, sort = 'newest') {
+  trackCatalogRevision();
   return sortCatalog(
     LOCAL_DRESS_ITEMS.filter((item) => item.group === groupId),
     'dress',
@@ -3903,6 +3937,7 @@ export function listDressItems(groupId, sort = 'newest') {
 }
 
 export function getDressItem(itemId) {
+  trackCatalogRevision();
   return LOCAL_DRESS_ITEMS.find((item) => item.id === itemId) || null;
 }
 
@@ -4078,6 +4113,7 @@ export function getSearchCache() {
 }
 
 export function queryThemeCatalog(query = {}, { isMiniProgram = false } = {}) {
+  trackCatalogRevision();
   const next = { ...defaultThemeQuery(), ...query };
   const keyword = cleanSearchKeyword(next.keyword);
   const themes = GLOBAL_THEMES.filter((item) => {
@@ -4166,10 +4202,328 @@ export function recentStatusMeta(status, item) {
   };
 }
 
-export function mergeRemoteCatalog({ themes = [], dresses = [] } = {}) {
-  themes.forEach((remote) => {
+let mergedThemeVersion = 0;
+let mergedDressVersion = 0;
+
+const VALID_THEME_CATEGORIES = new Set(
+  THEME_CATEGORIES.filter((row) => row.value !== 'all').map((row) => row.value),
+);
+const VALID_ACCESS_VALUES = new Set([
+  ACCESS_FREE,
+  ACCESS_MEMBER,
+  ACCESS_EVENT,
+  ACCESS_CREATOR,
+]);
+
+function hasNonEmptyStyle(style) {
+  return Boolean(
+    style
+    && typeof style === 'object'
+    && !Array.isArray(style)
+    && Object.keys(style).length > 0,
+  );
+}
+
+function resolveRemoteAccess(mapped) {
+  if (VALID_ACCESS_VALUES.has(mapped.access)) return mapped.access;
+  return fromPrivilegeType(mapped.privilege_type);
+}
+
+function resolveRemoteEventStatus(mapped, access, available, removed) {
+  if (mapped.eventStatus) return mapped.eventStatus;
+  if (access !== ACCESS_EVENT) return undefined;
+  if (removed) return 'ended';
+  return available ? 'active' : undefined;
+}
+
+function normalizeRemoteThemeInput(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  if (!raw.id && raw.theme_id) return fromThemeItem(raw);
+  return raw;
+}
+
+function normalizeRemoteDressInput(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  if (!raw.id && raw.decoration_id) return fromDecorationItem(raw);
+  return raw;
+}
+
+function storedCatalogVersion() {
+  return Number(readThemeStorage(THEME_CATALOG_VERSION_KEY) || 0);
+}
+
+function buildRemoteThemeRecord(
+  mapped,
+  existing = null,
+  versionChanged = false,
+  incomingVersion = 0,
+) {
+  const id = String(mapped?.id || '').trim();
+  if (!id) return null;
+  const styleTags = Array.isArray(mapped.style_tags)
+    ? [...mapped.style_tags]
+    : (existing?.style_tags || []);
+  const dialectTags = Array.isArray(mapped.dialect_tags)
+    ? [...mapped.dialect_tags]
+    : (existing?.dialect_tags || []);
+  const rawCategory = mapped.category
+    || categoryFromStyleTags(styleTags)
+    || existing?.category
+    || 'simple';
+  const category = VALID_THEME_CATEGORIES.has(rawCategory) ? rawCategory : 'simple';
+  const region = mapped.region || regionFromDialectTags(dialectTags) || existing?.region || '';
+  const access = resolveRemoteAccess(mapped);
+  const available = typeof mapped.available === 'boolean'
+    ? mapped.available
+    : mapped.status !== 'coming';
+  const removed = Boolean(mapped.removed || mapped.status === 'deprecated');
+  const eventStatus = resolveRemoteEventStatus(mapped, access, available, removed);
+  const preview = String(
+    mapped.preview || mapped.cover_img || existing?.preview || category || 'default',
+  ).trim() || 'default';
+  const family = STYLE_FAMILIES[category] || DEFAULT_FAMILY_STYLE;
+  const persistedVersion = storedCatalogVersion();
+  const effectiveVersion = Number(incomingVersion)
+    || persistedVersion
+    || mergedThemeVersion
+    || 0;
+  const existingStyleVersion = Number(existing?.remoteStyleVersion || 0);
+  const styleInvalidated = Boolean(
+    versionChanged
+    || (incomingVersion && existingStyleVersion && Number(incomingVersion) !== existingStyleVersion)
+    || (incomingVersion && !existingStyleVersion && hasNonEmptyStyle(existing?.remoteStyle)),
+  );
+  const incomingHasStyle = hasNonEmptyStyle(mapped.style_json);
+  let remoteStyle = null;
+  let remoteStyleVersion = 0;
+  if (incomingHasStyle) {
+    remoteStyle = cloneSkinStyle(mapped.style_json);
+    remoteStyleVersion = effectiveVersion;
+  } else if (!styleInvalidated && hasNonEmptyStyle(existing?.remoteStyle)) {
+    remoteStyle = cloneSkinStyle(existing.remoteStyle);
+    remoteStyleVersion = existingStyleVersion || effectiveVersion;
+  } else {
+    const cachedStyle = readCachedRemoteStyle('theme', id);
+    if (hasNonEmptyStyle(cachedStyle)) {
+      remoteStyle = cloneSkinStyle(cachedStyle);
+      remoteStyleVersion = persistedVersion || effectiveVersion;
+    }
+  }
+  const record = {
+    id,
+    name: String(mapped.name || existing?.name || '').trim() || '装扮',
+    description: String(mapped.description ?? mapped.desc ?? existing?.description ?? ''),
+    blurb: String(mapped.blurb ?? mapped.get_condition ?? existing?.blurb ?? ''),
+    category,
+    preview,
+    available,
+    removed,
+    access,
+    tag: available ? accessLabel(access, { eventStatus }) : '敬请期待',
+    support_terminal: Array.isArray(mapped.support_terminal) && mapped.support_terminal.length
+      ? [...mapped.support_terminal]
+      : (existing?.support_terminal || defaultSupportTerminal(false)),
+    style_tags: styleTags,
+    dialect_tags: dialectTags,
+    cover_img: mapped.cover_img || existing?.cover_img || '',
+    detail_img: mapped.detail_img || existing?.detail_img || '',
+    poster_img: mapped.poster_img || existing?.poster_img || '',
+    create_time: mapped.create_time ?? existing?.create_time ?? 0,
+    activity_start_at: mapped.activity_start_at ?? existing?.activity_start_at ?? null,
+    activity_end_at: mapped.activity_end_at ?? existing?.activity_end_at ?? null,
+    style_json: cloneSkinStyle({ ...family, ...(remoteStyle || {}) }),
+    remoteOnly: true,
+    remoteStyle,
+    remoteStyleVersion,
+    needsStyleHydration: !remoteStyle,
+  };
+  if (region) record.region = region;
+  if (eventStatus) record.eventStatus = eventStatus;
+  if ('collect_count' in mapped && mapped.collect_count !== undefined) {
+    record.collect_count = Number(mapped.collect_count || 0);
+  } else if (existing && 'collect_count' in existing) {
+    record.collect_count = existing.collect_count;
+  }
+  if ('share_count' in mapped && mapped.share_count !== undefined) {
+    record.share_count = Number(mapped.share_count || 0);
+  } else if (existing && 'share_count' in existing) {
+    record.share_count = existing.share_count;
+  }
+  if ('like_count' in mapped && mapped.like_count !== undefined) {
+    record.like_count = Number(mapped.like_count || 0);
+  } else if (existing && 'like_count' in existing) {
+    record.like_count = existing.like_count;
+  }
+  return record;
+}
+
+function buildRemoteDressRecord(
+  mapped,
+  existing = null,
+  versionChanged = false,
+  incomingVersion = 0,
+) {
+  const id = String(mapped?.id || '').trim();
+  if (!id) return null;
+  const componentType = mapped.component_type
+    || existing?.component_type
+    || componentTypeOf(mapped.group || existing?.group);
+  const candidateGroup = String(mapped.group || existing?.group || '').trim();
+  const group = getDressGroup(candidateGroup)
+    ? candidateGroup
+    : (groupOfComponentType(componentType) || 'cards');
+  const groupDef = getDressGroup(group);
+  const mpBlocked = Boolean(groupDef?.mpBlocked);
+  const styleTags = Array.isArray(mapped.style_tags)
+    ? [...mapped.style_tags]
+    : (existing?.style_tags || []);
+  const dialectTags = Array.isArray(mapped.dialect_tags)
+    ? [...mapped.dialect_tags]
+    : (existing?.dialect_tags || []);
+  const region = mapped.region || regionFromDialectTags(dialectTags) || existing?.region || '';
+  const access = resolveRemoteAccess(mapped);
+  const available = typeof mapped.available === 'boolean'
+    ? mapped.available
+    : mapped.status !== 'coming';
+  const removed = Boolean(mapped.removed || mapped.status === 'deprecated');
+  const eventStatus = resolveRemoteEventStatus(mapped, access, available, removed);
+  const preview = String(
+    mapped.preview || mapped.cover_img || existing?.preview || groupDef?.preview || 'cards',
+  ).trim() || 'cards';
+  const persistedVersion = storedCatalogVersion();
+  const effectiveVersion = Number(incomingVersion)
+    || persistedVersion
+    || mergedDressVersion
+    || 0;
+  const existingStyleVersion = Number(existing?.remoteStyleVersion || 0);
+  const styleInvalidated = Boolean(
+    versionChanged
+    || (incomingVersion && existingStyleVersion && Number(incomingVersion) !== existingStyleVersion)
+    || (incomingVersion && !existingStyleVersion && hasNonEmptyStyle(existing?.remoteStyle)),
+  );
+  const incomingHasStyle = hasNonEmptyStyle(mapped.style_json);
+  let remoteStyle = null;
+  let remoteStyleVersion = 0;
+  if (incomingHasStyle) {
+    remoteStyle = cloneSkinStyle(mapped.style_json);
+    remoteStyleVersion = effectiveVersion;
+  } else if (!styleInvalidated && hasNonEmptyStyle(existing?.remoteStyle)) {
+    remoteStyle = cloneSkinStyle(existing.remoteStyle);
+    remoteStyleVersion = existingStyleVersion || effectiveVersion;
+  } else {
+    const cachedStyle = readCachedRemoteStyle('dress', id);
+    if (hasNonEmptyStyle(cachedStyle)) {
+      remoteStyle = cloneSkinStyle(cachedStyle);
+      remoteStyleVersion = persistedVersion || effectiveVersion;
+    }
+  }
+  const record = {
+    id,
+    group,
+    component_type: componentType,
+    name: String(mapped.name || existing?.name || '').trim() || '装扮',
+    description: String(mapped.description ?? mapped.desc ?? existing?.description ?? ''),
+    blurb: String(mapped.blurb ?? mapped.get_condition ?? existing?.blurb ?? ''),
+    preview,
+    available,
+    removed,
+    access,
+    tag: available ? accessLabel(access, { eventStatus }) : '敬请期待',
+    support_terminal: Array.isArray(mapped.support_terminal) && mapped.support_terminal.length
+      ? [...mapped.support_terminal]
+      : (existing?.support_terminal || defaultSupportTerminal(mpBlocked)),
+    style_tags: styleTags,
+    dialect_tags: dialectTags,
+    cover_img: mapped.cover_img || existing?.cover_img || '',
+    detail_img: mapped.detail_img || existing?.detail_img || '',
+    poster_img: mapped.poster_img || existing?.poster_img || '',
+    create_time: mapped.create_time ?? existing?.create_time ?? 0,
+    activity_start_at: mapped.activity_start_at ?? existing?.activity_start_at ?? null,
+    activity_end_at: mapped.activity_end_at ?? existing?.activity_end_at ?? null,
+    style_json: cloneSkinStyle(remoteStyle || {}),
+    remoteOnly: true,
+    remoteStyle,
+    remoteStyleVersion,
+    needsStyleHydration: !remoteStyle,
+  };
+  if (region) record.region = region;
+  if (eventStatus) record.eventStatus = eventStatus;
+  if ('collect_count' in mapped && mapped.collect_count !== undefined) {
+    record.collect_count = Number(mapped.collect_count || 0);
+  } else if (existing && 'collect_count' in existing) {
+    record.collect_count = existing.collect_count;
+  }
+  if ('share_count' in mapped && mapped.share_count !== undefined) {
+    record.share_count = Number(mapped.share_count || 0);
+  } else if (existing && 'share_count' in existing) {
+    record.share_count = existing.share_count;
+  }
+  if ('like_count' in mapped && mapped.like_count !== undefined) {
+    record.like_count = Number(mapped.like_count || 0);
+  } else if (existing && 'like_count' in existing) {
+    record.like_count = existing.like_count;
+  }
+  return record;
+}
+
+function pruneDeletedRemoteEntries(list, incomingIds) {
+  for (let index = list.length - 1; index >= 0; index -= 1) {
+    if (list[index]?.remoteOnly && !incomingIds.has(list[index].id)) {
+      list.splice(index, 1);
+    }
+  }
+}
+
+export function mergeRemoteCatalog(payload = {}) {
+  const {
+    themes,
+    dresses,
+    catalog_version: catalogVersion,
+    seed_version: seedVersion,
+    partial = null,
+  } = payload || {};
+  const nextVersion = Number(catalogVersion) || 0;
+  const fallbackSeedVersion = Number(seedVersion) || 0;
+  const hasThemesArray = Array.isArray(themes);
+  const hasDressesArray = Array.isArray(dresses);
+  const themeVersionChanged = Boolean(
+    nextVersion && mergedThemeVersion && nextVersion !== mergedThemeVersion,
+  );
+  const dressVersionChanged = Boolean(
+    nextVersion && mergedDressVersion && nextVersion !== mergedDressVersion,
+  );
+  const normalizedThemes = (hasThemesArray ? themes : [])
+    .map(normalizeRemoteThemeInput)
+    .filter(Boolean);
+  const normalizedDresses = (hasDressesArray ? dresses : [])
+    .map(normalizeRemoteDressInput)
+    .filter(Boolean);
+
+  if (nextVersion && hasThemesArray && !partial?.themes) {
+    const incomingThemeIds = new Set(normalizedThemes.map((item) => item.id).filter(Boolean));
+    pruneDeletedRemoteEntries(GLOBAL_THEMES, incomingThemeIds);
+  }
+  if (nextVersion && hasDressesArray && !partial?.dresses) {
+    const incomingDressIds = new Set(normalizedDresses.map((item) => item.id).filter(Boolean));
+    pruneDeletedRemoteEntries(LOCAL_DRESS_ITEMS, incomingDressIds);
+  }
+
+  normalizedThemes.forEach((remote) => {
     const current = GLOBAL_THEMES.find((item) => item.id === remote.id);
-    if (!current) return;
+    if (!current) {
+      const created = buildRemoteThemeRecord(remote, null, false, nextVersion);
+      if (created) GLOBAL_THEMES.push(created);
+      return;
+    }
+    if (current.remoteOnly) {
+      const updated = buildRemoteThemeRecord(remote, current, themeVersionChanged, nextVersion);
+      if (updated) {
+        delete current.region;
+        delete current.eventStatus;
+        Object.assign(current, updated);
+      }
+      return;
+    }
     current.available = remote.available;
     current.removed = Boolean(remote.removed);
     current.eventStatus = remote.eventStatus;
@@ -4194,9 +4548,23 @@ export function mergeRemoteCatalog({ themes = [], dresses = [] } = {}) {
     if (remote.detail_img) current.detail_img = remote.detail_img;
     if (remote.cover_img) current.cover_img = remote.cover_img;
   });
-  dresses.forEach((remote) => {
+
+  normalizedDresses.forEach((remote) => {
     const current = LOCAL_DRESS_ITEMS.find((item) => item.id === remote.id);
-    if (!current) return;
+    if (!current) {
+      const created = buildRemoteDressRecord(remote, null, false, nextVersion);
+      if (created) LOCAL_DRESS_ITEMS.push(created);
+      return;
+    }
+    if (current.remoteOnly) {
+      const updated = buildRemoteDressRecord(remote, current, dressVersionChanged, nextVersion);
+      if (updated) {
+        delete current.region;
+        delete current.eventStatus;
+        Object.assign(current, updated);
+      }
+      return;
+    }
     current.available = remote.available;
     current.removed = Boolean(remote.removed);
     current.eventStatus = remote.eventStatus;
@@ -4212,6 +4580,78 @@ export function mergeRemoteCatalog({ themes = [], dresses = [] } = {}) {
     if ('like_count' in remote) current.like_count = Number(remote.like_count || 0);
     if (remote.poster_img) current.poster_img = remote.poster_img;
   });
+
+  if (nextVersion && hasThemesArray && !partial?.themes) {
+    mergedThemeVersion = nextVersion;
+  } else if (!mergedThemeVersion && fallbackSeedVersion && hasThemesArray) {
+    mergedThemeVersion = fallbackSeedVersion;
+  }
+  if (nextVersion && hasDressesArray && !partial?.dresses) {
+    mergedDressVersion = nextVersion;
+  } else if (!mergedDressVersion && fallbackSeedVersion && hasDressesArray) {
+    mergedDressVersion = fallbackSeedVersion;
+  }
+  if (hasThemesArray || hasDressesArray) {
+    bumpCatalogRevision();
+  }
+}
+
+export function restoreCachedRemoteCatalog({
+  themeId = '',
+  dressIds = [],
+} = {}) {
+  const targetThemeId = String(themeId || getStoredThemeId() || '').trim();
+  const storedDressIds = Object.values(getLocalDressMap() || {})
+    .map((id) => String(id || '').trim())
+    .filter(Boolean);
+  const targetDressIds = [...new Set([
+    ...storedDressIds,
+    ...(Array.isArray(dressIds) ? dressIds.map((id) => String(id || '').trim()) : []),
+  ].filter(Boolean))];
+
+  const currentTheme = targetThemeId ? getThemeById(targetThemeId) : null;
+  const needTheme = Boolean(
+    targetThemeId
+    && targetThemeId !== DEFAULT_THEME_ID
+    && (
+      !currentTheme
+      || (currentTheme.needsStyleHydration && readCachedRemoteStyle('theme', targetThemeId))
+    ),
+  );
+  const needDress = targetDressIds.some((id) => {
+    const currentDress = getDressItem(id);
+    return !currentDress
+      || Boolean(currentDress.needsStyleHydration && readCachedRemoteStyle('dress', id));
+  });
+  if (!needTheme && !needDress) return false;
+
+  const cachedThemes = needTheme ? readThemeStorage('theme_cache') : null;
+  const cachedDresses = needDress ? readThemeStorage('decoration_cache') : null;
+  const themesToMerge = Array.isArray(cachedThemes)
+    ? cachedThemes.filter((row) => {
+      const id = String(row?.id || row?.theme_id || '').trim();
+      if (!id) return false;
+      const existing = getThemeById(id);
+      return !existing || (id === targetThemeId && existing.needsStyleHydration);
+    })
+    : [];
+  const dressesToMerge = Array.isArray(cachedDresses)
+    ? cachedDresses.filter((row) => {
+      const id = String(row?.id || row?.decoration_id || '').trim();
+      if (!id) return false;
+      const existing = getDressItem(id);
+      return !existing || (targetDressIds.includes(id) && existing.needsStyleHydration);
+    })
+    : [];
+
+  if (!themesToMerge.length && !dressesToMerge.length) return false;
+  const persistedVersion = storedCatalogVersion();
+  mergeRemoteCatalog({
+    seed_version: persistedVersion,
+    ...(themesToMerge.length ? { themes: themesToMerge } : {}),
+    ...(dressesToMerge.length ? { dresses: dressesToMerge } : {}),
+  });
+  return true;
 }
 
 bindThemeCatalogPort({

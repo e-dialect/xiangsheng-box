@@ -35,12 +35,14 @@ import {
   getOverlayLocalDress,
   getRecentRaw,
   getSavedOutfits,
+  getThemeById,
   GLOBAL_THEMES,
   getRenderableTheme,
   hasPermission,
   hydrateFavoriteMap,
   hydrateFromCloudConfig,
   hydrateOutfitStyle,
+  hydrateRemoteItemStyle,
   hydrateSavedOutfits,
   isFavorited,
   isRemotePreviewSrc,
@@ -87,8 +89,13 @@ import {
   toggleFavorite,
 } from '@/services/themeCenter';
 import {
+  readCachedRemoteStyle,
   resetThemeFaultAdapters,
+  setThemeCatalogFetcher,
+  THEME_ACTIVE_STYLE_CACHE_KEY,
+  THEME_CATALOG_VERSION_KEY,
   THEME_FAULT_TOAST,
+  writeCachedRemoteStyle,
 } from '@/services/themeFault';
 import ThemeCenterPage from '@/pages/users/theme-center.vue';
 import { cleanThemeShareQuery, themeShareCopy } from '@/utils/themeShare';
@@ -394,6 +401,132 @@ describe('themeCenter catalog', () => {
     paper.style_json = before;
   });
 
+  it('adopts newly added remote themes and decorations and hydrates style_json on demand', async () => {
+    const store = memoryStore({
+      [THEME_CATALOG_VERSION_KEY]: 9,
+      [THEME_OVERLAY_STORAGE_KEY]: '0',
+    });
+    const detailSpy = vi.spyOn(themeApi, 'fetchThemeDetail').mockResolvedValue({
+      id: 'remote-osmanthus',
+      name: '桂影新笺',
+      description: '服务端新上架桂金主题',
+      category: 'guofeng',
+      access: 'free',
+      available: true,
+      style_json: {
+        accent: 'osmanthus',
+        cardBorderRadius: '18px',
+      },
+    });
+    const removeRemoteFixtures = () => {
+      for (let i = GLOBAL_THEMES.length - 1; i >= 0; i -= 1) {
+        if (GLOBAL_THEMES[i]?.id === 'remote-osmanthus') GLOBAL_THEMES.splice(i, 1);
+      }
+      for (let i = LOCAL_DRESS_ITEMS.length - 1; i >= 0; i -= 1) {
+        if (LOCAL_DRESS_ITEMS[i]?.id === 'remote-avatar-bamboo') {
+          LOCAL_DRESS_ITEMS.splice(i, 1);
+        }
+      }
+    };
+    try {
+      mergeRemoteCatalog({
+        catalog_version: 9,
+        themes: [
+          {
+            theme_id: 'remote-osmanthus',
+            name: '桂影新笺',
+            desc: '服务端新上架桂金主题',
+            style_tags: ['国风'],
+            dialect_tags: ['江南吴语'],
+            privilege_type: 'free',
+            status: 'available',
+          },
+        ],
+        dresses: [
+          {
+            decoration_id: 'remote-avatar-bamboo',
+            name: '青竹头像框',
+            desc: '服务端新增装扮',
+            component_type: 'avatar_frame',
+            group: '',
+            style_tags: ['国风'],
+            privilege_type: 'free',
+            status: 'available',
+          },
+        ],
+      });
+
+      const addedTheme = getThemeById('remote-osmanthus');
+      const addedDress = getDressItem('remote-avatar-bamboo');
+      expect(addedTheme).toMatchObject({
+        id: 'remote-osmanthus',
+        name: '桂影新笺',
+        category: 'guofeng',
+        region: 'wuyu',
+        access: 'free',
+        available: true,
+        remoteOnly: true,
+        needsStyleHydration: true,
+      });
+      expect(addedTheme.style_json.cardBorderRadius).toBeTruthy();
+      expect(addedDress).toMatchObject({
+        id: 'remote-avatar-bamboo',
+        group: 'avatar',
+        component_type: 'avatar_frame',
+        available: true,
+        remoteOnly: true,
+      });
+      expect(queryThemeCatalog({ keyword: '桂影新笺' }).themes.map((row) => row.item.id))
+        .toContain('remote-osmanthus');
+
+      // On-demand preview hydration loads /themes/{id}/ without caching to storage list.
+      const previewed = await hydrateRemoteItemStyle('theme', 'remote-osmanthus');
+      expect(previewed).toMatchObject({ ok: true, hydrated: true, source: 'remote' });
+      expect(detailSpy).toHaveBeenCalledTimes(1);
+      expect(detailSpy).toHaveBeenCalledWith('remote-osmanthus');
+      expect(getThemeById('remote-osmanthus').style_json).toMatchObject({
+        accent: 'osmanthus',
+        cardBorderRadius: '18px',
+      });
+      expect(store[THEME_ACTIVE_STYLE_CACHE_KEY]).toBeUndefined();
+
+      // Applying persists only the active item's style_json scoped to catalog_version.
+      const applied = await persistActiveTheme('remote-osmanthus');
+      expect(applied.ok).toBe(true);
+      expect(detailSpy).toHaveBeenCalledTimes(1);
+      expect(getAccentPreference()).toBe('osmanthus');
+      expect(getAppliedOutfitVars()).toMatchObject({
+        '--dress-card-border-radius': '18px',
+      });
+      expect(store[THEME_ACTIVE_STYLE_CACHE_KEY]).toEqual({
+        version: 9,
+        items: {
+          'theme:remote-osmanthus': {
+            accent: 'osmanthus',
+            cardBorderRadius: '18px',
+          },
+        },
+      });
+      expect(store.theme_cache).toBeUndefined();
+
+      // Admin deletion reflected in a newer full catalog version prunes remote-only item,
+      // even when the authoritative server array for that category is empty `[]`.
+      mergeRemoteCatalog({
+        catalog_version: 10,
+        themes: [],
+        dresses: [],
+      });
+      expect(getThemeById('remote-osmanthus')).toBeNull();
+      expect(getDressItem('remote-avatar-bamboo')).toBeNull();
+      expect(getThemeById('paper')).not.toBeNull();
+      expect(getDressItem('cards-plain')).not.toBeNull();
+    } finally {
+      detailSpy.mockRestore();
+      removeRemoteFixtures();
+      await resetAllDress();
+    }
+  });
+
   it('keeps local dress when overlay is on, including after enabling a global pack', async () => {
     memoryStore({ [THEME_OVERLAY_STORAGE_KEY]: '1' });
     expect(await persistLocalDress('navbar', 'navbar-plain')).toMatchObject({
@@ -596,19 +729,28 @@ describe('themeCenter catalog', () => {
     const theme = getRenderableTheme();
     const original = { ...theme };
     try {
-      mergeRemoteCatalog({ themes: [{
-        id: 'default', available: true, description: '乡野松绿｜统一导航、按钮和卡片配色',
-        style_json: { accent: 'pine' },
-      }] });
+      mergeRemoteCatalog({
+        themes: [{
+          id: 'default',
+          available: true,
+          description: '乡野松绿｜统一导航、按钮和卡片配色',
+          style_json: { accent: 'pine' },
+        }],
+      });
       hydrateOutfitStyle();
       expect(getAccentPreference()).toBe('vermilion');
       expect(getAppliedOutfitVars()).toMatchObject({
         '--dress-nav-bar-background': 'var(--page-color)',
         '--dress-tab-bar-background': 'var(--page-color)',
       });
-      mergeRemoteCatalog({ themes: [{
-        id: 'default', available: true, description: '本站自定义', style_json: { accent: 'tea' },
-      }] });
+      mergeRemoteCatalog({
+        themes: [{
+          id: 'default',
+          available: true,
+          description: '本站自定义',
+          style_json: { accent: 'tea' },
+        }],
+      });
       hydrateOutfitStyle();
       hydrateOutfitStyle();
       expect(getAccentPreference()).toBe('tea');
@@ -618,9 +760,14 @@ describe('themeCenter catalog', () => {
       store.ui_accent = 'pine';
       hydrateOutfitStyle();
       expect(getAccentPreference()).toBe('pine');
-      mergeRemoteCatalog({ themes: [{
-        id: 'default', available: true, description: '本站自定义', style_json: { accent: 'tea' },
-      }] });
+      mergeRemoteCatalog({
+        themes: [{
+          id: 'default',
+          available: true,
+          description: '本站自定义',
+          style_json: { accent: 'tea' },
+        }],
+      });
       expect(getRenderableTheme().style_json.accent).toBe('tea');
       hydrateOutfitStyle();
       expect(getAccentPreference()).toBe('pine');
@@ -1779,5 +1926,587 @@ describe('Theme center page', () => {
       call[0]?.title === THEME_FAULT_TOAST.resource
     ))).toHaveLength(1);
     vi.useRealTimers();
+  });
+
+  it('hydrates remote-only cloud theme and dress on cold start before catalog loads', async () => {
+    const store = memoryStore({
+      id: 'user-1',
+      token: 'token',
+      [THEME_CATALOG_VERSION_KEY]: 11,
+      theme_cache: [{
+        id: 'remote-cold-cached',
+        name: '缓存远程笺',
+        available: true,
+      }],
+    });
+    const removeColdFixtures = () => {
+      ['remote-cold-cached', 'remote-cold-fresh'].forEach((targetId) => {
+        for (let i = GLOBAL_THEMES.length - 1; i >= 0; i -= 1) {
+          if (GLOBAL_THEMES[i]?.id === targetId) GLOBAL_THEMES.splice(i, 1);
+        }
+      });
+      for (let i = LOCAL_DRESS_ITEMS.length - 1; i >= 0; i -= 1) {
+        if (LOCAL_DRESS_ITEMS[i]?.id === 'remote-cold-card') {
+          LOCAL_DRESS_ITEMS.splice(i, 1);
+        }
+      }
+    };
+    uni.request = vi.fn(async ({ url }) => {
+      if (url.endsWith('/users/theme/config/')) {
+        return {
+          statusCode: 200,
+          data: {
+            global_theme_id: 'remote-cold-fresh',
+            decoration_map: {
+              card: 'remote-cold-card',
+              avatar_frame: 'remote-missing-404',
+            },
+            is_cover_local_decoration: false,
+            recent_use_list: [],
+          },
+        };
+      }
+      if (url.endsWith('/themes/remote-cold-fresh/')) {
+        return {
+          statusCode: 200,
+          data: {
+            theme_id: 'remote-cold-fresh',
+            name: '冷启动新主题',
+            desc: '未进本地内置表的新上架主题',
+            style_tags: ['国风'],
+            privilege_type: 'free',
+            status: 'available',
+            style_json: {
+              accent: 'osmanthus',
+              navBackground: '#fdf8ee',
+            },
+          },
+        };
+      }
+      if (url.endsWith('/decorations/remote-cold-card/')) {
+        return {
+          statusCode: 200,
+          data: {
+            decoration_id: 'remote-cold-card',
+            name: '冷启动录音卡',
+            component_type: 'card',
+            group: 'cards',
+            privilege_type: 'free',
+            status: 'available',
+            style_json: {
+              borderRadius: '20px',
+            },
+          },
+        };
+      }
+      if (url.endsWith('/decorations/remote-missing-404/')) {
+        return {
+          statusCode: 404,
+          data: { message: '装扮不存在或已下架' },
+        };
+      }
+      if (url.endsWith('/users/theme/collects/')) {
+        return { statusCode: 200, data: { collect_list: [] } };
+      }
+      if (url.endsWith('/users/theme/mixes/')) {
+        return { statusCode: 200, data: [] };
+      }
+      return { statusCode: 200, data: {} };
+    });
+
+    try {
+      expect(getThemeById('remote-cold-fresh')).toBeNull();
+      expect(getDressItem('remote-cold-card')).toBeNull();
+
+      const pulled = await themeApi.pullThemeCloudState();
+      expect(pulled.ok).toBe(true);
+      expect(getThemeById('remote-cold-cached')).toMatchObject({
+        id: 'remote-cold-cached',
+        remoteOnly: true,
+      });
+      expect(getActiveTheme().id).toBe('remote-cold-fresh');
+      expect(getLocalDressMap()).toEqual({ cards: 'remote-cold-card' });
+      expect(getAccentPreference()).toBe('osmanthus');
+      expect(getAppliedOutfitVars()).toMatchObject({
+        '--dress-nav-bar-background': '#fdf8ee',
+        '--dress-card-border-radius': '20px',
+      });
+      expect(store.theme_cache[0].style_json).toBeUndefined();
+      const cachedFreshTheme = store.theme_cache.find((row) => row.id === 'remote-cold-fresh');
+      const cachedFreshCard = store.decoration_cache.find((row) => row.id === 'remote-cold-card');
+      expect(cachedFreshTheme).toMatchObject({ id: 'remote-cold-fresh', name: '冷启动新主题' });
+      expect(cachedFreshTheme.style_json).toBeUndefined();
+      expect(cachedFreshCard).toMatchObject({ id: 'remote-cold-card', group: 'cards' });
+      expect(cachedFreshCard.style_json).toBeUndefined();
+      expect(store[THEME_ACTIVE_STYLE_CACHE_KEY]).toMatchObject({
+        version: 11,
+        items: {
+          'theme:remote-cold-fresh': {
+            accent: 'osmanthus',
+            navBackground: '#fdf8ee',
+          },
+          'dress:remote-cold-card': {
+            borderRadius: '20px',
+          },
+        },
+      });
+    } finally {
+      removeColdFixtures();
+      await resetAllDress();
+    }
+  });
+
+  it('rebuilds open live preview model after async remote hydration and guards target switches', async () => {
+    memoryStore({ [THEME_CATALOG_VERSION_KEY]: 12 });
+    let resolveFirst;
+    let resolveSecond;
+    uni.request = vi.fn(({ url }) => {
+      if (url.endsWith('/themes/remote-live-a/')) {
+        return new Promise((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+      if (url.endsWith('/themes/remote-live-b/')) {
+        return new Promise((resolve) => {
+          resolveSecond = resolve;
+        });
+      }
+      return Promise.resolve({ statusCode: 202, data: { ok: true } });
+    });
+
+    const removeLiveFixtures = () => {
+      ['remote-live-a', 'remote-live-b'].forEach((targetId) => {
+        for (let i = GLOBAL_THEMES.length - 1; i >= 0; i -= 1) {
+          if (GLOBAL_THEMES[i]?.id === targetId) GLOBAL_THEMES.splice(i, 1);
+        }
+      });
+    };
+
+    try {
+      mergeRemoteCatalog({
+        catalog_version: 12,
+        themes: [
+          {
+            theme_id: 'remote-live-a',
+            name: '远程预览甲',
+            style_tags: ['简约'],
+            privilege_type: 'free',
+            status: 'available',
+          },
+          {
+            theme_id: 'remote-live-b',
+            name: '远程预览乙',
+            style_tags: ['简约'],
+            privilege_type: 'free',
+            status: 'available',
+          },
+        ],
+      });
+
+      const wrapper = mountPage();
+      wrapper.vm.openLivePreview('theme', getThemeById('remote-live-a'));
+      await wrapper.vm.$nextTick();
+      expect(wrapper.vm.previewOpen).toBe(true);
+      expect(wrapper.vm.livePreviewModel.vars['--dress-card-border-radius']).toBe('12px');
+
+      // User closes preview A and switches to preview B before A finishes hydrating.
+      wrapper.vm.closePreview();
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000);
+      wrapper.vm.openLivePreview('theme', getThemeById('remote-live-b'));
+      Date.now.mockRestore();
+      await wrapper.vm.$nextTick();
+      expect(wrapper.vm.previewItem.id).toBe('remote-live-b');
+
+      resolveFirst({
+        statusCode: 200,
+        data: {
+          theme_id: 'remote-live-a',
+          name: '远程预览甲',
+          style_tags: ['简约'],
+          privilege_type: 'free',
+          status: 'available',
+          style_json: {
+            accent: 'pine',
+            cardBorderRadius: '22px',
+          },
+        },
+      });
+      await Promise.resolve();
+      await wrapper.vm.$nextTick();
+      expect(wrapper.vm.previewItem.id).toBe('remote-live-b');
+      expect(wrapper.vm.livePreviewModel.vars['--dress-card-border-radius']).toBe('12px');
+
+      resolveSecond({
+        statusCode: 200,
+        data: {
+          theme_id: 'remote-live-b',
+          name: '远程预览乙',
+          style_tags: ['简约'],
+          privilege_type: 'free',
+          status: 'available',
+          style_json: {
+            accent: 'tea',
+            cardBorderRadius: '26px',
+          },
+        },
+      });
+      await vi.waitFor(() => {
+        expect(wrapper.vm.livePreviewModel.vars['--dress-card-border-radius']).toBe('26px');
+      });
+      expect(wrapper.vm.previewItem.id).toBe('remote-live-b');
+      expect(wrapper.vm.previewItem.style_json.cardBorderRadius).toBe('26px');
+    } finally {
+      removeLiveFixtures();
+    }
+  });
+
+  it('hydrates unhydrated remote theme and dress styles when applying a saved outfit', async () => {
+    const store = memoryStore({
+      [THEME_CATALOG_VERSION_KEY]: 14,
+      [THEME_OVERLAY_STORAGE_KEY]: '0',
+    });
+    uni.request = vi.fn(async ({ url }) => {
+      if (url.endsWith('/themes/remote-mix-theme/')) {
+        return {
+          statusCode: 200,
+          data: {
+            theme_id: 'remote-mix-theme',
+            name: '搭配远程主题',
+            style_tags: ['复古'],
+            privilege_type: 'free',
+            status: 'available',
+            style_json: {
+              accent: 'clay',
+              navBackground: '#f7efe4',
+            },
+          },
+        };
+      }
+      if (url.endsWith('/decorations/remote-mix-card/')) {
+        return {
+          statusCode: 200,
+          data: {
+            decoration_id: 'remote-mix-card',
+            name: '搭配远程卡',
+            component_type: 'card',
+            group: 'cards',
+            privilege_type: 'free',
+            status: 'available',
+            style_json: {
+              borderRadius: '24px',
+            },
+          },
+        };
+      }
+      return { statusCode: 200, data: {} };
+    });
+    const removeMixFixtures = () => {
+      for (let i = GLOBAL_THEMES.length - 1; i >= 0; i -= 1) {
+        if (GLOBAL_THEMES[i]?.id === 'remote-mix-theme') GLOBAL_THEMES.splice(i, 1);
+      }
+      for (let i = LOCAL_DRESS_ITEMS.length - 1; i >= 0; i -= 1) {
+        if (LOCAL_DRESS_ITEMS[i]?.id === 'remote-mix-card') LOCAL_DRESS_ITEMS.splice(i, 1);
+      }
+    };
+
+    try {
+      mergeRemoteCatalog({
+        catalog_version: 14,
+        themes: [{
+          theme_id: 'remote-mix-theme',
+          name: '搭配远程主题',
+          style_tags: ['复古'],
+          privilege_type: 'free',
+          status: 'available',
+        }],
+        dresses: [{
+          decoration_id: 'remote-mix-card',
+          name: '搭配远程卡',
+          component_type: 'card',
+          group: 'cards',
+          privilege_type: 'free',
+          status: 'available',
+        }],
+      });
+
+      const applied = applySavedOutfit({
+        id: 'mix-remote-1',
+        name: '远程历史搭配',
+        themeId: 'remote-mix-theme',
+        localDress: { cards: 'remote-mix-card' },
+        overlay: false,
+      });
+      expect(applied).toMatchObject({
+        ok: true,
+        skipped: false,
+        empty: false,
+        themeId: 'remote-mix-theme',
+        localDress: { cards: 'remote-mix-card' },
+      });
+
+      await vi.waitFor(() => {
+        expect(getAppliedOutfitVars()).toMatchObject({
+          '--dress-nav-bar-background': '#f7efe4',
+          '--dress-card-border-radius': '24px',
+        });
+      });
+      expect(getAccentPreference()).toBe('clay');
+      expect(store[THEME_ACTIVE_STYLE_CACHE_KEY]).toMatchObject({
+        version: 14,
+        items: {
+          'theme:remote-mix-theme': {
+            accent: 'clay',
+            navBackground: '#f7efe4',
+          },
+          'dress:remote-mix-card': {
+            borderRadius: '24px',
+          },
+        },
+      });
+    } finally {
+      removeMixFixtures();
+      await resetAllDress();
+    }
+  });
+
+  it('restores guest remote theme and dress on cold-start hydrateOutfitStyle alone', async () => {
+    memoryStore({
+      [THEME_CATALOG_VERSION_KEY]: 15,
+      [THEME_PACK_STORAGE_KEY]: 'remote-guest-reboot',
+      ui_local_dress: { cards: 'remote-guest-card' },
+      [THEME_OVERLAY_STORAGE_KEY]: '0',
+      theme_cache: [{
+        id: 'remote-guest-reboot',
+        name: '游客重启远程主题',
+        category: 'guofeng',
+        access: 'free',
+        available: true,
+      }],
+      decoration_cache: [{
+        id: 'remote-guest-card',
+        name: '游客重启远程卡',
+        group: 'cards',
+        component_type: 'card',
+        access: 'free',
+        available: true,
+      }],
+      [THEME_ACTIVE_STYLE_CACHE_KEY]: {
+        version: 15,
+        items: {
+          'theme:remote-guest-reboot': {
+            accent: 'mist',
+            navBackground: '#eef6f5',
+          },
+          'dress:remote-guest-card': {
+            borderRadius: '28px',
+          },
+        },
+      },
+    });
+    uni.request = vi.fn();
+    const removeGuestFixtures = () => {
+      for (let i = GLOBAL_THEMES.length - 1; i >= 0; i -= 1) {
+        if (GLOBAL_THEMES[i]?.id === 'remote-guest-reboot') GLOBAL_THEMES.splice(i, 1);
+      }
+      for (let i = LOCAL_DRESS_ITEMS.length - 1; i >= 0; i -= 1) {
+        if (LOCAL_DRESS_ITEMS[i]?.id === 'remote-guest-card') LOCAL_DRESS_ITEMS.splice(i, 1);
+      }
+    };
+
+    try {
+      expect(getThemeById('remote-guest-reboot')).toBeNull();
+      expect(getDressItem('remote-guest-card')).toBeNull();
+
+      const hydrated = hydrateOutfitStyle();
+      expect(hydrated.ok).toBe(true);
+      expect(uni.request).not.toHaveBeenCalled();
+      expect(getActiveTheme().id).toBe('remote-guest-reboot');
+      expect(getAccentPreference()).toBe('mist');
+      expect(getAppliedOutfitVars()).toMatchObject({
+        '--dress-nav-bar-background': '#eef6f5',
+        '--dress-card-border-radius': '28px',
+      });
+    } finally {
+      removeGuestFixtures();
+      await resetAllDress();
+    }
+  });
+
+  it('invalidates cold-start restored remoteStyle when a newer catalog_version arrives', async () => {
+    const store = memoryStore({
+      [THEME_CATALOG_VERSION_KEY]: 20,
+      [THEME_PACK_STORAGE_KEY]: 'remote-ver-upgrade',
+      theme_cache: [{
+        id: 'remote-ver-upgrade',
+        name: '版本升级主题',
+        category: 'simple',
+        access: 'free',
+        available: true,
+      }],
+      [THEME_ACTIVE_STYLE_CACHE_KEY]: {
+        version: 20,
+        items: {
+          'theme:remote-ver-upgrade': {
+            accent: 'pine',
+            cardBorderRadius: '10px',
+          },
+        },
+      },
+    });
+    uni.request = vi.fn(async ({ url }) => {
+      if (url.endsWith('/themes/remote-ver-upgrade/')) {
+        return {
+          statusCode: 200,
+          data: {
+            theme_id: 'remote-ver-upgrade',
+            name: '版本升级主题',
+            style_tags: ['简约'],
+            privilege_type: 'free',
+            status: 'available',
+            style_json: {
+              accent: 'osmanthus',
+              cardBorderRadius: '30px',
+            },
+          },
+        };
+      }
+      return { statusCode: 200, data: {} };
+    });
+    const removeUpgradeFixtures = () => {
+      for (let i = GLOBAL_THEMES.length - 1; i >= 0; i -= 1) {
+        if (GLOBAL_THEMES[i]?.id === 'remote-ver-upgrade') GLOBAL_THEMES.splice(i, 1);
+      }
+    };
+
+    try {
+      // 1) Cold-start local restore at v20 populates in-memory remoteStyle.
+      hydrateOutfitStyle();
+      expect(getThemeById('remote-ver-upgrade')).toMatchObject({
+        needsStyleHydration: false,
+        remoteStyleVersion: 20,
+      });
+      expect(getThemeById('remote-ver-upgrade').style_json.cardBorderRadius).toBe('10px');
+
+      // 2) Server catalog advances to v21 (list response omits style_json).
+      delete store[THEME_ACTIVE_STYLE_CACHE_KEY];
+      store[THEME_CATALOG_VERSION_KEY] = 21;
+      mergeRemoteCatalog({
+        catalog_version: 21,
+        themes: [{
+          theme_id: 'remote-ver-upgrade',
+          name: '版本升级主题v21',
+          style_tags: ['简约'],
+          privilege_type: 'free',
+          status: 'available',
+        }],
+      });
+      expect(getThemeById('remote-ver-upgrade')).toMatchObject({
+        name: '版本升级主题v21',
+        needsStyleHydration: true,
+      });
+
+      // 3) Next hydration fetches updated v21 style_json from server instead of keeping v20.
+      const refreshed = await hydrateRemoteItemStyle('theme', 'remote-ver-upgrade', {
+        persistActive: true,
+      });
+      expect(refreshed).toMatchObject({ ok: true, hydrated: true, source: 'remote' });
+      expect(getThemeById('remote-ver-upgrade').style_json).toMatchObject({
+        accent: 'osmanthus',
+        cardBorderRadius: '30px',
+      });
+    } finally {
+      removeUpgradeFixtures();
+      await resetAllDress();
+    }
+  });
+
+  it('reactively updates visibleThemes when retryCatalog merges or prunes remote items', async () => {
+    const removeReactiveFixtures = () => {
+      for (let i = GLOBAL_THEMES.length - 1; i >= 0; i -= 1) {
+        if (GLOBAL_THEMES[i]?.id === 'remote-reactive-pack') GLOBAL_THEMES.splice(i, 1);
+      }
+    };
+    try {
+      const wrapper = mountPage();
+      expect(wrapper.vm.visibleThemes.some((item) => item.id === 'remote-reactive-pack'))
+        .toBe(false);
+
+      setThemeCatalogFetcher(async () => ({
+        catalog_version: 31,
+        themes: [{
+          id: 'remote-reactive-pack',
+          name: '响应式新上架主题',
+          description: '无需重挂载即可显示',
+          category: 'simple',
+          access: 'free',
+          available: true,
+        }],
+        dresses: [],
+      }));
+      await wrapper.vm.retryCatalog();
+      await wrapper.vm.$nextTick();
+      expect(wrapper.vm.visibleThemes.some((item) => item.id === 'remote-reactive-pack'))
+        .toBe(true);
+      expect(wrapper.text()).toContain('响应式新上架主题');
+
+      setThemeCatalogFetcher(async () => ({
+        catalog_version: 32,
+        themes: [],
+        dresses: [],
+      }));
+      await wrapper.vm.retryCatalog();
+      await wrapper.vm.$nextTick();
+      expect(wrapper.vm.visibleThemes.some((item) => item.id === 'remote-reactive-pack'))
+        .toBe(false);
+      expect(wrapper.text()).not.toContain('响应式新上架主题');
+    } finally {
+      removeReactiveFixtures();
+    }
+  });
+
+  it('preserves active theme style and all 9 applied dress slots when pruning style cache', () => {
+    const appliedDresses = {
+      navbar: 'remote-dress-1',
+      tabbar: 'remote-dress-2',
+      actions: 'remote-dress-3',
+      cards: 'remote-dress-4',
+      profile: 'remote-dress-5',
+      avatar: 'remote-dress-6',
+      'comment-bubble': 'remote-dress-7',
+      'topic-card': 'remote-dress-8',
+      'input-compose': 'remote-dress-9',
+    };
+    const store = memoryStore({
+      [THEME_CATALOG_VERSION_KEY]: 40,
+      [THEME_PACK_STORAGE_KEY]: 'remote-theme-keep',
+      ui_local_dress: appliedDresses,
+    });
+
+    writeCachedRemoteStyle('theme', 'remote-theme-keep', {
+      accent: 'osmanthus',
+      navBackground: '#fff7e8',
+    });
+    Object.values(appliedDresses).forEach((dressId, index) => {
+      writeCachedRemoteStyle('dress', dressId, {
+        borderRadius: `${10 + index}px`,
+      });
+    });
+    // Write 20 additional unapplied dress previews/old entries to trigger eviction.
+    for (let index = 0; index < 20; index += 1) {
+      writeCachedRemoteStyle('dress', `remote-old-unused-${index}`, {
+        borderRadius: '4px',
+      });
+    }
+
+    expect(readCachedRemoteStyle('theme', 'remote-theme-keep')).toEqual({
+      accent: 'osmanthus',
+      navBackground: '#fff7e8',
+    });
+    Object.values(appliedDresses).forEach((dressId, index) => {
+      expect(readCachedRemoteStyle('dress', dressId)).toEqual({
+        borderRadius: `${10 + index}px`,
+      });
+    });
+    expect(Object.keys(store[THEME_ACTIVE_STYLE_CACHE_KEY].items).length).toBeLessThanOrEqual(26);
   });
 });

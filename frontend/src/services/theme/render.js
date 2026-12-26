@@ -19,6 +19,7 @@ import {
   getThemeById,
   hasPermission,
   isDressBlocked,
+  restoreCachedRemoteCatalog,
 } from '@/services/theme/catalog';
 import {
   getLocalDressMap,
@@ -222,6 +223,7 @@ function reportHydratePerf({ hydrateMs, layerCount, ok }) {
 
 export function hydrateOutfitStyle() {
   const started = Date.now();
+  restoreCachedRemoteCatalog();
   const isMiniProgram = isWechatMiniProgram();
   const overlay = getOverlayLocalDress();
   const applied = listAppliedDress({ isMiniProgram });

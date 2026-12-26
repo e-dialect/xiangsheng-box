@@ -465,6 +465,7 @@ import {
   trackThemePreview,
   trackThemeUnsupportedEnv,
 } from '@/services/themeAnalytics';
+import { fetchDecorationDetail } from '@/services/themeApi';
 import {
   accessActionLabel,
   accessTagClass,
@@ -474,15 +475,20 @@ import {
   composePreviewOutfit,
   describeAccess,
   getActiveTheme,
+  getCatalogRevision,
   getDressGroup,
+  getDressItem,
   getLocalDressMap,
   getOverlayLocalDress,
+  hydrateRemoteItemStyle,
   isFavorited,
   isRemotePreviewSrc,
   listDressItems,
+  mergeRemoteCatalog,
   persistLocalDress,
   previewCoverOf,
   previewDetailOf,
+  restoreCachedRemoteCatalog,
   socialStats,
   THEME_ACCESS_FOOTER,
   THEME_PREVIEW_FOOTER,
@@ -496,8 +502,10 @@ import {
   abortThemePreview,
   beginThemeApply,
   beginThemePreview,
+  isThemePreviewActive,
   isThemeSdkSupported,
   THEME_FAULT_TOAST,
+  upsertCatalogCacheItem,
 } from '@/services/themeFault';
 import { cleanThemeShareQuery, themeSharePayload } from '@/utils/themeShare';
 
@@ -543,6 +551,7 @@ export default {
       return getDressGroup(this.groupId);
     },
     items() {
+      getCatalogRevision();
       return listDressItems(this.groupId, this.dressSort);
     },
     hasUpcomingItems() {
@@ -557,7 +566,7 @@ export default {
       });
     },
   },
-  onLoad(options) {
+  async onLoad(options) {
     this.sdkSupported = isThemeSdkSupported();
     this.groupId = cleanThemeShareQuery(options?.group) || options?.group || '';
     if (!getDressGroup(this.groupId)) {
@@ -567,8 +576,24 @@ export default {
     this.refresh();
     if (options?.id) {
       const shareId = cleanThemeShareQuery(options.id);
-      const match = shareId && this.items.find((item) => item.id === shareId);
-      if (match) this.openDetail(match);
+      if (!shareId) return;
+      restoreCachedRemoteCatalog({ dressIds: [shareId] });
+      let match = this.items.find((item) => item.id === shareId);
+      if (!match) {
+        try {
+          const detail = await fetchDecorationDetail(shareId);
+          if (detail) {
+            mergeRemoteCatalog({ dresses: [detail] });
+            upsertCatalogCacheItem('dress', detail);
+            match = this.items.find((item) => item.id === shareId);
+          }
+        } catch {
+          // Ignore 404 or offline errors when resolving a shared dress link.
+        }
+      }
+      if (match && !this.detailItem) {
+        this.openDetail(match);
+      }
     }
   },
   onShow() {
@@ -680,6 +705,14 @@ export default {
     openDetail(item) {
       this.detailItem = item;
       this.zoomOpen = false;
+      if (item?.needsStyleHydration) {
+        const targetId = item.id;
+        hydrateRemoteItemStyle('dress', targetId).then((res) => {
+          if (res?.ok && this.detailItem?.id === targetId) {
+            this.detailItem = getDressItem(targetId) || this.detailItem;
+          }
+        });
+      }
       trackThemeItemDetail('dress', item, this.group);
       trackThemePreview('dress', item, 'detail');
     },
@@ -727,13 +760,36 @@ export default {
       if (this.previewOpen) return;
       if (!beginThemeApply('preview-open').ok) return;
       this.previewItem = item;
-      beginThemePreview();
+      const epoch = beginThemePreview();
+      const activeTheme = getActiveTheme();
       this.previewModel = composePreviewOutfit({
-        themeId: getActiveTheme().id,
+        themeId: activeTheme.id,
         extraDress: item,
         isMiniProgram: this.isMiniProgram,
       });
       this.previewOpen = true;
+      if (item?.needsStyleHydration || activeTheme?.needsStyleHydration) {
+        const targetId = item.id;
+        Promise.all([
+          item?.needsStyleHydration
+            ? hydrateRemoteItemStyle('dress', targetId)
+            : Promise.resolve(null),
+          activeTheme?.needsStyleHydration
+            ? hydrateRemoteItemStyle('theme', activeTheme.id)
+            : Promise.resolve(null),
+        ]).then((results) => {
+          if (!this.previewOpen || !isThemePreviewActive(epoch)) return;
+          if (this.previewItem?.id !== targetId) return;
+          if (!results.some((res) => res?.ok && res.hydrated)) return;
+          const refreshed = getDressItem(targetId) || this.previewItem;
+          this.previewItem = refreshed;
+          this.previewModel = composePreviewOutfit({
+            themeId: getActiveTheme().id,
+            extraDress: refreshed,
+            isMiniProgram: this.isMiniProgram,
+          });
+        });
+      }
       trackThemePreview('dress', item, 'live');
     },
     closePreview() {
