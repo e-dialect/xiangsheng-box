@@ -263,6 +263,7 @@ describe('quick synonym follow-record mode in create.vue', () => {
 
     expect(page.quickFollowMode).toBe(true);
     expect(page.form.original_gloss).toBe('我们村专指晒太阳');
+    expect(wrapper.get('#record-required-gloss').element.style.display).not.toBe('none');
     expect(page.form.usage_dialect_id).toBe('');
     page.onDialectChange({ value: 8 });
 
@@ -296,6 +297,22 @@ describe('quick synonym follow-record mode in create.vue', () => {
     expect(page.linkedEntryId).toBeNull();
     expect(page.quickFollowMode).toBe(false);
     expect(wrapper.findComponent(QuickFollowTargetCard).exists()).toBe(false);
+    expect(wrapper.get('#record-required-gloss').element.style.display).not.toBe('none');
+  });
+
+  it('keeps a manually entered meaning visible after opting in and collapsing again', async () => {
+    const page = mountCreatePage();
+    await RecordingCreate.onLoad.call(page, { entry_id: '42' });
+    await flushPromises();
+    page.form.original_gloss = '晒太阳';
+    await wrapper.get('.record-entry-context').findAll('button')
+      .find((btn) => btn.text().includes('免填表跟录')).trigger('click');
+    expect(page.quickFormExpanded).toBe(false);
+    expect(page.form.original_gloss).toBe('晒太阳');
+    expect(wrapper.get('#record-required-gloss').element.style.display).not.toBe('none');
+    page.toggleQuickFormExpand();
+    page.toggleQuickFormExpand();
+    await flushPromises();
     expect(wrapper.get('#record-required-gloss').element.style.display).not.toBe('none');
   });
 

@@ -341,7 +341,7 @@
           </view>
 
           <view
-            v-show="!isQuickFollowActive || quickFormExpanded"
+            v-show="!isQuickFollowActive || quickFormExpanded || !quickGlossMatchesSource"
             id="record-required-gloss"
             class="record-section"
           >
@@ -887,6 +887,10 @@ export default {
     },
     entryGlossSummary() {
       return this.resolveEntryGloss(this.selectedEntry);
+    },
+    quickGlossMatchesSource() {
+      return Boolean(this.entryGlossSummary)
+        && String(this.form.original_gloss || '').trim() === this.entryGlossSummary;
     },
     isQuickFollowActive() {
       return Boolean(this.quickFollowMode && this.capabilityAvailable && this.linkedEntryId);

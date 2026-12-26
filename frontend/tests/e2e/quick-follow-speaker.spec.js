@@ -33,5 +33,12 @@ for (const theme of ['light', 'dark']) {
     await region.getByText('帮长辈代录', { exact: true }).click();
     await expect(region).toContainText('请确认长辈的口音');
     await expect(region).not.toContainText('仙游');
+
+    const meaning = page.locator('#record-required-gloss textarea');
+    await page.getByText('补充差异写法 / 修改大意', { exact: true }).click();
+    await meaning.fill('我们村专指晒太阳');
+    await page.getByText('收起补充项', { exact: true }).click();
+    await expect(meaning).toBeVisible();
+    await expect(meaning).toHaveValue('我们村专指晒太阳');
   });
 }
