@@ -82,6 +82,7 @@ let flushTimer = 0;
 let memberSyncing = false;
 let networkBound = false;
 let onThemeLocalCleared = null;
+const previewHydrateListeners = new Set();
 
 export function isQuotaError(error) {
   const message = String(error?.errMsg || error?.message || error || '');
@@ -165,6 +166,7 @@ export function resetThemeFaultAdapters() {
   previewEpoch = 0;
   memberSyncing = false;
   networkBound = false;
+  previewHydrateListeners.clear();
   if (flushTimer) clearTimeout(flushTimer);
   flushTimer = 0;
 }
@@ -277,6 +279,24 @@ export function abortThemePreview() {
 
 export function isThemePreviewActive(epoch) {
   return epoch === previewEpoch;
+}
+
+export function onThemePreviewStyleHydrated(listener) {
+  if (typeof listener !== 'function') return () => {};
+  previewHydrateListeners.add(listener);
+  return () => {
+    previewHydrateListeners.delete(listener);
+  };
+}
+
+export function notifyThemePreviewStyleHydrated(payload = {}) {
+  [...previewHydrateListeners].forEach((listener) => {
+    try {
+      listener(payload);
+    } catch {
+      // Preview refresh callbacks must not break hydration flows.
+    }
+  });
 }
 
 function compareVersion(left, right) {

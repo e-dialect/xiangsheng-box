@@ -65,6 +65,7 @@ import {
   getSavedOutfits,
   getThemeById,
   getThemeQuery,
+  hydrateRemoteItemStyle,
   isFavorited,
   isRemotePreviewSrc,
   listAcquireOffers,
@@ -116,8 +117,10 @@ import {
   bindThemeNetworkFlush,
   guestThemeSnapshot,
   handleThemeAccountLogin,
+  isThemePreviewActive,
   isThemeSdkSupported,
   loadThemeCatalog,
+  onThemePreviewStyleHydrated,
   refreshThemeMemberStatus,
   THEME_FAULT_TOAST,
 } from '@/services/themeFault';
@@ -899,6 +902,14 @@ export default {
     openDetail(theme) {
       this.detailTheme = theme;
       this.zoomOpen = false;
+      if (theme?.needsStyleHydration) {
+        const targetId = theme.id;
+        hydrateRemoteItemStyle('theme', targetId).then((res) => {
+          if (res?.ok && this.detailTheme?.id === targetId) {
+            this.detailTheme = getThemeById(targetId) || this.detailTheme;
+          }
+        });
+      }
       trackThemeItemDetail('theme', theme);
       trackThemePreview('theme', theme, 'detail');
     },
@@ -1365,22 +1376,118 @@ export default {
     outfitThemePreview(outfit) {
       return getThemeById(outfit?.themeId)?.preview || 'default';
     },
+    clearPreviewHydrateSub() {
+      if (typeof this.stopPreviewHydrateSub === 'function') {
+        this.stopPreviewHydrateSub();
+      }
+      this.stopPreviewHydrateSub = null;
+    },
+    rebuildOpenPreviewModel() {
+      if (!this.previewOpen) return;
+      if (this.previewMode === 'theme' && this.previewItem?.id) {
+        const latest = cloneCatalogItem(getThemeById(this.previewItem.id));
+        if (!latest) return;
+        this.previewItem = latest;
+        this.previewModel = composePreviewOutfit({
+          themeId: latest.id,
+          extraDress: null,
+          isMiniProgram: this.isMiniProgram,
+        });
+        return;
+      }
+      if (this.previewMode === 'dress' && this.previewItem?.id) {
+        const latest = cloneCatalogItem(getDressItem(this.previewItem.id));
+        if (!latest) return;
+        this.previewItem = latest;
+        this.previewModel = composePreviewOutfit({
+          themeId: this.activeTheme.id,
+          extraDress: latest,
+          isMiniProgram: this.isMiniProgram,
+        });
+        return;
+      }
+      if (this.previewMode === 'mix' && this.previewOutfit) {
+        this.previewModel = composePreviewOutfit({
+          themeId: this.previewOutfit?.themeId,
+          localDress: this.previewOutfit?.localDress,
+          overlay: this.previewOutfit?.overlay,
+          isMiniProgram: this.isMiniProgram,
+        });
+        return;
+      }
+      if (this.previewMode === 'outfit') {
+        this.previewModel = composePreviewOutfit({
+          isMiniProgram: this.isMiniProgram,
+        });
+      }
+    },
+    watchOpenPreviewHydration(epoch, targets = []) {
+      this.clearPreviewHydrateSub();
+      const pending = targets.filter((target) => {
+        if (!target?.id) return false;
+        const found = target.kind === 'dress'
+          ? getDressItem(target.id)
+          : getThemeById(target.id);
+        return Boolean(found?.needsStyleHydration);
+      });
+      if (!pending.length) return;
+      const expectedMode = this.previewMode;
+      const expectedItemId = this.previewItem?.id || '';
+      const expectedOutfitId = this.previewOutfit?.id || this.previewOutfit?.themeId || '';
+      const stillMatches = () => {
+        if (!this.previewOpen || !isThemePreviewActive(epoch)) return false;
+        if (this.previewMode !== expectedMode) return false;
+        if (expectedItemId && this.previewItem?.id !== expectedItemId) return false;
+        if (expectedMode === 'mix') {
+          const currentOutfitId = this.previewOutfit?.id || this.previewOutfit?.themeId || '';
+          if (currentOutfitId !== expectedOutfitId) return false;
+        }
+        return true;
+      };
+      const pendingKeys = new Set(pending.map((row) => `${row.kind}:${row.id}`));
+      this.stopPreviewHydrateSub = onThemePreviewStyleHydrated(({ kind, id } = {}) => {
+        if (!pendingKeys.has(`${kind}:${id}`)) return;
+        if (!stillMatches()) {
+          this.clearPreviewHydrateSub();
+          return;
+        }
+        this.rebuildOpenPreviewModel();
+      });
+      Promise.all(
+        pending.map((row) => hydrateRemoteItemStyle(row.kind, row.id)),
+      ).then((results) => {
+        if (!stillMatches()) return;
+        if (results.some((res) => res?.ok && res.hydrated)) {
+          this.rebuildOpenPreviewModel();
+        }
+      }).finally(() => {
+        if (!isThemePreviewActive(epoch)) return;
+        this.clearPreviewHydrateSub();
+      });
+    },
     openPreview() {
       if (this.previewOpen) return;
       if (!this.guardApply('preview-open')) return;
-      beginThemePreview();
+      const epoch = beginThemePreview();
       this.previewMode = 'outfit';
       this.previewItem = null;
       this.previewModel = composePreviewOutfit({
         isMiniProgram: this.isMiniProgram,
       });
       this.previewOpen = true;
+      const dressTargets = Object.values(getLocalDressMap())
+        .filter(Boolean)
+        .map((id) => ({ kind: 'dress', id }));
+      this.watchOpenPreviewHydration(epoch, [
+        { kind: 'theme', id: this.activeTheme?.id },
+        ...dressTargets,
+      ]);
       trackThemePreview('theme', this.activeTheme, 'live');
     },
     onPreviewOutfit(outfit) {
       if (this.previewOpen) return;
       if (!this.guardApply('preview-open')) return;
-      beginThemePreview();
+      const epoch = beginThemePreview();
       this.previewMode = 'mix';
       this.previewItem = null;
       this.previewOutfit = outfit;
@@ -1391,6 +1498,13 @@ export default {
         isMiniProgram: this.isMiniProgram,
       });
       this.previewOpen = true;
+      const dressTargets = Object.values(outfit?.localDress || {})
+        .filter(Boolean)
+        .map((id) => ({ kind: 'dress', id }));
+      this.watchOpenPreviewHydration(epoch, [
+        { kind: 'theme', id: outfit?.themeId },
+        ...dressTargets,
+      ]);
       trackThemePreview('theme', getThemeById(outfit?.themeId), 'live');
     },
     onSkinCardPreview(theme) {
@@ -1412,19 +1526,30 @@ export default {
       if (!snapshot) return;
       this.previewMode = kind;
       this.previewItem = snapshot;
-      beginThemePreview();
+      const epoch = beginThemePreview();
       this.previewModel = composePreviewOutfit({
         themeId: kind === 'theme' ? snapshot.id : this.activeTheme.id,
         extraDress: kind === 'dress' ? snapshot : null,
         isMiniProgram: this.isMiniProgram,
       });
       this.previewOpen = true;
+      const dressTargets = Object.values(getLocalDressMap())
+        .filter(Boolean)
+        .map((id) => ({ kind: 'dress', id }));
+      if (kind === 'dress') {
+        dressTargets.push({ kind: 'dress', id: snapshot.id });
+      }
+      this.watchOpenPreviewHydration(epoch, [
+        { kind: 'theme', id: kind === 'theme' ? snapshot.id : this.activeTheme?.id },
+        ...dressTargets,
+      ]);
       trackThemePreview(kind, snapshot, 'live');
     },
     canLivePreviewItem(item) {
       return canLivePreview(item);
     },
     closePreview() {
+      this.clearPreviewHydrateSub();
       abortThemePreview();
       this.previewOpen = false;
       this.previewItem = null;

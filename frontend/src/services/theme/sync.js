@@ -29,6 +29,7 @@ import {
 } from '@/services/theme/contracts';
 import {
   captureGuestThemeSnapshot,
+  notifyThemePreviewStyleHydrated,
   parseThemeStyle,
   readCachedRemoteStyle,
   scheduleThemeCloudFlush,
@@ -133,6 +134,7 @@ export async function hydrateRemoteItemStyle(
     }
     clearThemeStyleCache();
     if (persistActive) writeCachedRemoteStyle(normalizedKind, id, cached);
+    notifyThemePreviewStyleHydrated({ kind: normalizedKind, id });
     return {
       ok: true,
       item: refreshed,
@@ -173,6 +175,7 @@ export async function hydrateRemoteItemStyle(
     }
     clearThemeStyleCache();
     if (persistActive) writeCachedRemoteStyle(normalizedKind, id, parsed.style);
+    notifyThemePreviewStyleHydrated({ kind: normalizedKind, id });
     return {
       ok: true,
       item: refreshed,

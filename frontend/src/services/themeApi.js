@@ -6,6 +6,7 @@ import {
   flushThemeCloudQueue,
   guestThemeSnapshot,
   handleThemeAccountLogin,
+  notifyThemePreviewStyleHydrated,
   readThemeStorage,
   setThemeCatalogFetcher,
   setThemeCloudFlusher,
@@ -247,41 +248,76 @@ export async function flushThemeConfig(payload = {}, isCurrent = currentThemeSes
   return { ok: true, syncFailed };
 }
 
+function restoreCachedCatalogIntoRuntime(runtime) {
+  const catalog = runtime.defaultCatalog?.() || { themes: [], dresses: [] };
+  const existingThemeIds = new Set((catalog.themes || []).map((row) => row.id));
+  const existingDressIds = new Set((catalog.dresses || []).map((row) => row.id));
+  const cachedThemes = normalizeCachedItems(readThemeStorage('theme_cache'), fromThemeItem)
+    .filter((row) => row.id && !existingThemeIds.has(row.id));
+  const cachedDresses = normalizeCachedItems(
+    readThemeStorage('decoration_cache'),
+    fromDecorationItem,
+  ).filter((row) => row.id && !existingDressIds.has(row.id));
+  if (cachedThemes.length || cachedDresses.length) {
+    try {
+      runtime.mergeRemoteCatalog({
+        themes: cachedThemes,
+        dresses: cachedDresses,
+      });
+    } catch {
+      // Ignore unbound runtime adapters in isolated unit tests.
+    }
+  }
+}
+
 async function hydrateCloudConfigRemoteStyles(config, runtime) {
   if (!config || typeof config !== 'object') return false;
+  restoreCachedCatalogIntoRuntime(runtime);
   const catalog = runtime.defaultCatalog?.() || { themes: [], dresses: [] };
   let changed = false;
   const themeId = String(config.global_theme_id || '').trim();
   const remoteTheme = (catalog.themes || []).find((row) => row.id === themeId);
-  if (remoteTheme?.needsStyleHydration) {
+  const needsThemeDetail = Boolean(
+    themeId
+    && themeId !== 'default'
+    && (!remoteTheme || remoteTheme.needsStyleHydration),
+  );
+  if (needsThemeDetail) {
     try {
       const detail = await fetchThemeDetail(themeId);
-      if (detail?.style_json && Object.keys(detail.style_json).length) {
+      if (detail) {
         runtime.mergeRemoteCatalog({ themes: [detail] });
-        writeCachedRemoteStyle('theme', themeId, detail.style_json);
+        if (detail.style_json && Object.keys(detail.style_json).length) {
+          writeCachedRemoteStyle('theme', themeId, detail.style_json);
+        }
         changed = true;
       }
     } catch {
-      // Fallback style family remains active until the next sync.
+      // Missing/404 or offline remote theme gracefully falls back to default.
     }
   }
-  const dressIds = Object.values(config.decoration_map || {})
-    .map((id) => String(id || '').trim())
-    .filter(Boolean);
-  const missingDresses = dressIds.filter((id) => (
-    (catalog.dresses || []).find((row) => row.id === id)?.needsStyleHydration
-  ));
+  const dressIds = [...new Set(
+    Object.values(config.decoration_map || {})
+      .map((id) => String(id || '').trim())
+      .filter(Boolean),
+  )];
+  const missingDresses = dressIds.filter((id) => {
+    const matched = (catalog.dresses || []).find((row) => row.id === id);
+    return !matched || matched.needsStyleHydration;
+  });
   if (missingDresses.length) {
     await Promise.all(missingDresses.map(async (id) => {
       try {
         const detail = await fetchDecorationDetail(id);
-        if (detail?.style_json && Object.keys(detail.style_json).length) {
+        if (detail) {
           runtime.mergeRemoteCatalog({ dresses: [detail] });
-          writeCachedRemoteStyle('dress', id, detail.style_json);
+          if (detail.style_json && Object.keys(detail.style_json).length) {
+            writeCachedRemoteStyle('dress', id, detail.style_json);
+          }
           changed = true;
         }
       } catch {
-        // Keep base decoration fallback if detail request fails.
+        // Keep base decoration fallback if detail request fails or returns 404.
       }
     }));
   }
@@ -389,6 +425,7 @@ function maybeHydratePreviewStyle(event, itemId) {
         if (detail?.style_json && Object.keys(detail.style_json).length) {
           runtime.mergeRemoteCatalog({ themes: [detail] });
           clearThemeStyleCache();
+          notifyThemePreviewStyleHydrated({ kind: 'theme', id: itemId });
         }
       })
       .catch(() => null);
@@ -401,6 +438,7 @@ function maybeHydratePreviewStyle(event, itemId) {
         if (detail?.style_json && Object.keys(detail.style_json).length) {
           runtime.mergeRemoteCatalog({ dresses: [detail] });
           clearThemeStyleCache();
+          notifyThemePreviewStyleHydrated({ kind: 'dress', id: itemId });
         }
       })
       .catch(() => null);

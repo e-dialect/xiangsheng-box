@@ -475,8 +475,10 @@ import {
   describeAccess,
   getActiveTheme,
   getDressGroup,
+  getDressItem,
   getLocalDressMap,
   getOverlayLocalDress,
+  hydrateRemoteItemStyle,
   isFavorited,
   isRemotePreviewSrc,
   listDressItems,
@@ -496,6 +498,7 @@ import {
   abortThemePreview,
   beginThemeApply,
   beginThemePreview,
+  isThemePreviewActive,
   isThemeSdkSupported,
   THEME_FAULT_TOAST,
 } from '@/services/themeFault';
@@ -727,13 +730,36 @@ export default {
       if (this.previewOpen) return;
       if (!beginThemeApply('preview-open').ok) return;
       this.previewItem = item;
-      beginThemePreview();
+      const epoch = beginThemePreview();
+      const activeTheme = getActiveTheme();
       this.previewModel = composePreviewOutfit({
-        themeId: getActiveTheme().id,
+        themeId: activeTheme.id,
         extraDress: item,
         isMiniProgram: this.isMiniProgram,
       });
       this.previewOpen = true;
+      if (item?.needsStyleHydration || activeTheme?.needsStyleHydration) {
+        const targetId = item.id;
+        Promise.all([
+          item?.needsStyleHydration
+            ? hydrateRemoteItemStyle('dress', targetId)
+            : Promise.resolve(null),
+          activeTheme?.needsStyleHydration
+            ? hydrateRemoteItemStyle('theme', activeTheme.id)
+            : Promise.resolve(null),
+        ]).then((results) => {
+          if (!this.previewOpen || !isThemePreviewActive(epoch)) return;
+          if (this.previewItem?.id !== targetId) return;
+          if (!results.some((res) => res?.ok && res.hydrated)) return;
+          const refreshed = getDressItem(targetId) || this.previewItem;
+          this.previewItem = refreshed;
+          this.previewModel = composePreviewOutfit({
+            themeId: getActiveTheme().id,
+            extraDress: refreshed,
+            isMiniProgram: this.isMiniProgram,
+          });
+        });
+      }
       trackThemePreview('dress', item, 'live');
     },
     closePreview() {
