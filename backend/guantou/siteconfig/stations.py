@@ -122,10 +122,10 @@ class StationMiddleware:
             or "general"
         )
         requested_platform = request.headers.get("X-Box-Platform")
-        if requested_platform == "mp-xhs":
-            platform = "mp-xhs"
-        elif host in ports or requested_platform == "mp-weixin":
+        if host in ports:
             platform = "mp-weixin"
+        elif requested_platform in ("mp-xhs", "mp-weixin"):
+            platform = requested_platform
         else:
             platform = "h5"
         request.station_platform = platform

@@ -167,6 +167,14 @@ class SiteSettingsTests(TestCase):
             HTTP_X_BOX_PLATFORM="mp-weixin",
         ).json()["actions"]
         self.assertFalse(default_wechat["comment_write"])
+        with override_settings(BOX_MINI_API_HOSTS={"testserver": "general"}):
+            pinned = self.client.get(
+                "/site-settings/capabilities",
+                {"dialect_id": dialect.pk},
+                HTTP_X_BOX_PLATFORM="mp-xhs",
+            )
+            self.assertEqual(pinned.wsgi_request.station_platform, "mp-weixin")
+            self.assertFalse(pinned.json()["actions"]["comment_write"])
 
     def test_remote_capability_validator_rejects_unknown_and_non_boolean_values(self):
         settings = SiteSettings.get_solo()

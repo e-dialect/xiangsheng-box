@@ -1,3 +1,4 @@
+import re
 import secrets
 
 import demjson3
@@ -16,6 +17,7 @@ from user.forms import UserFormByWechat
 from user.models import UserInfo
 from user.preview_staff import is_managed_staff
 from user.preview_wechat import PASSWORD_LOGIN_REQUIRED
+from user.public_identity import AUTO
 from user.tokens import check_request_user, generate_token
 from utils.exceptions.types.bad_request import BadRequestException
 from utils.exceptions.types.forbidden import ForbiddenException
@@ -283,17 +285,22 @@ class BindXhs(View):
             return JsonResponse({"msg": conflict}, status=409)
         return JsonResponse({}, status=200)
 
+    @transaction.atomic
     def delete(self, request, id) -> JsonResponse:
         user = check_request_user(request, id)
         if user.pk != id or not user.is_active:
             raise ForbiddenException
         require_xhs_allowed(user)
-        info = user.user_info
+        user = User.objects.select_for_update().get(pk=id)
+        info = UserInfo.objects.select_for_update().get(user=user)
         if not info.xhs:
             raise NotBoundXhs(info.nickname)
         if not len(user.email):
             return JsonResponse({"msg": "未绑定邮箱，无法解绑小红书"}, status=403)
-        with transaction.atomic():
-            info.xhs = ""
-            info.save(update_fields=["xhs"])
+        if not user.username.strip() or re.fullmatch(AUTO, user.username, re.I):
+            return JsonResponse({"msg": "请先设置可用于登录的用户名"}, status=403)
+        if not user.has_usable_password():
+            return JsonResponse({"msg": "请先设置登录密码"}, status=403)
+        info.xhs = ""
+        info.save(update_fields=["xhs"])
         return JsonResponse({}, status=200)

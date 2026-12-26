@@ -437,6 +437,7 @@ import {
   goUserEmail,
   goUserInformation,
   goUserPassword,
+  goUserUsername,
 } from '@/services/navigation';
 import { readAppSession, resolveSessionUserId } from '@/services/session';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
@@ -927,9 +928,22 @@ export default {
         if (goEmail) goUserEmail();
         return;
       }
+      if (!this.username || !this.hasPassword) {
+        const needsName = !this.username;
+        const proceed = await confirmDialog({
+          title: '还不能解绑',
+          content: '为避免无法登录，请先设置可用的用户名和登录密码。',
+          confirmText: needsName ? '设置用户名' : '设置密码',
+        });
+        if (proceed && resolveSessionUserId() === id) {
+          if (needsName) goUserUsername();
+          else goUserPassword();
+        }
+        return;
+      }
       const confirmed = await confirmDialog({
         title: '解绑小红书？',
-        content: '解绑后不能再用这个小红书账号一键登录，邮箱和密码登录不受影响。',
+        content: '解绑后不能再用这个小红书账号一键登录，请使用用户名和密码登录。',
         confirmText: '解绑',
         danger: true,
       });

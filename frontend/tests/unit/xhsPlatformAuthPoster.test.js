@@ -350,6 +350,16 @@ describe('mp-xhs one-click login, WeChat guardrails, and cross-platform account 
     expect(putSpy).toHaveBeenCalledWith('/users/42/xhs', { code: 'xhs_oauth_code_1', overwrite: false }, true);
 
     meContext.xhsBound = true;
+    meContext.username = '';
+    meContext.hasPassword = false;
+    await MePage.methods.onXhsMenuTap.call(meContext);
+    expect(delSpy).not.toHaveBeenCalled();
+    expect(ConfirmDialogModule.default).toHaveBeenLastCalledWith(expect.objectContaining({ confirmText: '设置用户名' }));
+    meContext.username = 'member';
+    await MePage.methods.onXhsMenuTap.call(meContext);
+    expect(delSpy).not.toHaveBeenCalled();
+    expect(ConfirmDialogModule.default).toHaveBeenLastCalledWith(expect.objectContaining({ confirmText: '设置密码' }));
+    meContext.hasPassword = true;
     await MePage.methods.onXhsMenuTap.call(meContext);
     expect(delSpy).toHaveBeenCalledWith('/users/42/xhs', null, true);
 

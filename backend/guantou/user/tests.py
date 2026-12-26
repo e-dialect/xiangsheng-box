@@ -934,6 +934,18 @@ class XhsAuthTests(TestCase):
         public_res = self.client.get(f"/users/{user.id}")
         self.assertEqual(public_res.json()["user"]["username"], "")
 
+        user.email = "auto@example.com"
+        user.save(update_fields=["email"])
+        for has_password in (False, True):
+            if has_password:
+                user.set_password("test-password")
+                user.save(update_fields=["password"])
+            denied = self.client.delete(
+                f"/users/{user.pk}/xhs",
+                HTTP_AUTHORIZATION=f"Bearer {generate_token(user)}",
+            )
+            self.assertEqual(denied.status_code, 403)
+
         # Subsequent login with jscode alias returns existing account with is_new=False.
         again = self.client.post(
             "/login/xhs",
@@ -974,13 +986,25 @@ class XhsAuthTests(TestCase):
         member.refresh_from_db()
         self.assertEqual(member.user_info.xhs, "xhs_openid_register")
 
-        # After email is bound, unbind and re-bind succeed.
+        # An email alone cannot log this account in.
         member.email = "xhs_member@example.com"
         member.save(update_fields=["email"])
+        self.assertEqual(
+            self.client.delete(f"/users/{member.id}/xhs", **auth).status_code, 403
+        )
+        member.set_password("test-password")
+        member.save(update_fields=["password"])
+        auth = {"HTTP_AUTHORIZATION": f"Bearer {generate_token(member)}"}
         ok_unbind = self.client.delete(f"/users/{member.id}/xhs", **auth)
         self.assertEqual(ok_unbind.status_code, 200)
         member.user_info.refresh_from_db()
         self.assertEqual(member.user_info.xhs, "")
+        login = self.client.post(
+            "/login",
+            {"username": member.username, "password": "test-password"},
+            content_type="application/json",
+        )
+        self.assertEqual(login.status_code, 200)
 
         self._mock_xhs_api(mock_post, mock_get, openid="xhs_openid_rebound")
         ok_bind = self.client.put(
