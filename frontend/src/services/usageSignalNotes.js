@@ -38,7 +38,17 @@ function noteData(row, primary) {
       if (!regions.has(id) || region.status === 'coexist') regions.set(id, region);
     });
   }
+  const requests = new Map();
+  if (Array.isArray(row.requests)) {
+    row.requests.forEach((item) => {
+      const id = positiveId(item?.dialect?.id);
+      if (id && ['audio', 'subregions'].includes(item.kind) && item.dialect.name?.trim?.()) {
+        requests.set(id, { kind: item.kind, dialect: { id, name: item.dialect.name } });
+      }
+    });
+  }
   return {
+    ...(requests.size ? { requests: [...requests.values()] } : {}),
     personal: mine.size > 1 ? '你已反馈过' : [...mine][0],
     regions: [...regions.values()],
   };

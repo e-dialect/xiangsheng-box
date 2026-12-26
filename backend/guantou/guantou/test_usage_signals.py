@@ -31,7 +31,7 @@ WORD = UsageSignal.Kind.WORD
 URL = "/usage-signals/"
 
 
-class SignalTests(TestCase):
+class SignalFixture:
     def setUp(self):
         self.client = APIClient()
         self.root = Dialect.objects.get(code="莆仙", parent__code="闽")
@@ -100,6 +100,27 @@ class SignalTests(TestCase):
         self.assertIn("no-store", response.headers["Cache-Control"])
         return response.json()
 
+    def dispute(self):
+        for i, kind in enumerate((SAME, SAME, SAME, SOUND, WORD)):
+            self.vote(i, kind)
+        editor = User.objects.create_user(username="reviewer", is_staff=True)
+        CuratorGrant.objects.create(
+            user=editor, role="regional_curator", dialect=self.area
+        )
+        self.reviewer = APIClient()
+        self.reviewer.force_login(editor)
+        self.queue = reverse("admin:guantou_usagesignalgroup_changelist")
+        return UsageSignalGroup.objects.get()
+
+    def review_form(self, group):
+        page = self.reviewer.get(self.queue)
+        self.assertContains(page, self.entry.summary)
+        token = re.search(r'name="revision" value="([^"]+)"', page.content.decode())
+        self.assertIsNotNone(token)
+        return {"group_id": group.pk, "decision": "coexist", "revision": token[1]}
+
+
+class SignalTests(SignalFixture, TestCase):
     def test_personal_edit_and_withdraw_do_not_touch_dictionary_or_pool_people(self):
         before = Entry.objects.values().get(pk=self.entry.pk)
         self.assertIsNone(self.fetch()["primary_dialect"])
@@ -242,25 +263,6 @@ class SignalTests(TestCase):
         self.voters[7].is_active = False
         self.voters[7].save()
         self.assertEqual(self.fetch()["results"][0]["public_count"], 6)
-
-    def dispute(self):
-        for i, kind in enumerate((SAME, SAME, SAME, SOUND, WORD)):
-            self.vote(i, kind)
-        editor = User.objects.create_user(username="reviewer", is_staff=True)
-        CuratorGrant.objects.create(
-            user=editor, role="regional_curator", dialect=self.area
-        )
-        self.reviewer = APIClient()
-        self.reviewer.force_login(editor)
-        self.queue = reverse("admin:guantou_usagesignalgroup_changelist")
-        return UsageSignalGroup.objects.get()
-
-    def review_form(self, group):
-        page = self.reviewer.get(self.queue)
-        self.assertContains(page, self.entry.summary)
-        token = re.search(r'name="revision" value="([^"]+)"', page.content.decode())
-        self.assertIsNotNone(token)
-        return {"group_id": group.pk, "decision": "coexist", "revision": token[1]}
 
     def test_plain_group_revision_matches_the_review_form(self):
         group = self.dispute()
@@ -556,5 +558,27 @@ class SignalTests(TestCase):
                 self.client.post(path, {**action, "decision": decision}).status_code,
                 302,
             )
-            self.assertEqual(self.fetch(entries=True)["results"], [])
+            results = self.fetch(entries=True)["results"]
+            if decision in ("subregions", "audio"):
+                self.assertEqual(
+                    results,
+                    [
+                        {
+                            "entry_id": self.entry.pk,
+                            "regions": [],
+                            "mine": [],
+                            "requests": [
+                                {
+                                    "dialect": {
+                                        "id": self.area.pk,
+                                        "name": self.area.name,
+                                    },
+                                    "kind": decision,
+                                }
+                            ],
+                        }
+                    ],
+                )
+            else:
+                self.assertEqual(results, [])
         self.assertEqual(UsageSignal.objects.count(), 5)

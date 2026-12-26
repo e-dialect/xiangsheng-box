@@ -70,6 +70,7 @@
 | [`/pages/curation/index`](../../frontend/src/pages/curation/index.vue) | `curationWorkbench` | 整理任务 |
 | [`/pages/curation/entry-review`](../../frontend/src/pages/curation/entry-review.vue) | `entryReview` | 审阅词条 |
 | [`/pages/curation/action-detail`](../../frontend/src/pages/curation/action-detail.vue) | `curationActionDetail` | 整理记录 |
+| [`/pages/curation/signals`](../../frontend/src/pages/curation/signals.vue) | `signalReview` | 核对乡音反馈分歧 |
 | [`/pages/curation/apply`](../../frontend/src/pages/curation/apply.vue) | `curatorApplication` | 申请整理权限 |
 
 <a id="api"></a>

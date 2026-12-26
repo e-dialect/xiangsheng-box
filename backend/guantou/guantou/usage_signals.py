@@ -169,6 +169,11 @@ def public_regions(groups):
             dissent__gt=0,
             agree__gt=0,
         )
+        | Q(
+            decision__in=(Decision.SUBREGIONS, Decision.AUDIO),
+            total__gte=DISPUTE_MIN,
+            dissent__gt=0,
+        )
     )
     return visible.select_related("area" + "__parent" * 5).order_by(
         "area__sort_order", "area_id"
@@ -183,6 +188,16 @@ def _entry_rows(scope, entry_ids, user):
         return rows.setdefault(pk, {"entry_id": pk, "regions": [], "mine": []})
 
     for group in public_regions(signal_totals(scope, entry_ids=entry_ids)):
+        if group.decision in (Decision.SUBREGIONS, Decision.AUDIO):
+            # A call for recordings is not an attestation. Never expose the
+            # distribution, exact voter accents or links to individual votes.
+            row(group.entry_id).setdefault("requests", []).append(
+                {
+                    "dialect": {"id": group.area_id, "name": group.area.name},
+                    "kind": group.decision,
+                }
+            )
+            continue
         if group.area_id not in regions:
             regions[group.area_id] = DialectRefSerializer(group.area).data
         row(group.entry_id)["regions"].append(

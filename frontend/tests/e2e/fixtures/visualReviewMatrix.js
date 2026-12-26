@@ -107,6 +107,9 @@ export const ROUTE_VISUAL_MATRIX = Object.freeze([
     route: '/pages/curation/index', target: '/pages/curation/index', slug: 'curation-workbench', issues: [360], persona: 'member',
   },
   {
+    route: '/pages/curation/signals', target: '/pages/curation/signals', slug: 'signal-review', issues: [], plan: 'docs/platform/curation.md', persona: 'member',
+  },
+  {
     route: '/pages/curation/apply', target: '/pages/curation/apply', slug: 'curation-apply', issues: [360], persona: 'member',
   },
   {

@@ -186,3 +186,27 @@ it('stays empty on a failed request and reads again when a retained page becomes
   expect(restored.text()).toBe('示例话乡亲同读');
   expect(request.get).toHaveBeenCalledTimes(2);
 });
+
+it('invites recordings only for public calls on entry details without exposing raw feedback', async () => {
+  request.get.mockResolvedValueOnce({
+    results: [{
+      ...row,
+      requests: [
+        { dialect: { id: 4, name: '西部' }, kind: 'subregions' },
+        { dialect: { id: 3, name: '东部' }, kind: 'audio' },
+        { dialect: { id: 5, name: '未裁决' }, kind: 'open' },
+        { dialect: { id: 0, name: '错误范围' }, kind: 'audio' },
+      ],
+    }],
+  });
+  const search = card();
+  const detail = card();
+  await detail.setProps({ solicit: true });
+  await flushPromises();
+  expect(search.find('.record-call').exists()).toBe(false);
+  expect(detail.findAll('.record-call')).toHaveLength(2);
+  expect(detail.text()).toContain('不同子片区');
+  expect(detail.text()).toContain('真人录音');
+  detail.getComponent({ name: 'BaseButton' }).vm.$emit('click');
+  expect(detail.emitted('record')).toEqual([[4]]);
+});
