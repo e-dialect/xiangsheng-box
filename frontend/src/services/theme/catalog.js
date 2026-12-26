@@ -10,6 +10,7 @@ import {
 } from '@/services/theme/contracts';
 import {
   readCachedRemoteStyle,
+  readThemeStorage,
   themeResourceHealth,
 } from '@/services/themeFault';
 import {
@@ -29,6 +30,7 @@ import {
   THEME_SEARCH_CACHE_KEY,
   THEME_SEARCH_KEYWORD_MAX,
   creatorUnlocked,
+  getLocalDressMap,
   getMemberStatus,
   getStoredThemeId,
   isFavorited,
@@ -4175,7 +4177,8 @@ export function recentStatusMeta(status, item) {
   };
 }
 
-let mergedCatalogVersion = 0;
+let mergedThemeVersion = 0;
+let mergedDressVersion = 0;
 
 const VALID_THEME_CATEGORIES = new Set(
   THEME_CATEGORIES.filter((row) => row.value !== 'all').map((row) => row.value),
@@ -4400,28 +4403,34 @@ function pruneDeletedRemoteEntries(list, incomingIds) {
   }
 }
 
-export function mergeRemoteCatalog({
-  themes = [],
-  dresses = [],
-  catalog_version: catalogVersion,
-  partial = null,
-} = {}) {
+export function mergeRemoteCatalog(payload = {}) {
+  const {
+    themes,
+    dresses,
+    catalog_version: catalogVersion,
+    partial = null,
+  } = payload || {};
   const nextVersion = Number(catalogVersion) || 0;
-  const versionChanged = Boolean(
-    nextVersion && mergedCatalogVersion && nextVersion !== mergedCatalogVersion,
+  const hasThemesArray = Array.isArray(themes);
+  const hasDressesArray = Array.isArray(dresses);
+  const themeVersionChanged = Boolean(
+    nextVersion && mergedThemeVersion && nextVersion !== mergedThemeVersion,
   );
-  const normalizedThemes = (Array.isArray(themes) ? themes : [])
+  const dressVersionChanged = Boolean(
+    nextVersion && mergedDressVersion && nextVersion !== mergedDressVersion,
+  );
+  const normalizedThemes = (hasThemesArray ? themes : [])
     .map(normalizeRemoteThemeInput)
     .filter(Boolean);
-  const normalizedDresses = (Array.isArray(dresses) ? dresses : [])
+  const normalizedDresses = (hasDressesArray ? dresses : [])
     .map(normalizeRemoteDressInput)
     .filter(Boolean);
 
-  if (nextVersion && !partial?.themes && normalizedThemes.length > 0) {
+  if (nextVersion && hasThemesArray && !partial?.themes) {
     const incomingThemeIds = new Set(normalizedThemes.map((item) => item.id).filter(Boolean));
     pruneDeletedRemoteEntries(GLOBAL_THEMES, incomingThemeIds);
   }
-  if (nextVersion && !partial?.dresses && normalizedDresses.length > 0) {
+  if (nextVersion && hasDressesArray && !partial?.dresses) {
     const incomingDressIds = new Set(normalizedDresses.map((item) => item.id).filter(Boolean));
     pruneDeletedRemoteEntries(LOCAL_DRESS_ITEMS, incomingDressIds);
   }
@@ -4434,7 +4443,7 @@ export function mergeRemoteCatalog({
       return;
     }
     if (current.remoteOnly) {
-      const updated = buildRemoteThemeRecord(remote, current, versionChanged);
+      const updated = buildRemoteThemeRecord(remote, current, themeVersionChanged);
       if (updated) {
         delete current.region;
         delete current.eventStatus;
@@ -4475,7 +4484,7 @@ export function mergeRemoteCatalog({
       return;
     }
     if (current.remoteOnly) {
-      const updated = buildRemoteDressRecord(remote, current, versionChanged);
+      const updated = buildRemoteDressRecord(remote, current, dressVersionChanged);
       if (updated) {
         delete current.region;
         delete current.eventStatus;
@@ -4499,9 +4508,68 @@ export function mergeRemoteCatalog({
     if (remote.poster_img) current.poster_img = remote.poster_img;
   });
 
-  if (nextVersion && !partial?.themes && !partial?.dresses) {
-    mergedCatalogVersion = nextVersion;
+  if (nextVersion && hasThemesArray && !partial?.themes) {
+    mergedThemeVersion = nextVersion;
   }
+  if (nextVersion && hasDressesArray && !partial?.dresses) {
+    mergedDressVersion = nextVersion;
+  }
+}
+
+export function restoreCachedRemoteCatalog({
+  themeId = '',
+  dressIds = [],
+} = {}) {
+  const targetThemeId = String(themeId || getStoredThemeId() || '').trim();
+  const storedDressIds = Object.values(getLocalDressMap() || {})
+    .map((id) => String(id || '').trim())
+    .filter(Boolean);
+  const targetDressIds = [...new Set([
+    ...storedDressIds,
+    ...(Array.isArray(dressIds) ? dressIds.map((id) => String(id || '').trim()) : []),
+  ].filter(Boolean))];
+
+  const currentTheme = targetThemeId ? getThemeById(targetThemeId) : null;
+  const needTheme = Boolean(
+    targetThemeId
+    && targetThemeId !== DEFAULT_THEME_ID
+    && (
+      !currentTheme
+      || (currentTheme.needsStyleHydration && readCachedRemoteStyle('theme', targetThemeId))
+    ),
+  );
+  const needDress = targetDressIds.some((id) => {
+    const currentDress = getDressItem(id);
+    return !currentDress
+      || Boolean(currentDress.needsStyleHydration && readCachedRemoteStyle('dress', id));
+  });
+  if (!needTheme && !needDress) return false;
+
+  const cachedThemes = needTheme ? readThemeStorage('theme_cache') : null;
+  const cachedDresses = needDress ? readThemeStorage('decoration_cache') : null;
+  const themesToMerge = Array.isArray(cachedThemes)
+    ? cachedThemes.filter((row) => {
+      const id = String(row?.id || row?.theme_id || '').trim();
+      if (!id) return false;
+      const existing = getThemeById(id);
+      return !existing || (id === targetThemeId && existing.needsStyleHydration);
+    })
+    : [];
+  const dressesToMerge = Array.isArray(cachedDresses)
+    ? cachedDresses.filter((row) => {
+      const id = String(row?.id || row?.decoration_id || '').trim();
+      if (!id) return false;
+      const existing = getDressItem(id);
+      return !existing || (targetDressIds.includes(id) && existing.needsStyleHydration);
+    })
+    : [];
+
+  if (!themesToMerge.length && !dressesToMerge.length) return false;
+  mergeRemoteCatalog({
+    ...(themesToMerge.length ? { themes: themesToMerge } : {}),
+    ...(dressesToMerge.length ? { dresses: dressesToMerge } : {}),
+  });
+  return true;
 }
 
 bindThemeCatalogPort({

@@ -32,6 +32,7 @@ import {
   notifyThemePreviewStyleHydrated,
   parseThemeStyle,
   readCachedRemoteStyle,
+  readThemeStorage,
   scheduleThemeCloudFlush,
   setThemeLogoutHandler,
   themeResourceHealth,
@@ -671,6 +672,83 @@ export function deleteSavedOutfit(id) {
   return { ok: true, outfits: next };
 }
 
+function restoreCachedCatalogForOutfit(themeId, dressMap = {}) {
+  const needTheme = Boolean(
+    themeId && themeId !== DEFAULT_THEME_ID && !getThemeById(themeId),
+  );
+  const dressIds = Object.values(dressMap || {})
+    .map((id) => String(id || '').trim())
+    .filter(Boolean);
+  const needDress = dressIds.some((id) => !getDressItem(id));
+  if (!needTheme && !needDress) return;
+  const cachedThemes = needTheme ? readThemeStorage('theme_cache') : null;
+  const cachedDresses = needDress ? readThemeStorage('decoration_cache') : null;
+  const themes = Array.isArray(cachedThemes)
+    ? cachedThemes.filter((row) => !getThemeById(row?.id || row?.theme_id))
+    : [];
+  const dresses = Array.isArray(cachedDresses)
+    ? cachedDresses.filter((row) => !getDressItem(row?.id || row?.decoration_id))
+    : [];
+  if (!themes.length && !dresses.length) return;
+  themeRuntime().mergeRemoteCatalog({
+    ...(themes.length ? { themes } : {}),
+    ...(dresses.length ? { dresses } : {}),
+  });
+}
+
+function hydrateAppliedOutfitStyles(themeId, dressMap = {}) {
+  const tasks = [];
+  const appliedTheme = getThemeById(themeId);
+  if (appliedTheme?.remoteOnly) {
+    if (!appliedTheme.needsStyleHydration) {
+      const styleToCache = appliedTheme.remoteStyle || appliedTheme.style_json;
+      if (styleToCache && Object.keys(styleToCache).length) {
+        writeCachedRemoteStyle('theme', themeId, styleToCache);
+      }
+    } else {
+      tasks.push(
+        hydrateRemoteItemStyle('theme', themeId).then((res) => {
+          if (res?.ok && getActiveThemeId() === themeId) {
+            const style = res.item?.remoteStyle || res.item?.style_json;
+            if (style && Object.keys(style).length) {
+              writeCachedRemoteStyle('theme', themeId, style);
+            }
+          }
+          return res;
+        }),
+      );
+    }
+  }
+  Object.entries(dressMap).forEach(([groupId, itemId]) => {
+    const dress = getDressItem(itemId);
+    if (!dress?.remoteOnly) return;
+    if (!dress.needsStyleHydration) {
+      const styleToCache = dress.remoteStyle || dress.style_json;
+      if (styleToCache && Object.keys(styleToCache).length) {
+        writeCachedRemoteStyle('dress', itemId, styleToCache);
+      }
+      return;
+    }
+    tasks.push(
+      hydrateRemoteItemStyle('dress', itemId).then((res) => {
+        if (res?.ok && getLocalDressMap()[groupId] === itemId) {
+          const style = res.item?.remoteStyle || res.item?.style_json;
+          if (style && Object.keys(style).length) {
+            writeCachedRemoteStyle('dress', itemId, style);
+          }
+        }
+        return res;
+      }),
+    );
+  });
+  if (!tasks.length) return;
+  Promise.all(tasks).then((results) => {
+    if (results.some((res) => res?.ok && res.hydrated)) {
+      hydrateOutfitStyle();
+    }
+  });
+}
+
 export function applySavedOutfit(outfit, {
   isMiniProgram = false,
 } = {}) {
@@ -693,6 +771,7 @@ export function applySavedOutfit(outfit, {
       empty: false,
     };
   }
+  restoreCachedCatalogForOutfit(outfit.themeId, dressMap);
   let skipped = false;
   const theme = getThemeById(outfit.themeId);
   let themeId = outfit.themeId || DEFAULT_THEME_ID;
@@ -725,6 +804,7 @@ export function applySavedOutfit(outfit, {
     if (item) recordRecentUse('dress', item);
   });
   queueCloudSync();
+  hydrateAppliedOutfitStyles(themeId, nextDress);
   const mixHadContent = Boolean(outfit.themeId && outfit.themeId !== DEFAULT_THEME_ID)
     || Object.keys(dressMap).length > 0;
   const appliedNothing = themeId === DEFAULT_THEME_ID && Object.keys(nextDress).length === 0;
