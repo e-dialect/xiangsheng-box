@@ -17,12 +17,18 @@ import {
 } from '@/services/contentShare';
 import { layoutState } from '@/services/layoutState';
 import { getLexiconTopic, listExpressions } from '@/services/lexicon';
+import { loadLocalMaterials } from '@/services/localTools';
 import { ROUTES } from '@/services/navigation';
+import kinshipFixture from '../fixtures/kinship';
 
 vi.mock('@/services/lexicon', async (importOriginal) => ({
   ...await importOriginal(),
   getLexiconTopic: vi.fn(),
   listExpressions: vi.fn(),
+}));
+vi.mock('@/services/localTools', async (importOriginal) => ({
+  ...await importOriginal(),
+  loadLocalMaterials: vi.fn(),
 }));
 vi.mock('@/services/authGuard', () => ({
   requireAuth: vi.fn(() => true),
@@ -111,9 +117,9 @@ const silentConcept = {
 
 const buttonStub = {
   name: 'BaseButton',
-  props: ['text', 'variant', 'loading', 'disabled', 'ariaPressed'],
+  props: ['text', 'variant', 'loading', 'disabled', 'ariaPressed', 'ariaLabel'],
   emits: ['click'],
-  template: '<button type="button" :data-variant="variant" :aria-pressed="ariaPressed" @click="$emit(\'click\')"><slot>{{ text }}</slot></button>',
+  template: '<button type="button" :disabled="disabled" :data-variant="variant" :aria-pressed="ariaPressed" :aria-label="ariaLabel" @click="!disabled && $emit(\'click\')"><slot>{{ text }}</slot></button>',
 };
 
 const popupStub = {
@@ -449,7 +455,9 @@ describe('图文集盒图鉴画廊点播视图', () => {
 
   it('resolves the exact second-page clip and rejects mismatched or ambiguous targets', async () => {
     const row = {
-      entry_id: 42, writing: '红团', region: cityDialect,
+      entry_id: 42,
+      writing: '红团',
+      region: cityDialect,
       recordings: [{ id: 501, region: cityDialect }],
     };
     const other = { ...row, entry_id: 21, recordings: [{ id: 502, region: xianyouDialect }] };
@@ -500,7 +508,10 @@ describe('图文集盒图鉴画廊点播视图', () => {
     });
     listExpressions.mockResolvedValueOnce({
       results: [{
-        id: 1, entry_id: 308, writing: '红团', region: cityDialect,
+        id: 1,
+        entry_id: 308,
+        writing: '红团',
+        region: cityDialect,
         recordings: [{ id: 501, region: cityDialect }],
       }],
       next: null,
@@ -614,7 +625,10 @@ describe('图文集盒图鉴画廊点播视图', () => {
       loading: false,
       error: false,
       rows: [{
-        id: 1, entry_id: 409, writing: '红团', region: cityDialect,
+        id: 1,
+        entry_id: 409,
+        writing: '红团',
+        region: cityDialect,
         recordings: [{ id: 501, region: cityDialect }],
       }],
     };
@@ -629,6 +643,83 @@ describe('图文集盒图鉴画廊点播视图', () => {
     await flushPromises();
     expect(view.findAll('.gallery-card')).toHaveLength(2);
     expect(findButton(view, '加载更多')).toBeUndefined();
+    view.unmount();
+  });
+
+  it('offers 录下我们村的叫法 in kinship calculator for bound, missingWord, and rolePending results', async () => {
+    const content = kinshipFixture();
+    const father = content.nodes.find(({ id }) => id === 'father');
+    father.terms = [{ text: '郎罢', status: 'bound', entry_id: 612 }];
+    const son = content.nodes.find(({ id }) => id === 'son');
+    son.terms = [{ text: '囝', status: 'missingWord' }];
+    const daughter = content.nodes.find(({ id }) => id === 'daughter');
+    daughter.terms = [{ status: 'rolePending' }];
+
+    loadLocalMaterials.mockResolvedValue({
+      dialect: xianyouDialect,
+      packs: {
+        kinship: {
+          title: '莆仙亲属称谓',
+          version: 'fixture-v1',
+          content,
+        },
+      },
+    });
+
+    const view = mount(CollectionBoxView, {
+      props: {
+        preset: 'kinship',
+        mode: 'calculator',
+        dialect: xianyouDialect.qualified_code,
+      },
+      global: {
+        stubs: {
+          BaseButton: buttonStub,
+          BaseField: true,
+          BaseLoading: true,
+          TIcon: iconStub,
+          TPopup: popupStub,
+          InlinePhonetic: phoneticStub,
+        },
+      },
+    });
+    await flushPromises();
+
+    // No recording CTA before calculating a relation
+    expect(findButton(view, '录下我们村的叫法')).toBeUndefined();
+
+    // 1. Bound entry result carries entry_id + dialect_id to ROUTES.record
+    await findButton(view, '父亲').trigger('click');
+    expect(view.emitted('result-change')?.at(-1)).toEqual([{ code: 'kin-father', label: '父亲' }]);
+    const recordBtn = findButton(view, '录下我们村的叫法');
+    expect(recordBtn).toBeDefined();
+    await recordBtn.trigger('click');
+    expect(globalThis.uni.navigateTo).toHaveBeenLastCalledWith({
+      url: '/pages/recordings/create?entry_id=612&dialect_id=12',
+    });
+
+    // 2. missingWord result jumps to free recording at ROUTES.record
+    await findButton(view, '清空关系').trigger('click');
+    expect(findButton(view, '录下我们村的叫法')).toBeUndefined();
+    globalThis.uni.navigateTo.mockClear();
+
+    await findButton(view, '儿子').trigger('click');
+    expect(view.text()).toContain('暂缺关联词条录音');
+    await findButton(view, '录下我们村的叫法').trigger('click');
+    expect(globalThis.uni.navigateTo).toHaveBeenLastCalledWith({
+      url: '/pages/recordings/create',
+    });
+
+    // 3. rolePending result also jumps to free recording at ROUTES.record
+    await findButton(view, '清空关系').trigger('click');
+    globalThis.uni.navigateTo.mockClear();
+
+    await findButton(view, '女儿').trigger('click');
+    expect(view.text()).toContain('当地称谓待核定');
+    await findButton(view, '录下我们村的叫法').trigger('click');
+    expect(globalThis.uni.navigateTo).toHaveBeenLastCalledWith({
+      url: '/pages/recordings/create',
+    });
     view.unmount();
   });
 });

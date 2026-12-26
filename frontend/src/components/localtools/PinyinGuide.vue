@@ -52,7 +52,15 @@
             {{ row.ipa }}
           </text>
         </view>
-        <text v-if="row.example">
+        <text
+          v-if="row.example"
+          :class="{ 'guide-example--linked': Boolean(row.entry_id || row.sampleWriting) }"
+          :role="row.entry_id || row.sampleWriting ? 'link' : undefined"
+          :tabindex="row.entry_id || row.sampleWriting ? 0 : undefined"
+          @click="openExampleRow(row)"
+          @keydown.enter.prevent="openExampleRow(row)"
+          @keydown.space.prevent="openExampleRow(row)"
+        >
           {{ row.example }}
         </text>
         <view class="guide-actions">
@@ -82,7 +90,17 @@
             icon="chevron-right"
             title="查看词条"
             aria-label="查看词条"
-            @click="goEntryDetail(row.entry_id)"
+            @click="openRowEntry(row.entry_id)"
+          />
+          <BaseButton
+            v-else-if="row.sampleWriting"
+            size="small"
+            variant="ghost"
+            toolbar
+            icon="search"
+            :title="`按「${row.sampleWriting}」查词`"
+            :aria-label="`按「${row.sampleWriting}」查词`"
+            @click="lookupExample(row.sampleWriting)"
           />
         </view>
       </view>
@@ -97,7 +115,8 @@ import oldGuide from '@/const/pinyin';
 import { pinyinAudioBase } from '@/const/runtimeConfig';
 import { CITY_DIALECT, normalizeCitySpeechExample } from '@/services/citySpeech';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
-import { goEntryDetail } from '@/services/navigation';
+import { goEntryDetail, openPage, ROUTES } from '@/services/navigation';
+import { hanCharacters } from '@/utils/pronunciationAlignment';
 
 const LEGACY_GROUPS = [
   ['声母', oldGuide.shengmu],
@@ -115,10 +134,19 @@ const LEGACY_GROUPS = [
   })),
 }));
 
+function leadHanCharacter(token = '') {
+  const [first] = Array.from(token.trim());
+  return first && hanCharacters(first).length === 1 ? first : '';
+}
+
 function sample(example = '') {
   const [writing, pinyin] = example.trim().split(/\s+/u);
   const exactPinyin = normalizeCitySpeechExample(pinyin);
-  return { key: writing && exactPinyin ? [writing, exactPinyin].join(' ') : '', pinyin: exactPinyin };
+  return {
+    key: writing && exactPinyin ? [writing, exactPinyin].join(' ') : '',
+    pinyin: exactPinyin,
+    writing: leadHanCharacter(writing),
+  };
 }
 
 export default {
@@ -176,12 +204,33 @@ export default {
             },
           };
         }
-        return { ...reference, key, ...playback };
+        return {
+          ...reference,
+          key,
+          sampleWriting: sounds.writing,
+          ...playback,
+        };
       });
     },
   },
   methods: {
     goEntryDetail,
+    openRowEntry(entryId) {
+      this.stopPlayback();
+      goEntryDetail(entryId);
+    },
+    lookupExample(writing) {
+      if (!writing) return;
+      this.stopPlayback();
+      openPage(ROUTES.search, {
+        keywords: writing,
+        ...(this.cityGuide ? { dialect: CITY_DIALECT } : {}),
+      });
+    },
+    openExampleRow(row) {
+      if (row.entry_id) this.openRowEntry(row.entry_id);
+      else if (row.sampleWriting) this.lookupExample(row.sampleWriting);
+    },
     stopPlayback() { (this.$refs.players || []).forEach((player) => player.stopPlayback()); },
     unavailable({ key, mode }) {
       this.failures[key] = { ...this.failures[key], [mode]: true };
@@ -220,6 +269,16 @@ export default {
   gap: 2px;
 }
 .guide-form { font-weight: 700; }
+.guide-example--linked {
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--border-color);
+  text-underline-offset: 3px;
+}
+.guide-example--linked:focus-visible {
+  outline: 2px solid var(--accent-color);
+  border-radius: var(--radius-sm);
+}
 .guide-ipa,
 .guide-status { color: var(--text-secondary-color); font-size: var(--font-size-sm); }
 @media (max-width: 400px) {

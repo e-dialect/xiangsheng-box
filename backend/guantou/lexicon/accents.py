@@ -1,18 +1,44 @@
 """Public accent catalogue. No speaker, recording position or profile inputs."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from functools import cache
 
-from django.db.models import Count, Max, Min, Q
+from django.db.models import (
+    Case,
+    Count,
+    Exists,
+    F,
+    IntegerField,
+    Max,
+    Min,
+    OuterRef,
+    Prefetch,
+    Q,
+    Value,
+    When,
+    Window,
+)
+from django.db.models.functions import RowNumber
 from django.http import JsonResponse
 from django.views.decorators.http import require_safe
 
 from config.public_materials import read_material
 from guantou.dialect_profiles_v2 import MACRO_ZONES, public_taxonomy_v2
 from guantou.hinghwa_accents import accent_catalog, ROOT
-from guantou.models import Dialect
+from guantou.models import (
+    Dialect,
+    Entry,
+    EntrySense,
+    EntryWriting,
+    RecordingEntryLink,
+)
+from guantou.orthography import public_books, ranked_writings, recording_prefetch
 from heritage.models import Reading
 from .atlas import places_in_scope, public_audio
+from .credits import public_note
+from .models import SourceRecord
+from .presentation import public_evidenced_gloss
+from .queries import public_entries
 from .views import station_scope
 
 _MATERIAL = read_material("character-sites.json", {})
@@ -187,6 +213,224 @@ def phonology_in_scope(points):
     }
 
 
+MAX_SAMPLE_CLIPS = 3
+
+
+def _entry_clip_gloss(entry, sense_id):
+    senses = getattr(entry, "sample_senses", ())
+    chosen = None
+    if sense_id:
+        chosen = next(
+            (
+                sense
+                for sense in senses
+                if sense.pk == sense_id
+                and sense.status != EntrySense.Status.DISPUTED
+                and sense.gloss.strip()
+            ),
+            None,
+        )
+    if chosen is None:
+        chosen = next(
+            (
+                sense
+                for sense in senses
+                if sense.status == EntrySense.Status.REVIEWED and sense.gloss.strip()
+            ),
+            None,
+        )
+    if chosen is None:
+        chosen = next(
+            (
+                sense
+                for sense in senses
+                if sense.status == EntrySense.Status.DRAFT and sense.gloss.strip()
+            ),
+            None,
+        )
+    records = getattr(entry, "sample_books", ())
+    if chosen is not None:
+        text = (
+            public_evidenced_gloss(
+                chosen.gloss, records, sense_number=chosen.sense_number
+            )
+            if records
+            else chosen.gloss
+        )
+    else:
+        text = (
+            public_evidenced_gloss(entry.summary, records) if records else entry.summary
+        )
+    return (public_note(text) or "").strip()
+
+
+def sample_audio_for_points(point_ids, scope):
+    if not point_ids:
+        return {}
+    recordings = public_audio(point_ids)
+    totals = {
+        dialect_id: (total, sorted({first, last}))
+        for dialect_id, total, first, last in recordings.order_by()
+        .values("usage_dialect_id")
+        .annotate(total=Count("pk"), first=Min("pk"), last=Max("pk"))
+        .values_list("usage_dialect_id", "total", "first", "last")
+    }
+    if not totals:
+        return {}
+
+    sources = SourceRecord.objects.filter(entry_id=OuterRef("pk"))
+    visible_entries = public_entries(scope).filter(
+        Q(~Exists(sources)) | Q(Exists(sources.filter(edition__public=True)))
+    )
+    valid_writings = (
+        EntryWriting.objects.filter(entry_id=OuterRef("entry_id"), is_current=True)
+        .exclude(status=EntryWriting.Status.REJECTED)
+        .exclude(writing__text="")
+    )
+    role_rank = Case(
+        When(role=RecordingEntryLink.Role.PRIMARY, then=Value(0)),
+        default=Value(1),
+        output_field=IntegerField(),
+    )
+    reviewed_rank = Case(
+        When(entry__status=Entry.Status.REVIEWED, then=Value(0)),
+        default=Value(1),
+        output_field=IntegerField(),
+    )
+    writing_rank = Case(
+        When(Exists(valid_writings), then=Value(0)),
+        default=Value(1),
+        output_field=IntegerField(),
+    )
+    link_order = [
+        role_rank.asc(),
+        reviewed_rank.asc(),
+        writing_rank.asc(),
+        F("recording_id").asc(),
+        F("pk").asc(),
+    ]
+    candidate_links = (
+        RecordingEntryLink.objects.filter(
+            Exists(visible_entries.filter(pk=OuterRef("entry_id"))),
+            recording__in=recordings,
+            status=RecordingEntryLink.Status.ACCEPTED,
+            is_current=True,
+            role__in=[
+                RecordingEntryLink.Role.PRIMARY,
+                RecordingEntryLink.Role.MENTION,
+            ],
+        )
+        .filter(Q(sense__isnull=True) | Q(sense__entry_id=F("entry_id")))
+        .annotate(
+            dialect_rank=Window(
+                expression=RowNumber(),
+                partition_by=[F("recording__usage_dialect_id")],
+                order_by=link_order,
+            )
+        )
+        .filter(dialect_rank__lte=MAX_SAMPLE_CLIPS * 4)
+        .order_by("recording__usage_dialect_id", *link_order)
+        .values_list(
+            "recording__usage_dialect_id",
+            "recording_id",
+            "entry_id",
+            "sense_id",
+        )
+    )
+    by_dialect = defaultdict(list)
+    for dialect_id, recording_id, entry_id, sense_id in candidate_links:
+        by_dialect[dialect_id].append((recording_id, entry_id, sense_id))
+
+    selected_links = {}
+    selected_entry_ids = set()
+    for dialect_id, link_rows in by_dialect.items():
+        deduped = []
+        seen_recordings = set()
+        for recording_id, entry_id, sense_id in link_rows:
+            if recording_id in seen_recordings:
+                continue
+            seen_recordings.add(recording_id)
+            deduped.append((recording_id, entry_id, sense_id))
+        chosen = []
+        seen_entries = set()
+        deferred = []
+        for item in deduped:
+            if item[1] not in seen_entries:
+                seen_entries.add(item[1])
+                chosen.append(item)
+            else:
+                deferred.append(item)
+            if len(chosen) >= MAX_SAMPLE_CLIPS:
+                break
+        for item in deferred:
+            if len(chosen) >= MAX_SAMPLE_CLIPS:
+                break
+            chosen.append(item)
+        selected_links[dialect_id] = chosen
+        selected_entry_ids.update(entry_id for _, entry_id, _ in chosen)
+
+    entry_details = {}
+    if selected_entry_ids:
+        forms = (
+            EntryWriting.objects.filter(is_current=True)
+            .exclude(status=EntryWriting.Status.REJECTED)
+            .select_related("writing")
+        )
+        senses = EntrySense.objects.order_by("sense_number", "pk")
+        entries = (
+            Entry.objects.filter(pk__in=selected_entry_ids)
+            .only("pk", "summary")
+            .prefetch_related(
+                Prefetch("entry_writings", queryset=forms, to_attr="sample_forms"),
+                Prefetch(
+                    "dictionary_records",
+                    queryset=public_books(),
+                    to_attr="sample_books",
+                ),
+                Prefetch("senses", queryset=senses, to_attr="sample_senses"),
+                recording_prefetch(),
+            )
+        )
+        for entry in entries:
+            texts = [
+                row["text"]
+                for row in ranked_writings(
+                    entry.sample_forms, entry.sample_books, entry.writing_votes
+                )
+            ]
+            entry_details[entry.pk] = (texts[0] if texts else "", entry)
+
+    result = {}
+    for dialect_id, (total, fallback_ids) in totals.items():
+        clips = []
+        seen_ids = set()
+        for recording_id, entry_id, sense_id in selected_links.get(dialect_id, ()):
+            clip = {"recording_id": recording_id}
+            if entry_id in entry_details:
+                headword, entry = entry_details[entry_id]
+                gloss = _entry_clip_gloss(entry, sense_id)
+                clip["entry_id"] = entry_id
+                if headword:
+                    clip["headword"] = public_note(headword)
+                if gloss:
+                    clip["gloss"] = gloss
+            clips.append(clip)
+            seen_ids.add(recording_id)
+        if len(clips) < 2:
+            for recording_id in fallback_ids:
+                if recording_id not in seen_ids:
+                    clips.append({"recording_id": recording_id})
+                    seen_ids.add(recording_id)
+                if len(clips) >= 2:
+                    break
+        result[dialect_id] = (
+            total,
+            [clip["recording_id"] for clip in clips],
+            clips,
+        )
+    return result
+
+
 @require_safe
 def accents(request):
     scope = station_scope(request)
@@ -204,18 +448,9 @@ def accents(request):
             actual, pk = installed[codes[0]]
             if scope is None or pk in scope:
                 points[canonical] = (actual, pk)
-    # Reuse the public counts query. Only media IDs are surfaced, and only
-    # from the exact language point, independent of the collection location.
-    audio = {
-        dialect_id: (total, sorted({first, last}))
-        for dialect_id, total, first, last in public_audio(
-            {pk for _, pk in points.values()}
-        )
-        .order_by()
-        .values("usage_dialect_id")
-        .annotate(total=Count("pk"), first=Min("pk"), last=Max("pk"))
-        .values_list("usage_dialect_id", "total", "first", "last")
-    }
+    # Reuse the public counts query. Only media IDs and accepted public entry
+    # summaries are surfaced, and only from the exact language point.
+    audio = sample_audio_for_points({pk for _, pk in points.values()}, scope)
     counts = Counter()
     readings = Reading.objects.filter(locality__in=CHARACTER_SITES).exclude(ipa="")
     for locality, count in (
@@ -246,6 +481,7 @@ def accents(request):
                 "reference_path": [actual, *row["reference_path"][1:]],
                 "recording_count": audio[pk][0] if pk in audio else 0,
                 "sample_recording_ids": audio[pk][1] if pk in audio else [],
+                "sample_clips": audio[pk][2] if pk in audio else [],
                 "character_count": counts[canonical],
                 **({"taxonomy_v2": taxonomy[pk]} if taxonomy.get(pk) else {}),
             }
