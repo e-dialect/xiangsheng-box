@@ -3,6 +3,7 @@ from django.test import Client
 from rest_framework import serializers
 from rest_framework.test import APIClient, APITestCase
 
+from files.recording_media import media_url
 from inbox.models import Notification
 from user.models import UserInfo
 from user.tokens import generate_token
@@ -11,6 +12,9 @@ from .models import (
     CuratorGrant,
     Dialect,
     Entry,
+    EvidenceLink,
+    EvidenceRecord,
+    CurationAction,
     Recording,
     RecordingMedia,
 )
@@ -261,25 +265,102 @@ class CurationReviewNotificationTests(APITestCase):
         self.assertEqual(entry_response.status_code, 201, entry_response.data)
         self.assertFalse(Notification.objects.exists())
 
-    def test_recording_narrow_scope_works_inline_without_manual_evidence_ids(
-        self,
-    ):
-        recording = self.create_draft_recording(gloss="城里口音样本")
-        response = self.client_for(self.regional).post(
+    def submit_audio(self, recording_id=None):
+        asset = RecordingMedia.objects.create(
+            owner=self.contributor,
+            content=b"new" if recording_id else b"first",
+            duration_ms=500,
+        )
+        payload = {
+            "original_gloss": "原始词义",
+            "audio_url": media_url(asset.pk),
+            "publication_consent": "public-display-v1",
+            "speaker_consent_source": "self",
+        }
+        if recording_id:
+            url = f"/recordings/{recording_id}/resubmit/"
+        else:
+            url = "/recordings/"
+            payload["usage_dialect_id"] = self.puxian.pk
+        response = self.client_for(self.contributor).post(url, payload, format="json")
+        self.assertEqual(
+            response.status_code, 200 if recording_id else 201, response.data
+        )
+        return Recording.objects.get(pk=recording_id or response.data["id"])
+
+    def narrow_audio(self, recording, **changes):
+        return self.client_for(self.regional).post(
             "/curation/actions/",
             {
                 "action_type": "narrow_scope",
                 "target_type": "recording",
                 "target_id": recording.id,
                 "reason": "经本地听辨核对，口音归属细分为莆田",
-                "changes": {"dialect_id": self.putian.id},
+                "changes": {"dialect_id": self.putian.id, **changes},
+            },
+            format="json",
+        )
+
+    def test_recording_narrow_scope_records_independent_curator_judgement(self):
+        recording = self.submit_audio()
+        original = EvidenceLink.objects.get(
+            recording=recording, relation_type=EvidenceLink.RelationType.SUBMITTED
+        )
+        version = self.revision_for(recording)
+        response = self.narrow_audio(recording, revision=version)
+        self.assertEqual(response.status_code, 201, response.data)
+        recording.refresh_from_db()
+        self.assertEqual(recording.usage_dialect_id, self.putian.id)
+        link = EvidenceLink.objects.get(
+            recording=recording, relation_type=EvidenceLink.RelationType.SUPPORTS
+        )
+        proof = link.evidence
+        self.assertEqual(response.data["evidence_ids"], [proof.pk])
+        self.assertNotEqual(proof.pk, original.evidence_id)
+        self.assertEqual(proof.contributor, self.regional)
+        self.assertEqual(proof.original_text, response.data["reason"])
+        self.assertEqual(proof.source_metadata["recording_revision"], version)
+        self.assertEqual(proof.source_metadata["target_dialect"]["id"], self.putian.pk)
+        self.assertEqual(original.evidence.original_gloss, "原始词义")
+
+    def test_quick_narrow_requires_current_draft_after_replacement(self):
+        recording = self.submit_audio()
+        version = self.revision_for(recording)
+        self.assertEqual(self.narrow_audio(recording).status_code, 400)
+        response = self.client_for(self.regional).post(
+            "/curation/actions/",
+            {
+                "action_type": "review",
+                "target_type": "recording",
+                "target_id": recording.pk,
+                "reason": "请更换录音后重新提交",
+                "changes": {"status": "rejected", "revision": version},
             },
             format="json",
         )
         self.assertEqual(response.status_code, 201, response.data)
         recording.refresh_from_db()
-        self.assertEqual(recording.usage_dialect_id, self.putian.id)
-        self.assertEqual(len(response.data["evidence_ids"]), 1)
+        self.assertEqual(
+            self.narrow_audio(
+                recording, revision=self.revision_for(recording)
+            ).status_code,
+            400,
+        )
+        fresh = self.submit_audio(recording.pk)
+        self.assertNotEqual(fresh.media_id, recording.media_id)
+        count = EvidenceRecord.objects.count()
+        stale = self.narrow_audio(fresh, revision=version)
+        self.assertEqual(stale.status_code, 400, stale.data)
+        self.assertIn("changes.revision", stale.data["data"])
+        fresh.refresh_from_db()
+        self.assertEqual(fresh.usage_dialect_id, self.puxian.pk)
+        self.assertEqual(EvidenceRecord.objects.count(), count)
+        self.assertFalse(
+            CurationAction.objects.filter(action_type="narrow_scope").exists()
+        )
+        self.assertEqual(
+            self.narrow_audio(fresh, revision=self.revision_for(fresh)).status_code, 201
+        )
 
     def test_miniprogram_superuser_without_grants_gets_explicit_review_capability(
         self,

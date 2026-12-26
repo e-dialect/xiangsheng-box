@@ -389,10 +389,27 @@ describe('mobile curator quick actions & submission receipt loop', () => {
         target_type: 'recording',
         target_id: 55,
         reason: '经本地听辨核对，口音归属细分为城里',
-        changes: { dialect_id: 6 },
+        changes: { dialect_id: 6, revision: draftRecording.updated_at },
       });
       expect(notifySuccess).toHaveBeenCalledWith('已更新为更精细的口音归属');
       expect(wrapper.emitted('updated')).toHaveLength(1);
+      wrapper.unmount();
+    });
+
+    it('does not narrow an unversioned recording', async () => {
+      const wrapper = mount(RecordingCuratorBar, {
+        props: {
+          recording: { ...draftRecording, updated_at: null },
+          initialSummary: curatorSummary,
+          initialDialects: DIALECTS,
+        },
+        global: { stubs: commonStubs },
+      });
+      await flushPromises();
+      wrapper.vm.chooseChildDialect(6);
+      await wrapper.vm.narrowRecordingScope();
+      expect(entryRecording.createCurationAction).not.toHaveBeenCalled();
+      expect(wrapper.emitted('updated')).toBeUndefined();
       wrapper.unmount();
     });
 

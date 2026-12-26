@@ -1,5 +1,4 @@
 from django.db import transaction
-from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -385,21 +384,18 @@ def _notify_curation_review(*, actor, target_type, obj, before, after, label, re
     return None
 
 
-def _resolve_recording_narrow_evidence(actor, recording_id, reason):
-    existing = (
-        EvidenceRecord.objects.filter(
-            Q(claim_links__recording_id=recording_id)
-            | Q(claim_links__recording_entry_link__recording_id=recording_id)
-        )
-        .order_by("id")
-        .first()
-    )
-    if existing is not None:
-        return [existing]
+def _record_narrow_judgment(actor, recording_id, reason, revision, dialect):
+    # Submission links describe the contributor's claim, not the curator's
+    # assessment of this recording version and its more precise locality.
     created = EvidenceRecord.objects.create(
-        source_type=EvidenceRecord.SourceType.FIELDWORK,
+        source_type=EvidenceRecord.SourceType.USER_STATEMENT,
         original_text=reason,
         contributor=actor,
+        citation="整理员口音听辨",
+        source_metadata={
+            "recording_revision": revision,
+            "target_dialect": dialect,
+        },
     )
     EvidenceLink.objects.create(
         evidence=created,
@@ -410,7 +406,7 @@ def _resolve_recording_narrow_evidence(actor, recording_id, reason):
     return [created]
 
 
-def _narrow_scope(actor, target_type, target_id, changes):
+def _narrow_scope(actor, target_type, target_id, changes, *, quick_recording):
     dialect_id = changes.get("dialect_id")
     try:
         narrowed = Dialect.objects.get(pk=dialect_id)
@@ -436,6 +432,13 @@ def _narrow_scope(actor, target_type, target_id, changes):
         )
         original = obj.usage_dialect
         grant = _require_regional(actor, original)
+        if quick_recording and (obj.status != Recording.Status.DRAFT or obj.visibility):
+            _fail("仅可快捷细分待审核录音，请刷新后处理", "changes.status")
+        if quick_recording or obj.media_id:
+            if changes.get("revision") != serializers.DateTimeField().to_representation(
+                obj.updated_at
+            ):
+                _fail("录音已更新，请重新试听后处理", "changes.revision")
         before = _recording_snapshot(obj)
         field = "usage_dialect"
         label = str(obj)[:240]
@@ -758,11 +761,18 @@ def perform_curation_action(actor, validated_data):
                 actor, target_type, target_id, changes, reason
             )
         elif action_type == CurationAction.ActionType.NARROW_SCOPE:
+            quick_recording = is_recording_narrow and not evidence
             grant, before, after, label = _narrow_scope(
-                actor, target_type, target_id, changes
+                actor, target_type, target_id, changes, quick_recording=quick_recording
             )
-            if is_recording_narrow and not evidence:
-                evidence = _resolve_recording_narrow_evidence(actor, target_id, reason)
+            if quick_recording:
+                evidence = _record_narrow_judgment(
+                    actor,
+                    target_id,
+                    reason,
+                    changes["revision"],
+                    after["usage_dialect"],
+                )
         elif action_type == CurationAction.ActionType.SPLIT_ENTRY:
             if target_type != CurationAction.TargetType.ENTRY:
                 _fail("拆分操作的对象必须是词条", "target_type")

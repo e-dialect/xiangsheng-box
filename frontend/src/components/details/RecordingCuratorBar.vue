@@ -439,6 +439,11 @@ export default {
       if (this.isBusy || !this.hasCuratorAccess || !this.selectedDialectId || reason.length < 4) {
         return;
       }
+      const revision = this.recording.updated_at;
+      if (!revision) {
+        notify({ title: '缺少录音版本，请刷新并重新试听' });
+        return;
+      }
       this.submitting = 'narrow';
       try {
         await createCurationAction({
@@ -446,7 +451,7 @@ export default {
           target_type: 'recording',
           target_id: Number(this.recording.id),
           reason,
-          changes: { dialect_id: Number(this.selectedDialectId) },
+          changes: { dialect_id: Number(this.selectedDialectId), revision },
         });
         notifySuccess('已更新为更精细的口音归属');
         this.activePanel = '';
