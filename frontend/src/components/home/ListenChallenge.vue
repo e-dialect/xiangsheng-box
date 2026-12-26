@@ -147,6 +147,23 @@
           <text v-if="round.zone">
             {{ round.zone }}
           </text>
+          <view
+            v-if="round.entry"
+            class="stream station-separator"
+          >
+            <text v-if="round.entry.headword">
+              录音关联词条 · {{ round.entry.headword }}
+            </text>
+            <text v-if="round.entry.gloss">
+              {{ round.entry.gloss }}
+            </text>
+            <BaseButton
+              size="small"
+              variant="ghost"
+              text="去视觉词典看词条"
+              @click="openEntry"
+            />
+          </view>
           <ClueCardsBar
             v-if="round.clues.length"
             revealed
@@ -455,6 +472,11 @@ export default {
       openPage(ROUTES.search, { q, keywords: q });
     },
     reveal() { this.choose('reveal'); },
+    openEntry() {
+      if (!this.answer || !this.round?.entry) return;
+      this.stop();
+      openPage(ROUTES.entryDetail, { id: this.round.entry.id });
+    },
     openRecording() { this.stop(); goRecordingDetail(this.round.id); },
     compare() { this.stop(); goAccents(); },
     test() { this.stop(); goExams(); },

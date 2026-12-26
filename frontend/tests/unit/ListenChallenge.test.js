@@ -14,7 +14,7 @@ vi.mock('@/services/productProfile', () => ({
 }));
 vi.mock('@/services/navigation', () => ({
   goAccents: vi.fn(), goExams: vi.fn(), goRecord: vi.fn(), goRecordingDetail: vi.fn(),
-  openPage: vi.fn(), ROUTES: { examCertificate: 'certificate', search: 'search' },
+  openPage: vi.fn(), ROUTES: { entryDetail: 'entry', examCertificate: 'certificate', search: 'search' },
 }));
 vi.mock('@/services/capabilities', () => ({
   observeStationActions: vi.fn(), stationActionEnabled: () => true,
@@ -105,6 +105,7 @@ it('plays on demand, reveals evidence, collects cards and opens existing routes'
   expect(wrapper.text()).toContain('循音破案');
   await click('手账 (1)');
   expect(wrapper.text()).toContain('乡音破译手账');
+  expect(wrapper.text()).not.toContain('去视觉词典看词条');
   await click('顺手录我们村读法');
   expect(nav.goRecord).toHaveBeenCalledWith({ dialect_id: 1 });
   await click('完整录音');
@@ -128,7 +129,10 @@ it('plays on demand, reveals evidence, collects cards and opens existing routes'
   }
   expect(wrapper.text()).toContain('3/3');
   await click('复制战绩');
-  expect(uni.setClipboardData).toHaveBeenCalled();
+  const share = uni.setClipboardData.mock.calls[0][0];
+  expect(share.data).toContain('3/3');
+  expect(share.data).not.toMatch(/https?:|[?&=]/);
+  expect(share.url).toBeUndefined();
   await click('再玩一局');
   expect(readNotebook().solvedMishearings).toHaveLength(3);
   await click('清空本地手账记录');
@@ -201,4 +205,23 @@ it('keeps the local game available on a cold offline start', async () => {
   await click(wrapper.vm.rows[0].answer);
   expect(wrapper.text()).toContain(wrapper.vm.rows[0].explanation);
   expect(rawRequest.get).toHaveBeenCalledTimes(1);
+});
+
+it('reveals the public linked word only after the matching recording and navigates by ID', async () => {
+  productProfile.key = 'linked';
+  const point = { ...catalog.dialects[0], sample_clips: [
+    { recording_id: 11, entry_id: 41, headword: '例词', gloss: '示例释义' },
+  ] };
+  rawRequest.get.mockResolvedValueOnce({ ...catalog, dialects: [point, ...catalog.dialects.slice(1)] });
+  await openChallenge();
+  await click('听这段乡音');
+  expect(wrapper.text()).not.toContain('例词');
+  await click('揭晓');
+  expect(wrapper.text()).toContain('例词');
+  expect(wrapper.text()).toContain('示例释义');
+  await click('去视觉词典看词条');
+  expect(nav.openPage).toHaveBeenCalledWith('entry', { id: 41 });
+  await click('下一题');
+  expect(wrapper.text()).not.toContain('例词');
+  expect(rawRequest.get).toHaveBeenCalledTimes(2);
 });

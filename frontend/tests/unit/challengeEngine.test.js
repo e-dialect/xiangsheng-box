@@ -63,6 +63,23 @@ describe('town evidence', () => {
     expect(buildTownRound(points, profiles)).toBeNull();
   });
 
+  it('only associates an unambiguous public clip with the exact sample', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const linked = { recording_id: 11, entry_id: 17, headword: '甲', gloss: '义项', notes: 'private' };
+    const entry = (clips) => buildTownRound([
+      { ...dialects[0], sample_clips: clips }, dialects[1],
+    ]).entry;
+    expect(entry([{ recording_id: 14, entry_id: 3 }, linked]))
+      .toEqual({ id: 17, headword: '甲', gloss: '义项' });
+    expect(entry([{ recording_id: 11, entry_id: 17 }])).toEqual({ id: 17, headword: '', gloss: '' });
+    for (const clips of [undefined, {}, [], [null], [linked, linked], [{ recording_id: 11 }],
+      ...[{ recording_id: 12 }, { entry_id: -1 }, { entry_id: '17' }, { entry_id: 1.5 },
+        { entry_id: Number.MAX_SAFE_INTEGER + 1 }, { status: 'pending' }, { public: false },
+        { is_current: false }].map((patch) => [{ ...linked, ...patch }])]) {
+      expect(entry(clips)).toBeNull();
+    }
+  });
+
   it('degrades gracefully with few valid samples and duplicate choices', () => {
     const invalid = [dialects[0], { ...dialects[1], sample_recording_ids: [0, null, -1] },
       { ...dialects[2], label: dialects[0].label }, { ...dialects[3], id: 1 }];

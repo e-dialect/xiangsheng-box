@@ -117,6 +117,22 @@ function rank(area, candidate, difficulty) {
   return area.sub_code && candidate.sub_code && area.sub_code !== candidate.sub_code ? 1 : 2;
 }
 
+// The public catalog already filters to current, accepted links. Never infer
+// an entry from a nearby clip, a town label, or unreviewed recording notes.
+function linkedEntry(point, id) {
+  if (!Array.isArray(point.sample_clips)) return null;
+  const matches = point.sample_clips.filter((row) => row?.recording_id === id);
+  if (matches.length !== 1) return null;
+  const [clip] = matches;
+  if (!validId(clip.entry_id) || clip.is_current === false || clip.public === false
+    || (clip.status !== undefined && clip.status !== 'accepted')) return null;
+  return {
+    id: clip.entry_id,
+    headword: typeof clip.headword === 'string' ? clip.headword.trim() : '',
+    gloss: typeof clip.gloss === 'string' ? clip.gloss.trim() : '',
+  };
+}
+
 export function buildTownRound(points, profiles = [], {
   difficulty = 'easy', previousId = null,
 } = {}) {
@@ -134,6 +150,7 @@ export function buildTownRound(points, profiles = [], {
   return {
     id,
     point,
+    entry: linkedEntry(point, id),
     options: shuffle([point, ...others]),
     zone: profile(point) ? [area?.macro_2char, area?.sub_2char].filter(Boolean).join(' · ') : '',
     clues: extractDiscriminativeClues(profile(point), others.map(profile)),
