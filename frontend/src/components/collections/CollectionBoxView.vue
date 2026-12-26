@@ -1,7 +1,10 @@
 <template>
   <view
     class="collection-box"
-    :class="{ 'collection-box--wide': wideList }"
+    :class="{
+      'collection-box--wide': wideList,
+      'collection-box--gallery': activeMode === 'gallery' && !isKinship,
+    }"
   >
     <CollectionHeaderCard
       official
@@ -143,115 +146,134 @@
         >
           仅筛选已载入的试听，可继续加载
         </text>
-        <EmptyState
-          v-if="!visibleConcepts.length && !topic?.children?.length && !material"
-          :title="emptyTitle"
+        <CollectionGalleryGrid
+          v-if="activeMode === 'gallery' && !isKinship"
+          ref="gallery"
+          :concepts="visibleConcepts"
+          :topic="topic"
+          :preset="preset"
+          :active-prefix="activePrefix"
+          :expressions="expanded"
+          :empty-title="emptyTitle"
+          :show-empty="!topic?.children?.length && !material"
+          :has-more="Boolean(nextPage && !restoring)"
+          :paging="paging"
+          :page-failed="pageFailed"
+          @open-concept="openGalleryConcept"
+          @record="$emit('record', $event)"
+          @load-more="loadPage(nextPage)"
         />
-        <view
-          class="collection-box__reader"
-          :class="{ 'collection-box__reader--wide': current || restoring }"
-        >
-          <scroll-view
-            :scroll-y="wideList"
-            class="collection-box__list"
-            :scroll-into-view="current ? 'concept-' + current.id : ''"
+        <template v-else>
+          <EmptyState
+            v-if="!visibleConcepts.length && !topic?.children?.length && !material"
+            :title="emptyTitle"
+          />
+          <view
+            class="collection-box__reader"
+            :class="{ 'collection-box__reader--wide': current || restoring }"
           >
-            <view
-              v-for="concept in visibleConcepts"
-              :id="'concept-' + concept.id"
-              :key="concept.id"
-              class="collection-box__card"
-              :class="{ 'collection-box__card--active': current?.id === concept.id }"
+            <scroll-view
+              :scroll-y="wideList"
+              class="collection-box__list"
+              :scroll-into-view="current ? 'concept-' + current.id : ''"
             >
-              <view class="collection-box__heading">
-                <CulturalMediaFigure
-                  v-if="concept.media?.url"
-                  class="collection-box__thumb"
-                  :media="concept.media"
-                  variant="thumb"
-                />
-                <view
-                  class="collection-box__link"
-                  :role="wideList ? 'button' : 'link'"
-                  :aria-pressed="wideList ? String(current?.id === concept.id) : undefined"
-                  tabindex="0"
-                  @click="chooseConcept(concept)"
-                  @keydown.enter.space.stop.prevent="chooseConcept(concept)"
-                >
-                  <text class="collection-box__name">
-                    {{ concept.label }}
-                  </text>
-                  <text
-                    v-if="concept.definition"
-                    class="collection-box__note"
+              <view
+                v-for="concept in visibleConcepts"
+                :id="'concept-' + concept.id"
+                :key="concept.id"
+                class="collection-box__card"
+                :class="{ 'collection-box__card--active': current?.id === concept.id }"
+              >
+                <view class="collection-box__heading">
+                  <CulturalMediaFigure
+                    v-if="concept.media?.url"
+                    class="collection-box__thumb"
+                    :media="concept.media"
+                    variant="thumb"
+                  />
+                  <view
+                    class="collection-box__link"
+                    :role="wideList ? 'button' : 'link'"
+                    :aria-pressed="wideList ? String(current?.id === concept.id) : undefined"
+                    tabindex="0"
+                    @click="chooseConcept(concept)"
+                    @keydown.enter.space.stop.prevent="chooseConcept(concept)"
                   >
-                    {{ concept.definition }}
-                  </text>
-                  <text
-                    v-if="isKinship || activeMode !== 'list'"
-                    class="collection-box__compare"
-                  >
-                    比较各地说法 ›
-                  </text>
+                    <text class="collection-box__name">
+                      {{ concept.label }}
+                    </text>
+                    <text
+                      v-if="concept.definition"
+                      class="collection-box__note"
+                    >
+                      {{ concept.definition }}
+                    </text>
+                    <text
+                      v-if="isKinship || activeMode !== 'list'"
+                      class="collection-box__compare"
+                    >
+                      比较各地说法 ›
+                    </text>
+                  </view>
+                  <BaseButton
+                    v-if="!wideList && activeMode === 'list' && !isKinship"
+                    size="small"
+                    variant="ghost"
+                    :text="expanded[concept.id] ? '收起词条' : '展开发音卡'"
+                    :aria-expanded="String(Boolean(expanded[concept.id]))"
+                    @click="toggleExpressions(concept.id)"
+                  />
                 </view>
-                <BaseButton
-                  v-if="!wideList && activeMode === 'list' && !isKinship"
-                  size="small"
-                  variant="ghost"
-                  :text="expanded[concept.id] ? '收起词条' : '展开发音卡'"
-                  :aria-expanded="String(Boolean(expanded[concept.id]))"
-                  @click="toggleExpressions(concept.id)"
+                <RegionalSoundPreviews
+                  v-if="!wideList && !expanded[concept.id] && concept.preview_variants?.length"
+                  class="collection-box__previews"
+                  :variants="concept.preview_variants"
+                />
+                <CollectionConceptPanel
+                  v-if="!wideList && expanded[concept.id] && activeMode === 'list' && !isKinship"
+                  :key="concept.id + ':' + activePrefix"
+                  ref="wordPlayers"
+                  :concept="concept"
+                  :state="expanded[concept.id]"
+                  :sounds="expressionSounds[concept.id]"
+                  @retry="loadExpressions(concept.id)"
                 />
               </view>
-              <RegionalSoundPreviews
-                v-if="!wideList && !expanded[concept.id] && concept.preview_variants?.length"
-                class="collection-box__previews"
-                :variants="concept.preview_variants"
+              <BaseButton
+                v-if="nextPage && !restoring"
+                :text="pageFailed ? '重试加载' : '加载更多'"
+                :loading="paging"
+                variant="ghost"
+                block
+                @click="loadPage(nextPage)"
               />
-              <CollectionConceptPanel
-                v-if="!wideList && expanded[concept.id] && activeMode === 'list' && !isKinship"
-                :key="concept.id + ':' + activePrefix"
-                ref="wordPlayers"
-                :concept="concept"
-                :state="expanded[concept.id]"
-                :sounds="expressionSounds[concept.id]"
-                @retry="loadExpressions(concept.id)"
-              />
-            </view>
-            <BaseButton
-              v-if="nextPage && !restoring"
-              :text="pageFailed ? '重试加载' : '加载更多'"
-              :loading="paging"
-              variant="ghost"
-              block
-              @click="loadPage(nextPage)"
+            </scroll-view>
+            <EmptyState
+              v-if="restoring && pageFailed"
+              title="上次阅读的位置暂时无法载入"
+              action-text="重试加载"
+              @action="loadPage(nextPage)"
             />
-          </scroll-view>
-          <EmptyState
-            v-if="restoring && pageFailed"
-            title="上次阅读的位置暂时无法载入"
-            action-text="重试加载"
-            @action="loadPage(nextPage)"
-          />
-          <BaseLoading
-            v-else-if="restoring"
-            text="正在恢复阅读位置…"
-          />
-          <CollectionConceptPanel
-            v-else-if="current"
-            :key="current.id + ':' + activePrefix"
-            ref="currentPlayer"
-            class="collection-box__current"
-            :concept="current"
-            :state="expanded[current.id]"
-            :sounds="expressionSounds[current.id]"
-            :multiple="visibleConcepts.length > 1 || Boolean(nextPage)"
-            navigable
-            @retry="loadExpressions(current.id)"
-            @turn="turnConcept"
-            @record="$emit('record', $event)"
-          />
-        </view>
+            <BaseLoading
+              v-else-if="restoring"
+              text="正在恢复阅读位置…"
+            />
+            <CollectionConceptPanel
+              v-else-if="current"
+              :key="current.id + ':' + activePrefix"
+              ref="currentPlayer"
+              class="collection-box__current"
+              :concept="current"
+              :state="expanded[current.id]"
+              :sounds="expressionSounds[current.id]"
+              :multiple="visibleConcepts.length > 1 || Boolean(nextPage)"
+              navigable
+              @retry="loadExpressions(current.id)"
+              @turn="turnConcept"
+              @record="$emit('record', $event)"
+            />
+          </view>
+        </template>
       </view>
     </template>
   </view>
@@ -288,13 +310,16 @@ import { readingLocation } from '@/utils/dialectTree';
 import CulturalMediaFigure from '@/components/lexicon/CulturalMediaFigure.vue';
 import { matchingPreviews, previewDialects } from './conceptPreviews';
 import CollectionConceptPanel from './CollectionConceptPanel.vue';
+import CollectionGalleryGrid from './CollectionGalleryGrid.vue';
 import CollectionHeaderCard from './CollectionHeaderCard.vue';
 
 const KINSHIP_MODES = [
   { value: 'calculator', label: '关系计算器' }, { value: 'list', label: '普通列表' },
 ];
 const TOPIC_MODES = [
-  { value: 'comparison', label: '跨地概念' }, { value: 'list', label: '词条发音卡' },
+  { value: 'comparison', label: '跨地概念' },
+  { value: 'list', label: '词条发音卡' },
+  { value: 'gallery', label: '图鉴画廊' },
 ];
 
 function isWithin(code, parent) {
@@ -304,6 +329,7 @@ function isWithin(code, parent) {
 export default {
   components: {
     CollectionHeaderCard,
+    CollectionGalleryGrid,
     DialectTreeFilterBar,
     RegionalSoundPreviews,
     CollectionConceptPanel,
@@ -457,6 +483,9 @@ export default {
   },
   methods: {
     openLexiconTopics,
+    openGalleryConcept(concept) {
+      return openConcept(concept.id, concept.code);
+    },
     chooseConcept(concept) {
       if (!this.wideList) return openConcept(concept.id, concept.code);
       this.stopPlayback();
@@ -487,7 +516,7 @@ export default {
     stopPlayback() {
       [
         this.$refs.phrases, this.$refs.calculator, this.$refs.directory,
-        this.$refs.wordPlayers, this.$refs.currentPlayer,
+        this.$refs.wordPlayers, this.$refs.currentPlayer, this.$refs.gallery,
       ].flat().forEach((player) => player?.stopPlayback?.());
     },
     async load() {
@@ -668,6 +697,7 @@ export default {
   margin-inline: auto;
 }
 .collection-box--wide { max-width: 1120px; }
+.collection-box--gallery { max-width: 64rem; }
 .collection-box__reader--wide { grid-template-columns: minmax(230px, 38fr) minmax(0, 62fr); }
 .collection-box__list, .collection-box__current { min-width: 0; }
 .collection-box__reader--wide .collection-box__list {
