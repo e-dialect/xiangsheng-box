@@ -715,8 +715,8 @@ export default {
       entry: null,
       // #ifdef H5
       adminViewer: null,
-      suggesting: false,
       // #endif
+      suggesting: false,
       readerEntryId: null,
       readerSenses: {},
       readerHeading: null,
