@@ -9,7 +9,16 @@ from django.utils import timezone
 
 from guantou.dialect_codes import resolve_dialect
 from guantou.hinghwa_accents import ROOT
-from guantou.models import Dialect, Entry, EvidenceRecord, Recording
+from guantou.models import (
+    Dialect,
+    Entry,
+    EntrySense,
+    EntryWriting,
+    EvidenceRecord,
+    Recording,
+    RecordingEntryLink,
+)
+from guantou.orthography import shared_form
 from heritage.models import Reading
 from siteconfig.models import RegionalGrant
 
@@ -140,6 +149,145 @@ class AccentDirectoryPolicyTests(TestCase):
         self.assertEqual([row["id"] for row in only["dialects"]], [self.nodes[1].pk])
         self.assertEqual(only["dialects"][0]["character_count"], 0)
         self.assertEqual(only["dialects"][0]["recording_count"], 1)
+
+    def test_sample_clips_prioritize_accepted_visible_entries_without_leaking_private_links(
+        self,
+    ):
+        point = self.nodes[0]
+        foreign = resolve_dialect("闽.闽东")
+
+        def make_recording(index):
+            return Recording.objects.create(
+                usage_dialect=point,
+                audio_url=f"https://example.test/sample-{index}.mp3",
+                original_gloss="private-recording-gloss",
+                visibility=True,
+                status=Recording.Status.PUBLISHED,
+                publication_consent="public-display-v1",
+            )
+
+        def make_entry(writing_text, gloss_text, *, dialect=point, visible=True):
+            entry = Entry.objects.create(
+                usage_dialect=dialect,
+                summary=gloss_text,
+                status=Entry.Status.REVIEWED,
+                visibility=visible,
+            )
+            EntryWriting.objects.create(
+                entry=entry,
+                writing=shared_form(writing_text),
+                relation_type=EntryWriting.RelationType.PRIMARY,
+                status=EntryWriting.Status.REVIEWED,
+                is_current=True,
+            )
+            EntrySense.objects.create(
+                entry=entry,
+                sense_number=1,
+                gloss=gloss_text,
+                status=EntrySense.Status.REVIEWED,
+            )
+            return entry
+
+        unlinked = make_recording(1)
+        suggested_rec = make_recording(2)
+        hidden_entry_rec = make_recording(3)
+        foreign_entry_rec = make_recording(4)
+        linked_first = make_recording(5)
+        linked_second = make_recording(6)
+
+        suggested_entry = make_entry("待核词", "不应在未接受关联前公开")
+        RecordingEntryLink.objects.create(
+            recording=suggested_rec,
+            entry=suggested_entry,
+            role=RecordingEntryLink.Role.PRIMARY,
+            status=RecordingEntryLink.Status.SUGGESTED,
+            is_current=True,
+        )
+        hidden_entry = make_entry("隐藏词", "私有词条释义", visible=False)
+        RecordingEntryLink.objects.create(
+            recording=hidden_entry_rec,
+            entry=hidden_entry,
+            role=RecordingEntryLink.Role.PRIMARY,
+            status=RecordingEntryLink.Status.ACCEPTED,
+            is_current=True,
+        )
+        foreign_entry = make_entry("外区词", "站外词条释义", dialect=foreign)
+        RecordingEntryLink.objects.create(
+            recording=foreign_entry_rec,
+            entry=foreign_entry,
+            role=RecordingEntryLink.Role.PRIMARY,
+            status=RecordingEntryLink.Status.ACCEPTED,
+            is_current=True,
+        )
+
+        entry_a = make_entry("红团", "年节蒸制的红色糯米印糕")
+        entry_b = make_entry("索面", "传统手工发酵细寿面")
+        RecordingEntryLink.objects.create(
+            recording=linked_first,
+            entry=entry_a,
+            role=RecordingEntryLink.Role.PRIMARY,
+            status=RecordingEntryLink.Status.ACCEPTED,
+            is_current=True,
+        )
+        RecordingEntryLink.objects.create(
+            recording=linked_second,
+            entry=entry_b,
+            role=RecordingEntryLink.Role.PRIMARY,
+            status=RecordingEntryLink.Status.ACCEPTED,
+            is_current=True,
+        )
+
+        row = self.get_catalogue()["dialects"][0]
+        self.assertEqual(row["recording_count"], 6)
+        self.assertEqual(
+            row["sample_recording_ids"], [linked_first.pk, linked_second.pk]
+        )
+        self.assertEqual(
+            row["sample_clips"],
+            [
+                {
+                    "recording_id": linked_first.pk,
+                    "entry_id": entry_a.pk,
+                    "headword": "红团",
+                    "gloss": "年节蒸制的红色糯米印糕",
+                },
+                {
+                    "recording_id": linked_second.pk,
+                    "entry_id": entry_b.pk,
+                    "headword": "索面",
+                    "gloss": "传统手工发酵细寿面",
+                },
+            ],
+        )
+        for forbidden in (
+            "private-recording-gloss",
+            "待核词",
+            "隐藏词",
+            "外区词",
+            str(unlinked.pk) + "==",
+        ):
+            self.assertNotIn(forbidden, str(row))
+
+        # When only one linked clip exists, keep it first and top up with one unlinked clip.
+        RecordingEntryLink.objects.filter(recording=linked_second).update(
+            is_current=False
+        )
+        single_linked_row = self.get_catalogue()["dialects"][0]
+        self.assertEqual(single_linked_row["sample_recording_ids"][0], linked_first.pk)
+        self.assertEqual(len(single_linked_row["sample_recording_ids"]), 2)
+        self.assertEqual(
+            single_linked_row["sample_clips"][0],
+            {
+                "recording_id": linked_first.pk,
+                "entry_id": entry_a.pk,
+                "headword": "红团",
+                "gloss": "年节蒸制的红色糯米印糕",
+            },
+        )
+        self.assertEqual(
+            single_linked_row["sample_clips"][1],
+            {"recording_id": unlinked.pk},
+        )
 
 
 @override_settings(BOX_STATION_ROOTS={"pxm": ROOT, "sub": f"{ROOT}.莆田"})
