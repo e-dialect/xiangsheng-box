@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { installVisualFixture, horizontalOverflow } from './helpers/visualReviewFixture';
+import { installVisualFixture, openVisualRoute, horizontalOverflow } from './helpers/visualReviewFixture';
 
 const dialect = { id: 8, name: '东岸' };
 const revision = 'a'.repeat(64);
@@ -8,6 +8,9 @@ for (const theme of ['light', 'dark']) {
     let decision;
     await installVisualFixture(page, { persona: 'member', theme });
     await page.route('**/curation/usage-signals/**', async (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      if (params.get('access_only') === '1') return route.fulfill({ json: { allowed: true } });
+      if (route.request().method() === 'GET') expect(params.get('entry_id')).toBe('21');
       if (route.request().method() === 'POST') {
         decision = route.request().postDataJSON();
         await route.fulfill({ json: { group_id: 62, decision: 'subregions' } });
@@ -30,6 +33,7 @@ for (const theme of ['light', 'dark']) {
     await click('查依据');
     await click('查看整理记录');
     await click('核对乡音反馈分歧');
+    await expect(page).toHaveURL(/entry_id=21/);
     await expect(page.locator('.signal-card')).toContainText('听录音 #92');
     await page.screenshot({ path: info.outputPath('signal-' + theme + '.png') });
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
@@ -46,3 +50,17 @@ for (const theme of ['light', 'dark']) {
     await expect(page).toHaveURL(/recordings\/create.*entry_id=21.*dialect_id=8/);
   });
 }
+
+test('a staff flag alone does not open the usage-signals queue', async ({ page }) => {
+  await installVisualFixture(page, { persona: 'member' });
+  await page.route('**/users/7', (route) => route.fulfill({
+    json: { user: { id: 7, is_staff: true, has_password: true, primary_dialect: dialect } },
+  }));
+  await page.route('**/curation/', (route) => route.fulfill({ json: { grants: [] } }));
+  await page.route('**/curation/usage-signals/**', (route) => route.fulfill({ json: { allowed: false } }));
+  const access = page.waitForResponse((r) => r.url().includes('/curation/usage-signals/?access_only=1'));
+  await openVisualRoute(page, '/pages/curation/entry-review?entry_id=21', { persona: 'member' });
+  await access;
+  await expect(page.getByText('返回词条', { exact: true })).toBeVisible();
+  await expect(page.getByText('核对乡音反馈分歧', { exact: true })).toHaveCount(0);
+});

@@ -185,3 +185,27 @@ it('makes no privileged requests when signed out or disabled', async () => {
   MobileSignals.onShow.call(page.vm);
   expect(request).not.toHaveBeenCalled();
 });
+
+it('keeps the selected entry on both reads and decisions until explicitly broadened', async () => {
+  await show();
+  MobileSignals.onLoad.call(page.vm, { entry_id: '42' });
+  await page.vm.load(1, 0);
+  expect(request).toHaveBeenLastCalledWith('GET', endpoint, { page: 1, closed: 0, entry_id: 42 }, expect.any(Object));
+  request.mockResolvedValueOnce({ group_id: 91, decision: 'audio' });
+  await page.vm.decide(page.vm.rows[0], 'audio');
+  expect(posts()[0][1]).toBe(endpoint + '?entry_id=42');
+  page.vm.showAll();
+  await flushPromises();
+  expect(request).toHaveBeenLastCalledWith('GET', endpoint, { page: 1, closed: 0 }, expect.any(Object));
+});
+
+it('cancels the write if the workbench is disabled during confirmation', async () => {
+  await show();
+  confirm.mockImplementationOnce(async () => {
+    ensureCapability.mockReturnValue(false);
+    return true;
+  });
+  await page.vm.decide(page.vm.rows[0], 'audio');
+  expect(posts()).toEqual([]);
+  expect(page.vm.rows).toEqual([]);
+});

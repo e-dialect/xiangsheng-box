@@ -1,6 +1,14 @@
 <template>
   <PageShell title="乡音反馈分歧">
     <view class="signals">
+      <BaseButton
+        v-if="entryId"
+        size="small"
+        variant="ghost"
+        :text="'当前词条 #' + entryId + ' · 查看全部词条'"
+        :disabled="busy"
+        @click="showAll"
+      />
       <view
         class="signal-actions"
         role="group"
@@ -177,6 +185,7 @@ export default {
     return {
       labels,
       tabs: [{ value: 0, label: '待核对' }, { value: 1, label: '已处理' }],
+      entryId: null,
       closed: 0,
       page: 1,
       count: 0,
@@ -193,10 +202,19 @@ export default {
   watch: {
     account() { this.clear('账号已变更，请重新加载。'); },
   },
+  onLoad(query = {}) {
+    const id = Number(query.entry_id);
+    this.entryId = Number.isSafeInteger(id) && id > 0 ? id : null;
+  },
   onShow() { this.load(this.page, this.closed); },
   onHide() { this.clear(); },
   beforeUnmount() { this.clear(); },
   methods: {
+    showAll() {
+      if (this.busy) return;
+      this.entryId = null;
+      this.load(1, this.closed);
+    },
     clear(message = '') {
       cancelConfirmation(this);
       this.current = null;
@@ -240,7 +258,9 @@ export default {
       };
       this.current = current;
       try {
-        const data = await request('GET', endpoint, { page, closed }, {
+        const query = { page, closed };
+        if (this.entryId) query.entry_id = this.entryId;
+        const data = await request('GET', endpoint, query, {
           ...options, canPresent: current,
         });
         if (!current()) return;
@@ -275,7 +295,12 @@ export default {
           danger: decision === 'dismiss',
         });
         if (!current() || !accepted) return;
-        const result = await request('POST', endpoint, {
+        if (!ensureCapability(CAPABILITIES.CURATION_WORKBENCH, 'curation')) {
+          this.clear('整理工作台正在维护，请稍后再试。');
+          return;
+        }
+        const url = this.entryId ? `${endpoint}?entry_id=${this.entryId}` : endpoint;
+        const result = await request('POST', url, {
           group_id: row.group_id, decision, revision,
         }, { ...options, canPresent: current });
         if (!current()) return;

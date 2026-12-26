@@ -1,3 +1,4 @@
+import { CAPABILITIES, isCapabilityEnabled } from '@/services/capabilities';
 import { shallowReactive } from 'vue';
 import request from '@/utils/request';
 import { formatDialectLabel } from '@/utils/dialectDisplay';
@@ -177,5 +178,17 @@ export function releaseUsageNote(handle) {
   if (!active.rows.size) {
     active.detach?.();
     active = null;
+  }
+}
+
+export async function checkSignalsAccess() {
+  if (!isCapabilityEnabled(CAPABILITIES.CURATION_WORKBENCH)) return false;
+  try {
+    const response = await request.get('/curation/usage-signals/', { access_only: 1 }, true, {
+      visitor: false, loading: false,
+    });
+    return response?.allowed === true;
+  } catch {
+    return false;
   }
 }

@@ -200,3 +200,39 @@ class MobileSignalReviewTests(SignalFixture, TestCase):
         self.assertEqual(self.fetch()["results"][0]["public_count"], 0)
         self.vote(0, "withdraw")
         self.assertFalse(self.fetch(entries=True)["results"])
+
+    @override_settings(BOX_STATION_ROOTS={"local": "signal-foreign"})
+    def test_access_only_matches_existing_manager_and_curator_rules(self):
+        from datetime import timedelta
+        from siteconfig.models import RegionalGrant
+
+        def check(expected, **headers):
+            response = self.mobile.get(URL, {"access_only": "1"}, **headers)
+            self.assertEqual(response.json(), {"allowed": expected})
+            self.assertIn("no-store", response["Cache-Control"])
+            self.assertEqual(
+                self.mobile.get(URL, **headers).status_code, 200 if expected else 403
+            )
+
+        check(True)
+        check(False, HTTP_X_BOX_STATION="local")
+        user = User.objects.create_user("manager", is_staff=True)
+        self.mobile.force_authenticate(user)
+        check(False)
+        RegionalGrant.objects.create(
+            user=user,
+            role="manager",
+            dialect=self.area,
+            valid_until=timezone.now() + timedelta(days=1),
+        )
+        check(True)
+        check(False, HTTP_X_BOX_STATION="local")
+        user.is_staff = False
+        user.save()
+        check(False)
+        self.mobile.force_authenticate(User.objects.create_superuser("super"))
+        check(True)
+        SiteSettings.objects.update_or_create(
+            pk=1, defaults={"remote_capabilities": {"curation_workbench": False}}
+        )
+        check(False)

@@ -103,6 +103,8 @@ class UsageSignalReviewView(APIView):
     @transaction.atomic
     def get(self, request):
         queue = ReviewQueue(request, staff_only=False)
+        if request.query_params.get("access_only") == "1":
+            return Response({"allowed": queue.scope is None or bool(queue.scope)})
         if queue.scope is not None and not queue.scope:
             raise PermissionDenied
         query = ReviewQuery(data=request.query_params)
