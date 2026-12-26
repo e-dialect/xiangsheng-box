@@ -1079,6 +1079,8 @@ paths:
       operationId: pendingSuggestions
       summary: 在地区整理授权和本站范围内查询待审核的词条或文白读建议
       parameters:
+        - { name: entry_id, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: access_only, in: query, description: 传 1 仅返回当前账号本站入口权限 allowed，不加载队列, schema: { type: string, enum: ["1"] } }
         - { name: kind, in: query, schema: { type: string, enum: [entry, register], default: entry } }
         - { name: page, in: query, schema: { type: integer, minimum: 1 } }
       responses:
@@ -1089,6 +1091,7 @@ paths:
               schema:
                 type: object
                 properties:
+                  allowed: { type: boolean, description: 仅 access_only=1 返回 }
                   page: { type: integer }
                   has_next: { type: boolean }
                   results:
@@ -1790,6 +1793,8 @@ paths:
     get:
       tags: [Curation]
       operationId: listCurationActions
+      parameters:
+        - { name: entry_id, in: query, description: 仅列该词条及其仍关联的文白读建议审核历史, schema: { type: integer, minimum: 1 } }
       summary: 查询本人或授权范围内的整理履历
       description: 需要登录；本人历史不因授权到期而消失。其他人的记录按当前角色、目标可见性和历史地区范围过滤，字段按访问者裁剪。
       responses:

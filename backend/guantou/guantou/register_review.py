@@ -109,5 +109,5 @@ def review_suggestion(pk, reviewer, accept, reason="", scope=None):
     item.reviewer = reviewer
     item.reviewed_at = timezone.now()
     item.save(update_fields=["status", "reviewer", "reviewed_at"])
-    record_decision(item, reviewer, grants, reason, entry.pk)
+    record_decision(item, reviewer, grants, reason, entry.pk, variant.dialect_id)
     return item

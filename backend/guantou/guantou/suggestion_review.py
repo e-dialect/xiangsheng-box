@@ -2,12 +2,66 @@
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import CharField, Q
+from django.db.models.fields.json import KeyTextTransform
+from django.db.models.functions import Cast
 from django.utils import timezone
 from inbox.models import Notification
 from .entry_suggestions import public_value
-from .models import CurationAction, CuratorGrant, Entry, EntrySuggestion, EntryWriting
+from .models import (
+    CurationAction,
+    CuratorGrant,
+    Entry,
+    EntrySuggestion,
+    EntryWriting,
+    PronunciationVariant,
+)
 from .orthography import shared_form
 from .v2_permissions import active_curator_grants, is_regional_curator
+
+
+def matching_register_targets(rows):
+    # Compare JSON IDs as text so PostgreSQL never compares JSONB with bigint.
+    return rows.alias(
+        saved_region=KeyTextTransform("dialect_id", "reading"),
+        saved_entry=KeyTextTransform("entry_id", "reading"),
+    ).filter(
+        saved_region=Cast("variant__dialect_id", CharField()),
+        saved_entry=Cast("variant__entry_id", CharField()),
+    )
+
+
+def station_suggestion_history(rows, request):
+    """Keep other history unchanged. Check current and historic station bounds,
+    including for a reviewer reading their own decisions or a station superuser.
+    """
+    scope = getattr(request, "station_scope_ids", None)
+    if scope is None:
+        return rows
+    entries = Entry.objects.filter(usage_dialect_id__in=scope)
+    variants = PronunciationVariant.objects.filter(
+        entry__in=entries, dialect_id__in=scope
+    )
+    return rows.alias(
+        _suggestion_entry=KeyTextTransform("entry_id", "after_snapshot")
+    ).filter(
+        ~Q(after_snapshot__has_key="suggestion_kind")
+        | Q(
+            target_type="entry",
+            target_id__in=entries.values("pk"),
+            before_snapshot__usage_dialect__id__in=scope,
+            after_snapshot__usage_dialect__id__in=scope,
+        )
+        | Q(
+            target_type="pronunciation",
+            target_id__in=variants.values("pk"),
+            before_snapshot__dialect__id__in=scope,
+            after_snapshot__dialect__id__in=scope,
+            _suggestion_entry__in=entries.annotate(
+                text_id=Cast("pk", CharField())
+            ).values("text_id"),
+        )
+    )
 
 
 def review_authority(actor, dialects, scope):
@@ -35,7 +89,7 @@ def review_authority(actor, dialects, scope):
     raise PermissionDenied
 
 
-def record_decision(item, actor, grants, reason, entry_id):
+def record_decision(item, actor, grants, reason, entry_id, dialect_id):
     is_entry = isinstance(item, EntrySuggestion)
     kind = "entry" if is_entry else "register"
     recipient_id = item.contributor_id if is_entry else item.author_id
@@ -68,6 +122,14 @@ def record_decision(item, actor, grants, reason, entry_id):
         )
     # Review history can be read more widely than the private proposal.
     reference = {"suggestion_kind": kind, "suggestion_id": item.pk}
+    # Store the target's actual scope, never the submitter or the free text.
+    context = {
+        **reference,
+        "entry_id": entry_id,
+        ("usage_dialect" if is_entry else "dialect"): (
+            {"id": dialect_id} if dialect_id else None
+        ),
+    }
     CurationAction.objects.create(
         actor=actor,
         grant=grant,
@@ -76,8 +138,16 @@ def record_decision(item, actor, grants, reason, entry_id):
         target_type="entry" if is_entry else "pronunciation",
         target_id=entry_id if is_entry else item.variant_id,
         target_label=label,
-        before_snapshot={**reference, "suggestion_status": "pending"},
-        after_snapshot={**reference, "suggestion_status": item.status},
+        before_snapshot={
+            **context,
+            "status": "pending",
+            "suggestion_status": "pending",
+        },
+        after_snapshot={
+            **context,
+            "status": item.status,
+            "suggestion_status": item.status,
+        },
         reason=label + decision,
     )
     if recipient_id:
@@ -100,11 +170,50 @@ def record_decision(item, actor, grants, reason, entry_id):
 
 
 def replace_primary(entry, text, actor):
-    links = entry.entry_writings.select_for_update().filter(is_current=True)
-    primary = links.filter(relation_type="primary").exclude(status="rejected").first()
+    links = list(
+        entry.entry_writings.select_for_update(of=("self",))
+        .select_related("writing")
+        .filter(is_current=True)
+        .order_by("pk")
+    )
+    primary = next(
+        (
+            row
+            for row in links
+            if row.relation_type == "primary" and row.status != "rejected"
+        ),
+        None,
+    )
+    candidates = [row for row in links if row.writing.text == text]
+    if len(candidates) > 1 or any(
+        row.relation_type != "alternate" or row.status not in ("draft", "reviewed")
+        for row in candidates
+    ):
+        raise ValidationError("已有争议、不采用或重复的写法关系，请先人工核对")
     if primary:
-        primary.is_current = False
-        primary.save(update_fields=["is_current"])
+        if primary.verified_form_type or primary.type_note.strip():
+            # Changing the preferred spelling must not erase an independent
+            # etymological judgement or overwrite an existing alternate.
+            if any(
+                row != primary and row.writing.text == primary.writing.text
+                for row in links
+            ):
+                raise ValidationError("原主写法有多条考据关系，请先人工核对")
+            primary.relation_type = "alternate"
+            primary.save(update_fields=["relation_type"])
+        else:
+            primary.is_current = False
+            primary.save(update_fields=["is_current"])
+    if candidates:
+        alternate = candidates[0]
+        if alternate.status != "reviewed" and (
+            alternate.verified_form_type or alternate.type_note.strip()
+        ):
+            raise ValidationError("候选写法含未经审定的考据，请先人工核对")
+        alternate.relation_type = "primary"
+        alternate.status = "reviewed"
+        alternate.save(update_fields=["relation_type", "status"])
+        return
     # Never mutate a shared glyph or transfer an old etymological judgement.
     EntryWriting.objects.create(
         entry=entry,
@@ -146,5 +255,5 @@ def review_entry(pk, reviewer, accept, reason, scope=None):
     item.reviewed_at = timezone.now()
     item.reviewer = reviewer
     item.save(update_fields=["status", "review_reason", "reviewed_at", "reviewer"])
-    record_decision(item, reviewer, grants, reason, entry.pk)
+    record_decision(item, reviewer, grants, reason, entry.pk, entry.usage_dialect_id)
     return item

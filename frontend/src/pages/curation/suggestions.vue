@@ -1,6 +1,14 @@
 <template>
   <PageShell title="审核读者建议">
     <view class="suggestions">
+      <BaseButton
+        v-if="entryId"
+        size="small"
+        variant="ghost"
+        :text="'当前词条 #' + entryId + ' · 查看全部词条'"
+        :disabled="busy"
+        @click="showAll"
+      />
       <view class="choices">
         <BaseButton
           v-for="tab in tabs"
@@ -19,7 +27,7 @@
         v-else-if="error"
         :title="error"
         action-text="刷新待办"
-        @action="load(1)"
+        @action="load(conflict?.page || 1)"
       />
       <EmptyState
         v-else-if="!rows.length"
@@ -51,7 +59,7 @@
           <view>建议改为「{{ row.proposed_value }}」</view>
           <view>依据 · {{ row.source }}</view>
           <view v-if="row.version_changed">
-            词条已有更新，请核对后退回，请读者重新提交。
+            原文或读音已有更新，请核对后退回，请读者重新提交。
           </view>
         </template>
         <template v-else>
@@ -128,12 +136,15 @@ import EmptyState from '@/components/EmptyState.vue';
 import { reviewSession, reviewError } from '@/services/curationReview';
 import { cancelConfirmation, confirm, notifySuccess } from '@/services/feedback';
 import { openPage, ROUTES } from '@/services/navigation';
+import { captureSessionCheck } from '@/services/session';
+import { CAPABILITIES, ensureCapability } from '@/services/capabilities';
 import request from '@/utils/request';
 
 const path = '/curation/suggestions/';
 const options = { visitor: false, loading: false };
 function initial() {
   return {
+    conflict: null,
     selected: null,
     form: { reason: '' },
     loading: false,
@@ -152,12 +163,22 @@ export default {
   mixins: [reviewSession],
   data: () => ({
     ...initial(),
+    entryId: null,
     kind: 'entry',
     tabs: [{ kind: 'entry', label: '词条修订' }, { kind: 'register', label: '文白读' }],
     rules: { reason: [{ required: true, message: '请填写审核说明' }] },
   }),
+  onLoad(query = {}) {
+    const id = Number(query.entry_id);
+    this.entryId = Number.isSafeInteger(id) && id > 0 ? id : null;
+  },
   onShow() { this.load(1); },
   methods: {
+    showAll() {
+      if (this.busy) return;
+      this.entryId = null;
+      this.load(1);
+    },
     resetReview() { cancelConfirmation(this); Object.assign(this, initial()); },
     sessionChanged() { this.error = '登录状态已变更，请重新核对权限'; },
     openEntry(id) { openPage(ROUTES.entryDetail, { id }); },
@@ -178,9 +199,17 @@ export default {
       this.selected = row.id;
       this.form = { reason: '' };
     },
+    enabled() {
+      if (ensureCapability(CAPABILITIES.CURATION_WORKBENCH, 'curation')) return true;
+      this.clearReview();
+      this.error = '整理工作台正在维护，请稍后再试';
+      return false;
+    },
     async load(page) {
       if (this.busy) return;
+      const draft = this.conflict;
       this.clearReview();
+      if (!this.enabled()) return;
       if (!uni.getStorageSync('token')) {
         this.error = '请先登录整理员账号';
         return;
@@ -188,9 +217,16 @@ export default {
       const current = this.reviewGuard();
       this.loading = true;
       try {
-        const result = await request.get(path, { kind: this.kind, page }, true, options);
+        const query = { kind: this.kind, page };
+        if (this.entryId) query.entry_id = this.entryId;
+        const result = await request.get(path, query, true, options);
         if (!current()) return;
         this.rows = result.results;
+        if (draft?.kind === this.kind && draft.current()
+          && this.rows.some((row) => row.id === draft.id && row.entry_id === draft.entryId)) {
+          this.selected = draft.id;
+          this.form = { reason: draft.reason };
+        }
         this.page = result.page;
         this.more = result.has_next;
       } catch (err) {
@@ -200,7 +236,8 @@ export default {
       }
     },
     async decide(row, status) {
-      if (this.busy || row.id !== this.selected || !this.rows.includes(row)) return;
+      if (this.busy || row.id !== this.selected || !this.rows.includes(row)
+        || (status === 'accepted' && row.version_changed) || !this.enabled()) return;
       const current = this.reviewGuard();
       this.busy = true;
       try {
@@ -213,7 +250,7 @@ export default {
           title: status === 'accepted' ? '采纳这条建议并公开修改？' : '退回这条建议？',
           content: this.form.reason,
         });
-        if (!accepted || !current()) return;
+        if (!accepted || !current() || !this.enabled()) return;
         await request.post(`${path}${this.kind}/${row.id}/`, {
           status, reason: this.form.reason,
         }, true, { ...options, expectedStatus: 200 });
@@ -223,8 +260,21 @@ export default {
         this.load(this.page);
       } catch (err) {
         if (!current()) return;
+        const { reason } = this.form;
+        const { page } = this;
         this.clearReview();
-        this.error = err.statusCode === 409 ? '建议或原文已变化，请刷新后核对' : reviewError(err);
+        if (err.statusCode === 409) {
+          this.conflict = {
+            kind: this.kind,
+            id: row.id,
+            entryId: row.entry_id,
+            reason,
+            page,
+            current: captureSessionCheck(),
+          };
+          this.error = err.message && !err.message.includes('HTTP 409')
+            ? err.message : '建议或原文已变化，请刷新后核对';
+        } else this.error = reviewError(err);
       } finally {
         if (current()) this.busy = false;
       }

@@ -224,6 +224,7 @@
 </template>
 
 <script>
+import { checkSuggestionsAccess } from '@/services/entrySuggestions';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseForm from '@/components/BaseForm.vue';
 import BaseField from '@/components/BaseField.vue';
@@ -246,6 +247,7 @@ import {
 
 function initialState() {
   return {
+    canReviewSuggestions: false,
     entry: null,
     loading: false,
     entryError: '',
@@ -307,11 +309,6 @@ export default {
     };
   },
   computed: {
-    canReviewSuggestions() {
-      return this.summary?.is_staff || this.summary?.grants?.some(
-        (grant) => grant.is_active && grant.role === 'regional_curator',
-      );
-    },
     statusLabel() {
       return ({
         draft: '初稿', reviewed: '已整理', disputed: '有分歧', redirected: '已合并跳转',
@@ -349,7 +346,9 @@ export default {
       this.ownerId = uni.getStorageSync('id') || 'guest';
       this.entryError = '账号已变更，请重新加载';
     },
-    openSuggestions() { openPage(ROUTES.suggestionReview); },
+    openSuggestions() {
+      if (this.canReviewSuggestions) openPage(ROUTES.suggestionReview, { entry_id: this.id });
+    },
     openEntry() { openPage(ROUTES.entryDetail, { id: this.id }); },
     openAction(id) { openPage(ROUTES.curationActionDetail, { id, entry_id: this.id }); },
     selectDialect({ value }) { if (!this.busy) this.form.dialectId = value; },
@@ -384,6 +383,10 @@ export default {
     },
     async loadContext() {
       const valid = this.reviewGuard();
+      this.canReviewSuggestions = false;
+      checkSuggestionsAccess().then((allowed) => {
+        if (valid()) this.canReviewSuggestions = allowed;
+      });
       this.contextLoading = true; this.contextError = ''; this.summary = null;
       this.contextRetryable = false;
       const results = await Promise.allSettled([

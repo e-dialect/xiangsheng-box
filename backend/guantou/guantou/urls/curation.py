@@ -1,13 +1,13 @@
 from django.urls import path
 
 from ..v2_views import (
-    CurationActionViewSet,
     CurationTaskView,
     CurationView,
     CuratorApplicationViewSet,
     CuratorGrantViewSet,
     LegacyReviewCandidateViewSet,
 )
+from ..v2_suggestions import RelatedEntryActions
 
 urlpatterns = [
     path("", CurationView.as_view(), name="curation"),
@@ -24,7 +24,7 @@ def register(router):
     )
     router.register(
         "curation/actions",
-        CurationActionViewSet,
+        RelatedEntryActions,
         basename="curation-action",
     )
     router.register(

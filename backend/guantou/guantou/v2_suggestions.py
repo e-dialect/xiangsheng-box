@@ -2,7 +2,7 @@
 
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.core.paginator import Paginator
-from django.db.models import F
+from django.db.models import Q
 from django.db import OperationalError
 from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
@@ -16,13 +16,18 @@ from rest_framework.views import APIView
 from lexicon.models import RegisterSuggestion
 from siteconfig.capabilities import resolved_remote_capabilities
 from siteconfig.models import SiteSettings
-from .entry_suggestions import submit_suggestion
-from .models import Entry, EntrySuggestion
+from .entry_suggestions import public_value, submit_suggestion
+from .pronunciation_register import _reading, _primary_writings
+from .models import Entry, EntrySuggestion, PronunciationVariant
 from .register_review import review_suggestion
 from .review_transactions import sqlite_write_conflict
-from .suggestion_review import review_entry
+from .suggestion_review import (
+    matching_register_targets,
+    review_entry,
+    station_suggestion_history,
+)
 from .v2_permissions import regional_curator_scope_ids
-from .v2_views import visible_entries_for_user
+from .v2_views import CurationActionViewSet, visible_entries_for_user
 
 
 class Conflict(APIException):
@@ -35,7 +40,40 @@ class ReviewInput(serializers.Serializer):
     reason = serializers.CharField(max_length=1000)
 
 
-class QueueInput(serializers.Serializer):
+class EntryHistoryQuery(serializers.Serializer):
+    entry_id = serializers.IntegerField(
+        min_value=1, max_value=2**63 - 1, required=False
+    )
+
+
+class RelatedEntryActions(CurationActionViewSet):
+    """An optional list filter, applied *after* the usual history ACL."""
+
+    def get_queryset(self):
+        rows = station_suggestion_history(super().get_queryset(), self.request)
+        if self.action != "list" or "entry_id" not in self.request.query_params:
+            return rows
+        query = EntryHistoryQuery(data=self.request.query_params)
+        query.is_valid(raise_exception=True)
+        pk = query.validated_data["entry_id"]
+        if not visible_entries_for_user(self.request.user).filter(pk=pk).exists():
+            return rows.none()
+        return rows.filter(
+            Q(target_type="entry", target_id=pk)
+            | Q(
+                target_type="pronunciation",
+                action_type="review",
+                target_id__in=PronunciationVariant.objects.filter(entry_id=pk).values(
+                    "pk"
+                ),
+                before_snapshot__entry_id=pk,
+                after_snapshot__entry_id=pk,
+                after_snapshot__suggestion_kind="register",
+            )
+        )
+
+
+class QueueInput(EntryHistoryQuery):
     kind = serializers.ChoiceField(choices=["entry", "register"], default="entry")
     page = serializers.IntegerField(min_value=1, max_value=2**31 - 1, default=1)
 
@@ -44,7 +82,7 @@ def visible_entries():
     return visible_entries_for_user(None).exclude(status=Entry.Status.REDIRECTED)
 
 
-def reviewable(request, kind):
+def suggestion_scope(request):
     site = SiteSettings.objects.filter(pk=1).first()
     if (
         not request.user.is_active
@@ -59,11 +97,14 @@ def reviewable(request, kind):
         scope = regions if scope is None else regions.intersection(scope)
         if not scope:
             raise PermissionDenied()
+    return scope
+
+
+def reviewable(request, kind):
+    scope = suggestion_scope(request)
     if kind == "register":
-        rows = RegisterSuggestion.objects.filter(
-            variant__entry__in=visible_entries(),
-            reading__entry_id=F("variant__entry_id"),
-            reading__dialect_id=F("variant__dialect_id"),
+        rows = matching_register_targets(
+            RegisterSuggestion.objects.filter(variant__entry__in=visible_entries())
         ).select_related("variant__dialect")
         if scope is not None:
             rows = rows.filter(
@@ -78,7 +119,7 @@ def reviewable(request, kind):
     return rows
 
 
-def card(row):
+def card(row, writings):
     if isinstance(row, RegisterSuggestion):
         return {
             "id": row.pk,
@@ -86,6 +127,11 @@ def card(row):
             "dialect": row.variant.dialect.name,
             "writing": row.writing,
             "units": row.units,
+            "version_changed": (
+                row.variant.status != "reviewed"
+                or _reading(row.variant) != row.reading
+                or writings.get(row.variant.entry_id) != row.writing
+            ),
             "explanation": row.reason,
             "sound": row.reading.get("plan_romanization")
             or row.reading.get("base_romanization")
@@ -100,7 +146,10 @@ def card(row):
         "proposed_value": row.proposed_value,
         "explanation": row.explanation,
         "source": row.source,
-        "version_changed": row.entry_version != row.entry.updated_at,
+        "version_changed": (
+            row.entry_version != row.entry.updated_at
+            or public_value(row.entry, row.field) != row.original_value
+        ),
     }
 
 
@@ -155,6 +204,12 @@ class EntrySuggestions(PrivateView):
 
 class SuggestionQueue(PrivateView):
     def get(self, request):
+        if request.query_params.get("access_only") == "1":
+            try:
+                suggestion_scope(request)
+            except PermissionDenied:
+                return Response({"allowed": False})
+            return Response({"allowed": True})
         query = QueueInput(data=request.query_params)
         query.is_valid(raise_exception=True)
         rows = (
@@ -162,10 +217,17 @@ class SuggestionQueue(PrivateView):
             .filter(status="pending")
             .order_by("pk")
         )
+        register = query.validated_data["kind"] == "register"
+        if "entry_id" in query.validated_data:
+            key = "variant__entry_id" if register else "entry_id"
+            rows = rows.filter(**{key: query.validated_data["entry_id"]})
         page = Paginator(rows, 12).get_page(query.validated_data["page"])
+        writings = (
+            _primary_writings([r.variant.entry_id for r in page]) if register else {}
+        )
         return Response(
             {
-                "results": [card(row) for row in page],
+                "results": [card(row, writings) for row in page],
                 "page": page.number,
                 "has_next": page.has_next(),
             }

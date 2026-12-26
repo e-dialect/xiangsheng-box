@@ -1036,7 +1036,11 @@ export default {
     loading() { this.$nextTick(this.measureEntry); },
     // #endif
     'entry.id': function closeSuggestion() { this.suggesting = false; },
-    routeActive(active) { if (!active) this.suggesting = false; },
+    canSuggest(allowed) { if (allowed) this.resumeSuggestion(); },
+    routeActive(active) {
+      if (!active) this.suggesting = false;
+      else this.resumeSuggestion();
+    },
     'entry.usage_dialect.qualified_code': 'setDetailDialect',
     scopedRecordingDialect(id) {
       this.loadAccentRecordings(id);
@@ -1251,8 +1255,15 @@ export default {
         openPage(ROUTES.record, { entry_id: this.entry.id, sense_id: id, tab: 'correct' });
       }
     },
+    resumeSuggestion() {
+      if (!this.routeActive || !this.canSuggest || this.entry?.id !== this.id) return;
+      const task = peekResumedTask();
+      if (task?.action !== 'suggest_entry' || String(task.context?.entryId) !== String(this.id)) return;
+      clearResumedTask();
+      this.suggesting = true;
+    },
     correctEntry() {
-      if (this.canSuggest && requireAuth('interact_entry', {
+      if (this.canSuggest && requireAuth('suggest_entry', {
         page: 'entry_detail', entryId: this.entry.id,
       })) this.suggesting = true;
     },
@@ -1380,6 +1391,7 @@ export default {
         // #endif
         if (entry.senses?.length || entry.evidence_count) this.loadReader(entry.id);
         observeSharedOpen(entryShareMessage(entry)?.path);
+        this.$nextTick(this.resumeSuggestion);
         await this.resumeBookmark();
       } catch (error) {
         if (version === this.loadVersion && !returnFromUnavailable(error.statusCode)) {

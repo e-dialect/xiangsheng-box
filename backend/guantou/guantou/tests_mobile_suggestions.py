@@ -230,3 +230,222 @@ class MobileSuggestionTests(APITestCase):
         self.assertIn(self.review(pk, "register", "returned").status_code, (403, 404))
         self.assertEqual(RegisterSuggestion.objects.get(pk=pk).status, "pending")
         self.assertFalse(Notification.objects.exists())
+
+    def test_peer_history_has_scope_and_status_without_reader_content(self):
+        peer = User.objects.create_user("same-region")
+        grant = CuratorGrant.objects.create(
+            user=peer, role="regional_curator", dialect=self.root
+        )
+        viewer = APIClient()
+        viewer.force_authenticate(peer)
+        pk = self.submit()
+        self.assertEqual(self.review(pk, status="returned").status_code, 200)
+        suggestion = self.register_suggestion()
+        self.assertEqual(self.review(suggestion, "register").status_code, 200)
+
+        def history(entry_id):
+            response = viewer.get("/curation/actions/", {"entry_id": entry_id})
+            self.assertEqual(response.status_code, 200)
+            return response.json()["results"]
+
+        actions = history(self.entry.pk)
+        self.assertEqual(len(actions), 2)
+        for item in actions:
+            scope = (
+                "dialect" if item["target_type"] == "pronunciation" else "usage_dialect"
+            )
+            for name in ("before_snapshot", "after_snapshot"):
+                row = item[name]
+                self.assertEqual(row[scope], {"id": self.point.pk})
+                self.assertEqual(row["entry_id"], self.entry.pk)
+                self.assertEqual(row["status"], row["suggestion_status"])
+            self.assertEqual(item["before_snapshot"]["status"], "pending")
+            for private in (
+                "核对意见",
+                "本人日常用语",
+                "私人说明",
+                "mobile-reader",
+                "步行",
+                "补充释义",
+                "proposed_value",
+                "author_id",
+                "contributor_id",
+            ):
+                self.assertNotIn(private, str(item))
+        self.assertEqual(history(self.entry.pk + 999), [])
+        grant.dialect = self.other
+        grant.save()
+        self.assertEqual(history(self.entry.pk), [])
+        viewer.force_authenticate(self.reader)
+        self.assertEqual(history(self.entry.pk), [])
+
+    @override_settings(BOX_STATION_ROOTS={"local": "elsewhere"})
+    def test_access_check_matches_scope_without_disclosing_queue(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from siteconfig.models import RegionalGrant, SiteSettings
+
+        path = "/curation/suggestions/"
+        self.submit()
+
+        def check(allowed, **headers):
+            r = self.mobile.get(path, {"access_only": "1"}, **headers)
+            self.assertEqual(r.json(), {"allowed": allowed})
+            self.assertIn("no-store", r["Cache-Control"])
+            self.assertEqual(
+                self.mobile.get(path, **headers).status_code, 200 if allowed else 403
+            )
+
+        check(True)
+        check(False, HTTP_X_BOX_STATION="local")
+        staff = User.objects.create_user("staff", is_staff=True)
+        self.mobile.force_authenticate(staff)
+        check(False)
+        RegionalGrant.objects.create(
+            user=staff,
+            role="manager",
+            dialect=self.root,
+            valid_until=timezone.now() + timedelta(days=1),
+        )
+        check(False)
+        self.mobile.force_authenticate(User.objects.create_superuser("boss"))
+        check(True)
+        SiteSettings.objects.update_or_create(
+            pk=1, defaults={"remote_capabilities": {"curation_workbench": False}}
+        )
+        check(False)
+
+    def test_queue_focus_and_drift(self):
+        self.submit(field="writing", original_value="行路", proposed_value="行走")
+        self.register_suggestion()
+        self.primary.writing = shared_form("走路")
+        self.primary.save(update_fields=["writing"])
+        for kind in ("entry", "register"):
+
+            def rows(pk):
+                return self.mobile.get(
+                    "/curation/suggestions/", {"kind": kind, "entry_id": pk}
+                ).json()["results"]
+
+            self.assertEqual(rows(self.entry.pk + 999), [])
+            self.assertTrue(rows(self.entry.pk)[0]["version_changed"])
+
+    def test_switch_primary_preserves_verified_links_without_duplicate(self):
+        self.primary.verified_form_type = "popular"
+        self.primary.type_note = "原写法考据"
+        self.primary.save()
+        alt = EntryWriting.objects.create(
+            entry=self.entry,
+            writing=shared_form("行走"),
+            relation_type="alternate",
+            status="reviewed",
+            verified_form_type="loan",
+            type_note="异体考据",
+        )
+        pk = self.submit(field="writing", original_value="行路", proposed_value="行走")
+        self.assertEqual(self.review(pk).status_code, 200)
+        self.primary.refresh_from_db()
+        alt.refresh_from_db()
+        self.assertEqual(
+            (
+                self.primary.relation_type,
+                self.primary.type_note,
+                self.primary.is_current,
+            ),
+            ("alternate", "原写法考据", True),
+        )
+        self.assertEqual(
+            (alt.relation_type, alt.verified_form_type, alt.type_note),
+            ("primary", "loan", "异体考据"),
+        )
+        self.assertEqual(self.entry.entry_writings.count(), 2)
+
+    def test_previously_rejected_primary_does_not_replace_or_raise_integrity_error(
+        self,
+    ):
+        EntryWriting.objects.create(
+            entry=self.entry,
+            writing=shared_form("行走"),
+            relation_type="primary",
+            status="rejected",
+        )
+        pk = self.submit(field="writing", original_value="行路", proposed_value="行走")
+        self.assertEqual(self.review(pk).status_code, 409)
+        self.primary.refresh_from_db()
+        self.assertTrue(self.primary.is_current)
+        self.assertFalse(CurationAction.objects.exists())
+        self.assertFalse(Notification.objects.exists())
+
+    def test_anonymous_book_credit_snapshot_does_not_rewrite_archive(self):
+        from lexicon.models import BookDisplay
+        from lexicon.sources import DICTIONARY
+
+        BookDisplay.objects.create(source=DICTIONARY, scope=self.root, anonymous=True)
+        raw = "引自《莆仙方言大词典》"
+        Entry.objects.filter(pk=self.entry.pk).update(summary=raw)
+        visible = self.client.get(f"/entries/{self.entry.pk}/").json()["summary"]
+        self.assertNotIn("大词典", visible)
+        pk = self.submit(original_value=visible)
+        self.assertEqual(self.review(pk, status="returned").status_code, 200)
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.summary, raw)
+
+    def test_busy_writer_rolls_back_target_suggestion_and_history(self):
+        import sqlite3
+        from unittest.mock import patch
+        from django.db import OperationalError
+
+        pk = self.submit()
+        error = OperationalError("busy")
+        error.__cause__ = sqlite3.OperationalError()
+        error.__cause__.sqlite_errorcode = sqlite3.SQLITE_BUSY
+        with patch.object(Notification.objects, "create", side_effect=error):
+            self.assertEqual(self.review(pk).status_code, 409)
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.summary, "走路")
+        self.assertEqual(EntrySuggestion.objects.get(pk=pk).status, "pending")
+        self.assertFalse(CurationAction.objects.exists())
+        self.assertFalse(Notification.objects.exists())
+        self.assertEqual(self.review(pk).status_code, 200)
+        self.assert_receipt("accepted")
+
+    @override_settings(BOX_STATION_ROOTS={"local": "elsewhere"})
+    def test_station_hides_foreign_admin_suggestions_and_decision_details(self):
+        from django.urls import reverse
+        from django.test import Client
+
+        root = User.objects.create_superuser("station-admin")
+        admin = Client()
+        admin.force_login(root)
+        path = reverse("admin:lexicon_registersuggestion_changelist")
+        headers = {"HTTP_X_BOX_STATION": "local"}
+        pk = self.register_suggestion()
+        self.assertContains(admin.get(path), "私人说明")
+        self.assertNotContains(admin.get(path, **headers), "私人说明")
+        admin.post(path, {"action": "approve", "_selected_action": [pk]}, **headers)
+        self.assertEqual(RegisterSuggestion.objects.get(pk=pk).status, "pending")
+        self.assertEqual(self.review(pk, "register").status_code, 200)
+        action = CurationAction.objects.get()
+        self.mobile.force_authenticate(root)
+        url = f"/curation/actions/{action.pk}/"
+        self.assertEqual(self.mobile.get(url).status_code, 200)
+        self.assertEqual(self.mobile.get(url, **headers).status_code, 404)
+
+    def test_admin_does_not_show_original_private_reason_after_reassignment(self):
+        from django.urls import reverse
+        from django.test import Client
+
+        self.register_suggestion()
+        PronunciationVariant.objects.filter(pk=self.variant.pk).update(
+            dialect=self.other
+        )
+        manager = User.objects.create_user("new-manager", is_staff=True)
+        CuratorGrant.objects.create(
+            user=manager, role="regional_curator", dialect=self.other
+        )
+        admin = Client()
+        admin.force_login(manager)
+        self.assertNotContains(
+            admin.get(reverse("admin:lexicon_registersuggestion_changelist")),
+            "私人说明",
+        )

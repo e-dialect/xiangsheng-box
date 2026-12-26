@@ -97,6 +97,11 @@ export function resolveAuthDestination(intent) {
     return routeDestination(ROUTES.mine);
   }
 
+  if (intent.action === 'suggest_entry') {
+    return validGuestObjectId(context.entryId)
+      ? routeDestination(ROUTES.entryDetail, { id: context.entryId })
+      : { kind: AUTH_DESTINATION_KINDS.FALLBACK };
+  }
   if (['interact_entry', 'bookmark_entry'].includes(intent.action) && context.entryId) {
     return routeDestination(ROUTES.entryDetail, { id: context.entryId });
   }
