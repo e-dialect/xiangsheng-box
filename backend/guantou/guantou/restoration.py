@@ -904,10 +904,28 @@ def entry_suggestions(view, request, popular=False):
     if not popular:
         if not term:
             return Response([])
-        rows = rows.filter(
-            Q(summary__icontains=term)
-            | Q(entry_writings__writing__text__icontains=term)
-        ).distinct()
+        from .smart_search import suggest, hint
+
+        suggested = suggest(
+            term,
+            getattr(request, "station_scope_ids", None),
+            selected_dialect_ids(request),
+        )
+        cards = EntryCardSerializer(
+            rows.filter(pk__in=suggested), many=True, context={"request": request}
+        ).data
+        indexed = {r["id"]: r for r in cards}
+        result = []
+        for pk, (kind, plan) in suggested.items():
+            if pk in indexed:
+                result.append(
+                    {
+                        **indexed[pk],
+                        "match_info": hint(kind, term),
+                        "plan_romanization": plan,
+                    }
+                )
+        return Response(result)
     else:
         rows = popular_entries(rows, limit=8)
     return Response(

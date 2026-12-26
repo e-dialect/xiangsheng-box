@@ -31,6 +31,8 @@
 
 [词条详情](../../frontend/src/components/details/EntryDetailBody.vue)的读音和释义独立切换。上方按当前口音呈现词形与读音，下方按已整理的义项编号排列。只有明确限定的义项才显示读音入口。点开出处可分别看原文与用法差异，切换口音保留展开位置。读者可按站点能力带着当前义项进入纠错，修改后自行送审。参考[词条读音与证据](https://github.com/e-dialect/xiangsheng-box/issues/403)及[浏览器验收](../../frontend/tests/e2e/entry-sense-stage.spec.js)。
 
+[统一检索与证据答案](https://github.com/e-dialect/xiangsheng-box/issues/672)保留原始问句，按服务端解释展示可取消的地区范围、近音候选和实证出处。听音入口只在对应语言/方言范围和服务端明确支持时显示。访客确认后才发送 0.1 至 5 秒短录音供本站比对，候选须自行试听核对。没有可靠结果时可转入投稿，搜索词仅预填到关联词条的查找框，发声人地区仍需确认。
+
 在[查词](../../frontend/src/pages/search.vue)中，命中异写的结果保留主写、命中项及写法总数。点开该结果可直接查看对应词条。在[读音与释义](../../frontend/src/pages/concepts/word.vue)中，可从当前记录的异写提示进入同一详情。[异写对照](../../frontend/src/components/details/OrthographyClusterSheet.vue)只展示服务端收录的整词，三种以上等长写法与音节能逐位对齐时才补充逐字对照。选择「以此显示」只改变本页词头。收藏、分享、出处和实录仍指向原记录。详情的「依据」保留各书原写及分歧。
 
 [写法类型筛选](https://github.com/e-dialect/xiangsheng-box/pull/846)默认保留旧版六种类型。只有本站本次 `GET /site-settings/capabilities` 返回的顶层 `supports_reviewed_writing_types` 为布尔值 `true`，才开放未定性写法、缺字记音、训读字和拟测本字。分享链接会等启动时的能力请求完成。若服务不支持该筛选，会提示移除该条件并保留其余查询条件。

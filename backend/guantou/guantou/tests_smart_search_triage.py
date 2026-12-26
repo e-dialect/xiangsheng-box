@@ -1,0 +1,337 @@
+"""Guide §6: public example questions and invented lexical links only."""
+
+from django.test import TestCase, TransactionTestCase
+from lexicon.models import (
+    ConceptAlias,
+    DictionaryEdition,
+    SemanticNeighbor,
+    SourceRecord,
+    SenseRelation,
+)
+
+from .models import (
+    Concept,
+    Dialect,
+    Entry,
+    EntrySense,
+    EntrySenseConcept,
+    EntryWriting,
+    PronunciationVariant,
+    WritingForm,
+    EvidenceRecord,
+    AdministrativePlace,
+)
+from .query_triage import QueryTriageRouter
+from .reading_scheme import flat_spelling
+from .search_profiles import PuxianSearchProfile
+
+
+class SmartSearchTests(TestCase):
+    @classmethod
+    def add(cls, word, meaning, plan="", region=None):
+        point = region or cls.city
+        e = Entry.objects.create(
+            usage_dialect=point, status="reviewed", visibility=True, summary=meaning
+        )
+        EntryWriting.objects.create(
+            entry=e,
+            writing=WritingForm.objects.create(text=word),
+            status="reviewed",
+            relation_type="primary",
+        )
+        EntrySense.objects.create(entry=e, status="reviewed", gloss=meaning)
+        if plan:
+            PronunciationVariant.objects.create(
+                entry=e,
+                dialect=point,
+                status="reviewed",
+                base_romanization=plan,
+                plan_search=flat_spelling(plan),
+                plan_romanization=plan,
+            )
+        return e
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.root = Dialect.objects.get(code="莆仙", parent__code="闽")
+        cls.city = Dialect.objects.get(code="莆田", parent=cls.root)
+        cls.other = Dialect.objects.get(code="仙游", parent=cls.root)
+        cls.father = cls.add("郎罢", "父亲", "lorng2 ba5")
+        cls.pig = cls.add("甲", "害怕", "dy1")
+        cls.add("乙", "外婆", "dy1", cls.other)
+        cls.add("丙", "指锅底粘住的焦块")
+        cls.food = cls.add("食昼", "早饭；早餐")
+        cls.add("另一义", "害怕", region=cls.other)
+        cls.add("例一", "测试", "a1 da2")
+        cls.add("例二", "测试", "ang1 ba2")
+        cls.add("例三", "测试", "ang1 ta2")
+        cls.add("例四", "测试", "ang1 ga2")
+        cls.add("例五", "测试", "a1 ba2")
+        cls.add("例六", "测试", "lao1 sy2")
+        cls.add("例七", "测试", "a1 sau1")
+        cls.add("例八", "测试", "dih6")
+        cls.add("例九", "测试", "di1")
+        cls.add("命中", "骂人", "diao1")
+        cls.add("无关", "测试", "diao1")
+        cls.edition = DictionaryEdition.objects.create(
+            source="test", title="合成资料", edition="test", scope=cls.root, public=True
+        )
+        cls.record = SourceRecord.objects.create(
+            edition=cls.edition,
+            entry=cls.father,
+            source_key="f",
+            headword="郎罢",
+            kind="entry",
+            raw={},
+            evidence=EvidenceRecord.objects.create(
+                source_type="book", original_gloss="父亲"
+            ),
+        )
+        cls.languages = []
+        for code in ("闽南", "闽东", "粤", "吴", "客家", "地方官话", "蒙古"):
+            node, _ = Dialect.objects.get_or_create(
+                parent=cls.root.parent if code.startswith("闽") else None,
+                code=code,
+                defaults={"name": code},
+            )
+            cls.languages.append(node)
+            for i, plan in enumerate(("dy1", "a1 da2", "a1 ba2")):
+                cls.add(code + str(i), "测试", plan, node)
+
+    def get(self, q, **params):
+        r = self.client.get("/entries/", {"q": q, **params})
+        self.assertEqual(r.status_code, 200)
+        return r.json()
+
+    def test_question_and_sound_slots(self):
+        router = QueryTriageRouter()
+        for raw, intent, core in [
+            ("害怕用莆田话怎么说？", "HOW_TO_SAY", "害怕"),
+            ("仙游话里外婆叫什么", "HOW_TO_SAY", "外婆"),
+            ("莆田话里害怕怎么讲", "HOW_TO_SAY", "害怕"),
+            ("外婆在仙游叫什么", "HOW_TO_SAY", "外婆"),
+            ("怎么讲‘吃早饭’", "HOW_TO_SAY", "吃早饭"),
+            ("如何表达吃早饭", "HOW_TO_SAY", "吃早饭"),
+            ("‘郎罢’是什么意思？", "MEANING", "郎罢"),
+            ("麦煎带底怎么读", "PRONUNCIATION", "麦煎带底"),
+            ("哪里这样说郎罢", "REGION", "郎罢"),
+            ("哪里把父亲叫郎罢", "REGION", "郎罢"),
+            ("仙游人说的麦煎带底是什么意思", "MEANING", "麦煎带底"),
+            ("请问下「刣鱼」怎么念呀", "PRONUNCIATION", "刣鱼"),
+            ("阿骚侬是啥意思", "MEANING", "阿骚侬"),
+            ("阿巴这个音是什么字", "ORTHOGRAPHY", "阿巴"),
+            ("读起来像阿巴的是什么字", "ORTHOGRAPHY", "阿巴"),
+            ("听起来像 lou ba 是啥意思", "MEANING", "lou ba"),
+            ("听着像老资是什么意思", "MEANING", "老资"),
+        ]:
+            with self.subTest(raw=raw):
+                parsed = router.parse(raw)
+                self.assertEqual((parsed.intent, parsed.core), ("ASK_" + intent, core))
+        for raw in ("很", "的", "了", "地", "过"):
+            self.assertEqual(router.parse(raw).keywords, raw)
+        self.assertEqual(router.parse(audio=True).route, "ROUTE_VOICE")
+        for raw, key in [
+            ("lorngba", "lorngba"),
+            ("lorng2 ba5", "lorngba"),
+            ("a̤u", "ieo"),
+            ("chah", "cah"),
+            ("aⁿ", "ang"),
+            ("ɬi⁵³³", "si"),
+            ("tsʰi", "ci"),
+            ("tshai", "cai"),
+            ("zhang", "zang"),
+            ("shi", "si"),
+            ("jiao", "ziao"),
+            ("qiu", "ciu"),
+            ("xi", "si"),
+            ("fu", "hu"),
+            ("san", "sang"),
+        ]:
+            with self.subTest(raw=raw):
+                parsed = router.parse(raw)
+                self.assertIn(
+                    key,
+                    {
+                        c.key
+                        for c in PuxianSearchProfile().phonetic_keys(parsed.sound_core)
+                    },
+                )
+
+    def test_inference_override_ambiguity_and_opt_out(self):
+        q = "害怕用莆田话怎么说？"
+        d = self.get("害怕", raw_q=q)
+        self.assertEqual(d["search_meta"]["inferred_dialect"]["id"], self.city.pk)
+        self.assertEqual([v["id"] for v in d["results"]], [self.pig.pk])
+        self.assertEqual(
+            self.get(q, dialect_id=self.other.pk)["results"][0]["display_writing"],
+            "另一义",
+        )
+        self.assertEqual(self.get(q, infer_dialect=0)["count"], 2)
+        data = self.client.get(
+            "/entries/",
+            {
+                "q": q,
+                "dialect_id": self.root.pk,
+                "dialect_scope": "subtree",
+                "implicit_station_root": 1,
+            },
+            HTTP_X_BOX_STATION="pxm",
+        ).json()
+        self.assertEqual(data["search_meta"]["inferred_dialect"]["id"], self.city.pk)
+        place = AdministrativePlace.objects.create(
+            name="合成镇", level="town", code="test-place"
+        )
+        place.dialects.add(self.city, self.other)
+        meta = self.get("合成镇话害怕怎么说")["search_meta"]
+        self.assertEqual(meta["inferred_dialect"]["id"], self.root.pk)
+        self.assertEqual(len(meta["dialect_candidates"]), 2)
+
+    def test_fallback_and_cross_language_isolation(self):
+        for q, w, kind in [
+            ("吃早饭", "食昼", "bm25"),
+            ("吃早飯", "食昼", "bm25"),
+            ("很害怕", "甲", "bm25"),
+            ("锅底焦了粘住", "丙", "bm25"),
+            ("读起来像阿巴的是什么字", "例五", "homophone_approx"),
+            ("听着像老资是什么意思", "例六", "homophone_approx"),
+            ("郎爸", "郎罢", "homophone_approx"),
+            ("阿sau", "例七", "homophone_approx"),
+            ("a la", "例一", "reverse_sandhi"),
+            ("ang ma", "例二", "reverse_sandhi"),
+            ("ang na", "例三", "reverse_sandhi"),
+            ("ang nga", "例四", "reverse_sandhi"),
+            ("di", "甲", "cross_accent"),
+        ]:
+            with self.subTest(q=q):
+                data = self.get(q)
+                found = {
+                    v["display_writing"]: v.get("match_info", {}).get("kind")
+                    for v in data["results"]
+                }
+                self.assertEqual(found.get(w), kind, found)
+                self.assertFalse(
+                    any(
+                        name.startswith(tuple(d.code for d in self.languages))
+                        for name in found
+                    ),
+                    found,
+                )
+        self.assertEqual(
+            self.get("骂人话 diao")["results"][0]["display_writing"], "命中"
+        )
+        for q in ("di6", "dih", "diʔ", "di?"):
+            with self.subTest(q=q):
+                names = [r["display_writing"] for r in self.get(q)["results"]]
+                self.assertIn("例八", names)
+                self.assertNotIn("例九", names)
+        self.assertNotIn(
+            "例一", [r["display_writing"] for r in self.get("ah la")["results"]]
+        )
+
+    def test_generic_profile_and_public_one_hop(self):
+        language = self.languages[-1]
+        a = self.add("ᠠ", "早餐", region=language)
+        b = self.add("ᠡ", "合成释义", region=language)
+        EntryWriting.objects.create(
+            entry=a,
+            writing=WritingForm.objects.create(text="别写"),
+            relation_type="alternate",
+            status="reviewed",
+        )
+        c = Concept.objects.create(code="test-a", label="早饭")
+        d = Concept.objects.create(code="test-b", label="合成概念")
+        ConceptAlias.objects.create(concept=c, label="早点", public=True)
+        for entry, concept in ((a, c), (b, d)):
+            EntrySenseConcept.objects.create(sense=entry.senses.get(), concept=concept)
+        neighbor = SemanticNeighbor.objects.create(
+            source=c, target=d, public=True, rank=1, score=0.5, batch="test"
+        )
+        for q in ("吃早餐", "别写", "早点怎么说"):
+            self.assertEqual(
+                self.get(q, dialect_id=language.pk)["results"][0]["id"], a.pk
+            )
+        result = self.get("早点", dialect_id=language.pk)["results"]
+        self.assertEqual(result[1]["match_info"]["kind"], "related_concept")
+        neighbor.public = False
+        neighbor.save()
+        self.assertEqual(self.get("早点", dialect_id=language.pk)["count"], 1)
+        edge = SenseRelation.objects.create(
+            source=a.senses.get(),
+            target=b.senses.get(),
+            kind="same_meaning",
+            origin="editor",
+            status="published",
+        )
+        self.assertEqual(self.get("早点", dialect_id=language.pk)["count"], 1)
+        other_book = DictionaryEdition.objects.create(
+            source="other",
+            edition="other",
+            scope=language,
+            public=True,
+            title="另一合成资料",
+        )
+        edge.evidence.add(
+            SourceRecord.objects.create(
+                edition=other_book,
+                entry=a,
+                source_key="other",
+                headword="ᠠ",
+                kind="entry",
+                raw={},
+                evidence=EvidenceRecord.objects.create(source_type="book"),
+            )
+        )
+        self.assertEqual(self.get("早点", dialect_id=language.pk)["count"], 2)
+        for node in self.languages:
+            self.assertEqual(
+                self.get("读起来像阿巴的是什么字", dialect_id=node.pk)["count"], 0
+            )
+
+    def test_literal_also_a_mimic(self):
+        entry = self.add("阿巴", "同字合成", "a1 ba2")
+        data = self.get("听起来像阿巴是什么字")
+        self.assertIn(entry.pk, [r["id"] for r in data["results"]])
+        self.assertFalse(data["search_meta"]["answer_summary"])
+
+    def test_answers_and_suggestions(self):
+        summary = self.get("郎罢是什么意思")["search_meta"]["answer_summary"][0]
+        self.assertEqual(summary["glosses"], ["父亲"])
+        self.assertEqual(summary["source_count"], 1)
+        self.assertEqual(summary["readings"][0]["plan_romanization"], "lorng2 ba5")
+        for prefix in ("langb", "lorng", "郎"):
+            data = self.client.get("/entries/suggestions/", {"q": prefix}).json()
+            self.assertEqual(data[0]["id"], self.father.pk)
+        self.edition.public = False
+        self.edition.save()
+        self.assertFalse(self.get("郎罢是什么意思")["search_meta"]["answer_summary"])
+        self.assertFalse(
+            self.client.get("/entries/suggestions/", {"q": "langb"}).json()
+        )
+
+
+class SearchSnapshotTests(TransactionTestCase):
+    def test_committed_changes_and_rollbacks(self):
+        from django.db import transaction
+        from .search_profiles.catalog import catalog
+
+        point = Dialect.objects.get(code="莆田", parent__code="莆仙")
+        e = SmartSearchTests.add("模拟甲", "合成标签", "dy1", point)
+
+        def results(q):
+            return self.client.get("/entries/", {"q": q}).json()["count"]
+
+        self.assertEqual(results("模拟甲"), 1)
+        before = catalog(None)
+        self.assertEqual(results("模拟甲"), 1)
+        self.assertIs(catalog(None), before)
+        self.assertEqual(results("di"), 1)
+        with transaction.atomic():
+            Entry.objects.filter(pk=e.pk).update(visibility=False)
+            self.assertEqual(results("模拟甲"), 0)
+            transaction.set_rollback(True)
+        self.assertEqual(results("模拟甲"), 1)
+        PronunciationVariant.objects.filter(entry=e).update(status="rejected")
+        self.assertEqual(results("di"), 0)
+        Entry.objects.filter(pk=e.pk).update(visibility=False)
+        self.assertEqual(results("模拟甲"), 0)
+        self.assertEqual(results("很合成标签"), 0)

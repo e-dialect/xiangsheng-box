@@ -321,6 +321,18 @@ def recognize(command, uploaded):
 @api_view(["GET", "POST"])
 @permission_classes([AllowAny])
 def translate(request):
+    if request.query_params.get("lookup") == "1":
+        # Never route an opt-in search sample to configured transcription adapters.
+        from .smart_voice import lookup
+
+        # The station middleware has already resolved this physical subtree.
+        scope = getattr(request, "station_scope_ids", None)
+        ids = (
+            scope
+            if request.station_key == "pxm" and scope is not None
+            else dialect_ids(request)
+        )
+        return lookup(request, ids, PXM_VERSION)
     ids = dialect_ids(request)
     commands = available_commands(request, ids)
     authenticated = request.user.is_authenticated and request.user.is_active

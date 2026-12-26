@@ -14,7 +14,10 @@
       :class="{ 'entry-search--split': splitSearch }"
     >
       <view class="entry-search__controls">
-        <view class="entry-search__bar">
+        <view
+          class="entry-search__bar"
+          :class="{ 'entry-search__bar--voice': voiceAvailable }"
+        >
           <view class="search-input">
             <BaseField
               v-model="filters.keyword"
@@ -31,6 +34,15 @@
             />
           </view>
           <BaseButton
+            v-if="voiceAvailable"
+            variant="ghost"
+            icon="microphone"
+            aria-label="听音查字词"
+            title="听音查字词"
+            :aria-expanded="voiceOpen"
+            @click="voiceOpen = !voiceOpen"
+          />
+          <BaseButton
             block
             icon="search"
             aria-label="搜索"
@@ -39,6 +51,17 @@
             @click="search()"
           />
         </view>
+        <VoiceLookup
+          v-if="voiceOpen && voiceAvailable"
+          :key="voiceScope"
+          :dialect-id="filters.dialectId"
+          :dialect-scope="filters.dialectMatch"
+          :preferred-id="readingAccent?.id"
+          :allow-speech="caps.hasCityTts"
+          @open="goEntryDetail"
+          @lookup="quickSearch"
+          @unavailable="voiceUnavailable"
+        />
         <view class="entry-search__toolbar">
           <scroll-view
             class="search-mode-strip"
@@ -195,6 +218,36 @@
         label="按已加载词条的方言筛选"
         @update:model-value="applyResultPrefix"
       />
+      <view
+        v-if="searchMeta?.inferred_dialect"
+        class="entry-search__active"
+      >
+        <BaseButton
+          size="small"
+          variant="light"
+          :text="'已按问句定位：' + searchMeta.inferred_dialect.name + ' ×'"
+          @click="clearInference"
+        />
+        <BaseButton
+          v-for="item in searchMeta.dialect_candidates"
+          :key="item.id"
+          size="small"
+          variant="ghost"
+          :text="item.name"
+          @click="chooseInferred(item.id)"
+        />
+      </view>
+      <EvidenceAnswers
+        v-if="!resultPrefix && searchMeta?.answer_summary?.length"
+        :answers="searchMeta.answer_summary"
+        @open="goEntryDetail"
+      />
+      <text
+        v-if="approximateTerm"
+        class="entry-search__query-note"
+      >
+        按近音「{{ approximateTerm }}」为你找到以下词条
+      </text>
       <ConceptPreview
         v-if="!loading && directMeaning"
         :concept="directMeaning"
@@ -296,9 +349,11 @@
         />
         <EmptyState
           title="没有找到匹配词条"
-          description="换个写法或读音试试，也可以先录下你听到的说法。"
+          :description="submittedKeyword
+            ? '目前资料还不足以可靠回答这个问题。你知道怎么说吗？'
+            : '换个写法或读音试试，也可以先录下你听到的说法。'"
           action-text="录一段，让大家帮忙整理"
-          @action="goRecord()"
+          @action="contributeClue"
         />
       </view>
       <EmptyState
@@ -493,6 +548,12 @@
               >
                 {{ group.gloss }}
               </text>
+              <text
+                v-if="group.entry.match_info?.label"
+                class="entry-result__location"
+              >
+                {{ group.entry.match_info.label }}
+              </text>
               <view
                 v-if="group.readingMatch"
                 class="entry-result__reading"
@@ -634,7 +695,9 @@ import { hanCharacters, schemeSpelling } from '@/utils/pronunciationAlignment';
 import CompactReadings from '@/components/lexicon/CompactReadings.vue';
 import OfficialShelf from '@/components/collections/OfficialShelf.vue';
 import { layoutState, rememberSearchQuery, paneShareMessage } from '@/services/layoutState';
-import { browsingCode, selectBrowsingDialect, useDialectCapabilities } from '@/services/dialectCapabilities';
+import {
+  browsingCode, browsingDialect, selectBrowsingDialect, useDialectCapabilities,
+} from '@/services/dialectCapabilities';
 import audioPlayer from '@/services/audioPlayer';
 import {
   preferredReadings, primaryAccent, refreshReadingAccent,
@@ -649,7 +712,9 @@ import {
   canUseSystemShare, hasShareTarget, sharePage, showWechatShareMenu, WECHAT_SHARE_IMAGE,
 } from '@/services/pageShare';
 import { readingPlace } from '@/utils/readingContext';
-import { belongsToReadingBranch, findDialectByCode, readingLocation } from '@/utils/dialectTree';
+import {
+  belongsToReadingBranch, findDialectByCode, isHinghwaDialect, readingLocation,
+} from '@/utils/dialectTree';
 import { matchesDialect } from '@/utils/dialectTreeAggregation';
 import useSmoothList from '@/composables/useSmoothList';
 import { briefBookGloss } from '@/utils/lexiconPresentation';
@@ -662,10 +727,13 @@ import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
 import { preferVariant, selectionPriority } from '@/utils/regionalReadings';
 import { readingFamilies } from '@/utils/readingFamilies';
 import { entryRegisterRows, inheritReadingRegisters } from '@/utils/readingRegisterEvidence';
+import { hasVoiceLookup } from '@/services/translation';
 import DelightBentoGrid from './search/components/DelightBentoGrid.vue';
 import ProPhonologyDrawer from './search/components/ProPhonologyDrawer.vue';
 import ReadingIndex from './search/components/ReadingIndex.vue';
 import ResultHeadword from './search/components/ResultHeadword.vue';
+import EvidenceAnswers from './search/components/EvidenceAnswers.vue';
+import VoiceLookup from './search/components/VoiceLookup.vue';
 import ConceptPreview from './search/components/ConceptPreview.vue';
 
 const SEARCH_MODES = [
@@ -783,6 +851,8 @@ export default {
     OfficialShelf,
     DelightBentoGrid,
     ConceptPreview,
+    EvidenceAnswers,
+    VoiceLookup,
     ResultHeadword,
     ReadingIndex,
     ProPhonologyDrawer,
@@ -836,6 +906,7 @@ export default {
       siteScopeReady: null,
       browseScopeReady: false,
       dialectTouched: false,
+      stationDefaultId: null,
       pendingSiteScope: null,
       dialectsError: '',
       dialectPickerVisible: false,
@@ -847,6 +918,10 @@ export default {
       suggestTimer: null,
       suggestSequence: 0,
       submittedKeyword: '',
+      searchMeta: null,
+      voiceAvailable: false,
+      voiceOpen: false,
+      voiceProbe: 0,
       searchScrollTop: 0,
       restoreScrollTop: 0,
       returnScrollTop: null,
@@ -892,7 +967,8 @@ export default {
         const writing = String(entry.display_writing || '').trim();
         // A matched alternate belongs to one identified entry, even when
         // an unrelated homograph also appears in the writing index.
-        const key = writing && entry.in_writing_index === true && !entry.matched_writing
+        const key = writing && entry.in_writing_index === true
+          && !entry.matched_writing && !entry.match_info
           ? `writing:${writing}` : `entry:${entry.id}`;
         const rank = this.previewRank(entry);
         if (!groups.has(key)) {
@@ -1087,8 +1163,19 @@ export default {
         && !this.searched
         && !this.filters.keyword && isCapabilityEnabled(CAPABILITIES.ENTRY_SEARCH);
     },
+    voiceScope() {
+      if (!this.browseScopeReady || this.pendingSiteScope) return '';
+      const code = this.filters.dialectId ? this.catalogById.get(String(this.filters.dialectId))
+        : productProfile.default_dialect;
+      if (!isHinghwaDialect(code)) return '';
+      return [this.dialectOwnerScope, this.filters.dialectId, this.filters.dialectMatch].join(':');
+    },
+    approximateTerm() {
+      const near = this.visibleEntries.find((entry) => entry.match_info?.kind === 'homophone_approx');
+      return near?.match_info.matched_text || (near && this.searchMeta?.normalized_query);
+    },
     interpretedTerm() {
-      const term = this.appliedFilters?.keyword;
+      const term = this.searchMeta?.normalized_query || this.appliedFilters?.keyword;
       return term !== this.submittedKeyword ? term : '';
     },
     shareType() { return isWechatMiniProgram() ? 'share' : ''; },
@@ -1203,6 +1290,15 @@ export default {
     },
   },
   watch: {
+    async voiceScope(scope) {
+      this.voiceProbe += 1;
+      const version = this.voiceProbe;
+      this.voiceAvailable = false;
+      this.voiceOpen = false;
+      if (!scope) return;
+      const ready = await hasVoiceLookup(this.filters.dialectId, this.filters.dialectMatch);
+      if (version === this.voiceProbe && scope === this.voiceScope) this.voiceAvailable = ready;
+    },
     splitSearch() { this.openSections = []; },
     selectedDetail() { this.openSections = []; },
     scopeCode: {
@@ -1225,7 +1321,18 @@ export default {
       await ready;
       this.browseScopeReady = true;
     },
+    'filters.dialectMatch': function invalidateSuggestionScope() {
+      clearTimeout(this.suggestTimer);
+      this.suggestSequence += 1;
+      this.suggestions = [];
+    },
+    'filters.dialectId': function invalidateSuggestions() {
+      clearTimeout(this.suggestTimer);
+      this.suggestSequence += 1;
+      this.suggestions = [];
+    },
     'filters.keyword': function suggestKeyword(value) {
+      this.voiceOpen = false;
       clearTimeout(this.suggestTimer);
       if (!value && this.submittedKeyword) {
         audioPlayer.stop();
@@ -1240,7 +1347,9 @@ export default {
         || !String(value || '').trim() || String(value).trim() === this.submittedKeyword) return;
       this.suggestTimer = setTimeout(async () => {
         try {
-          const items = await suggestEntries(entryQuestionTerm(value, this.dialects));
+          const term = entryQuestionTerm(value, this.dialects);
+          const { dialectId, dialectMatch } = this.filters;
+          const items = await suggestEntries(term, dialectId, dialectMatch);
           if (sequence === this.suggestSequence) this.suggestions = pageResults(items);
         } catch (error) {
           if (sequence === this.suggestSequence) this.suggestions = [];
@@ -1263,6 +1372,7 @@ export default {
     }
   },
   onHide() {
+    this.voiceOpen = false;
     this.signalNotesVisible = false;
     // Auth can rebuild the results underneath a detail page before layout.
     // An unmeasured zero must not override the viewport restored by onLoad.
@@ -1270,6 +1380,8 @@ export default {
     audioPlayer.stop();
   },
   onUnload() {
+    this.voiceProbe += 1;
+    this.voiceOpen = false;
     this.signalNotesVisible = false;
     this.searchRequestId += 1;
     // Uni can retain the search view behind a standalone detail even after
@@ -1360,10 +1472,33 @@ export default {
       const code = this.readingAccentLabel ? this.readingAccent.qualified_code : undefined;
       openPage(ROUTES.accents, { left: code });
     },
+    voiceUnavailable() {
+      this.voiceOpen = false;
+      this.voiceAvailable = false;
+      notify({ title: '听音服务暂不可用，请输入文字或近音' });
+    },
+    clearInference() {
+      return this.search({ filters: { ...this.requestedFilters, inferDialect: false } });
+    },
+    chooseInferred(id) {
+      this.dialectTouched = true;
+      this.filters.dialectId = id;
+      this.filters.dialectMatch = 'subtree';
+      return this.search({ filters: { ...this.requestedFilters, dialectId: id, dialectMatch: 'subtree' } });
+    },
+    contributeClue() {
+      const clue = this.searchMeta?.normalized_query || this.appliedFilters?.keyword;
+      const scope = this.searchMeta?.inferred_dialect?.id || this.appliedFilters?.dialectId;
+      return goRecord({
+        ...(clue ? { clue } : {}),
+        ...(scope ? { clue_dialect: scope } : {}),
+      }, { standalone: true });
+    },
     suggestionLabel(entry) {
       const label = entryTitle(entry);
       const gloss = briefBookGloss(entry.summary, entry.book_sources);
-      return gloss && gloss !== label ? `${label} · ${gloss}` : label;
+      return [label, entry.plan_romanization, gloss !== label && gloss, entry.match_info?.label]
+        .filter(Boolean).join(' · ');
     },
     toggleSoundScope() {
       this.filters.soundScope = this.filters.soundScope ? '' : 'cross_accent';
@@ -1427,7 +1562,7 @@ export default {
       });
     },
     openResult(group) {
-      if (group.entry.matched_writing || (group.entries.length === 1
+      if (group.entry.match_info || group.entry.matched_writing || (group.entries.length === 1
         && group.entry.display_writings?.length > 1)) {
         return this.goEntryDetail(group.entry.id, group.entry);
       }
@@ -1475,20 +1610,22 @@ export default {
       this.resultPrefix = prefix;
     },
     isDialectInSearchScope(dialect) {
-      const { dialectId, dialectMatch } = this.appliedFilters || {};
+      const dialectId = this.searchMeta?.inferred_dialect?.id || this.appliedFilters?.dialectId;
+      const dialectMatch = this.appliedFilters?.dialectMatch;
       if (!dialectId || String(dialect?.id) === String(dialectId)) return true;
       const code = this.dialects.find(({ id }) => String(id) === String(dialectId))?.qualified_code;
       return dialectMatch !== 'exact' && belongsToReadingBranch(dialect, code);
     },
     resultVariants(entry) {
-      const scope = this.appliedFilters?.dialectId;
+      const scope = this.searchMeta?.inferred_dialect?.id || this.appliedFilters?.dialectId;
       const variants = preferredReadings(entry, 0, scope, this.readingAccent);
       if (!variants.length) return [null];
       if (this.resultPrefix) {
         return variants.filter(({ dialect }) => this.matchesResultDialect(dialect));
       }
-      if (scope && entry.display_writing === this.appliedFilters.keyword
-        && characterLookup(this.appliedFilters)) {
+      if (this.searchMeta?.inferred_dialect
+        || (scope && entry.display_writing === this.appliedFilters.keyword
+        && characterLookup(this.appliedFilters))) {
         return variants.filter(({ dialect }) => this.isDialectInSearchScope(dialect));
       }
       return variants.filter(({ dialect }, index) => (
@@ -1588,6 +1725,10 @@ export default {
       this.pendingSiteScope = { code, exact: options.dialect_scope === 'exact' };
       await catalog;
       this.resolveSiteScope();
+      if (!explicitDialect && !browsingDialect.value && !this.dialectTouched
+        && this.filters.dialectMatch === 'subtree') {
+        this.stationDefaultId = this.filters.dialectId;
+      }
     },
     resolveSiteScope() {
       if (!this.pendingSiteScope) return;
@@ -1647,7 +1788,6 @@ export default {
         openPage(ROUTES.entryDetail, { id, reading });
       } else goEntryDetail(id);
     },
-    goRecord,
     requestParams(page, filters = this.filters) {
       const mode = entrySearchMode(filters.searchMode || this.searchMode);
       return {
@@ -1658,6 +1798,10 @@ export default {
           page,
           pageSize: 20,
         }),
+        ...(filters.rawQuery && filters.rawQuery !== filters.keyword
+          ? { raw_q: filters.rawQuery } : {}),
+        ...(filters.implicitStationRoot && filters.dialectId ? { implicit_station_root: 1 } : {}),
+        ...(filters.inferDialect === false ? { infer_dialect: 0 } : {}),
         include_writing_index: 1,
       };
     },
@@ -1736,6 +1880,7 @@ export default {
       }
     },
     clearSearchResults() {
+      this.searchMeta = null;
       this.searched = false;
       this.loading = false;
       this.errorMessage = '';
@@ -1779,6 +1924,8 @@ export default {
       return false;
     },
     async search(options) {
+      this.voiceOpen = false;
+      this.searchMeta = null;
       const requestId = this.searchRequestId + 1;
       this.searchRequestId = requestId;
       this.searchSession = captureSessionCheck();
@@ -1830,9 +1977,12 @@ export default {
         request.dialectMatch = this.filters.dialectMatch;
       }
       this.loadingMore = false;
-      this.submittedKeyword = String(request.keyword || '').trim();
+      this.submittedKeyword = String(request.rawQuery || request.keyword || '').trim();
       const filters = {
         ...request,
+        rawQuery: this.submittedKeyword,
+        implicitStationRoot: !this.dialectTouched && this.stationDefaultId === request.dialectId
+          && !browsingDialect.value && request.dialectMatch === 'subtree',
         keyword: ['all', 'concept'].includes(request.searchMode)
           ? entryQuestionTerm(this.submittedKeyword, this.dialects)
           : this.submittedKeyword,
@@ -1863,6 +2013,7 @@ export default {
       try {
         const response = await listEntries(this.requestParams(1, filters));
         if (!this.isCurrentSearch(requestId)) return;
+        this.searchMeta = response?.search_meta || null;
         this.entries = pageResults(response);
         this.concepts = response?.concepts || [];
         this.exampleWriting = response?.example_writing === filters.keyword
@@ -2016,6 +2167,8 @@ export default {
   align-items: center;
   gap: var(--space-2);
 }
+
+.entry-search__bar--voice { grid-template-columns: minmax(0, 1fr) auto auto; }
 
 .entry-search__bar :deep(.base-field-item) {
   padding-block: 0;

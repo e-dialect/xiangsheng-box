@@ -107,3 +107,35 @@ export async function recognizeTranslation(audio, mode, capabilities, selection)
   }
   return checkedTranslation(await upload(audio.path, options), expected);
 }
+
+function lookupScope(id, scope) {
+  return id ? { dialect_id: id, dialect_scope: scope === 'exact' ? 'exact' : 'subtree' } : {};
+}
+
+export async function hasVoiceLookup(id, scope) {
+  try {
+    const data = await request.get(URL, { lookup: 1, ...lookupScope(id, scope) }, true, OPTIONS);
+    return data?.phone_search?.lookup === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function queryVoiceLookup(audio, id, scope, preferredId) {
+  const duration = Number(audio?.durationMs);
+  if (!audio?.path || (Number.isFinite(duration) && (duration < 100 || duration > 5000))) {
+    throw new Error('请录制 0.1 至 5 秒的读音');
+  }
+  const params = Object.entries(lookupScope(id, scope))
+    .map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('');
+  const data = await upload(audio.path, {
+    ...OPTIONS,
+    silent: true,
+    url: `${URL}?lookup=1${params}`,
+    formData: preferredId ? { preferred_dialect_id: String(preferredId) } : {},
+  });
+  if (data?.kind !== 'lookup' || data.status !== 'candidates' || !Array.isArray(data.candidates)) {
+    throw new Error('听音结果暂不可用，请改用文字或近音查找');
+  }
+  return data.candidates.filter((group) => Array.isArray(group?.items) && group.items.length);
+}

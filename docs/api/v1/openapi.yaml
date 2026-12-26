@@ -829,7 +829,8 @@ paths:
       tags:
         - Entries
       operationId: suggestionsEntries
-      summary: 公开词条联想或互动推荐（最多八条）
+      summary: 公开词条联想（最多八条）
+      description: 支持词头、有效异写、公开概念及别名、读音前缀。空白输入返回空数组。
       responses:
         "200":
           description: 成功
@@ -847,10 +848,9 @@ paths:
           description: 对象不存在或不可见
       security: []
       parameters:
-        - name: q
-          in: query
-          schema:
-            type: string
+        - { name: q, in: query, schema: { type: string, maxLength: 120 } }
+        - { name: dialect_id, in: query, schema: { type: integer } }
+        - { name: dialect_scope, in: query, schema: { type: string, enum: [exact, subtree], default: exact } }
   /entries/from-hinghwa/{legacy_id}/:
     get:
       tags: [Entries]
@@ -928,6 +928,82 @@ paths:
           description: 没有公开候选
         "400":
           description: 地区条件无效
+  /heritage/translate/:
+    parameters:
+      - { name: lookup, in: query, required: true, description: 此处仅描述听音查词分支。省略时进入既有翻译流程。, schema: { type: integer, enum: [1] } }
+      - { name: dialect_id, in: query, description: 通用站需选择莆仙范围。莆仙分站可省略以查询本站各点。, schema: { type: integer } }
+      - { name: dialect_scope, in: query, schema: { type: string, enum: [exact, subtree], default: subtree } }
+    get:
+      tags: [Entries]
+      operationId: getVoiceLookupCapability
+      summary: 检查当前检索范围能否听音查词
+      security: [{}, { bearerAuth: [] }]
+      responses:
+        "200":
+          description: 仅在 phone_search.lookup 为 true 时展示入口。
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  phone_search:
+                    type: object
+                    properties:
+                      lookup: { type: boolean }
+                      max_seconds: { type: number }
+                      model: { type: string }
+                      attribution: { type: string }
+                      model_source: { type: string }
+                      license: { type: string }
+                  voice:
+                    type: object
+                    properties:
+                      puxian: { type: string, enum: [unavailable] }
+    post:
+      tags: [Entries]
+      operationId: lookupEntriesByVoice
+      summary: 在本站按 0.1 到 5 秒的短音查询近音候选
+      description: 本地无调音段排序。请求须包含 Content-Length。不会将音频提交为录音或调用翻译转写服务。
+      security: [{}, { bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+                preferred_dialect_id: { type: integer, description: 只影响组内排序，不扩大查询范围。 }
+      responses:
+        "200":
+          description: 各候选组均需用户核对。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [kind, status, transcribed, requires_confirmation, candidates]
+                properties:
+                  kind: { type: string, enum: [lookup] }
+                  status: { type: string, enum: [candidates] }
+                  transcribed: { type: boolean, enum: [false] }
+                  requires_confirmation: { type: boolean, enum: [true] }
+                  candidates:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        phones: { type: string, description: 匹配的无调音段组 }
+                        homophones: { type: integer, description: 本组返回条目截断前的候选数 }
+                        items:
+                          type: array
+                          maxItems: 48
+                          items: { $ref: "#/components/schemas/VoiceCandidate" }
+        "400": { description: 缺少录音或不支持此格式 }
+        "413": { description: 上传体积超限或长度不可用 }
+        "422": { description: 音频不满足要求或未找到可靠候选 }
+        "429": { description: 请求过多或本地识别器忙 }
+        "503": { description: 范围或模型不可用，请改用文字或近音拼写 }
   /entries/:
     get:
       tags: [Entries]
@@ -942,6 +1018,9 @@ paths:
       parameters:
         - { name: search, in: query, schema: { type: string } }
         - { name: q, in: query, description: 同 search，非空时优先, schema: { type: string, maxLength: 120 } }
+        - { name: raw_q, in: query, description: 保留问句原文。启用问句解析时优先于 q。, schema: { type: string, maxLength: 120 } }
+        - { name: infer_dialect, in: query, description: 传 0 取消问句推断的范围，仍保留显式筛选。, schema: { type: integer, enum: [0, 1], default: 1 } }
+        - { name: implicit_station_root, in: query, description: 仅当客户端自动附加的 subtree 筛选覆盖完整本站范围时，传 1 允许按问句进一步收窄。, schema: { type: integer, enum: [0, 1], default: 0 } }
         - { name: writing, in: query, description: 精确匹配有效写法，与 writing_type 作用于同一条关系, schema: { type: string } }
         - { name: writing_type, in: query, description: 按核验性质筛选，uncertain 兼容未定性写法, schema: { type: string, enum: [unclassified, uncertain, missing_glyph, orthographic, semantic_loan, proposed, popular, loan, phonetic, romanization] } }
         - { name: mode, in: query, schema: { type: string, enum: [all, literal, concept, sound, example], default: all } }
@@ -2377,6 +2456,83 @@ components:
         text: { type: string }
         form_type: { type: string }
         is_verified_type: { type: boolean }
+    SearchMatch:
+      type: object
+      readOnly: true
+      description: 仅用于解释召回原因。不得据此新增写法、读音或证据。
+      required: [kind, label]
+      properties:
+        kind: { type: string, description: 如 reverse_sandhi、homophone_approx、related_concept、voice_ctc }
+        label: { type: string }
+        matched_text: { type: string, description: 检索提示中的查询片段。听音结果不含此字段。 }
+    SearchDialect:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+    SearchMeta:
+      type: object
+      readOnly: true
+      properties:
+        intent: { type: string, enum: [GENERAL_LOOKUP, ASK_HOW_TO_SAY, ASK_MEANING, ASK_PRONUNCIATION, ASK_ORTHOGRAPHY, ASK_REGION] }
+        route: { type: string, description: 分流入口，后续可能使用其他召回方式。 }
+        normalized_query: { type: string }
+        inferred_dialect:
+          type: object
+          nullable: true
+          description: 问句推断实际生效的范围。没有应用推断时为 null。
+          properties:
+            id: { type: integer }
+            name: { type: string }
+        dialect_candidates: { type: array, items: { $ref: "#/components/schemas/SearchDialect" } }
+        match_tier: { type: string, description: 本页首条命中类型、direct 或 none。 }
+        fallback_used: { type: boolean, description: 本页首条是否带有扩展匹配提示。 }
+        answer_summary:
+          type: array
+          maxItems: 4
+          description: 本页有公开依据的回答，可并列多种说法。空数组不代表该说法不存在。
+          items:
+            type: object
+            properties:
+              entry_id: { type: integer }
+              writings: { type: array, items: { type: string } }
+              glosses: { type: array, items: { type: string } }
+              source_count: { type: integer, minimum: 0, description: 卡片公开书证数 }
+              recording_count: { type: integer, minimum: 0, description: 范围内的卡片公开实录数 }
+              readings:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    dialect: { type: string }
+                    ipa: { type: string }
+                    plan_romanization: { type: string }
+                    recording_ids: { type: array, items: { type: integer } }
+    VoiceCandidate:
+      type: object
+      properties:
+        text: { type: string }
+        ipa: { type: string }
+        spelling: { type: string }
+        tone: { type: string, description: 已收录的单音节方案调号，无法提取时留空。 }
+        dialect_id: { type: integer }
+        label: { type: string }
+        entry_id: { type: integer, nullable: true }
+        variant_id: { type: integer, nullable: true }
+        entry:
+          type: object
+          nullable: true
+          description: 精简公开词条卡。补充单字资料可能没有对应词条。
+          properties:
+            id: { type: integer }
+            display_writing: { type: string }
+            display_writings: { type: array, items: { $ref: "#/components/schemas/DisplayWriting" } }
+            summary: { type: string }
+            pronunciation_variants: { type: array, items: { type: object } }
+            public_recordings: { type: array, items: { type: object } }
+        recording_ids: { type: array, items: { type: integer } }
+        attested_contraction: { type: boolean }
+        match_info: { $ref: "#/components/schemas/SearchMatch" }
     EntryV2:
       type: object
       properties:
@@ -2389,6 +2545,8 @@ components:
           description: 仅当前词条有记录的整词写法，主展示项居首。无写法时返回空数组。
           items: { $ref: "#/components/schemas/DisplayWriting" }
         matched_writing: { $ref: "#/components/schemas/MatchedWriting" }
+        match_info: { $ref: "#/components/schemas/SearchMatch" }
+        plan_romanization: { type: string, readOnly: true, description: 联想响应的读音提示。没有可展示的方案拼音时留空。 }
         summary: { type: string }
         identity_note: { type: string }
         usage_dialect: { $ref: "#/components/schemas/DialectRef" }
@@ -2667,6 +2825,7 @@ components:
         - type: object
           properties:
             results: { type: array, items: { $ref: "#/components/schemas/EntryV2" } }
+            search_meta: { $ref: "#/components/schemas/SearchMeta" }
     EntrySensePage:
       allOf:
         - $ref: "#/components/schemas/Page"

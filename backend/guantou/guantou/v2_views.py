@@ -53,6 +53,7 @@ from .models import (
 )
 from .curation_page import task_page
 from .entry_search import EntrySearch
+from .search_profiles.public_cache import public_page
 from .circle_scope import CircleDirectory, recording_filter
 from .reading_scope import reading_subtree
 from .shared_serializers import (
@@ -675,6 +676,7 @@ class EntryViewSet(viewsets.ModelViewSet):
         )
 
     @action(detail=False, methods=["get"])
+    @public_page
     def suggestions(self, request):
         from .restoration import entry_suggestions
 
@@ -871,6 +873,7 @@ class EntryViewSet(viewsets.ModelViewSet):
         self.annotate_writing_index(request, [response.data])
         return add_review_link(request, entry, response)
 
+    @public_page
     def list(self, request, *args, **kwargs):
         if self.search.term:
             # Rank and paginate IDs once. Hydrating only that page keeps
@@ -883,6 +886,10 @@ class EntryViewSet(viewsets.ModelViewSet):
                 self.search.apply(visible, self.search_recording_filter)
             ).values_list("pk", flat=True)
             matched = list(ordered_ids)
+            if self.search.smart:
+                matched = self.search.smart.expand(
+                    self.search, matched, visible, self.search_recording_filter
+                )
             page = self.paginate_queryset(matched)
             selected = page if page is not None else matched
             by_id = {
@@ -911,6 +918,8 @@ class EntryViewSet(viewsets.ModelViewSet):
         for item in rows:
             if item["id"] in reading_matches:
                 item["reading_match"] = reading_matches[item["id"]]
+        if self.search.term and self.search.smart and isinstance(response.data, dict):
+            self.search.smart.decorate(response.data, by_id, self.search.reading_scope)
         self.annotate_writing_index(request, rows)
         # A published example is searchable under its complete spelling.
         # Never turn it into a fabricated Entry, an audio or a search hit

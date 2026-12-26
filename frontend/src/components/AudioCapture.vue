@@ -130,6 +130,7 @@ export default {
   props: {
     disabled: { type: Boolean, default: false },
     maxSeconds: { type: Number, default: 15 },
+    shortLookup: Boolean,
     ephemeral: { type: Boolean, default: false },
     compact: Boolean,
     retainOnRerecord: Boolean,
@@ -548,11 +549,12 @@ export default {
     },
     onRecordStop(path, duration, blob = null) {
       const resolvedDuration = Number(duration || this.recordingElapsed || 0);
-      if (this.ephemeral && (this.disabled || this.disposed || resolvedDuration < MIN_RECORD_MS)) {
+      const minimum = this.ephemeral && this.shortLookup ? 100 : MIN_RECORD_MS;
+      if (this.ephemeral && (this.disabled || this.disposed || resolvedDuration < minimum)) {
         this.releaseTemporary({ path, origin: 'record' });
         if (this.disabled || this.disposed) return;
       }
-      if (resolvedDuration < MIN_RECORD_MS) {
+      if (resolvedDuration < minimum) {
         if (blob && !this.ephemeral) releaseDraftAudioUrl({ path });
         notify({ title: '录音太短了，再试一次吧', icon: 'none' });
         return;

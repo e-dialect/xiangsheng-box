@@ -65,6 +65,20 @@ beforeEach(() => {
 });
 
 describe('recording page draft reuse by entry', () => {
+  it.each([true, false])('preserves a search clue as context only (login resume=%s)', async (resume) => {
+    const page = pageContext();
+    listAllDialects.mockResolvedValueOnce([{ id: 3 }, { id: 8 }]);
+    page.primaryDialect = { id: 8 };
+    if (resume) takeResumedEditor.mockReturnValueOnce({ clue: '示例', clueDialect: '3' });
+    await RecordingCreate.onLoad.call(page, resume ? {} : { clue: '示例', clue_dialect: '3' });
+    expect(page.entryKeyword).toBe('示例');
+    expect(page.clueDialectId).toBe('3');
+    expect(page.form).toMatchObject({ usage_dialect_id: '', original_gloss: '', original_writing: '' });
+    expect(page.optionalSections).toContain('optional');
+    page.onDialectChange({ value: 8 });
+    expect(page.form.usage_dialect_id).toBe(8);
+  });
+
   it('keeps the elder draft’s dialect and audio but asks for consent again on reopening', async () => {
     listAllDialects.mockResolvedValueOnce([{ id: 3 }, { id: 4 }]);
     restoreRecordingDraft.mockResolvedValueOnce({

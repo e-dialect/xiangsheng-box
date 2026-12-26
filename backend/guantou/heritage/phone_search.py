@@ -45,12 +45,19 @@ class VoiceThrottle(UserRateThrottle):
 def runtime(request):
     if getattr(request, "station_key", "") != "pxm":
         return None
+    return local_runtime()
+
+
+def local_runtime():
+    """Called directly only after validating an explicit Puxian lookup scope."""
+    if not PXM_FILES:
+        return None
     path = getattr(settings, "HINGHWA_PHONE_MODEL_DIR", None)
     if path is None:
         path = os.environ.get("HINGHWA_PHONE_MODEL_DIR", "")
     if not path or not Path(path).is_absolute():
         return None
-    if not PXM_FILES or not all((Path(path) / name).is_file() for name in PXM_FILES):
+    if not all((Path(path) / name).is_file() for name in PXM_FILES):
         return None
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
@@ -71,11 +78,10 @@ _CONTRACTION = re.compile(
     r"^(莆田、仙游|莆田|仙游)(?:大部分地区)?(?:均|都)?念合音[，。]"
 )
 _MAX_GROUP_WEIGHT = 80000
-_TOO_MANY = "同音候选过多，请输入可能的字，或改读一个完整词语。"
 _NO_MATCH = "没有足够相近的候选。请核对口音和字词类型，或重新录音。"
 
 
-def word_rows(site, ids):
+def word_rows(site, ids, *, variant_ids=None):
     columns = _WORD_COLUMNS.get(site["code"], {})
     if not columns:
         return
@@ -116,6 +122,8 @@ def word_rows(site, ids):
         .exclude(relation_type=EvidenceLink.RelationType.DISPUTES)
         .order_by()
     )
+    if variant_ids is not None:
+        links = links.filter(pronunciation_variant_id__in=variant_ids)
     # Select only the fields needed here. Keep private snapshots out of responses.
     raw = "evidence__sourcerecord__raw"
     fields = list(dict.fromkeys(columns.values()))
@@ -204,7 +212,7 @@ def lexemes(site, kind, ids):
                 yield word, ipa, spelling, None
 
 
-def rank_candidates(probs, rough, model, rows):
+def acoustic_gate(probs):
     runs = phone_runs(probs)
     path = tuple(token for token, _ in runs)
     if not path or len(path) > 30 or max(peak for _, peak in runs) < 0.55:
@@ -213,28 +221,55 @@ def rank_candidates(probs, rough, model, rows):
     # An inserted phone must have acoustic support somewhere in the clip.
     # Otherwise a frequent local affricate can win against an OOV fricative.
     supported = {i for i, peak in enumerate(probs.max(axis=0)) if peak >= 0.12}
+
+    def accepts(seq):
+        remaining = iter(seq)
+        return (
+            seq
+            and len(seq) <= len(probs)
+            and supported.issuperset(seq)
+            and all(t in remaining for t in anchors)
+        )
+
+    return path, accepts
+
+
+def accepted_sequences(probs, rough, path, groups):
+    if not groups:
+        raise NoSignal(_NO_MATCH)
+    ranked = ctc_ranking(probs, sorted(groups, key=len))
+    if not ranked:
+        raise NoSignal(_NO_MATCH)
+    ceiling, best = ranked[0]
+    # Compare like with like: both sides marginalize CTC alignments. This
+    # rejects markedly better out-of-vocabulary readings without guessing tone.
+    reference = ctc_ranking(probs, [path])[0][0]
+    if (
+        reference - ceiling > max(4.5, 1.4 * len(best))
+        or len(rough) > len(best) * 2 + 2
+    ):
+        raise NoSignal(_NO_MATCH)
+    for score, seq in ranked[:4]:
+        if score < ceiling - 6 or reference - score > max(4.5, 1.4 * len(seq)):
+            continue
+        yield seq
+
+
+def rank_candidates(probs, rough, model, rows):
+    path, accepts = acoustic_gate(probs)
     groups = defaultdict(dict)
     weights = defaultdict(int)
     projections = {}
     for word, ipa, spelling, entry_id in rows:
         if ipa not in projections:
             seq = phones(ipa, model.symbols)
-            remaining = iter(seq)
-            # Every strongly supported sound must occur in order, including
-            # repeats separated by a CTC blank. A closed lexicon can lack it.
-            projections[ipa] = (
-                seq
-                if len(seq) <= len(probs)
-                and supported.issuperset(seq)
-                and all(t in remaining for t in anchors)
-                else ()
-            )
+            projections[ipa] = seq if accepts(seq) else ()
         seq = projections[ipa]
         if not seq:
             continue
         group = groups[seq]
         # Bound the work for every group, including a single written form
-        # with many entries. If selected, an oversized group triggers a retry.
+        # with many entries. Retain the bounded prefix for oversized groups.
         if weights[seq] > _MAX_GROUP_WEIGHT:
             continue
         if word not in group:
@@ -250,29 +285,13 @@ def rank_candidates(probs, rough, model, rows):
         if form not in row["forms"]:
             row["forms"].append(form)
             weights[seq] += 50 + len(ipa) + len(spelling or "")
-    if not groups:
-        raise NoSignal(_NO_MATCH)
-    ranked = ctc_ranking(probs, sorted(groups, key=len))
-    if not ranked:
-        raise NoSignal(_NO_MATCH)
-    ceiling, best = ranked[0]
-    # Compare like with like: both sides marginalize CTC alignments. This
-    # rejects markedly better out-of-vocabulary readings without guessing tone.
-    reference = ctc_ranking(probs, [path])[0][0]
-    if (
-        reference - ceiling > max(4.5, 1.4 * len(best))
-        or len(rough) > len(best) * 2 + 2
-    ):
-        raise NoSignal(_NO_MATCH)
     suggestions = []
     budget = 0
-    for score, seq in ranked[:4]:
-        if score < ceiling - 6 or reference - score > max(4.5, 1.4 * len(seq)):
-            continue
+    for seq in accepted_sequences(probs, rough, path, groups):
         group = groups[seq]
         budget += weights[seq]
-        if budget > _MAX_GROUP_WEIGHT:
-            raise NoSignal(_TOO_MANY)
+        if suggestions and budget > _MAX_GROUP_WEIGHT:
+            break
         suggestions.append(
             {
                 "phones": "".join(model.labels[idx] for idx in seq),

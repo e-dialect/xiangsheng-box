@@ -219,6 +219,23 @@ class EntrySearch:
         if len(self.term) > 120:
             raise BadRequestException("检索词最多 120 个字符")
         self.station_scope = getattr(request, "station_scope_ids", None)
+        self.smart = None
+        raw = self.params.get("raw_q") or self.term
+        if len(raw) > 120:
+            raise BadRequestException("检索词最多 120 个字符")
+        if (
+            raw.strip()
+            and self.mode in {"all", "sound"}
+            and not self.only_cross_accent
+            and not any(self.params.get(k) for k in ("ipa", "romanization", "status"))
+        ):
+            from .smart_search import SmartSearch
+
+            self.smart = SmartSearch(
+                raw, self.station_scope, selected_dialects, self.params
+            )
+            selected_dialects = self.smart.scope
+            self.term = self.smart.query.core or self.term
         self.region_ids = selected_dialects
         if self.region_ids is not None and self.station_scope is not None:
             self.region_ids = set(self.region_ids).intersection(self.station_scope)
@@ -232,6 +249,22 @@ class EntrySearch:
             if self.term and self.mode in {"all", "sound"}
             else None
         )
+        if self.smart and self.keyword_reading:
+            sound = self.smart.query.sound_core
+            for profile, ids_ in self.smart.cache.router.profiles.items():
+                if sound and profile.checked(sound):
+                    # Legacy flat_spelling drops the checked tone. Never let its
+                    # open-syllable result override an explicit glottal coda.
+                    allowed = {c.key for c in profile.phonetic_keys(sound)}
+                    guard = (
+                        ~Q(dialect_id__in=ids_)
+                        | Q(plan_search__in=allowed)
+                        | Q(plan_search="")
+                    )
+                    self.keyword_reading.rules = [
+                        (rank, kind, condition & guard)
+                        for rank, kind, condition in self.keyword_reading.rules
+                    ]
         self.romanization_reading = (
             ReadingMatch(self.romanization, ORIGINAL_SPELLINGS, allow_plan=True)
             if self.romanization

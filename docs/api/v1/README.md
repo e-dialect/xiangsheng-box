@@ -33,6 +33,33 @@ Entry，再分别关联 WALK、RUN。接口可以返回多条记录。[读者页
 
 `source_count` 合计独立书目和明确使用该写法的公开词录音，后者计入 `recording_count`。同书重印和同一录音的重复链接不另计。署名沿用资料的匿名显示设置。见[审校与来源](../../platform/backend.md#多写法与字源审校)。
 
+## 统一检索与证据
+
+### 文字问句与范围
+
+直接提交原问句，例如 `GET /entries/?q=害怕用莆田话怎么说&mode=all`。已经在本地提取词头的客户端可传 `q=害怕&raw_q=害怕用莆田话怎么说`。两项各限 120 个字符。启用问句解析时按 `raw_q` 优先、`q` 次之、`search` 最后取值。综合和读音检索可使用此功能。字面、概念、例句、专门跨口音检索以及带 `ipa`、`romanization` 或 `status` 的筛选保留既有查询语义。
+
+- 未指定地区时，问句中的地名可将结果收窄至本站可读范围内的对应分支。生效时 `search_meta.inferred_dialect` 返回编号和名称。遇到多个地点时，`dialect_candidates` 给出可选项，有共同父节点时可按该范围查找。
+- 用户主动传入的 `dialect_id` 优先。分站客户端自动附加本站根节点时，可同时传 `implicit_station_root=1`。只有显式传入 `dialect_scope=subtree` 且所选地区集合恰好等于完整本站范围，才允许根据问句继续收窄。请勿给用户手选的筛选项添加此标记。
+- 删除推断胶囊时保留原问句和用户主动选择的范围，重发并加 `infer_dialect=0`。例如 `GET /entries/?q=仙游话里外婆叫什么&infer_dialect=0`。
+
+响应保持 `count / next / previous / results`。可选的 `search_meta` 返回意图、入口、查询核心词和当前页首条匹配类型。`fallback_used` 仅反映首条是否有扩展提示，逐条解释请看各行的 `match_info`。如 `reverse_sandhi` 表示按连读实音匹配，`homophone_approx` 表示汉字近音候选，`related_concept` 表示一跳相关概念。展示时保留这些提示，仍从词条本身读取写法、释义和读音。
+
+`search_meta.answer_summary` 可并列返回本页最多四项有公开依据的说法。按 `entry_id` 打开原条目。书证数和实录数按卡片可展示的材料计，播放指定读音请使用对应 `readings[].recording_ids`。空列表表示本页无可展示的证据摘要，仍可查看候选。无可靠结果时可邀请读者提供线索，由读者确认后提交。
+
+`GET /entries/suggestions/?q=langb` 返回最多八张公开词条卡。可传 `dialect_id` 和 `dialect_scope`。词头、异写、概念及公开别名、读音前缀可触发联想。使用 `match_info.label` 解释来源，读音命中时可同时显示 `plan_romanization`。
+
+### 短音查字词
+
+仅在 `/heritage/translate/` 明确带有 `lookup=1` 时适用。未传该参数的既有翻译流程独立运行。
+
+1. 先发 `GET /heritage/translate/?lookup=1`。莆仙分站可不选点位，通用站需附加莆仙范围内的 `dialect_id`。此分支默认查子树，指定 `dialect_scope=exact` 可限定单点。仅当 `phone_search.lookup` 为布尔值 `true` 时显示录音按钮。
+2. 按相同查询参数 POST，使用 `multipart/form-data` 的 `file` 上传一段 0.1 至 5 秒的声音。可附加 `preferred_dialect_id` 影响同音组内排序。访客每分钟限 6 次，按连接地址和可用的游客身份分别限制，登录账户每分钟限 12 次。并发占满也会返回 429。
+3. 按 `candidates[].items` 展示并让用户试听确认。组内最多返回 48 项。`tone` 来自资料中的单音节方案调号，`transcribed` 固定为 false。补充单字资料可能没有关联词条，遇到 `entry_id=null` 时不要拼接详情链接。试听只使用候选的公开 `recording_ids`。
+4. 输入无有效信号或无可靠候选时会收到 422。能力不可用或返回 503 时改用文字、拼音或近音查询，不把录音重发到翻译接口。
+
+更详细的范围与证据边界见 [ADR-0009](../../adr/0009-low-compute-search.md)。
+
 ## 主要路径
 
 - `GET /entries/` 支持综合、字面、概念、读音和例句检索。用 `mode=sound&q=buai&sound_scope=cross_accent` 可直接查跨口音匹配。省略 `sound_scope` 则优先展示本音。词头按 `plan_romanization` 显示，保留原书标音和 `ipa_context` 区分单读与连读。来源简写读 `book_sources`。
