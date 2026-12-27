@@ -31,7 +31,7 @@
               confirm-type="search"
               clearable
               @blur="focusSearch = false"
-              @confirm="search()"
+              @confirm="confirmKeyword"
             />
           </view>
           <BaseButton
@@ -348,11 +348,16 @@
           text="清空筛选，重新查找"
           @click="resetAdvancedFilters"
         />
+        <BaseButton
+          v-if="searchMode === 'sound' && filters.keyword.trim()"
+          block
+          variant="ghost"
+          text="改用综合搜索"
+          @click="selectMode('all')"
+        />
         <EmptyState
           title="没有找到匹配词条"
-          :description="submittedKeyword
-            ? '目前资料还不足以可靠回答这个问题。你知道怎么说吗？'
-            : '换个写法或读音试试，也可以先录下你听到的说法。'"
+          :description="emptySearchHint"
           action-text="录一段，让大家帮忙整理"
           @action="contributeClue"
         />
@@ -1284,6 +1289,14 @@ export default {
       const count = this.appliedFilterChips.length;
       return count ? `专业音系与筛选（${count}）` : '专业音系与筛选';
     },
+    emptySearchHint() {
+      if (this.searchMode === 'sound' && this.submittedKeyword) {
+        return '试试去掉声调，或改用综合搜索查写法和意思。已选地区会保留。';
+      }
+      return this.submittedKeyword
+        ? '目前资料还不足以可靠回答这个问题。可以换个写法，或输入你听到的近音。'
+        : '换个写法或读音试试，也可以先录下你听到的说法。';
+    },
     errorActionText() {
       return this.searchUnavailable ? '返回听乡音' : '重新查询';
     },
@@ -1959,6 +1972,12 @@ export default {
       if (!this.searchSession || this.searchSession()) return true;
       this.refreshSearchIdentity();
       return false;
+    },
+    confirmKeyword(event) {
+      // BaseField forwards either the confirmed text or TDesign's enter detail.
+      const value = typeof event === 'string' ? event : event?.value;
+      if (typeof value === 'string') this.filters.keyword = value;
+      return this.search();
     },
     async search(options) {
       this.voiceOpen = false;

@@ -147,3 +147,27 @@ test('empty meaning lookup carries an editable gloss and leaves the speaker regi
   await gloss.fill('早上吃饭');
   await expect(gloss).toHaveValue('早上吃饭');
 });
+
+test('empty sound lookup switches modes only on request and keeps the chosen region', async ({ page }) => {
+  await installVisualFixture(page, { persona: 'guest' });
+  const queries = [];
+  await page.route(/\/entries\/\?/, (route) => {
+    const query = Object.fromEntries(new URL(route.request().url()).searchParams);
+    queries.push(query);
+    const rows = query.mode === 'sound' ? [] : [{ id: 21, display_writing: '示例词', summary: '合成释义' }];
+    return route.fulfill({ json: { count: rows.length, results: rows } });
+  });
+  await openVisualRoute(page, '/pages/search?dialect_id=3&mode=sound&sound_scope=cross_accent');
+  const input = page.getByRole('searchbox', { name: '方言拼音或国际音标' });
+  await input.fill('dṳ̂');
+  await input.press('Enter');
+  await expect(page.getByText(/试试去掉声调/)).toBeVisible();
+  expect(queries.at(-1)).toMatchObject({
+    search: 'dṳ̂', mode: 'sound', sound_scope: 'cross_accent', dialect_id: '3',
+  });
+  await page.getByRole('button', { name: '改用综合搜索' }).click();
+  await expect(page.getByText('示例词', { exact: true }).first()).toBeVisible();
+  expect(queries.at(-1)).toMatchObject({ search: 'dṳ̂', dialect_id: '3' });
+  expect(queries.at(-1)).not.toHaveProperty('sound_scope');
+  expect(queries.at(-1).mode || 'all').toBe('all');
+});

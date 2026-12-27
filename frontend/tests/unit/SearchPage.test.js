@@ -1669,6 +1669,16 @@ describe('search controls and reading cards', () => {
     wrapper.unmount();
   });
 
+  it('searches the confirmed value even before the last change reaches v-model', () => {
+    const page = pageContext();
+    page.filters.keyword = '郎罢';
+    page.search = vi.fn(() => page.filters.keyword);
+    expect(page.confirmKeyword({ value: 'di-ah' })).toBe('di-ah');
+    expect(page.confirmKeyword('dṳ̂')).toBe('dṳ̂');
+    expect(page.confirmKeyword({})).toBe('dṳ̂');
+    expect(page.search).toHaveBeenCalledTimes(3);
+  });
+
   it('resets searchMode and soundScope on quickSearch history click without forcing input focus', () => {
     const page = pageContext();
     page.searchMode = 'sound';
