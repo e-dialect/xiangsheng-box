@@ -13,15 +13,14 @@ function read(key) {
 export async function loadCachedAccentCatalog() {
   const { key: stationKey } = productProfile;
   const memory = peekAccentCatalog();
-  if (memory) return memory;
   const saved = read(catalogKey);
   const catalog = saved?.catalog;
   const valid = saved?.stationKey === stationKey
     && [catalog?.dialects, catalog?.places, catalog?.branches].every(Array.isArray)
     && Number.isFinite(saved.at) && saved.at <= Date.now();
-  if (valid && Date.now() - saved.at < ttl) return catalog;
+  if (!memory && valid && Date.now() - saved.at < ttl) return catalog;
   try {
-    const data = await loadAccentCatalog();
+    const data = await (memory ?? loadAccentCatalog());
     if (productProfile.key === stationKey) {
       try {
         uni.setStorageSync(catalogKey, { stationKey, at: Date.now(), catalog: data });
