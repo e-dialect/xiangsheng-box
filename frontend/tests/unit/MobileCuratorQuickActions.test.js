@@ -225,6 +225,26 @@ describe('mobile curator quick actions & submission receipt loop', () => {
   });
 
   describe('curation/index.vue preset reason chips for non-recording queues', () => {
+    it.each([
+      ['entry', 'entries'], ['sense', 'senses'], ['pronunciation', 'pronunciations'],
+      ['recording', 'recordings'], ['recording_link', 'recording_links'],
+    ])('keeps the %s filter and pending count when deferring a dispute', async (kind, count) => {
+      const task = {
+        id: 13, kind, target_type: kind, title: '合成待办', actions: ['disputed'],
+      };
+      entryRecording.getCurationSummary.mockResolvedValue({ pending: { [count]: 1 } });
+      entryRecording.listCurationTasks.mockResolvedValue({ results: [task] });
+      const wrapper = mount(WorkbenchPage, { global: { stubs: commonStubs } });
+      await wrapper.vm.load();
+      wrapper.vm.choose(task, 'disputed');
+      wrapper.vm.reason = '仍需田野核实';
+      await wrapper.vm.submit(task);
+      expect(wrapper.vm.tasks).toHaveLength(0);
+      expect(wrapper.vm.summary.pending[count]).toBe(1);
+      expect(wrapper.vm.kindOptions.map((item) => item.kind)).toContain(kind);
+      wrapper.unmount();
+    });
+
     it('pre-selects queue from route options and fills preset reason chips with one tap', async () => {
       const pronunciationTask = {
         kind: 'pronunciation',

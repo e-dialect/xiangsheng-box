@@ -997,6 +997,8 @@ export default {
         this.submittingKey = '';
         const key = this.taskKey(task);
         const wasAudio = reviewableAudio(task);
+        // Disputes leave this pass but remain in pending_curation_queues.
+        const stillPending = this.selectedAction === 'disputed';
         const visibleIndex = Math.max(
           0,
           this.visibleTasks.findIndex((item) => this.taskKey(item) === key),
@@ -1006,7 +1008,7 @@ export default {
         this.resolvedKeys.add(key);
         if (wasAudio) this.player?.stop();
         this.tasks = this.tasks.filter((item) => this.taskKey(item) !== key);
-        this.decrementSummaryPending(task.kind);
+        if (!stillPending) this.decrementSummaryPending(task.kind);
         if (wasAudio) {
           this.player?.warm?.(this.upcomingTasksAfter(visibleIndex), this.queueValid);
         }
