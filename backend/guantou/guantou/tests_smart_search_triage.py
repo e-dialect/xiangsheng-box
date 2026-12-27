@@ -390,3 +390,100 @@ class SearchSnapshotTests(TransactionTestCase):
         Entry.objects.filter(pk=e.pk).update(visibility=False)
         self.assertEqual(results("模拟甲"), 0)
         self.assertEqual(results("很合成标签"), 0)
+
+
+class GraphReuseTests(TransactionTestCase):
+    def setUp(self):
+        self.local = Dialect.objects.create(code="graph-local", name="本地")
+        self.remote = Dialect.objects.create(code="graph-remote", name="异地")
+        self.a = SmartSearchTests.add("食昼", "早餐", region=self.local)
+        self.b = SmartSearchTests.add("晨起", "早起", region=self.local)
+        self.c = SmartSearchTests.add("他站", "早餐", region=self.remote)
+        food = Concept.objects.create(code="food", label="早饭")
+        morning = Concept.objects.create(code="morning", label="清晨")
+        for entry, concept in ((self.a, food), (self.b, morning), (self.c, food)):
+            EntrySenseConcept.objects.create(sense=entry.senses.get(), concept=concept)
+        # Two distinct source spellings normalize to the same index tokens.
+        ConceptAlias.objects.create(concept=food, label="早飯", public=True)
+        self.alias = ConceptAlias.objects.create(
+            concept=food, label="早点", public=True
+        )
+        ConceptAlias.objects.create(concept=food, label="保密", public=False)
+        self.edge = SemanticNeighbor.objects.create(
+            source=food, target=morning, public=True, rank=1, score=0.5, batch="test"
+        )
+
+    def test_literal_then_semantic_preserves_weights_and_neighbors(self):
+        from .search_profiles.catalog import catalog
+        from .search_profiles.bm25_index import BM25Index
+
+        def lookup(term):
+            result = self.client.get("/entries/", {"search": term, "page_size": 20})
+            self.assertEqual(result.status_code, 200)
+            return result.json()
+
+        with patch.object(BM25Index, "graph", wraps=BM25Index.graph) as load:
+            self.assertEqual(lookup("食昼")["count"], 1)
+            snapshot = catalog(None)
+            literal = snapshot.graph
+            data = lookup("吃早饭")
+            self.assertEqual(data["search_meta"]["match_tier"], "bm25")
+            self.assertEqual(load.call_count, 1)
+        index = snapshot.meanings
+        self.assertIs(snapshot.graph, index)
+        self.assertIs(index.members, literal.members)
+        self.assertFalse(literal.ids)
+        full = BM25Index.build(None)
+        self.assertEqual(index.ids, full.ids)
+        self.assertEqual(index.lengths, full.lengths)
+        self.assertEqual(index.postings.rows, full.postings.rows)
+        for term in ("吃早饭", "早飯", "早点", "保密"):
+            self.assertEqual(
+                list(index.rank(term).items()), list(full.rank(term).items())
+            )
+        self.assertFalse(index.rank("保密"))
+        self.assertEqual(list(index.neighbors("早点")), [self.b.pk])
+
+    def test_station_and_rollback_do_not_share_uncommitted_graphs(self):
+        from django.db import transaction
+        from .search_profiles.catalog import catalog
+
+        scope = {self.local.pk}
+        snapshot = catalog(scope)
+        initial = snapshot.graph
+        with transaction.atomic():
+            Entry.objects.filter(pk=self.a.pk).update(visibility=False)
+            self.assertFalse(snapshot.meanings.rank("早点"))
+            self.assertFalse(catalog(scope).meanings.rank("早点"))
+            transaction.set_rollback(True)
+        self.assertIs(snapshot, catalog(scope))
+        self.assertIs(snapshot.meanings.members, initial.members)
+        self.assertEqual(list(snapshot.meanings.rank("早点")), [self.a.pk])
+        remote = catalog({self.remote.pk})
+        self.assertFalse(list(remote.graph.neighbors("早点")))
+        self.assertEqual(list(remote.meanings.rank("早点")), [self.c.pk])
+
+    def test_withdrawal_before_or_during_build_discards_old_graph(self):
+        from .search_profiles.catalog import catalog
+        from .search_profiles.bm25_index import BM25Index
+
+        old = catalog(None)
+        self.assertEqual(list(old.graph.neighbors("早点")), [self.b.pk])
+        SemanticNeighbor.objects.filter(pk=self.edge.pk).update(public=False)
+        self.assertFalse(list(old.meanings.neighbors("早点")))
+
+        current = catalog(None)
+        self.assertIn("早点", current.graph.concepts)
+        labels = BM25Index._labels
+
+        def withdraw_after_read(scope):
+            yield from labels(scope)
+            ConceptAlias.objects.filter(pk=self.alias.pk, public=True).update(
+                public=False
+            )
+
+        with patch.object(BM25Index, "_labels", side_effect=withdraw_after_read):
+            index = current.meanings
+        self.assertNotIn("早点", index.concepts)
+        self.assertFalse(index.rank("早点"))
+        self.assertNotIn("早点", catalog(None).graph.concepts)
