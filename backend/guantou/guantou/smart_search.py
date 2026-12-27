@@ -72,13 +72,12 @@ class SmartSearch:
         scores = {}
         semantic = {}
         if search.mode == "all" and q.text_core:
-            index = self.cache.meanings
             if not direct or q.sound_core or q.intent == "ASK_HOW_TO_SAY":
-                semantic = index.rank(q.keywords, scope)
+                semantic = self.cache.meanings.rank(q.keywords, scope)
                 for pk, score in semantic.items():
                     scores[pk] = score / (score + 1)
                     self.kinds[pk] = "bm25"
-            for pk in islice(index.neighbors(q.keywords), LIMIT):
+            for pk in islice(self.cache.graph.neighbors(q.keywords), LIMIT):
                 if pk not in direct and pk not in scores:
                     scores[pk] = 0
                     self.kinds[pk] = "related_concept"

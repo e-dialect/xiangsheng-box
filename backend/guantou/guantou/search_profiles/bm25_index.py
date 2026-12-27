@@ -187,7 +187,7 @@ class BM25Index:
                 yield from self.same.get(entry, ())
 
     @classmethod
-    def build(cls, scope):
+    def graph(cls, scope, extra=None):
         index = cls()
         links = (
             public_expression_links(scope)
@@ -202,14 +202,14 @@ class BM25Index:
             "concept_id", "label"
         ):
             labels[concept].append(label)
-        extra = defaultdict(list)
         for pk, concept, label in links.values_list(
             "sense__entry_id", "concept_id", "concept__label"
         ).iterator():
             index.members[concept].add(pk)
             for name in (label, *labels.get(concept, ())):
                 index.concepts[normalize(name)].add(concept)
-                extra[pk].append(name)
+                if extra is not None:
+                    extra[pk].append(name)
         if index.members:
             topics = public_topics(scope).filter(pk=OuterRef("topic_id"))
             for a, b in (
@@ -226,6 +226,12 @@ class BM25Index:
             ):
                 index.same[a].add(b)
 
+        return index
+
+    @classmethod
+    def build(cls, scope):
+        extra = defaultdict(list)
+        index = cls.graph(scope, extra)
         notes = defaultdict(list)
         examples = (
             published_examples(scope)

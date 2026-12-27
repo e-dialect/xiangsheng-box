@@ -39,14 +39,25 @@ class Catalog:
         self.scope = scope
         self.version = version
         self.router = QueryTriageRouter(scope)
+        self._graph = None
         self._meanings = None
         self._pronunciations = None
+
+    @property
+    def graph(self):
+        # A literal hit needs only the public one-hop graph. Do not tokenize
+        # the entire dictionary until a question actually needs ranking.
+        with _lock:
+            if self._graph is None:
+                self._graph = BM25Index.graph(self.scope)
+            return self._graph
 
     @property
     def meanings(self):
         with _lock:
             if self._meanings is None:
                 self._meanings = BM25Index.build(self.scope)
+                self._graph = self._meanings
             return self._meanings
 
     @property

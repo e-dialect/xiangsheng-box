@@ -1,0 +1,124 @@
+# 2026-12-27 检索延迟复核
+
+**保留 Draft。** 原 [验收报告](LOW_COMPUTE_SEARCH_ACCEPTANCE.md) 的 290.502 ms 是带页面字段的 Django Client 请求，未包括浏览器。本次文本接口仍超过 25 ms，联想超过 10 ms。所有时间为毫秒，P95 取升序第 ⌈0.95n⌉ 项。保留慢请求，未按负载折算。使用相同的本机合成 SQLite 库副本、10,000 条词条及读音，不涉及真实语料。
+
+## 分层定位
+
+- 旧版 b3da8135 首次查“郎罢”时即使直接命中也会分词并构建全部倒排表，只为取得相邻概念。现在先读相同的公开一跳关系，第一次需要释义排名再建完整索引。首次“吃早饭”仍有建表停顿。不会在后台上传或预取。原版首次单独诊断中第一项 CPU 1453.367，混合墙钟 P95 217.401。
+- 预建索引后用 execute_wrapper 测执行阶段，旧版“吃早饭”28 条 SQL 占 22.87 ms 进程 CPU，整次 CPU 181.6 ms。cProfile 指向 ORM 条件构造和嵌套 SQL 编译。时间不包含在 execute 中的取行、序列化等仍计入总时长。空例句、用字示例、义项概念关联表可跳过相应编译。只探测表是否为空，表有数据时仍做原有范围及发布复核。此合成库缺少这三类关联，不能外推到资料齐备的站点。
+- ABBA 中 B 是先行试验，按关键词预探测示例。提交前改为只探测空表，防止通过耗时推断非公开词句并避免有命中时扫描两遍。保留两者数据。机器负载变化大，CPU 降低未稳定转为墙钟改善。
+
+## 独立进程逐轮测量
+
+每一行均用新进程先访问三次无关键词列表，再循环十个问题十次，未预建倒排表。用 H5 参数，返回条数每轮为 1、1、1、1、1、1、16、2、1、0。“有结果”和“零结果”按条数分组，含首次。重复输入可命中匿名缓存，未把重复次数直接认作缓存命中次数。
+
+| 版本 | 一分钟负载 | 首查 | 第二查 | 100 次 P95 | CPU P95 | 后 90 次 P95 | 有结果 P95 | 零结果 P95 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 原版 A | 108.49 → 109.62 | 4596.193 | 484.166 | 485.223 | 215.277 | 25.372 | 485.223 | 631.175 |
+| 试验 B | 109.62 → 134.49 | 915.287 | 6730.532 | 640.516 | 164.044 | 148.188 | 692.394 | 640.516 |
+| 试验 B | 134.49 → 186.00 | 989.342 | 6916.5 | 438.722 | 156.009 | 27.782 | 536.869 | 281.114 |
+| 原版 A | 186.00 → 181.04 | 3474.723 | 479.74 | 418.655 | 217.161 | 23.205 | 475.907 | 231.811 |
+| 提交版 | 155.58 → 149.93 | 611.327 | 4013.348 | 404.929 | 141.014 | 13.337 | 456.775 | 258.257 |
+
+## 原有 benchmark 口径
+
+先构建索引，按原顺序测纯召回、标准请求、联想、重复组、H5 参数。首次接入 Django 依赖会计入进程 RSS。16 MB 按 16,000,000 字节保守比较，尚不能确认所有工况达标。
+
+一分钟负载 149.93 → 127.21。文字与读音索引 RSS 增量 13,713,408 字节，含语音投影 16,592,896 字节，HTTP 完成后 37,298,176 字节。
+
+| 100 次混合输入 | P50 | P95 | CPU P95 | 重复部分 P95 |
+|---|---:|---:|---:|---:|
+| core | 0.257 | 10.323 | 6.402 | 10.33 |
+| entries | 7.765 | 168.272 | 124.427 | 14.22 |
+| suggestions | 8.087 | 121.21 | 9.11 | 58.713 |
+| entries_repeat | 6.631 | 41.731 | 8.94 | 41.731 |
+| suggestions_repeat | 7.452 | 48.382 | 8.503 | 55.838 |
+| h5_params | 7.745 | 426.624 | 149.972 | 19.452 |
+
+相同脚本另用新进程，先预热三次普通列表再测。该组更接近日常 worker，不能替代冷进程。
+
+一分钟负载 127.63 → 123.10。文字与读音索引 RSS 增量 6,361,088 字节，含语音投影 9,183,232 字节，HTTP 完成后 14,430,208 字节。
+
+| 100 次混合输入 | P50 | P95 | CPU P95 | 重复部分 P95 |
+|---|---:|---:|---:|---:|
+| core | 0.218 | 11.487 | 6.023 | 10.676 |
+| entries | 6.923 | 236.178 | 124.418 | 25.344 |
+| suggestions | 6.799 | 92.101 | 8.626 | 18.831 |
+| entries_repeat | 7.614 | 55.154 | 8.454 | 89.296 |
+| suggestions_repeat | 7.489 | 109.896 | 8.237 | 119.194 |
+| h5_params | 7.519 | 277.114 | 142.655 | 36.197 |
+
+## Chrome 390×844
+
+H5 开发构建，真实搜索页，Playwright 转发搜索请求至回环地址上的独立 Django，其余服务使用合成夹具。输入后留 170 ms 再按回车，该间隔不计入耗时。记录 keydown 至匹配关键词的 HTTP 响应结束、结果区不忙或空态出现后下一帧。包含测试桥接和帧调度开销，不能当作纯绘制耗时。HTTP 列为转发器另计的耗时。每组均验证 100 次条数。原先两次无停顿试跑在第 20、15 次遇到前一词结果或等不到当前词响应，未用作性能样本。该问题需要在 C-3 继续核查。
+
+| 版本 | 一分钟负载 | HTTP P95 | 首查页面 | 页面 P50 | 页面 P95 | 后 90 次 P95 | 有结果 P95 | 零结果 P95 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 原版 | 131 → 133 | 375.95 | 3428.9 | 74.4 | 489 | 143 | 540.1 | 326.4 |
+| 试验 B | 118 → 180 | 228.30 | 357.7 | 74.4 | 289.2 | 141.9 | 300.3 | 148.6 |
+
+试验 B 的第二项页面 2825 ms。未声称提交版逐帧结果与试验版相同。后端 103 项通过，含隔离矩阵及模拟短音（100 次 200，P95 440，超出 350 ms）和无模型（100 次 503，P95 66.97）。提交版的例句、用字示例、分流与搜索模式另复核 41 项通过。原 H5 旅程 5 项通过。未测物理设备、真实模型或线上数据库。
+
+## 复现
+
+按原报告准备 Python 环境。在 backend/guantou 中使用全新临时 SQLite 路径，运行 migrate 后用 manage.py shell 调用 guantou.benchmark_search.seed(Dialect.objects.get(code="莆田", parent__code="莆仙"))。每次复制独立副本，设置 SQLITE_PATH 后使用 manage.py shell。仅可在合成库执行。示例如下，两行末尾的测量函数每个新进程只选一个，冷进程组去掉普通列表预热。
+
+```python
+from django.test.utils import setup_test_environment
+from django.test import Client
+from guantou.benchmark_search import benchmark, measure_h5
+setup_test_environment()
+client = Client()
+for _ in range(3):
+    assert client.get('/entries/', {'page_size':20}).status_code == 200
+print(measure_h5(client))
+# print(benchmark(client))
+```
+
+本机用 manage.py runserver 127.0.0.1:18226 --noreload --nothreading。前端 VITE_BACKEND_URL 与 VISUAL_REVIEW_API_ORIGIN 均设为 http://127.0.0.1:18226，E2E_BASE_URL 指向本地 H5。以下临时测量文件放入 frontend/tests/e2e/search-measure-local.spec.js，使用 Playwright 单 worker 运行。仅测量脚本设 360 秒上限，常规测试沿用原配置。
+
+```js
+import { test, expect } from '@playwright/test';
+import { installVisualFixture, openVisualRoute } from './helpers/visualReviewFixture';
+
+test('synthetic search timings', async ({page,request}) => {
+  test.setTimeout(360000);
+  await installVisualFixture(page, { persona: 'guest' });
+  const times=new Map();
+  await page.route(/\/entries\/\?/, async route => {
+    const query = new URL(route.request().url()).search;
+    const start = performance.now();
+    const reply = await request.get('http://127.0.0.1:18226/entries/' + query, {timeout:60000});
+    const ms = performance.now() - start;
+    expect(reply.status()).toBe(200);
+    times.set(query, {query,ms,count:(await reply.json()).count});
+    await route.fulfill({response:reply});
+  });
+  await openVisualRoute(page,'/pages/search',{persona:'guest'});
+  const input=page.getByRole('searchbox',{name:'写法、意思或读音'});
+  const qs=['郎罢','吃早饭','害怕用莆田话怎么说？','读起来像阿巴的是什么字','骂人话 diao','锅底焦了粘住','a la','lorngba','郎罢什么意思','不存在的空查询'];
+  await page.evaluate(()=>document.addEventListener('keydown',e=>{if(e.key==='Enter') window.enterTime=performance.now();},true));
+  for(let i=0;i<100;i++) {
+    await input.fill(qs[i%10]);
+    await page.waitForTimeout(170);
+    const response=page.waitForResponse(r=>{
+      const url=new URL(r.url());
+      return url.pathname.endsWith('/entries/') && (url.searchParams.get('raw_q')||url.searchParams.get('search'))===qs[i%10];
+    },{timeout:15000});
+    await input.press('Enter');
+    const reply=await response;
+    const api=times.get(new URL(reply.url()).search);
+    await reply.finished();
+    const wall=await page.evaluate(count=>new Promise(resolve=>{
+      function frame(){
+        if(document.querySelector(count?'[data-search-state="results"][aria-busy="false"]':'[data-search-state="empty"]')){
+          requestAnimationFrame(()=>resolve(performance.now()-window.enterTime));
+        } else requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    }),api.count);
+    expect(api.count).toBe([1,1,1,1,1,1,16,2,1,0][i%10]);
+    console.log('TIMING',JSON.stringify({...api,i,wall}));
+  }
+});
+```

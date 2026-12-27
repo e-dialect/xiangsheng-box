@@ -82,6 +82,10 @@ def published_examples(scope):
 
 def matching_examples(query, scope):
     """Literal matches precede permission checks only as a bounded SQL subquery."""
+    # Avoid compiling the publication graph on installations without examples.
+    # Never probe a private text for the user's keyword outside that graph.
+    if not SourceExample.objects.exists():
+        return set()
     candidates = (
         published_examples(scope)
         .filter(

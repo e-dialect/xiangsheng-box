@@ -1,5 +1,7 @@
 """Guide §6: public example questions and invented lexical links only."""
 
+from unittest.mock import patch
+
 from django.test import TestCase, TransactionTestCase
 from lexicon.models import (
     ConceptAlias,
@@ -102,6 +104,16 @@ class SmartSearchTests(TestCase):
         r = self.client.get("/entries/", {"q": q, **params})
         self.assertEqual(r.status_code, 200)
         return r.json()
+
+    def test_literal_hit_does_not_build_postings(self):
+        from .search_profiles.bm25_index import BM25Index
+
+        with patch.object(BM25Index, "build", wraps=BM25Index.build) as build:
+            result = self.get("郎罢", include_writing_index=1, include_concepts=1)
+            self.assertEqual(result["results"][0]["id"], self.father.pk)
+            build.assert_not_called()
+            self.assertEqual(self.get("吃早饭")["results"][0]["id"], self.food.pk)
+            build.assert_called_once()
 
     def test_page_registers_are_batched_without_changing_the_cards(self):
         from unittest.mock import patch

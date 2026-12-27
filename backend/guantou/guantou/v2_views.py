@@ -952,6 +952,7 @@ class EntryViewSet(viewsets.ModelViewSet):
                 )
             )
         ):
+            from lexicon.models import ReadingExample
             from lexicon.reading_examples import public_examples
             from lexicon.literary_revision import revised_writings
 
@@ -960,7 +961,8 @@ class EntryViewSet(viewsets.ModelViewSet):
                     self.search.reading_scope, self.search.term
                 )
             elif (
-                public_examples(self.search.reading_scope)
+                ReadingExample.objects.exists()
+                and public_examples(self.search.reading_scope)
                 .filter(writing=self.search.term)
                 .exists()
             ):
@@ -976,6 +978,9 @@ class EntryViewSet(viewsets.ModelViewSet):
             from lexicon.views import concept_data, search_concepts
 
             scope = getattr(request, "station_scope_ids", None)
+            if not EntrySenseConcept.objects.exists():
+                response.data["concepts"] = []
+                return response
             concepts = public_concepts(scope)
             eligible = self.search.apply(
                 visible_entries_for_user(request.user),

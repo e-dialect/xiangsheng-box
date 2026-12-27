@@ -4,7 +4,7 @@ import ctypes
 import gc
 from itertools import product
 import platform
-from time import perf_counter
+from time import perf_counter, process_time
 
 from django.test import TransactionTestCase
 
@@ -126,20 +126,55 @@ def seed(point):
 
 def measure(function, queries):
     samples = []
+    cpu = []
     hits = []
     for i in range(100):
         start = perf_counter()
+        cpu_start = process_time()
         result = function(queries[i % len(queries)])
         samples.append((perf_counter() - start) * 1000)
+        cpu.append((process_time() - cpu_start) * 1000)
         if i < len(queries):
             hits.append(result)
+
+    def p95(values):
+        return (
+            round(sorted(values)[(95 * len(values) - 1) // 100], 3) if values else None
+        )
+
+    first = samples[: len(queries)]
+    repeats = samples[len(queries) :]
+    # First pass and repeats describe the input schedule, not cache eligibility.
     samples.sort()
     return dict(
         n=len(samples),
         p50_ms=round(samples[49], 3),
         p95_ms=round(samples[94], 3),
         counts=hits,
+        cpu_p95_ms=p95(cpu),
+        first_pass_ms=[round(v, 3) for v in first],
+        repeat_p95_ms=p95(repeats),
     )
+
+
+def measure_h5(client):
+    def h5(q):
+        r = client.get(
+            "/entries/",
+            {
+                "search": q,
+                "include_concepts": 1,
+                "dialect_scope": "subtree",
+                "page": 1,
+                "page_size": 20,
+                "include_writing_index": 1,
+            },
+        )
+        if r.status_code != 200:
+            raise RuntimeError(r.status_code)
+        return r.data["count"]
+
+    return measure(h5, QUERIES)
 
 
 def benchmark(client):
@@ -196,23 +231,7 @@ def benchmark(client):
         lambda q: get(q, "/entries/suggestions/"), ["郎", "langb", "lorng", "父亲"]
     )
 
-    def h5(q):
-        r = client.get(
-            "/entries/",
-            {
-                "search": q,
-                "include_concepts": 1,
-                "dialect_scope": "subtree",
-                "page": 1,
-                "page_size": 20,
-                "include_writing_index": 1,
-            },
-        )
-        if r.status_code != 200:
-            raise RuntimeError(r.status_code)
-        return r.data["count"]
-
-    report["h5_params"] = measure(h5, QUERIES)
+    report["h5_params"] = measure_h5(client)
     gc.collect()
     report["after_http_rss_delta_bytes"] = resident() - baseline
     report["reused"] = catalog(None) is snapshot
