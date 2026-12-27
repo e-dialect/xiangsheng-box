@@ -329,9 +329,10 @@ it('isolates pending dress previews when only the dress catalog advances', async
 });
 
 it.each([
-  ['PageShell', PageShell, 'removal'],
-  ['AppShell', AppShell, 'revocation'],
-])('repaints mounted %s after catalog changes without detail requests', async (name, shell, change) => {
+  ['PageShell', 'removal', PageShell],
+  ['AppShell', 'revocation', AppShell],
+  ['PageShell', 'partial', PageShell],
+])('repaints mounted %s on %s without detail requests', async (name, change, shell) => {
   const listeners = new Set();
   uni.$on.mockImplementation((event, callback) => {
     if (event === 'theme-change') listeners.add(callback);
@@ -346,18 +347,27 @@ it.each([
       '--dress-card-border-radius': '11px',
     });
     const revoked = change === 'revocation';
+    const keepDress = change === 'partial';
     setThemeCatalogFetcher(async () => ({
       catalog_version: version,
+      partial: { dresses: keepDress },
       themes: revoked ? [{ ...theme, access: 'member' }] : [],
       dresses: revoked ? [{ ...dress, access: 'member' }] : [],
     }));
+    uni.$emit.mockClear();
     reconnect({ isConnected: true });
     await flushPromises();
+    expect(uni.$emit.mock.calls.filter(([event]) => event === 'theme-change')).toHaveLength(1);
     expect(uni.request.mock.calls.some(([{ url }]) => url.includes('remote-'))).toBe(false);
     expect(wrapper.vm.outfitVars['--dress-nav-bar-background']).not.toBe('#abcdef');
-    expect(wrapper.vm.outfitVars['--dress-card-border-radius']).not.toBe('11px');
     expect(readCachedRemoteStyle('theme', theme.id)).toBeNull();
-    expect(readCachedRemoteStyle('dress', dress.id)).toBeNull();
+    if (keepDress) {
+      expect(wrapper.vm.outfitVars['--dress-card-border-radius']).toBe('11px');
+      expect(readCachedRemoteStyle('dress', dress.id)).toEqual({ borderRadius: '11px' });
+    } else {
+      expect(wrapper.vm.outfitVars['--dress-card-border-radius']).not.toBe('11px');
+      expect(readCachedRemoteStyle('dress', dress.id)).toBeNull();
+    }
   } finally {
     wrapper.unmount();
   }

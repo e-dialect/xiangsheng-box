@@ -3690,6 +3690,14 @@ export function canShareOrFavorite(item, { favorited = false } = {}) {
   return Boolean(item.available);
 }
 
+function catalogTime(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  if (typeof value !== 'string') return 0;
+  const text = value.trim();
+  const time = /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(text) ? Date.parse(text) : Number(text);
+  return Number.isFinite(time) ? time : 0;
+}
+
 export function sortCatalog(list, kind, sort = 'newest') {
   const rows = list.map((item, index) => ({ item, index }));
   if (sort === 'heat') {
@@ -3711,12 +3719,8 @@ export function sortCatalog(list, kind, sort = 'newest') {
       'zh',
     ));
   } else {
-    rows.sort((left, right) => {
-      const leftTime = Number(left.item.create_time) || 0;
-      const rightTime = Number(right.item.create_time) || 0;
-      if (leftTime !== rightTime) return rightTime - leftTime;
-      return right.index - left.index;
-    });
+    const times = list.map((item) => catalogTime(item.create_time));
+    rows.sort((left, right) => times[right.index] - times[left.index] || right.index - left.index);
   }
   return rows.map((row) => row.item);
 }

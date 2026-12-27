@@ -48,6 +48,7 @@ import {
   isRemotePreviewSrc,
   listAppliedDress,
   listDressGroupsByCategory,
+  listDressItems,
   listFavorites,
   listOutfitHubDress,
   listRecentUses,
@@ -72,6 +73,7 @@ import {
   setMemberStatus,
   setOverlayLocalDress,
   socialStats,
+  sortCatalog,
   themeDisplayTags,
   themePreviewVars,
   THEME_CATEGORIES,
@@ -399,6 +401,45 @@ describe('themeCenter catalog', () => {
       cardBackground: 'var(--page-color)',
     });
     paper.style_json = before;
+  });
+
+  it('keeps newest remote themes and decorations first across time zones', () => {
+    const rows = [
+      { name: 'B', create_time: '2026-09-01T19:00:00.123456Z' },
+      { name: 'A', create_time: '2026-09-02T02:00:00+08:00' },
+    ];
+    const themeCount = GLOBAL_THEMES.length;
+    const dressCount = LOCAL_DRESS_ITEMS.length;
+    try {
+      mergeRemoteCatalog({
+        themes: rows.map((row) => ({ ...row, theme_id: `sort-theme-${row.name}` })),
+        dresses: rows.map((row) => ({
+          ...row, decoration_id: `sort-card-${row.name}`, group: 'cards', component_type: 'card',
+        })),
+      });
+      const names = (items) => items.filter((item) => item.id.startsWith('sort-')).map((item) => item.name);
+      expect(names(listThemesByCategory())).toEqual(['B', 'A']);
+      expect(names(listDressItems('cards'))).toEqual(['B', 'A']);
+      expect(names(listDressItems('cards', 'name'))).toEqual(['A', 'B']);
+    } finally {
+      GLOBAL_THEMES.splice(themeCount);
+      LOCAL_DRESS_ITEMS.splice(dressCount);
+    }
+  });
+
+  it('sorts mixed catalog times in milliseconds and breaks ties by descending index', () => {
+    const time = Date.UTC(2026, 8, 1);
+    const rows = [
+      { id: 'iso', create_time: '2026-09-01T00:00:00Z', heat: 2 },
+      { id: 'same', create_time: time, heat: 3 },
+      { id: 'older', create_time: String(time - 1), heat: 4 },
+      { id: 'invalid', create_time: 'not-a-date', heat: 5 },
+      { id: 'missing', heat: 6 },
+    ];
+    expect(sortCatalog(rows, 'theme').map((row) => row.id))
+      .toEqual(['same', 'iso', 'older', 'missing', 'invalid']);
+    expect(sortCatalog(rows, 'theme', 'heat').map((row) => row.id))
+      .toEqual(['missing', 'invalid', 'older', 'same', 'iso']);
   });
 
   it('adopts newly added remote themes and decorations and hydrates style_json on demand', async () => {
