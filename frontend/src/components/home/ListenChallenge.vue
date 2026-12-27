@@ -282,7 +282,10 @@ export default {
     const lifetime = {};
     onHide(() => lifetime.stop?.());
     return {
-      uid, lifetime, features: useDialectCapabilities(), code: browsingCode,
+      uid,
+      lifetime,
+      code: browsingCode,
+      features: useDialectCapabilities(browsingCode, { reuseWhenOffline: true }),
     };
   },
   data() {

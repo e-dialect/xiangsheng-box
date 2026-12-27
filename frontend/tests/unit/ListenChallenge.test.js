@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { onHide } from '@dcloudio/uni-app';
 import ListenChallenge from '@/components/home/ListenChallenge.vue';
 import { productProfile } from '@/services/productProfile';
+import { getDialectCapabilities, selectBrowsingDialect } from '@/services/dialectCapabilities';
+import { request } from '@/utils/httpClient';
 import rawRequest from '@/utils/rawRequest';
 import * as nav from '@/services/navigation';
 import { playManaged } from '@/utils/audio';
@@ -19,10 +21,7 @@ vi.mock('@/services/navigation', () => ({
 vi.mock('@/services/capabilities', () => ({
   observeStationActions: vi.fn(), stationActionEnabled: () => true,
 }));
-vi.mock('@/services/dialectCapabilities', () => ({
-  browsingCode: '闽.莆仙',
-  useDialectCapabilities: () => ({ hasAccents: true, hasSelfTest: true, hasHeritage: true }),
-}));
+vi.mock('@/utils/httpClient', () => ({ request: vi.fn() }));
 vi.mock('@/services/guestVisit', () => ({
   markActivity: () => { throw new Error('no activity writes'); },
 }));
@@ -56,6 +55,7 @@ let wrapper;
 beforeEach(() => {
   productProfile.key = 'pxm';
   store.clear();
+  request.mockResolvedValue({ hasAccents: true, hasSelfTest: true, hasHeritage: true });
   vi.stubGlobal('uni', {
     getStorageSync: (key) => store.get(key), removeStorageSync: (key) => store.delete(key),
     setStorageSync: (key, value) => store.set(key, structuredClone(value)),
@@ -70,6 +70,7 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount();
   wrapper = null;
+  selectBrowsingDialect(null);
   for (const method of ['post', 'put', 'patch', 'del']) expect(rawRequest[method]).not.toHaveBeenCalled();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -224,4 +225,32 @@ it('reveals the public linked word only after the matching recording and navigat
   await click('下一题');
   expect(wrapper.text()).not.toContain('例词');
   expect(rawRequest.get).toHaveBeenCalledTimes(2);
+});
+
+it('retains the warmed challenge on offline re-entry past 30s only for the same dialect', async () => {
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+  const now = Date.now() - 32000;
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  const home = await getDialectCapabilities(undefined, { force: true });
+  request.mockClear().mockRejectedValue(new Error('offline'));
+  online.mockReturnValue(false);
+  clock.mockReturnValue(now + 32000);
+  wrapper = mount(ListenChallenge);
+  await flushPromises();
+  expect(request).not.toHaveBeenCalled();
+  expect(home.hasAccents).toBe(true);
+  await vi.waitFor(() => expect(wrapper.text()).toContain('空耳乌龙'));
+  selectBrowsingDialect({ qualified_code: '其他.口音' });
+  await flushPromises();
+  expect(wrapper.text()).not.toContain('空耳乌龙');
+  expect(wrapper.vm.features.hasAccents).toBe(false);
+  wrapper.unmount();
+  wrapper = null;
+  selectBrowsingDialect(null);
+  online.mockReturnValue(true);
+  request.mockClear().mockResolvedValue({ hasAccents: true, hasSelfTest: true, hasHeritage: true });
+  wrapper = mount(ListenChallenge);
+  await flushPromises();
+  expect(request).toHaveBeenCalledOnce();
+  expect(home.ready).toBe(true);
 });

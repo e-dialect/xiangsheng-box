@@ -65,10 +65,15 @@ export function getDialectCapabilities(value, { force = false } = {}) {
 
 // Reactive even in the Options API. Each response stays under its own code, so
 // a slow result for the previous region can never switch on the wrong controls.
-export function useDialectCapabilities(value) {
+export function useDialectCapabilities(value, { reuseWhenOffline = false } = {}) {
   const code = computed(() => scope(value));
   const result = reactive({});
   watchEffect(() => { Object.assign(result, stateFor(code.value)); }, { flush: 'sync' });
-  watch(code, (key) => { getDialectCapabilities(key); }, { immediate: true });
+  watch(code, (key) => {
+    // An offline re-entry must not clear the home tab's already loaded capabilities.
+    if (reuseWhenOffline && stateFor(key).ready
+      && typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    getDialectCapabilities(key);
+  }, { immediate: true });
   return result;
 }
