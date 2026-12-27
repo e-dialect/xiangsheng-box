@@ -434,7 +434,24 @@ writeFileSync(path.join(env.UNI_OUTPUT_DIR, entry), env.STUB_H5_ENTRY || JSON.st
     expect(readFileSync(path.join(legacy, 'build-manifest.json'), 'utf8')).toBe(manifest);
   });
 
-  it('validates Xiaohongshu AppIDs, routes mp-xhs to miniApi.origin, and exports budgets', () => {
+  it('refuses XHS exports without an independent gateway bound in the shared catalog', () => {
+    const env = { XHS_MINI_APPID: '65f1a2b3c4d5e6f7a8b9c0d1' };
+    ['mp-xhs', 'h5,mp-weixin,mp-xhs'].forEach((targets) => {
+      const result = runFixture(['pxm', targets, '--env', 'test', '--dry-run'], env);
+      expect(result.status, result.stdout).toBe(2);
+      expect(result.stderr).toContain('xhs_api');
+    });
+    [synthetic.api.test, synthetic.mini_api.test, synthetic.h5.test,
+      'https://mp-api.pxm.test.example.invalid', 'https://unrelated.test:8443'].forEach((host) => {
+      profiles['sample-region'].xhs_api = { test: host };
+      writeFileSync(path.join(frontend, profilePath), JSON.stringify(profiles));
+      const result = runFixture(['sample-region', 'mp-xhs', '--env', 'test', '--dry-run'], env);
+      expect(result.status, host).toBe(2);
+    });
+    expect(existsSync(path.join(frontend, 'dist'))).toBe(false);
+  });
+
+  it('validates Xiaohongshu AppIDs, routes mp-xhs to its dedicated API, and exports budgets', () => {
     expect(runFixture(['sample-region', '--platform', 'mp-xhs', '--dry-run']).status).toBe(2);
     ['touristappid', 'placeholder', '__UNI__0000000', 'wx0000000000000001', 'todo', '   ']
       .forEach((bad) => {
@@ -448,6 +465,9 @@ writeFileSync(path.join(env.UNI_OUTPUT_DIR, entry), env.STUB_H5_ENTRY || JSON.st
       XHS_MINI_APPID: '65f1a2b3c4d5e6f7a8b9c0d1',
     }).status).toBe(2);
 
+    const xhsApi = 'https://xhs-api.test.example.org';
+    profiles['sample-region'].xhs_api = { test: xhsApi };
+    writeFileSync(path.join(frontend, profilePath), JSON.stringify(profiles));
     const xhsDryArgs = ['sample-region', '--platform', 'mp-xhs', '--env', 'test', '--dry-run'];
     const sharedHost = runFixture(xhsDryArgs, {
       XHS_MINI_APPID: '65f1a2b3c4d5e6f7a8b9c0d1',
@@ -466,6 +486,7 @@ writeFileSync(path.join(env.UNI_OUTPUT_DIR, entry), env.STUB_H5_ENTRY || JSON.st
       environment: 'test',
       platforms: ['mp-xhs'],
       xhs_appid: '65f1a2b3c4d5e6f7a8b9c0d1',
+      xhs_api_origin: xhsApi,
       api_origin: synthetic.api.test,
       mini_api_origin: synthetic.mini_api.test,
     });
@@ -490,7 +511,7 @@ writeFileSync(path.join(env.UNI_OUTPUT_DIR, entry), env.STUB_H5_ENTRY || JSON.st
     expect(JSON.parse(appJsonRaw)).toMatchObject({
       args: ['run', 'build:mp-xhs:checked'],
       xhsAppid: '65f1a2b3c4d5e6f7a8b9c0d9',
-      api: synthetic.mini_api.test,
+      api: xhsApi,
       station: 'sample-region',
     });
     expect(provenance).toMatchObject({

@@ -113,13 +113,28 @@ function hostname(url) {
 
 function registeredHosts(profiles, environment) {
   const hosts = new Set();
+  const xhsHosts = new Set();
   for (const [station, profile] of Object.entries(profiles)) {
     for (const field of ['api', 'mini_api', 'h5']) {
       const value = profile[field]?.[environment];
       if (value !== undefined) hosts.add(hostname(httpsUrl(value, `${station}.${field}.${environment}`)));
     }
+    const raw = profile.xhs_api?.[environment];
+    if (raw !== undefined) {
+      const host = hostname(httpsUrl(raw, `${station}.xhs_api.${environment}`));
+      const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+      if ((raw !== `https://${host}` && raw !== `https://${host}/`)
+        || host.length > 253 || host.split('.').some((part) => !label.test(part))
+        || xhsHosts.has(host)) {
+        fail(`${station}.xhs_api requires a unique HTTPS host without port or path`);
+      }
+      xhsHosts.add(host);
+    }
   }
-  return hosts;
+  for (const host of xhsHosts) {
+    if (hosts.has(host)) fail(`xhs_api conflicts with a registered web or WeChat host: ${host}`);
+  }
+  return { hosts, xhsHosts };
 }
 
 function gitValue(args, fallback = 'unknown') {
@@ -281,7 +296,10 @@ const currentHosts = registeredHosts(profiles, environment);
 const otherHosts = registeredHosts(profiles, otherEnvironment);
 for (const [name, url] of [['API_URL', api], ['MP_API_URL', miniApi], ['H5_BASE', h5]]) {
   const host = hostname(url);
-  if (otherHosts.has(host) && !currentHosts.has(host)) {
+  if (currentHosts.xhsHosts.has(host) || otherHosts.xhsHosts.has(host)) {
+    fail(`${envPrefix}${name} conflicts with an xhs_api host`);
+  }
+  if (otherHosts.hosts.has(host) && !currentHosts.hosts.has(host)) {
     fail(`${envPrefix}${name} uses a host registered only for ${otherEnvironment}`);
   }
 }
@@ -299,6 +317,16 @@ if (profile.separate_mini_api && hasMiniTarget
   && hostname(miniApi) === hostname(api)) {
   fail(`${station} requires a separate mini-program API host`);
 }
+// Django pins mini_api to WeChat. XHS needs its own registry-bound host;
+// an environment override or a client platform header cannot establish that binding.
+let xhsApi;
+if (targets.includes('mp-xhs')) {
+  const raw = profile.xhs_api?.[environment];
+  if (!raw) fail(`${station}.xhs_api.${environment} is required for mp-xhs exports`);
+  xhsApi = httpsUrl(raw, `${station}.xhs_api.${environment}`);
+  if (otherHosts.hosts.has(hostname(xhsApi))) fail('xhs_api conflicts with another environment');
+}
+const apiOrigins = { h5: api.origin, 'mp-weixin': miniApi.origin, 'mp-xhs': xhsApi?.origin };
 const h5BasePath = new URL(h5BaseUrl).pathname;
 const title = setting('TITLE', profile.name);
 if (typeof title !== 'string' || !title.trim()) fail(`${envPrefix}TITLE must not be empty`);
@@ -321,7 +349,7 @@ const buildIdentity = {
   version,
   platforms: targets,
   appid,
-  ...(targets.includes('mp-xhs') ? { xhs_appid: xhsAppid } : {}),
+  ...(xhsApi ? { xhs_appid: xhsAppid, xhs_api_origin: xhsApi.origin } : {}),
   api_origin: api.origin,
   mini_api_origin: miniApi.origin,
   h5_base: h5BaseUrl,
@@ -389,7 +417,6 @@ try {
   let miniProgramBytes;
   let xhsMiniProgramBytes;
   for (const target of targets) {
-    const isMiniTarget = target === 'mp-weixin' || target === 'mp-xhs';
     const built = path.join(tempFrontend, 'dist', 'build', target);
     const env = {
       ...process.env,
@@ -399,7 +426,7 @@ try {
       UNI_INPUT_DIR: sourceDir,
       MODE: environment,
       PREVIEW_BASE: h5BasePath,
-      VITE_BACKEND_URL: isMiniTarget ? miniApi.origin : api.origin,
+      VITE_BACKEND_URL: apiOrigins[target],
       VITE_BOX_STATION: station,
       VITE_BOX_PRODUCT_PROFILE: station,
       VITE_PRODUCT_NAME: title,

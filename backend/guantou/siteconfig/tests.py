@@ -176,6 +176,40 @@ class SiteSettingsTests(TestCase):
             self.assertEqual(pinned.wsgi_request.station_platform, "mp-weixin")
             self.assertFalse(pinned.json()["actions"]["comment_write"])
 
+        StationRule.objects.create(
+            profile=profile,
+            dialect=dialect,
+            platform="mp-weixin",
+            action="article_write",
+            enabled=True,
+        )
+        with override_settings(
+            BOX_MINI_API_HOSTS={"wx.example.test": "general"},
+            BOX_XHS_API_HOSTS={"xhs.example.test": "general"},
+        ):
+            for host, platform, hint in (
+                ("xhs.example.test", "mp-xhs", "mp-weixin"),
+                ("wx.example.test", "mp-weixin", "mp-xhs"),
+            ):
+                for spoof in (hint, "h5", ""):
+                    with self.subTest(host=host, spoof=spoof):
+                        response = self.client.get(
+                            "/site-settings/capabilities",
+                            {"dialect_id": dialect.pk},
+                            HTTP_HOST=host,
+                            HTTP_X_BOX_PLATFORM=spoof,
+                            HTTP_X_BOX_STATION="pxm",
+                        )
+                        self.assertEqual(response.wsgi_request.station_key, "general")
+                        self.assertEqual(
+                            response.wsgi_request.station_platform, platform
+                        )
+                        actions = response.json()["actions"]
+                        self.assertEqual(actions["comment_write"], platform == "mp-xhs")
+                        self.assertEqual(
+                            actions["article_write"], platform == "mp-weixin"
+                        )
+
     def test_remote_capability_validator_rejects_unknown_and_non_boolean_values(self):
         settings = SiteSettings.get_solo()
         for switches in ({"unknown": True}, {"recording": 1}):

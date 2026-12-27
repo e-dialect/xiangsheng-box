@@ -108,12 +108,15 @@ class StationMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        host = request.get_host().lower().split(":")[0]
-        ports = settings.BOX_MINI_API_HOSTS
+        host = request.get_host().lower().split(":")[0].rstrip(".")
+        wechat = settings.BOX_MINI_API_HOSTS
+        xhs = settings.BOX_XHS_API_HOSTS
         origins = product_profile_origins(settings.BOX_PRODUCT_PROFILE_ORIGINS)
         # A deployment can pin a gateway host. Caller-supplied hints only
         # narrow the public site, and never give the caller an admin role.
-        pinned = ports.get(host) or settings.BOX_STATION_HOSTS.get(host)
+        pinned = (
+            wechat.get(host) or xhs.get(host) or settings.BOX_STATION_HOSTS.get(host)
+        )
         key = (
             pinned
             or origins.get(f"{request.scheme}://{request.get_host().lower()}")
@@ -122,8 +125,10 @@ class StationMiddleware:
             or "general"
         )
         requested_platform = request.headers.get("X-Box-Platform")
-        if host in ports:
+        if host in wechat:
             platform = "mp-weixin"
+        elif host in xhs:
+            platform = "mp-xhs"
         elif requested_platform in ("mp-xhs", "mp-weixin"):
             platform = requested_platform
         else:

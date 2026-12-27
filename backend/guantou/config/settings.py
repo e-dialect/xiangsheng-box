@@ -96,12 +96,15 @@ BOX_MINI_API_HOSTS = env.json(
     ),
 )
 
+# Only the deployment's shared station registry can bind an XHS gateway.
+BOX_XHS_API_HOSTS = {}
 BOX_SHARED_HOSTS = bind_station_hosts(
     env.str("BOX_STATION_REGISTRY", ""),
     env.str("BOX_STATION_ENV", "production" if ENVIRONMENT == "production" else "test"),
     BOX_STATION_ROOTS,
     BOX_STATION_HOSTS,
     BOX_MINI_API_HOSTS,
+    BOX_XHS_API_HOSTS,
 )
 
 # Application definition
