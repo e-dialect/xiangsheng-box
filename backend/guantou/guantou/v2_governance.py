@@ -32,7 +32,6 @@ EVIDENCE_REQUIRED_ACTIONS = {
     CurationAction.ActionType.SPLIT_ENTRY,
     CurationAction.ActionType.MERGE_ENTRIES,
     CurationAction.ActionType.NARROW_SCOPE,
-    CurationAction.ActionType.PRESERVE_COMPETING,
 }
 
 
@@ -123,7 +122,7 @@ def _require_regional(user, dialect):
 def _load_evidence(ids, required=False):
     normalized = list(dict.fromkeys(int(value) for value in (ids or [])))
     if required and not normalized:
-        _fail("拆分、合并、缩小范围和竞争解释必须选择依据", "evidence_ids")
+        _fail("拆分、合并和缩小范围必须选择依据", "evidence_ids")
     evidence = list(EvidenceRecord.objects.filter(id__in=normalized))
     if len(evidence) != len(normalized):
         _fail("有依据记录不存在", "evidence_ids")
@@ -328,8 +327,11 @@ def _notify_curation_review(*, actor, target_type, obj, before, after, label, re
             title = f"乡音投稿「{short_name}」已通过审核"
             description = "你的乡音投稿已通过审核并公开，快去生成有声卡片分享给同乡吧"
         elif new_status == Recording.Status.REJECTED:
-            title = f"乡音投稿「{short_name}」待修改补充"
-            description = f"退回原因：{reason}。前往详情页即可一键修改并重新提交审核。"
+            title = f"乡音投稿「{short_name}」已退回"
+            description = f"退回原因：{reason}。"
+            if obj.media_id:
+                title = f"乡音投稿「{short_name}」待修改补充"
+                description += "前往详情页即可一键修改并重新提交审核。"
         else:
             title = f"乡音投稿「{short_name}」暂保留争议"
             description = f"整理说明：{reason}。欢迎前往详情页补充更多地区使用说明。"
@@ -478,7 +480,15 @@ def _narrow_scope(actor, target_type, target_id, changes, *, quick_recording):
             "entry_id": obj.entry_id,
             "dialect": _dialect_snapshot(narrowed),
         }
-    return grant, before, after, label
+    receipt = None
+    if quick_recording:
+        # Only the POST caller gets this locked media snapshot, never history readers.
+        receipt = {
+            "id": obj.pk,
+            "revision": serializers.DateTimeField().to_representation(obj.updated_at),
+            "media_id": str(obj.media_id) if obj.media_id else None,
+        }
+    return grant, before, after, label, receipt
 
 
 def _split_entry(actor, entry, changes):
@@ -607,7 +617,32 @@ def _link_concept(actor, sense, changes):
     return grant, before, after, f"{sense.gloss[:160]} → {concept.label}"
 
 
-def _preserve_competing(actor, recording, changes, reason):
+def _competing_support(actor, ids, recording, revision, entry, sense):
+    if not ids:
+        return []
+    from .v2_views import visible_evidence_for_user
+
+    # Require the same supporting link, not two different links on one source.
+    links = EvidenceLink.objects.select_for_update().filter(
+        evidence_id__in=ids,
+        recording=recording,
+        relation_type=EvidenceLink.RelationType.SUPPORTS,
+    )
+    linked = list(links.values_list("evidence_id", flat=True))
+    sources = list(visible_evidence_for_user(actor).filter(pk__in=linked))
+    if len(sources) != len(set(ids)) or any(
+        not isinstance(row.source_metadata, dict)
+        or row.source_metadata.get("recording_revision") != revision
+        or row.source_metadata.get("recording_id", recording.pk) != recording.pk
+        or row.source_metadata.get("target_entry_id") != entry.pk
+        or row.source_metadata.get("target_sense_id") != (sense.pk if sense else None)
+        for row in sources
+    ):
+        _fail("依据不可用或不支持当前版本的竞争解释", "evidence_ids")
+    return sources
+
+
+def _preserve_competing(actor, recording, changes, reason, evidence_ids):
     try:
         entry = Entry.objects.get(pk=changes.get("entry_id"))
     except (Entry.DoesNotExist, TypeError, ValueError):
@@ -617,6 +652,9 @@ def _preserve_competing(actor, recording, changes, reason):
         if is_lexical_curator(actor)
         else _require_regional(actor, recording.usage_dialect)
     )
+    revision = serializers.DateTimeField().to_representation(recording.updated_at)
+    if changes.get("revision") != revision:
+        _fail("录音已更新，请重新试听后处理", "changes.revision")
     sense = None
     if changes.get("sense_id"):
         try:
@@ -630,6 +668,9 @@ def _preserve_competing(actor, recording, changes, reason):
         is_current=True,
     ).exists():
         _fail("这个竞争解释已经存在", "changes.entry_id")
+    evidence = _competing_support(
+        actor, evidence_ids, recording, revision, entry, sense
+    )
     before = _recording_snapshot(recording)
     link = RecordingEntryLink.objects.create(
         recording=recording,
@@ -652,7 +693,30 @@ def _preserve_competing(actor, recording, changes, reason):
             "status": link.status,
         },
     }
-    return grant, before, after, f"{str(recording)[:120]} ↔ {_entry_label(entry)}"
+    # Attach the judgment to the protected action only. A public claim link
+    # would expose review text through the recording's evidence list.
+    evidence.append(
+        EvidenceRecord.objects.create(
+            source_type=EvidenceRecord.SourceType.USER_STATEMENT,
+            original_text=reason,
+            contributor=actor,
+            citation="整理员竞争解释听辨",
+            source_metadata={
+                "recording_id": recording.pk,
+                "recording_revision": revision,
+                "target_entry_id": entry.pk,
+                "target_sense_id": link.sense_id,
+                "competing_link_id": link.pk,
+            },
+        )
+    )
+    return (
+        grant,
+        before,
+        after,
+        f"{str(recording)[:120]} ↔ {_entry_label(entry)}",
+        evidence,
+    )
 
 
 def _require_visible_targets(actor, target_type, target_id, changes):
@@ -747,9 +811,17 @@ def perform_curation_action(actor, validated_data):
         action_type == CurationAction.ActionType.NARROW_SCOPE
         and target_type == CurationAction.TargetType.RECORDING
     )
-    evidence = _load_evidence(
-        validated_data.get("evidence_ids"),
-        required=action_type in EVIDENCE_REQUIRED_ACTIONS and not is_recording_narrow,
+    receipt = None
+    evidence_ids = validated_data.get("evidence_ids")
+    # Competing explanations validate sources only after locking both targets.
+    evidence = (
+        []
+        if action_type == CurationAction.ActionType.PRESERVE_COMPETING
+        else _load_evidence(
+            evidence_ids,
+            required=action_type in EVIDENCE_REQUIRED_ACTIONS
+            and not is_recording_narrow,
+        )
     )
 
     _require_visible_targets(actor, target_type, target_id, changes)
@@ -762,7 +834,7 @@ def perform_curation_action(actor, validated_data):
             )
         elif action_type == CurationAction.ActionType.NARROW_SCOPE:
             quick_recording = is_recording_narrow and not evidence
-            grant, before, after, label = _narrow_scope(
+            grant, before, after, label, receipt = _narrow_scope(
                 actor, target_type, target_id, changes, quick_recording=quick_recording
             )
             if quick_recording:
@@ -804,8 +876,8 @@ def perform_curation_action(actor, validated_data):
                 .select_related("usage_dialect")
                 .get(pk=target_id)
             )
-            grant, before, after, label = _preserve_competing(
-                actor, recording, changes, reason
+            grant, before, after, label, evidence = _preserve_competing(
+                actor, recording, changes, reason, evidence_ids
             )
         elif action_type == CurationAction.ActionType.RESOLVE_LEGACY:
             if target_type != CurationAction.TargetType.LEGACY_CANDIDATE:
@@ -903,4 +975,5 @@ def perform_curation_action(actor, validated_data):
             label=label,
             reason=reason,
         )
+    action.recording_receipt = receipt
     return action

@@ -17,6 +17,7 @@ from .models import (
     CurationAction,
     Recording,
     RecordingMedia,
+    RecordingEntryLink,
 )
 
 
@@ -161,6 +162,39 @@ class CurationReviewNotificationTests(APITestCase):
             notification.metadata["target_url"],
             f"/pages/recordings/details?id={recording.id}",
         )
+
+        detail = self.client_for(self.contributor).get(f"/recordings/{recording.pk}/")
+        self.assertTrue(detail.data["can_resubmit"])
+        self.assertIn("重新提交审核", notification.description)
+
+    def test_legacy_recording_rejection_does_not_offer_unavailable_resubmission(self):
+        recording = Recording.objects.create(
+            recorder=self.contributor,
+            audio_url="https://example.test/legacy.wav",
+            usage_dialect=self.puxian,
+            status=Recording.Status.PUBLISHED,
+            visibility=True,
+        )
+        reason = "原始资料需要复核"
+        result = self.client_for(self.regional).post(
+            "/curation/actions/",
+            {
+                "action_type": "review",
+                "target_type": "recording",
+                "target_id": recording.pk,
+                "reason": reason,
+                "changes": {"status": "rejected"},
+            },
+            format="json",
+        )
+        self.assertEqual(result.status_code, 201, result.data)
+        detail = self.client_for(self.contributor).get(f"/recordings/{recording.pk}/")
+        self.assertEqual(detail.status_code, 200, detail.data)
+        self.assertFalse(detail.data.get("can_resubmit"))
+        notification = Notification.objects.get()
+        self.assertIn(reason, notification.description)
+        self.assertNotIn("重新提交", notification.description)
+        self.assertNotIn("修改", notification.metadata["title"])
 
     def test_entry_review_approval_and_dispute_notify_contributor_only_on_change(
         self,
@@ -311,6 +345,20 @@ class CurationReviewNotificationTests(APITestCase):
         self.assertEqual(response.status_code, 201, response.data)
         recording.refresh_from_db()
         self.assertEqual(recording.usage_dialect_id, self.putian.id)
+        self.assertEqual(
+            response.data["recording_receipt"],
+            {
+                "id": recording.pk,
+                "revision": self.revision_for(recording),
+                "media_id": str(recording.media_id),
+            },
+        )
+        self.assertNotIn("media_id", response.data["after_snapshot"])
+        history = self.client_for(self.regional).get(
+            f"/curation/actions/{response.data['id']}/"
+        )
+        self.assertEqual(history.status_code, 200)
+        self.assertNotIn("recording_receipt", history.data)
         link = EvidenceLink.objects.get(
             recording=recording, relation_type=EvidenceLink.RelationType.SUPPORTS
         )
@@ -322,6 +370,129 @@ class CurationReviewNotificationTests(APITestCase):
         self.assertEqual(proof.source_metadata["recording_revision"], version)
         self.assertEqual(proof.source_metadata["target_dialect"]["id"], self.putian.pk)
         self.assertEqual(original.evidence.original_gloss, "原始词义")
+
+    def competing(self, recording, entry, revision, ids=()):
+        return self.client_for(self.regional).post(
+            "/curation/actions/",
+            {
+                "action_type": "preserve_competing",
+                "target_type": "recording",
+                "target_id": recording.pk,
+                "reason": "听辨尾音仍可能对应另一义项",
+                "changes": {"entry_id": entry.pk, "revision": revision},
+                "evidence_ids": list(ids),
+            },
+            format="json",
+        )
+
+    def test_competing_rejects_old_or_missing_version_after_media_replacement(self):
+        recording = self.submit_audio()
+        entry = Entry.objects.create(summary="另一解释", usage_dialect=self.puxian)
+        version = self.revision_for(recording)
+        recording.media = RecordingMedia.objects.create(
+            owner=self.contributor, content=b"replacement", duration_ms=1300
+        )
+        recording.save(update_fields=["media", "updated_at"])
+        proof = EvidenceRecord.objects.create(
+            source_type="fieldwork",
+            source_metadata={
+                "recording_revision": version,
+                "target_entry_id": entry.pk,
+            },
+        )
+        EvidenceLink.objects.create(
+            recording=recording, evidence=proof, relation_type="supports"
+        )
+        count = EvidenceRecord.objects.count()
+        for stale in (version, None):
+            result = self.competing(recording, entry, stale, [proof.pk])
+            self.assertEqual(result.status_code, 400, result.data)
+            self.assertIn("changes.revision", result.data["data"])
+        self.assertFalse(
+            RecordingEntryLink.objects.filter(
+                recording=recording, role="competing"
+            ).exists()
+        )
+        self.assertFalse(CurationAction.objects.exists())
+        self.assertEqual(EvidenceRecord.objects.count(), count)
+
+    def test_competing_judgment_is_private_and_separate_from_submission(self):
+        recording = self.submit_audio()
+        entry = Entry.objects.create(summary="另一解释", usage_dialect=self.puxian)
+        version = self.revision_for(recording)
+        original = recording.evidence_links.get(relation_type="submitted").evidence
+        result = self.competing(recording, entry, version)
+        self.assertEqual(result.status_code, 201, result.data)
+        judgment = CurationAction.objects.get().evidence.get()
+        self.assertNotEqual(judgment.pk, original.pk)
+        self.assertEqual(judgment.contributor, self.regional)
+        self.assertEqual(judgment.original_text, result.data["reason"])
+        self.assertEqual(judgment.citation, "整理员竞争解释听辨")
+        self.assertEqual(judgment.source_metadata["recording_revision"], version)
+        self.assertEqual(judgment.source_metadata["recording_id"], recording.pk)
+        self.assertEqual(judgment.source_metadata["target_entry_id"], entry.pk)
+        self.assertEqual(
+            judgment.source_metadata["competing_link_id"],
+            recording.entry_links.get(role="competing").pk,
+        )
+        original.refresh_from_db()
+        self.assertEqual(original.original_gloss, "原始词义")
+        self.assertEqual(
+            self.client_for(self.contributor)
+            .get(f"/evidence-records/{judgment.pk}/")
+            .status_code,
+            404,
+        )
+
+    def test_competing_accepts_only_visible_versioned_support_for_exact_target(self):
+        recording = self.submit_audio()
+        other = self.create_draft_recording()
+        entry = Entry.objects.create(summary="另一解释", usage_dialect=self.puxian)
+        version = self.revision_for(recording)
+        metadata = {"recording_revision": version, "target_entry_id": entry.pk}
+
+        def proof(clip=recording, relation="supports", **changes):
+            row = EvidenceRecord.objects.create(
+                source_type="fieldwork", source_metadata={**metadata, **changes}
+            )
+            if clip:
+                EvidenceLink.objects.create(
+                    recording=clip, evidence=row, relation_type=relation
+                )
+            return row.pk
+
+        good = proof()
+        hidden = proof()
+        private = self.create_draft_recording()
+        private.usage_dialect = Dialect.objects.create(name="其他", code="elsewhere")
+        private.save()
+        EvidenceLink.objects.create(recording=private, evidence_id=hidden)
+        for bad in (
+            hidden,
+            proof(None),
+            proof(other),
+            proof(relation="submitted"),
+            proof(relation="disputes"),
+            proof(recording_revision="old"),
+            proof(target_entry_id=entry.pk + 1),
+            proof(target_sense_id=1),
+            recording.evidence_links.filter(relation_type="submitted")
+            .first()
+            .evidence_id,
+            999999,
+        ):
+            with self.subTest(bad=bad):
+                result = self.competing(recording, entry, version, [good, bad])
+                self.assertEqual(result.status_code, 400, result.data)
+                self.assertIn("evidence_ids", result.data["data"])
+                self.assertFalse(
+                    recording.entry_links.filter(role="competing").exists()
+                )
+                self.assertFalse(CurationAction.objects.exists())
+        result = self.competing(recording, entry, version, [good])
+        self.assertEqual(result.status_code, 201, result.data)
+        self.assertIn(good, result.data["evidence_ids"])
+        self.assertEqual(len(result.data["evidence_ids"]), 2)
 
     def test_quick_narrow_requires_current_draft_after_replacement(self):
         recording = self.submit_audio()

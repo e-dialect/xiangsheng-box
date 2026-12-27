@@ -24,7 +24,7 @@ async function checkDraft(task) {
 
 // Page-local, never persisted. Warming only follows an explicit listen.
 // Always recheck the revision and the protected asset before reusing a blob.
-export function createReviewPlayer(onChange, onError) {
+export function createReviewPlayer(onChange, onError, onListened) {
   const warm = new Map();
   let current;
 
@@ -106,7 +106,11 @@ export function createReviewPlayer(onChange, onError) {
         if (session.handle === handle) stop();
       });
       session.handle = playManaged(session.media.source, {
-        onEnded() { if (live()) stop(); },
+        onEnded() {
+          if (!live()) return;
+          stop();
+          onListened?.(task);
+        },
         onError() { if (live()) { stop(); onError('录音播放失败'); } },
       });
       // #ifdef H5

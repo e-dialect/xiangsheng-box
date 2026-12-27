@@ -3,6 +3,7 @@ from datetime import timedelta
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.utils import timezone
+from rest_framework import serializers
 from rest_framework.test import APIClient, APITestCase
 
 from .models import (
@@ -258,8 +259,12 @@ class GovernanceApiTests(APITestCase):
                 "target_type": "recording",
                 "target_id": recording.id,
                 "reason": "另一位母语者给出不同释义，先并列保留等待补证。",
-                "evidence_ids": [self.evidence.id],
-                "changes": {"entry_id": competing.id},
+                "changes": {
+                    "entry_id": competing.id,
+                    "revision": serializers.DateTimeField().to_representation(
+                        recording.updated_at
+                    ),
+                },
             },
             format="json",
         )

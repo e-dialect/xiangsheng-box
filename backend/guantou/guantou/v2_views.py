@@ -1970,7 +1970,10 @@ class CurationActionViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         action_record = perform_curation_action(request.user, serializer.validated_data)
         output = CurationActionSerializer(action_record, context={"request": request})
-        return Response(output.data, status=status.HTTP_201_CREATED)
+        data = output.data
+        if action_record.recording_receipt:
+            data["recording_receipt"] = action_record.recording_receipt
+        return Response(data, status=status.HTTP_201_CREATED)
 
 
 def _task_dialect(dialect):

@@ -218,8 +218,8 @@
         v-if="canPreserveCompeting"
         v-model="competingReason"
         name="curator_competing_reason"
-        label="竞争解释依据"
-        placeholder="至少 4 个字说明保留并列解释的依据"
+        label="本次听辨依据"
+        placeholder="请用至少 4 个字说明听到的读音与所选词条的关系"
         :maxlength="240"
         :disabled="isBusy"
       />
@@ -389,7 +389,6 @@ export default {
       candidateEntries: [],
       selectedEntryId: '',
       competingReason: '',
-      autoCompetingReason: '',
       submitting: '',
       bootVersion: 0,
       searchVersion: 0,
@@ -519,7 +518,6 @@ export default {
       this.candidateEntries = [];
       this.selectedEntryId = '';
       this.competingReason = '';
-      this.autoCompetingReason = '';
     },
     candidateEntryLabel(entry) {
       const title = entryTitle(entry);
@@ -528,14 +526,8 @@ export default {
     },
     chooseCandidateEntry(entry) {
       if (this.isBusy || !entry?.id) return;
+      if (this.selectedEntryId !== entry.id) this.competingReason = '';
       this.selectedEntryId = entry.id;
-      if (this.canPreserveCompeting) {
-        const suggested = `与「${entryTitle(entry)}」存在并列解释，保留竞争解释待补证`;
-        if (!this.competingReason.trim() || this.competingReason === this.autoCompetingReason) {
-          this.competingReason = suggested;
-          this.autoCompetingReason = suggested;
-        }
-      }
     },
     async searchCandidateEntries() {
       const keyword = this.entryQuery.trim();
@@ -551,6 +543,7 @@ export default {
         this.entrySearched = true;
         if (!rows.some((item) => String(item.id) === String(this.selectedEntryId))) {
           this.selectedEntryId = '';
+          this.competingReason = '';
           if (rows.length) this.chooseCandidateEntry(rows[0]);
         }
       } catch (error) {
@@ -560,23 +553,6 @@ export default {
       } finally {
         if (version === this.searchVersion) this.entrySearching = false;
       }
-    },
-    async resolveRecordingEvidenceIds() {
-      if (Array.isArray(this.recording?.evidence_ids) && this.recording.evidence_ids.length) {
-        return this.recording.evidence_ids
-          .map(Number)
-          .filter((value) => Number.isSafeInteger(value) && value > 0);
-      }
-      if (typeof request?.get !== 'function') return [];
-      const res = await request.get(
-        '/evidence-records/',
-        { recording_id: Number(this.recording.id), page_size: 20 },
-        true,
-        { loading: false, silent: true },
-      ).catch(() => null);
-      return pageResults(res)
-        .map((item) => Number(item?.id))
-        .filter((value) => Number.isSafeInteger(value) && value > 0);
     },
     async linkRecordingEntry() {
       if (this.isBusy || !this.hasCuratorAccess || !this.selectedEntryId) return;
@@ -615,13 +591,11 @@ export default {
       }
       this.submitting = 'competing';
       try {
-        const evidenceIds = await this.resolveRecordingEvidenceIds();
         await createCurationAction({
           action_type: 'preserve_competing',
           target_type: 'recording',
           target_id: Number(this.recording.id),
           reason,
-          ...(evidenceIds.length ? { evidence_ids: evidenceIds } : {}),
           changes: {
             entry_id: Number(this.selectedEntryId),
             revision,
@@ -632,7 +606,14 @@ export default {
         this.resetEntryLinkState();
         this.$emit('updated');
       } catch (error) {
-        notify({ title: error?.message || '保留竞争解释失败，请重试' });
+        if (error?.data?.['changes.revision']) {
+          this.activePanel = '';
+          this.resetEntryLinkState();
+          this.$emit('updated');
+          notify({ title: '录音已更新，请重新试听后判断' });
+        } else {
+          notify({ title: error?.message || '保留竞争解释失败，请重试' });
+        }
       } finally {
         this.submitting = '';
       }

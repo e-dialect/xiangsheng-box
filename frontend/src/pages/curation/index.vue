@@ -180,7 +180,7 @@
         />
 
         <view
-          v-if="reviewableAudio(task)"
+          v-if="reviewableAudio(task) && !needsReplay(task)"
           class="quick-actions"
         >
           <BaseButton
@@ -203,10 +203,22 @@
             />
           </template>
         </view>
-        <view class="decision-label">
+        <view
+          v-if="needsReplay(task)"
+          class="decision-label"
+        >
+          录音已更新，请重新试听完整录音后再处理。
+        </view>
+        <view
+          v-else
+          class="decision-label"
+        >
           {{ reviewableAudio(task) ? '如需自填依据或细分口音' : '选择处理结果' }}
         </view>
-        <view class="task-actions">
+        <view
+          v-if="!needsReplay(task)"
+          class="task-actions"
+        >
           <BaseButton
             v-for="action in task.actions"
             :key="action"
@@ -402,15 +414,6 @@ import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
 import { dialectCardLabel, naturalDialectName } from '@/utils/dialectTree';
 import { matchesDialect } from '@/utils/dialectTreeAggregation';
 
-function optionalServiceFn(service, key) {
-  try {
-    const candidate = key in service ? service[key] : undefined;
-    return typeof candidate === 'function' ? candidate : null;
-  } catch {
-    return null;
-  }
-}
-
 const QUEUE_KINDS = [
   { kind: 'recording', count: 'recordings', label: '录音' },
   { kind: 'entry', count: 'entries', label: '词条' },
@@ -490,6 +493,7 @@ export default {
       appending: false,
       pageFailed: false,
       playingKey: '',
+      replayRequired: [],
       pendingDecision: null,
       rejectionReasons: [
         { label: '退回 · 听不清', reason: '录音不清晰，请重新录制' },
@@ -574,11 +578,22 @@ export default {
         .filter((row) => matchesDialect(row.dialect, this.activePrefix));
       return following.concat(buffered);
     },
+    needsReplay(task) {
+      return task.kind === 'recording' && this.replayRequired.includes(task.id);
+    },
+    reloadChangedRecording(task) {
+      if (!this.needsReplay(task)) this.replayRequired.push(task.id);
+      notify({ title: '录音已更新，请重新试听后处理' });
+      return this.load();
+    },
     listen(task) {
       if (this.busy || !this.checkSession()) return;
       this.player ||= createReviewPlayer(
         (row) => { this.playingKey = row ? this.taskKey(row) : ''; },
         (title) => notify({ title }),
+        (row) => {
+          this.replayRequired = this.replayRequired.filter((id) => id !== row.id);
+        },
       );
       const upcoming = this.upcomingTasksAfter(this.visibleTasks.indexOf(task) + 1);
       this.player.toggle(task, upcoming, this.queueValid);
@@ -593,7 +608,8 @@ export default {
     },
     schedule(task, status, reason, label) {
       if (this.busy || this.selectedKey || this.narrowingKey || !this.checkSession()
-        || !reviewableAudio(task) || !task.actions.includes(status)) return;
+        || this.needsReplay(task) || !reviewableAudio(task)
+        || !task.actions.includes(status)) return;
       this.player?.stop();
       this.pendingDecision = { title: task.title, label };
       this.submitTimer = setTimeout(() => {
@@ -615,6 +631,7 @@ export default {
         this.load();
         return;
       }
+      this.replayRequired = [];
       this.taskKind = '';
       this.activePrefix = '';
       this.error = '账号已变更，请重新加载';
@@ -715,7 +732,7 @@ export default {
       this.reasonError = '';
     },
     choose(task, action) {
-      if (this.busy) return;
+      if (this.busy || this.needsReplay(task)) return;
       this.cancelNarrow();
       this.selectedKey = this.taskKey(task);
       this.selectedAction = action;
@@ -741,6 +758,7 @@ export default {
         task?.kind === 'recording'
         && task.target_type === 'recording'
         && task.revision
+        && !this.needsReplay(task)
         && this.childDialectsFor(task).length > 0,
       );
     },
@@ -781,7 +799,8 @@ export default {
       this.narrowPickerVisible = false;
     },
     async submitNarrowTask(task) {
-      if (this.busy || !this.checkSession() || this.narrowingKey !== this.taskKey(task)) return;
+      if (this.busy || this.needsReplay(task) || !this.checkSession()
+        || this.narrowingKey !== this.taskKey(task)) return;
       const valid = this.reviewGuard();
       const reason = this.narrowReason.trim();
       if (!this.narrowDialectId || reason.length < 4) {
@@ -808,19 +827,20 @@ export default {
           },
         });
         if (!valid()) return;
-        const getRecordingFn = optionalServiceFn(entryRecordingApi, 'getRecording');
-        const fresh = getRecordingFn
-          ? await Promise.resolve(getRecordingFn(task.id)).catch(() => null)
-          : null;
+        // GET can detect a replacement, but cannot authorize the next decision.
+        const receipt = actionRecord?.recording_receipt;
+        const fresh = await entryRecordingApi.getRecording(task.id).catch(() => null);
         if (!valid()) return;
-        const nextDialect = fresh?.usage_dialect
-          || selectedDialect
-          || actionRecord?.after_snapshot?.usage_dialect
-          || task.dialect;
-        const nextRevision = fresh?.updated_at || task.revision;
+        if (!receipt?.revision || receipt.id !== task.id || receipt.media_id !== task.media_id
+          || fresh?.id !== task.id || fresh.status !== 'draft'
+          || fresh.updated_at !== receipt.revision || fresh.media_id !== receipt.media_id) {
+          await this.reloadChangedRecording(task);
+          return;
+        }
+        const nextDialect = actionRecord?.after_snapshot?.usage_dialect || selectedDialect;
         this.tasks = this.tasks.map((item) => (
           this.taskKey(item) === key
-            ? { ...item, dialect: nextDialect, revision: nextRevision }
+            ? { ...item, dialect: nextDialect, revision: receipt.revision }
             : item
         ));
         this.submittingKey = '';
@@ -832,8 +852,7 @@ export default {
           this.clearReview();
           this.error = '整理权限已变化，请重新加载';
         } else if (error?.statusCode === 400 && error.data?.['changes.revision']) {
-          notify({ title: '录音已更新，正在刷新待办' });
-          await this.load();
+          await this.reloadChangedRecording(task);
           return;
         } else {
           notify({ title: error?.message || '口音归属更新失败，请重试' });
@@ -958,7 +977,8 @@ export default {
       };
     },
     async submit(task) {
-      if (this.busy || !this.checkSession() || this.selectedKey !== this.taskKey(task)) return;
+      if (this.busy || this.needsReplay(task) || !this.checkSession()
+        || this.selectedKey !== this.taskKey(task)) return;
       const valid = this.reviewGuard();
       if (this.reason.trim().length < 4) {
         this.reasonError = '请写下至少 4 个字的判断依据';
@@ -1003,8 +1023,7 @@ export default {
           this.error = '整理权限已变化，请重新加载';
         } else if (reviewableAudio(task) && error?.statusCode === 400
           && error.data?.['changes.revision']) {
-          notify({ title: '录音已更新，正在刷新待办' });
-          await this.load();
+          await this.reloadChangedRecording(task);
           return;
         }
         notify({ title: error?.message || '判断保存失败' });

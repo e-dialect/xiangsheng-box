@@ -69,6 +69,7 @@ const { listAllDialects } = await import('@/services/guantou');
 const { notifySuccess } = await import('@/services/feedback');
 const navigation = await import('@/services/navigation');
 const recordingAudio = (await import('@/services/recordingMedia')).default;
+const { playManaged } = await import('@/utils/audio');
 const request = (await import('@/utils/request')).default;
 const { hydrateAppSessionFromStorage } = await import('@/services/session');
 const { getUserInfo } = await import('@/services/user');
@@ -297,6 +298,55 @@ describe('mobile curator quick actions & submission receipt loop', () => {
       wrapper.unmount();
     });
 
+    it.each(['revision', 'media', 'missing receipt'])('requires new playback on %s drift between narrow POST and GET', async (drift) => {
+      const old = {
+        kind: 'recording', target_type: 'recording', id: 1, title: '合成录音',
+        actions: ['published', 'rejected'], dialect: DIALECTS[2], revision: 'old', media_id: 'a',
+      };
+      const next = {
+        ...old, dialect: DIALECTS[4], revision: drift === 'revision' ? 'replacement' : 'narrowed',
+        media_id: drift === 'media' ? 'b' : 'a',
+      };
+      entryRecording.getCurationSummary.mockResolvedValue({ pending: { recordings: 1 } });
+      entryRecording.listCurationTasks.mockResolvedValueOnce({ results: [old] })
+        .mockResolvedValue({ results: [next] });
+      entryRecording.getRecording.mockResolvedValueOnce({ ...old, updated_at: 'old', status: 'draft' })
+        .mockResolvedValue({ ...next, updated_at: next.revision, status: 'draft' });
+      entryRecording.createCurationAction.mockResolvedValueOnce({
+        recording_receipt: drift === 'missing receipt' ? null : { id: 1, revision: 'narrowed', media_id: 'a' },
+      });
+      const wrapper = mount(WorkbenchPage, { global: { stubs: commonStubs } });
+      const vm = wrapper.vm;
+      await vm.load();
+      vm.listen(vm.tasks[0]);
+      await flushPromises();
+      const previous = playManaged.mock.calls[0][1];
+      vm.toggleNarrowTask(vm.tasks[0]);
+      await vm.submitNarrowTask(vm.tasks[0]);
+      expect(entryRecording.listCurationTasks).toHaveBeenCalledTimes(2);
+      expect(vm.playingKey).toBe('');
+      const task = vm.tasks[0];
+      expect(task.media_id).toBe(next.media_id);
+      previous.onEnded();
+      vm.schedule(task, 'published', '同意公开', '通过');
+      expect(vm.pendingDecision).toBeNull();
+      vm.choose(task, 'published');
+      expect(vm.selectedKey).toBe('');
+      vm.listen(task);
+      await flushPromises();
+      expect(recordingAudio).toHaveBeenLastCalledWith(next.media_id);
+      vm.choose(task, 'published');
+      expect(vm.selectedKey).toBe('');
+      playManaged.mock.calls.at(-1)[1].onEnded();
+      vm.choose(task, 'published');
+      vm.reason = '重新试听通过';
+      await vm.submit(task);
+      expect(entryRecording.createCurationAction).toHaveBeenLastCalledWith(expect.objectContaining({
+        changes: { status: 'published', revision: next.revision },
+      }));
+      wrapper.unmount();
+    });
+
     it('narrows accent scope inline inside a workbench recording card and advances audio pre-warming on resolve', async () => {
       vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true })));
       const clipTask = (id, dialect = DIALECTS[2], revision = `2026-12-25T0${id}:00:00Z`) => ({
@@ -311,6 +361,9 @@ describe('mobile curator quick actions & submission receipt loop', () => {
         actions: ['published', 'rejected'],
       });
       const r1 = clipTask(1);
+      entryRecording.createCurationAction.mockResolvedValueOnce({
+        recording_receipt: { id: 1, revision: '2026-12-25T01:30:00Z', media_id: r1.media_id },
+      });
       const r2 = clipTask(2);
       const r3 = clipTask(3);
       const r4 = clipTask(4);
@@ -631,6 +684,7 @@ describe('mobile curator quick actions & submission receipt loop', () => {
           recording: {
             ...draftRecording,
             original_gloss: '大雨倾盆',
+            evidence_ids: [91],
             entry_links: [
               {
                 id: 11,
@@ -663,7 +717,9 @@ describe('mobile curator quick actions & submission receipt loop', () => {
 
       const preserveBtn = linkedWrapper.findAll('button')
         .find((btn) => btn.text() === '保留竞争解释');
-      expect(preserveBtn).toBeTruthy();
+      expect(preserveBtn.attributes('disabled')).toBeDefined();
+      await linkedWrapper.findAll('textarea').at(-1).setValue('听辨尾音也可能是沃大雨');
+      expect(request.get).not.toHaveBeenCalled();
       await preserveBtn.trigger('click');
       await flushPromises();
 
@@ -671,13 +727,13 @@ describe('mobile curator quick actions & submission receipt loop', () => {
         action_type: 'preserve_competing',
         target_type: 'recording',
         target_id: 55,
-        reason: '与「沃大雨」存在并列解释，保留竞争解释待补证',
-        evidence_ids: [91],
+        reason: '听辨尾音也可能是沃大雨',
         changes: {
           entry_id: 202,
           revision: '2026-12-24T12:00:00Z',
         },
       });
+      expect(request.get).not.toHaveBeenCalled();
       expect(linkedWrapper.emitted('updated')).toHaveLength(1);
       linkedWrapper.unmount();
     });
