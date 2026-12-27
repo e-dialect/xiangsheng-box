@@ -118,6 +118,37 @@ def split_translation(raw, *, printed=False):
     return match[1].strip() + match[4], translation, None
 
 
+def printed_parts(text, source):
+    fragments = list(book_fragments(text))
+    if source not in (DICTIONARY, JMCH, LEGACY):
+        return fragments
+    if source == DICTIONARY:
+        fragments = [
+            part for fragment in fragments for part in split_dictionary_item(fragment)
+        ]
+    return [
+        item
+        for fragment in fragments
+        for item in split_marked_list(fragment, comprehensive=source == DICTIONARY)
+    ]
+
+
+def covered_projections(examples, source, shown):
+    """Only suppress a stored list backed by this printed sense in full."""
+    if source not in (DICTIONARY, JMCH, LEGACY) or len(shown) < 2:
+        return set()
+    covered = set()
+    for example in examples:
+        # parse_definition strips the final stop, but some printed list
+        # grammars require it. Compare against the actual rendered fragments.
+        for candidate in (example, example + "。"):
+            parts = printed_parts(candidate, source)
+            if len(parts) > 1 and all(part in shown for part in parts):
+                covered.add(example)
+                break
+    return covered
+
+
 def documented_examples(record):
     original = record.evidence.original_gloss or record.evidence.original_text
     if record.edition.source not in {DICTIONARY, JMCH, LEGACY}:
@@ -142,20 +173,7 @@ def documented_examples(record):
             examples = section.partition("△")[2]
         else:
             continue
-        fragments = list(book_fragments(examples))
-        if record.edition.source == DICTIONARY:
-            fragments = [
-                part
-                for fragment in fragments
-                for part in split_dictionary_item(fragment)
-            ]
-        output[number] = [
-            item
-            for fragment in fragments
-            for item in split_marked_list(
-                fragment, comprehensive=record.edition.source == DICTIONARY
-            )
-        ]
+        output[number] = printed_parts(examples, record.edition.source)
     return output
 
 

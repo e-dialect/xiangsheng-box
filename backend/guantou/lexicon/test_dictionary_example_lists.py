@@ -1,9 +1,10 @@
 from types import SimpleNamespace
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 from .example_parsing import (
     book_fragments,
+    covered_projections,
     documented_examples,
     inline_example_field,
     split_translation,
@@ -13,6 +14,37 @@ from .sources import DICTIONARY, JMCH, LEGACY
 
 
 class LabelledListTests(SimpleTestCase):
+    def test_old_import_list_requires_all_its_own_printed_members(self):
+        combined = "蜀～甲丨蜀～乙"
+        shown = {"蜀～甲", "蜀～乙。"}
+        self.assertEqual(covered_projections([combined], DICTIONARY, shown), {combined})
+        for source in (JMCH, LEGACY, None):
+            self.assertFalse(covered_projections([combined], source, shown))
+        self.assertFalse(
+            covered_projections([combined], DICTIONARY, {"蜀～甲", "另句"})
+        )
+        self.assertFalse(covered_projections([combined + "补"], DICTIONARY, shown))
+        self.assertEqual(
+            covered_projections(["甲～；乙～"], LEGACY, {"甲～", "乙～。"}),
+            {"甲～；乙～"},
+        )
+
+    def test_unsplit_archive_keeps_list_until_every_example_is_visible(self):
+        text = "示例：甲～；乙～。"
+        parts = [
+            ({"source": {"id": 1}, "original_text": part}, None, None)
+            for part in ("甲～", "乙～。")
+        ]
+        opts = {"unsplit": True, "edition_source": LEGACY}
+        self.assertEqual(reader_gloss(text, parts[:1], **opts), text)
+        self.assertEqual(reader_gloss(text, parts, **opts), "示例")
+        self.assertEqual(reader_gloss(text, parts, unsplit=True), text)
+        parts[1][0]["source"]["id"] = 2
+        self.assertEqual(reader_gloss(text, parts, **opts), text)
+        parts[1][0]["source"]["id"] = 1
+        parts[1][0]["source_sense_number"] = 2
+        self.assertEqual(reader_gloss(text, parts, **opts), text)
+
     def parse(self, text, source=DICTIONARY):
         record = SimpleNamespace(
             evidence=SimpleNamespace(original_gloss="量词：" + text),
@@ -116,3 +148,83 @@ class LabelledListTests(SimpleTestCase):
             "释义，无词头。",
         ):
             self.assertIsNone(inline_example_field(raw, DICTIONARY))
+
+
+class PrintedListReaderTests(TestCase):
+    def test_old_projection_does_not_repeat_the_list_before_or_after_indexing(self):
+        from guantou.models import (
+            Dialect,
+            Entry,
+            EntrySense,
+            EntryWriting,
+            EvidenceRecord,
+            WritingForm,
+        )
+        from .anchors import prepare_anchors
+        from .example_index import rebuild_source_examples
+        from .models import DictionaryEdition, SourceRecord
+
+        scope = Dialect.objects.get(code="莆仙")
+        book = DictionaryEdition.objects.create(
+            source=DICTIONARY,
+            title="合成示例",
+            edition="demo",
+            scope=scope,
+            public=True,
+        )
+        entry = Entry.objects.create(
+            usage_dialect=scope, visibility=True, summary="量词", status="reviewed"
+        )
+        EntryWriting.objects.create(
+            entry=entry,
+            writing=WritingForm.objects.create(text="合乙"),
+            relation_type="primary",
+            status="reviewed",
+        )
+        stored = [
+            "蜀～甲丨蜀～乙",
+            "蜀～甲丨蜀～丙",
+            {"text": "手工补充", "translation": "另注"},
+        ]
+        sense = EntrySense.objects.create(
+            entry=entry,
+            gloss="量词",
+            sense_number=1,
+            status="reviewed",
+            examples=stored,
+        )
+        raw = "量词：蜀～甲丨蜀～乙。"
+        record = SourceRecord.objects.create(
+            edition=book,
+            entry=entry,
+            source_key="test",
+            headword="合乙",
+            kind="entry",
+            owns_entry=True,
+            raw={"释义": raw},
+            evidence=EvidenceRecord.objects.create(
+                source_type="book",
+                original_writing="合乙",
+                original_gloss=raw,
+                original_text=raw,
+            ),
+        )
+        for indexed in (False, True):
+            if indexed:
+                prepare_anchors([book])
+                rebuild_source_examples([book.pk], apply=True)
+            response = self.client.get(
+                "/lexicon/forms/", {"writing": "合乙"}, HTTP_X_BOX_STATION="pxm"
+            )
+            self.assertEqual(response.status_code, 200)
+            examples = response.json()["senses"][0]["examples"]
+            self.assertEqual(
+                [x["text"] for x in examples],
+                ["蜀合乙甲", "蜀合乙乙。", "蜀合乙甲丨蜀合乙丙", "手工补充"],
+            )
+            self.assertEqual(
+                [x["source"]["id"] for x in examples[:2]], [record.pk, record.pk]
+            )
+            self.assertEqual(examples[-1]["translation"], "另注")
+            sense.refresh_from_db()
+            self.assertEqual(sense.examples, stored)

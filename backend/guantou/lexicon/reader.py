@@ -21,10 +21,11 @@ from .literary_example_lists import examples_before_note
 from .example_queries import attach_examples
 from .parsing import parse_source_definition
 from .example_parsing import (
-    book_fragments,
+    covered_projections,
     documented_examples,
     example_fragments,
     inline_example_field,
+    printed_parts,
     restore_headword,
     split_translation,
 )
@@ -94,13 +95,15 @@ def reader_gloss(text, passages, *, unsplit=False, edition_source=None):
         stem, marker, tail = text.partition(separator.group())
     if not marker or not stem.strip() or not tail.strip():
         return text
-    printed = {
-        fields["original_text"]
-        for fields, _, _ in passages
-        if fields.get("source") and fields.get("original_text")
-    }
-    fragments = set(book_fragments(tail))
-    return stem.rstrip() if fragments and fragments <= printed else text
+    printed = defaultdict(set)
+    for fields, _, _ in passages:
+        if fields.get("source") and fields.get("original_text"):
+            key = fields["source"]["id"], fields.get("source_sense_number")
+            printed[key].add(fields["original_text"])
+    fragments = set(printed_parts(tail, edition_source))
+    if fragments and any(fragments <= shown for shown in printed.values()):
+        return stem.rstrip()
+    return text
 
 
 @dataclass
@@ -656,6 +659,7 @@ class ReaderPage:
         seen = {}
         printed_examples = set()
         printed_fragments = set()
+        stored_lists = set()
         single_archive = False
         edition_source = None
 
@@ -824,6 +828,7 @@ class ReaderPage:
                     if exact or single_archive:
                         edition_source = record.edition.source
                     printed = by_number.get(item.number, ())
+                    start = len(passages)
                     if printed and all(
                         x.sense_id == sense.pk or archived_unsplit for x in printed
                     ):
@@ -839,11 +844,24 @@ class ReaderPage:
                             source_examples = documented_examples(record)
                         for example in source_examples.get(item.number, ()):
                             add_example(example, record, item.number)
+                    if item.examples and len(passages) - start > 1:
+                        stored_lists.update(
+                            covered_projections(
+                                item.examples,
+                                record.edition.source,
+                                {
+                                    fields["original_text"]
+                                    for fields, _, _ in passages[start:]
+                                },
+                            )
+                        )
         if isinstance(sense.examples, list):
             for example in sense.examples:
                 if isinstance(example, str):
                     # Old importers sometimes kept the entire sequence as well.
                     # Never discard a user addition or a partially covered line.
+                    if example.strip().rstrip("。") in stored_lists:
+                        continue
                     parts = list(example_fragments(example))
                     if example.lstrip("△").strip().rstrip("。") in printed_fragments:
                         continue
