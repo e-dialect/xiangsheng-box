@@ -19,10 +19,14 @@ _lock = RLock()
 _snapshot = None
 
 
+def _in_transaction():
+    return connection.in_atomic_block or not connection.get_autocommit()
+
+
 def catalog(scope):
     global _snapshot
     key = frozenset(scope) if scope is not None else None
-    if connection.in_atomic_block:
+    if _in_transaction():
         # No uncommitted or rolled-back record may enter a shared snapshot.
         return Catalog(key)
     with _lock:
@@ -48,6 +52,8 @@ class Catalog:
         # A literal hit needs only the public one-hop graph. Do not tokenize
         # the entire dictionary until a question actually needs ranking.
         with _lock:
+            if self.version is not None and _in_transaction():
+                return BM25Index.graph(self.scope)
             if self._graph is None:
                 self._graph = BM25Index.graph(self.scope)
             return self._graph
@@ -55,9 +61,21 @@ class Catalog:
     @property
     def meanings(self):
         with _lock:
+            if self.version is not None and _in_transaction():
+                return BM25Index.build(self.scope)
             if self._meanings is None:
-                self._meanings = BM25Index.build(self.scope)
-                self._graph = self._meanings
+                graph = self._graph
+                if self.version is None or (
+                    graph is not None and revision() != self.version
+                ):
+                    graph = None
+                index = BM25Index.build(self.scope, graph=graph)
+                # SQLite writers do not take this process's snapshot lock.
+                # Discard the mixed result if publication changed during build.
+                if graph is not None and revision() != self.version:
+                    del index
+                    index = BM25Index.build(self.scope)
+                self._graph = self._meanings = index
             return self._meanings
 
     @property

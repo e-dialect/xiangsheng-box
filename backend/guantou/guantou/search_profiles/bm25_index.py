@@ -186,9 +186,8 @@ class BM25Index:
             for entry in self.members[concept]:
                 yield from self.same.get(entry, ())
 
-    @classmethod
-    def graph(cls, scope, extra=None):
-        index = cls()
+    @staticmethod
+    def _labels(scope):
         links = (
             public_expression_links(scope)
             .filter(
@@ -205,8 +204,14 @@ class BM25Index:
         for pk, concept, label in links.values_list(
             "sense__entry_id", "concept_id", "concept__label"
         ).iterator():
+            yield pk, concept, (label, *labels.get(concept, ()))
+
+    @classmethod
+    def graph(cls, scope, extra=None):
+        index = cls()
+        for pk, concept, names in cls._labels(scope):
             index.members[concept].add(pk)
-            for name in (label, *labels.get(concept, ())):
+            for name in names:
                 index.concepts[normalize(name)].add(concept)
                 if extra is not None:
                     extra[pk].append(name)
@@ -229,9 +234,21 @@ class BM25Index:
         return index
 
     @classmethod
-    def build(cls, scope):
+    def build(cls, scope, *, graph=None):
         extra = defaultdict(list)
-        index = cls.graph(scope, extra)
+        if graph is None:
+            index = cls.graph(scope, extra)
+        else:
+            # Never populate postings on an object already visible to readers.
+            # The public graph is read-only. Its normalized sets cannot reproduce
+            # label multiplicity, so stream the original labels for scoring.
+            index = cls()
+            index.members = graph.members
+            index.concepts = graph.concepts
+            index.related = graph.related
+            index.same = graph.same
+            for pk, _, names in cls._labels(scope):
+                extra[pk].extend(names)
         notes = defaultdict(list)
         examples = (
             published_examples(scope)
