@@ -246,7 +246,7 @@
 </template>
 
 <script>
-import { publicPageShareMessage } from '@/services/contentShare';
+import { nativePageShareMessage, publicPageShareMessage } from '@/services/contentShare';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
 import { paneShareMessage } from '@/services/layoutState';
 import * as platform from '@/services/platform';
@@ -376,14 +376,14 @@ export default {
     if (this.sessionIsCurrent && !this.sessionIsCurrent()) this.load(1);
     if (hasNativeMiniShare()) showWechatShareMenu();
   },
-  // #ifdef MP-WEIXIN || MP-XHS
+  // #ifdef MP-WEIXIN || MP-XHS || MP-QQ
   onShareAppMessage() {
     const message = paneShareMessage() || publicPageShareMessage(ROUTES.concepts, {}, this);
-    return {
+    return nativePageShareMessage({
       title: message.title,
       path: message.path,
       imageUrl: message.imageUrl || WECHAT_SHARE_IMAGE,
-    };
+    });
   },
   // #endif
   // #ifdef MP-WEIXIN

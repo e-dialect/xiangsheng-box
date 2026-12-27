@@ -230,6 +230,7 @@ import {
   submitExam,
 } from '@/services/exams';
 import { openPage, ROUTES } from '@/services/navigation';
+import { nativePageShareMessage } from '@/services/contentShare';
 import * as platform from '@/services/platform';
 import { sharePage, showWechatShareMenu, WECHAT_SHARE_IMAGE } from '@/services/pageShare';
 import { currentProductName, productShareTitle } from '@/services/productProfile';
@@ -457,14 +458,14 @@ export default {
       this.playingIndex = -1;
     },
   },
-  // #ifdef MP-WEIXIN || MP-XHS
+  // #ifdef MP-WEIXIN || MP-XHS || MP-QQ
   onShareAppMessage() {
     const message = this.reportMessage();
-    return {
+    return nativePageShareMessage({
       title: productShareTitle(message?.title || `自测莆仙话｜${currentProductName()}`),
       path: message?.path || ROUTES.exams,
       imageUrl: WECHAT_SHARE_IMAGE,
-    };
+    });
   },
   // #endif
   // #ifdef MP-WEIXIN

@@ -263,7 +263,7 @@ export default {
     uni.$off('theme-change', this.handleThemeChange);
     stopAudio();
   },
-  // #ifdef MP-WEIXIN || MP-XHS
+  // #ifdef MP-WEIXIN || MP-XHS || MP-QQ
   onShareAppMessage() {
     const card = paneShareMessage();
     if (card) return card;

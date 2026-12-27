@@ -15,7 +15,7 @@
 <script>
 import PageShell from '@/components/PageShell.vue';
 import LexiconAtlas from '@/components/lexicon/LexiconAtlas.vue';
-import { publicPageShareMessage } from '@/services/contentShare';
+import { nativePageShareMessage, publicPageShareMessage } from '@/services/contentShare';
 import { paneShareMessage } from '@/services/layoutState';
 import { LEXICON_ROUTE } from '@/services/lexicon';
 import { ROUTES } from '@/services/navigation';
@@ -50,14 +50,14 @@ export default {
   onShow() {
     if (hasNativeMiniShare()) showWechatShareMenu();
   },
-  // #ifdef MP-WEIXIN || MP-XHS
+  // #ifdef MP-WEIXIN || MP-XHS || MP-QQ
   onShareAppMessage() {
     const message = paneShareMessage() || publicPageShareMessage(ROUTES.dialectAtlas, {}, this);
-    return {
+    return nativePageShareMessage({
       title: message.title,
       path: message.path,
       imageUrl: message.imageUrl || WECHAT_SHARE_IMAGE,
-    };
+    });
   },
   // #endif
   // #ifdef MP-WEIXIN

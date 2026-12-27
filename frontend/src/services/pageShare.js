@@ -28,7 +28,7 @@ export function showWechatShareMenu() {
     uni.showShareMenu({ menus: ['shareAppMessage', 'shareTimeline'], fail() {} });
   }
   // #endif
-  // #ifdef MP-XHS
+  // #ifdef MP-XHS || MP-QQ
   if (typeof uni !== 'undefined' && typeof uni.showShareMenu === 'function') {
     uni.showShareMenu({ fail() {} });
   }

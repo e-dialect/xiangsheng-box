@@ -154,7 +154,7 @@ import {
   hasShareTarget, sharePage, showWechatShareMenu, WECHAT_SHARE_IMAGE,
 } from '@/services/pageShare';
 import { ROUTES } from '@/services/navigation';
-import { publicPageShareMessage } from '@/services/contentShare';
+import { nativePageShareMessage, publicPageShareMessage } from '@/services/contentShare';
 import * as platform from '@/services/platform';
 import { browsingCode } from '@/services/dialectCapabilities';
 import { isHinghwaDialect } from '@/utils/dialectTree';
@@ -332,9 +332,9 @@ export default {
     this.$refs.sounds?.stopPlayback();
     this.generation += 1;
   },
-  // #ifdef MP-WEIXIN || MP-XHS
+  // #ifdef MP-WEIXIN || MP-XHS || MP-QQ
   onShareAppMessage() {
-    return this.shareMessage || publicPageShareMessage(ROUTES.home);
+    return nativePageShareMessage(this.shareMessage || publicPageShareMessage(ROUTES.home));
   },
   // #endif
   // #ifdef MP-WEIXIN

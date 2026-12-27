@@ -4,6 +4,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import vm from 'node:vm';
+import { initPreContext, preJs } from '@dcloudio/uni-cli-shared/dist/preprocess';
 import { flushPromises, mount } from '@vue/test-utils';
 import {
   afterEach, beforeEach, describe, expect, it, vi,
@@ -28,6 +29,7 @@ import {
   resetCapabilitiesForTests,
   stationActionEnabled,
 } from '@/services/capabilities';
+import { nativePageShareMessage, openQQSharedContent } from '@/services/contentShare';
 import * as examsService from '@/services/exams';
 import * as lexiconService from '@/services/lexicon';
 import * as localToolsService from '@/services/localTools';
@@ -549,6 +551,23 @@ describe('miniIconStyles WOFF1 subsetting and base64 inline @font-face', () => {
   });
 });
 
+describe('compiled mini program sharing', () => {
+  it.each(['mp-qq', 'mp-weixin', 'mp-xhs'])('includes native callbacks and menu in %s', (target) => {
+    initPreContext(target);
+    const compile = (file) => preJs(readFileSync(resolve('src', file), 'utf8'));
+    const pages = ['exams/index', 'phonology/filter', 'concepts/index', 'concepts/atlas', 'search', 'index'];
+    pages.forEach((page) => {
+      const source = compile(`pages/${page}.vue`);
+      expect(source, page).toContain('onShareAppMessage()');
+      expect(source.includes('onShareTimeline()'), page).toBe(target === 'mp-weixin');
+      if (page === 'search') expect(source).toContain('decodeURIComponent(options.sharedKeyword)');
+    });
+    const menu = compile('services/pageShare.js');
+    expect(menu).toContain('uni.showShareMenu(');
+    expect(menu.includes('shareTimeline')).toBe(target === 'mp-weixin');
+  });
+});
+
 describe('mp-xhs native share on tool/exam pages and inline poster entries', () => {
   beforeEach(() => {
     globalThis.getApp = vi.fn(() => ({ globalData: {} }));
@@ -570,7 +589,50 @@ describe('mp-xhs native share on tool/exam pages and inline poster entries', () 
     vi.unstubAllGlobals();
   });
 
-  it('enables native open-type="share" on phonology quiz and preserves narrow-screen .tools-selector wrap', async () => {
+  it('opens only public QQ report and quiz parameters, ignoring private and invalid values', () => {
+    vi.stubGlobal('uni', { reLaunch: vi.fn(), navigateTo: vi.fn() });
+    vi.stubGlobal('getCurrentPages', () => []);
+    const id = 'r'.repeat(32);
+    openQQSharedContent({
+      box_share: 'examReport', id, token: 'private', score: 90,
+    });
+    expect(uni.reLaunch).toHaveBeenCalledWith({ url: `/pages/exams/report?id=${id}` });
+    openQQSharedContent({ box_share: 'examReport', id: 'bad' });
+    expect(uni.reLaunch).toHaveBeenCalledTimes(1);
+    vi.stubGlobal('getCurrentPages', () => [{ route: 'pages/index' }]);
+    openQQSharedContent({
+      box_share: 'phonologyFilter', dialect: 'pxm', tool: 'quiz', quiz: 'v1', answers: 'secret',
+    });
+    expect(uni.navigateTo).toHaveBeenCalledWith({
+      url: '/pages/phonology/filter?dialect=pxm&tool=quiz&quiz=v1',
+    });
+    openQQSharedContent({
+      box_share: 'phonologyFilter', dialect: 'pxm', tool: 'quiz', quiz: '../bad',
+    });
+    expect(uni.navigateTo).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['/pages/phonology/filter', 'dialect=%E9%97%BD&tool=quiz&quiz=v1'],
+    ['/pages/concepts/atlas', 'layer=recording&place=%E9%97%BD'],
+    ['/pages/concepts/index', 'q=%E9%97%BD'],
+    ['/pages/search', 'mode=sound&sharedKeyword=%E9%97%BD'],
+  ])('handles encoded and decoded QQ launch options for %s', (path, query) => {
+    vi.spyOn(platform, 'isQQMiniProgram').mockReturnValue(true);
+    vi.stubGlobal('uni', { reLaunch: vi.fn() });
+    vi.stubGlobal('getCurrentPages', () => []);
+    const message = nativePageShareMessage({ path: `${path}?${query}` });
+    const raw = Object.fromEntries(message.query.split('&').map((pair) => pair.split('=')));
+    const decoded = Object.fromEntries(new URLSearchParams(message.query));
+    [raw, decoded].forEach((options) => {
+      uni.reLaunch.mockClear();
+      openQQSharedContent({ ...options, token: 'private', answer: 'secret' });
+      expect(uni.reLaunch).toHaveBeenCalledWith({ url: message.path });
+    });
+  });
+
+  it.each(['mp-qq', 'mp-xhs'])('%s enables native open-type="share" on phonology quiz and preserves narrow-screen .tools-selector wrap', async (target) => {
+    vi.spyOn(platform, 'isQQMiniProgram').mockReturnValue(target === 'mp-qq');
     vi.spyOn(platform, 'canUseNativeMiniProgramShare').mockReturnValue(true);
     const sharePageSpy = vi.spyOn(pageShareService, 'sharePage');
     const showMenuSpy = vi.spyOn(pageShareService, 'showWechatShareMenu');
@@ -609,16 +671,17 @@ describe('mp-xhs native share on tool/exam pages and inline poster entries', () 
     const expectedQuizPath = '/pages/phonology/filter'
       + '?dialect=%E9%97%BD.%E8%8E%86%E4%BB%99.%E4%BB%99%E6%B8%B8&tool=quiz&quiz=quiz-v1';
     expect(shared.path).toBe(expectedQuizPath);
+    if (target === 'mp-qq') expect(shared.query).toBe(`box_share=phonologyFilter&${expectedQuizPath.split('?')[1]}`);
     expect(shared.path).not.toMatch(/score|answer|result|token/iu);
     wrapper.unmount();
 
     const filterSource = readFileSync(resolve('src/pages/phonology/filter.vue'), 'utf8');
-    expect(filterSource).toMatch(/\/\/ #ifdef MP-WEIXIN \|\| MP-XHS\s+onShareAppMessage\(/u);
     expect(filterSource).toMatch(/\/\/ #ifdef MP-WEIXIN\s+onShareTimeline\(/u);
     expect(filterSource).toMatch(/\.tools-selector\s*\{[^}]*flex-wrap:\s*wrap;/u);
   });
 
-  it('enables native open-type="share" on exams/index.vue without leaking score, answers, or token', async () => {
+  it.each(['mp-qq', 'mp-xhs'])('%s enables native open-type="share" on exams/index.vue without leaking score, answers, or token', async (target) => {
+    vi.spyOn(platform, 'isQQMiniProgram').mockReturnValue(target === 'mp-qq');
     vi.spyOn(platform, 'canUseNativeMiniProgramShare').mockReturnValue(true);
     const sharePageSpy = vi.spyOn(pageShareService, 'sharePage');
     const showMenuSpy = vi.spyOn(pageShareService, 'showWechatShareMenu');
@@ -669,6 +732,14 @@ describe('mp-xhs native share on tool/exam pages and inline poster entries', () 
     expect(afterOptIn.path).toBe(`/pages/exams/report?id=${publicShareId}`);
     expect(JSON.stringify(afterOptIn)).not.toContain(token);
     expect(JSON.stringify(afterOptIn)).not.toContain('95');
+    if (target === 'mp-qq') {
+      expect(afterOptIn.query).toBe(`box_share=examReport&id=${publicShareId}`);
+      vi.spyOn(examsService, 'setExamSharing').mockResolvedValueOnce('');
+      await wrapper.vm.revokeShare();
+      const revoked = ExamPage.onShareAppMessage.call(wrapper.vm);
+      expect(revoked.path).toBe('/pages/exams/index');
+      expect(JSON.stringify(revoked)).not.toContain(publicShareId);
+    }
     wrapper.unmount();
   });
 
@@ -711,7 +782,6 @@ describe('mp-xhs native share on tool/exam pages and inline poster entries', () 
 
     ['src/pages/concepts/index.vue', 'src/pages/concepts/atlas.vue'].forEach((rel) => {
       const src = readFileSync(resolve(rel), 'utf8');
-      expect(src).toMatch(/\/\/ #ifdef MP-WEIXIN \|\| MP-XHS\s+onShareAppMessage\(/u);
       expect(src).toMatch(/\/\/ #ifdef MP-WEIXIN\s+onShareTimeline\(/u);
     });
   });
