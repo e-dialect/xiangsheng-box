@@ -327,3 +327,38 @@ it('isolates pending dress previews when only the dress catalog advances', async
   expect(readCachedRemoteStyle('dress', dress.id)).toEqual({ borderRadius: '28px' });
   expect(readCachedRemoteStyle('theme', theme.id)).toEqual({ navBackground: '#abcdef' });
 });
+
+it.each([
+  ['PageShell', PageShell, 'removal'],
+  ['AppShell', AppShell, 'revocation'],
+])('repaints mounted %s after catalog changes without detail requests', async (name, shell, change) => {
+  const listeners = new Set();
+  uni.$on.mockImplementation((event, callback) => {
+    if (event === 'theme-change') listeners.add(callback);
+  });
+  uni.$emit.mockImplementation((event, value) => {
+    if (event === 'theme-change') listeners.forEach((callback) => callback(value));
+  });
+  const wrapper = shallowMount(shell, { props: { title: name, active: 'listen' } });
+  try {
+    expect(wrapper.vm.outfitVars).toMatchObject({
+      '--dress-nav-bar-background': '#abcdef',
+      '--dress-card-border-radius': '11px',
+    });
+    const revoked = change === 'revocation';
+    setThemeCatalogFetcher(async () => ({
+      catalog_version: version,
+      themes: revoked ? [{ ...theme, access: 'member' }] : [],
+      dresses: revoked ? [{ ...dress, access: 'member' }] : [],
+    }));
+    reconnect({ isConnected: true });
+    await flushPromises();
+    expect(uni.request.mock.calls.some(([{ url }]) => url.includes('remote-'))).toBe(false);
+    expect(wrapper.vm.outfitVars['--dress-nav-bar-background']).not.toBe('#abcdef');
+    expect(wrapper.vm.outfitVars['--dress-card-border-radius']).not.toBe('11px');
+    expect(readCachedRemoteStyle('theme', theme.id)).toBeNull();
+    expect(readCachedRemoteStyle('dress', dress.id)).toBeNull();
+  } finally {
+    wrapper.unmount();
+  }
+});

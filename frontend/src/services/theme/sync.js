@@ -200,6 +200,8 @@ export async function hydrateRemoteItemStyle(
 }
 
 export async function rehydrateActiveRemoteStyles(partial) {
+  // Drop removed or inaccessible layers now, even if another detail is slow or fails.
+  hydrateOutfitStyle();
   const tasks = [];
   const enqueue = (kind, item, selected) => {
     if (kind === 'theme' ? partial?.themes : partial?.dresses) return;
