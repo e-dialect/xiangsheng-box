@@ -893,12 +893,16 @@ class EntryViewSet(viewsets.ModelViewSet):
                 )
             page = self.paginate_queryset(matched)
             selected = page if page is not None else matched
-            by_id = {
-                item.pk: item
-                for item in entry_api_queryset(
-                    request.user, direct_scope=picker
-                ).filter(pk__in=selected)
-            }
+            by_id = (
+                {
+                    item.pk: item
+                    for item in entry_api_queryset(
+                        request.user, direct_scope=picker
+                    ).filter(pk__in=selected)
+                }
+                if selected
+                else {}
+            )
             entries = [by_id[pk] for pk in selected if pk in by_id]
             context = self.get_serializer_context()
             context["page_register_annotations"] = page_register_annotations(entries)

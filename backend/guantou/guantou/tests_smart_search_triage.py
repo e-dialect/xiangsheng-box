@@ -105,6 +105,36 @@ class SmartSearchTests(TestCase):
         self.assertEqual(r.status_code, 200)
         return r.json()
 
+    def test_empty_page_skips_entry_loading_but_keeps_concept_definition_hit(self):
+        from . import v2_views
+
+        concept = Concept.objects.create(
+            code="synthetic-meal", label="晨食", definition="天亮后的第一餐"
+        )
+        EntrySenseConcept.objects.create(concept=concept, sense=self.food.senses.get())
+        with patch.object(
+            v2_views, "entry_api_queryset", wraps=v2_views.entry_api_queryset
+        ) as load:
+            response = self.client.get(
+                "/entries/",
+                {
+                    "search": "天亮后的第一餐",
+                    "include_concepts": 1,
+                    "include_writing_index": 1,
+                    "dialect_scope": "subtree",
+                    "page": 1,
+                    "page_size": 20,
+                },
+                HTTP_X_BOX_STATION="pxm",
+            )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["results"], [])
+        self.assertEqual(data["count"], 0)
+        self.assertEqual([item["id"] for item in data["concepts"]], [concept.pk])
+        self.assertEqual(data["search_meta"]["match_tier"], "none")
+        load.assert_not_called()
+
     def test_literal_hit_does_not_build_postings(self):
         from .search_profiles.bm25_index import BM25Index
 
