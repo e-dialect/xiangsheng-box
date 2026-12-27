@@ -49,7 +49,7 @@ def source_digest(record):
 
 
 def example_text(fragment, headword, kind):
-    body, translation, note = split_translation(fragment)
+    body, translation, note = split_translation(fragment, printed=True)
     text, ranges = restore_headword(body, headword)
     fields = {
         "kind": kind,
@@ -78,6 +78,7 @@ def problems(example, fragment):
     if (
         not body.strip()
         or any(c in body for c in "△｜|")
+        or (example.note and fragment.count("（") != fragment.count("）"))
         or any(
             body.count(left) != body.count(right)
             for left, right in [("（", "）"), ("(", ")")]
@@ -113,7 +114,7 @@ def prepared(record, anchors, readings):
         parts = documented_examples(record)
         if not parts:
             return
-        parsed = parse_definition(original)
+        parsed = parse_definition(original, source=source)
         kind = ExampleText.Kind.USAGE
         numbering = any(
             problem[0] == "irregular-sense-number" for problem in parsed.issues

@@ -457,6 +457,15 @@ class AtlasTests(TestCase):
         self.assertEqual(point["entry_ids"], [entry.pk])
         self.assertEqual(point["recording_count"], 0)
 
+    def test_whole_recording_does_not_attest_a_numbered_usage_after_a_printed_example(
+        self,
+    ):
+        for raw in ("①甲义：～甲|②乙义：～乙。", "甲义：～甲。②乙义：～乙。"):
+            entry, sense = self.entry(self.city, gloss=raw)
+            self.audio(entry, place=self.collecting)
+            self.audio(entry, sense, place=self.collecting)
+        self.assertEqual(self.result()["points"][0]["recording_count"], 0)
+
     def test_overview_caps_details_but_concept_ids_are_complete(self):
         entries = [self.entry(self.city)[0] for _ in range(6)]
         for entry in entries:

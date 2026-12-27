@@ -9,6 +9,7 @@ from django.db.models.functions import Trim
 from guantou.models import Entry, EntrySense, EntryWriting, PronunciationVariant
 
 from .credits import public_credits, public_record
+from .literary_example_lists import additional_fragments
 from .models import ReadingExample, SourceRecord
 from .sources import LITERARY
 
@@ -31,7 +32,9 @@ def examples_for_record(record):
     if match := EXPLANATION.fullmatch(text):
         parts = [match[1]]
     else:
-        parts = re.split("[，、；。]", text)
+        parts = additional_fragments(gloss, record.headword) or re.split(
+            "[，、；。]", text
+        )
     examples = []
     for position, part in enumerate(parts):
         fragment = part.strip()

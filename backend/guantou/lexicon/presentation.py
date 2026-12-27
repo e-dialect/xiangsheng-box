@@ -79,7 +79,7 @@ def public_evidenced_gloss(text, records, *, sense_number=1):
         original = record.evidence.original_gloss or record.evidence.original_text
         if text.strip() == original.strip() or any(
             sense.number == sense_number and sense.gloss == text.strip()
-            for sense in parse_definition(original).senses
+            for sense in parse_definition(original, source=record.edition.source).senses
         ):
             return public_book_gloss(text, archived=True)
     return text
