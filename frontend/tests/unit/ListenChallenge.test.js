@@ -198,7 +198,7 @@ it('keeps the answer locked until playback, allows skipping failure and cleans u
   expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2);
 });
 
-it('keeps the local game available on a cold offline start', async () => {
+it('keeps local play available when only the catalog request fails', async () => {
   productProfile.key = 'offline';
   rawRequest.get.mockRejectedValue(new Error('offline'));
   await openChallenge();
@@ -253,4 +253,39 @@ it('retains the warmed challenge on offline re-entry past 30s only for the same 
   await flushPromises();
   expect(request).toHaveBeenCalledOnce();
   expect(home.ready).toBe(true);
+});
+
+it('opens only local play and the same-station notebook after a cold capability failure', async () => {
+  productProfile.key = 'cold';
+  recordAnswer({ correct: true, solved: 'city-pig', clues: ['pig'] });
+  store.set('xsb_accent_catalog_cache_v1', { stationKey: 'cold', at: Date.now(), catalog });
+  request.mockRejectedValue(new Error('offline'));
+  const home = await getDialectCapabilities(undefined, { force: true });
+  expect(request).toHaveBeenCalledWith('GET', '/lexicon/capabilities/',
+    { dialect: '闽.莆仙' }, expect.anything());
+  expect(home).toMatchObject({ ready: false, failed: true, hasAccents: false });
+  await openChallenge();
+  expect(wrapper.vm.collection.points).toHaveLength(4);
+  expect(wrapper.text()).not.toMatch(/听音辨镇|比较两地口音|水平自测|查验证书|顺手录/);
+  await click('手账 (2)');
+  expect(wrapper.text()).toContain('已答 1 题');
+  expect(wrapper.text()).toContain('听猪的嘴形');
+  await click('参考试音（端侧合成）');
+  await click(wrapper.vm.rows[0].answer);
+  expect(readNotebook().stats.roundsPlayed).toBe(2);
+  expect(rawRequest.get).not.toHaveBeenCalled();
+  wrapper.unmount();
+  wrapper = null;
+  productProfile.key = 'other-cold';
+  await openChallenge();
+  expect(wrapper.vm.collection.points).toHaveLength(0);
+  await click('手账 (0)');
+  expect(wrapper.text()).toContain('已答 0 题');
+  expect(rawRequest.get).not.toHaveBeenCalled();
+  request.mockResolvedValue({ hasAccents: false });
+  await getDialectCapabilities(undefined, { force: true });
+  await flushPromises();
+  expect(wrapper.text()).not.toMatch(/空耳乌龙|手账/);
+  request.mockResolvedValue({ hasAccents: true, hasSelfTest: true, hasHeritage: true });
+  await getDialectCapabilities(undefined, { force: true });
 });

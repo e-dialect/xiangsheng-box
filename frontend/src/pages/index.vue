@@ -126,7 +126,8 @@ import { defineAsyncComponent } from 'vue';
 import ListenChallenge from '@/components/home/ListenChallenge.vue';
 // #endif
 import PhraseStream from '@/components/home/PhraseStream.vue';
-import { useDialectCapabilities } from '@/services/dialectCapabilities';
+import { localChallengeAvailable } from '@/utils/challengeScope';
+import { browsingCode, useDialectCapabilities } from '@/services/dialectCapabilities';
 import HomeFeed from '@/components/home/RecordingFeed.vue';
 import HomeTopBar from '@/components/home/HomeTopBar.vue';
 import DialectSelector from '@/components/DialectSelector.vue';
@@ -209,7 +210,8 @@ export default {
         circles: true,
         phrase: caps.hasHeritage,
         articles: caps.hasArticleRead,
-        challenge: caps.hasAccents || caps.hasSelfTest || caps.hasHeritage,
+        challenge: caps.hasAccents || caps.hasSelfTest || caps.hasHeritage
+          || localChallengeAvailable(caps, browsingCode.value, productProfile.default_dialect),
       };
       return LISTEN_FEED_TABS.filter((tab) => available[tab.key]);
     },

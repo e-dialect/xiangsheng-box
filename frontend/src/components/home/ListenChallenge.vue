@@ -4,7 +4,13 @@
       v-if="scope"
       class="station-tools"
     >
-      <template v-if="pool.length >= 3">
+      <text
+        v-if="localOnly"
+        class="station-note"
+      >
+        {{ pool.length >= 3 ? '空耳乌龙' : '本地手账' }}
+      </text>
+      <template v-else-if="pool.length >= 3">
         <BaseButton
           v-for="item in modes"
           :key="item.key"
@@ -38,12 +44,18 @@
     >
       本机存储不可用，手账暂未更新。
     </text>
+    <text
+      v-if="localOnly"
+      class="station-note"
+    >
+      暂时连不上本站，真人录音需联网后再听。
+    </text>
     <MishearingRoundPanel
       v-if="mode === 'story' && rows.length"
       :key="game"
       :rows="rows"
       :unavailable="unavailable"
-      :failed-recording="audioFailed"
+      :failed-recording="localOnly || audioFailed"
       @listen="listen"
       @demo="demo"
       @lookup="lookup"
@@ -246,6 +258,7 @@ import {
   loadCachedAccentCatalog, readNotebook, clearNotebook, recordAnswer,
 } from '@/services/challengeProgress';
 import { productProfile } from '@/services/productProfile';
+import { localChallengeAvailable } from '@/utils/challengeScope';
 import { ACCENT_QUESTIONS } from '@/utils/accentClues';
 import {
   prepareChallenge, buildTownRound, loadMishearings, drawMishearings,
@@ -329,10 +342,14 @@ export default {
         .map((q) => q.headword);
     },
     context() {
-      return [this.scope, productProfile.key, productProfile.default_dialect];
+      return [this.scope, this.localOnly, productProfile.key, productProfile.default_dialect];
     },
     canTest() { return stationActionEnabled('self_test'); },
-    scope() { return this.active && this.features.hasAccents ? this.code : ''; },
+    localOnly() {
+      return this.active
+        && localChallengeAvailable(this.features, this.code, productProfile.default_dialect);
+    },
+    scope() { return this.active && (this.features.hasAccents || this.localOnly) ? this.code : ''; },
     playLabel() {
       if (this.phase === 'playing') return '停止播放';
       if (this.phase === 'loading') return '取消加载';
@@ -386,13 +403,14 @@ export default {
       loadMishearings(scope, station).then((pool) => {
         if (version !== this.version) return;
         this.pool = pool;
+        if (this.localOnly && pool.length >= 3) this.switchMode('story');
         this.unavailable.push(...pool.filter((q) => !canRender(q.ipa)).map((q) => q.ipa));
       }).catch(() => { /* The town game works without the optional pack. */ });
       try {
-        const catalog = await loadCachedAccentCatalog();
+        const catalog = await loadCachedAccentCatalog({ localOnly: this.localOnly });
         if (version !== this.version) return;
         this.collection = prepareChallenge(catalog, scope, station);
-        if (this.mode === 'town') this.next();
+        if (!this.localOnly && this.mode === 'town') this.next();
       } catch {
         if (version === this.version) this.failed = true;
       } finally { if (version === this.version) this.loading = false; }

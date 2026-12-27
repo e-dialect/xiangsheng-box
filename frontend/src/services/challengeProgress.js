@@ -10,7 +10,7 @@ function read(key) {
   try { return uni.getStorageSync(key); } catch { return null; }
 }
 
-export async function loadCachedAccentCatalog() {
+export async function loadCachedAccentCatalog({ localOnly = false } = {}) {
   const { key: stationKey } = productProfile;
   const memory = peekAccentCatalog();
   const saved = read(catalogKey);
@@ -18,6 +18,7 @@ export async function loadCachedAccentCatalog() {
   const valid = saved?.stationKey === stationKey
     && [catalog?.dialects, catalog?.places, catalog?.branches].every(Array.isArray)
     && Number.isFinite(saved.at) && saved.at <= Date.now();
+  if (localOnly) return valid ? catalog : null;
   if (!memory && valid && Date.now() - saved.at < ttl) return catalog;
   try {
     const data = await (memory ?? loadAccentCatalog());

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { localChallengeAvailable } from '@/utils/challengeScope';
 import pinyin from '@/const/pinyin';
 import {
   prepareChallenge, buildTownRound, extractDiscriminativeClues, loadMishearings, drawMishearings,
@@ -91,6 +92,19 @@ describe('town evidence', () => {
 });
 
 describe('station and scope isolation', () => {
+  it('keeps the offline entry scoped to a known station and a failed capability request', () => {
+    const failure = { failed: true, ready: false };
+    expect(localChallengeAvailable(failure, root, root)).toBe(true);
+    expect(localChallengeAvailable(failure, root + '.莆田', root)).toBe(true);
+    expect(localChallengeAvailable({}, root, root)).toBe(false);
+    expect(localChallengeAvailable({ ready: true, hasAccents: false }, root, root)).toBe(false);
+    for (const other of ['', 'all', '闽.闽南', '蒙古语', '闽.莆仙外']) {
+      expect(localChallengeAvailable(failure, root, other)).toBe(false);
+      expect(localChallengeAvailable(failure, other, root)).toBe(false);
+      expect(localChallengeAvailable(failure, other, other)).toBe(false);
+    }
+  });
+
   it.each(['闽.闽南', '粤.广府', '蒙古语', '闽.莆仙外'])('keeps generic rounds in %s', async (scope) => {
     const local = dialects.slice(0, 2).map((p) => ({ ...p, code: scope + '.' + p.label, aliases: [p.code] }));
     const data = prepareChallenge({ dialects: [...dialects, ...local] }, scope);
