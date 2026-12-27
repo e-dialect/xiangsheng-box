@@ -974,23 +974,19 @@ class EntryViewSet(viewsets.ModelViewSet):
             and self.search.mode in {"all", "concept"}
             and request.query_params.get("page", "1") == "1"
         ):
-            from lexicon.queries import public_concepts, public_expression_links
+            from lexicon.queries import public_concepts
             from lexicon.views import concept_data, search_concepts
 
             scope = getattr(request, "station_scope_ids", None)
             if not EntrySenseConcept.objects.exists():
                 response.data["concepts"] = []
                 return response
-            concepts = public_concepts(scope)
             eligible = self.search.apply(
                 visible_entries_for_user(request.user),
                 self.search_recording_filter,
                 include_keyword=False,
-            ).filter(pk=OuterRef("sense__entry_id"))
-            links = public_expression_links(scope).filter(
-                Exists(eligible), concept_id=OuterRef("pk")
             )
-            concepts = concepts.filter(Exists(links))
+            concepts = public_concepts(scope, eligible_entries=eligible)
             related = search_concepts(concepts, self.search.term, scope)[:6]
             response.data["concepts"] = [concept_data(item) for item in related]
         return response
