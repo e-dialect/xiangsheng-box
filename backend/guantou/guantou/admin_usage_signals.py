@@ -7,63 +7,21 @@ from django.core.paginator import Paginator
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
 from django.urls import reverse
-from siteconfig.models import SiteSettings
-from siteconfig.capabilities import resolved_remote_capabilities
 from django.core.exceptions import PermissionDenied
 from django.db import OperationalError, transaction
-from django.db.models import Count, Q
-from django.utils import timezone
 from django.utils.html import format_html_join
 
-from siteconfig.stations import role_ids
 from .models import Recording, UsageSignalGroup
 from .review_transactions import sqlite_write_conflict
-from .usage_signals import (
-    Decision,
-    Kind,
-    active_signals,
-    disputed,
-    review_revisions,
-    signal_totals,
+from .usage_signals import Decision, review_revisions
+from .usage_signal_review import (
+    ReviewQueue,
+    RevisionConflict,
+    accent_counts,
+    decide,
+    review_scope,
+    review_target,
 )
-from .v2_permissions import regional_curator_scope_ids
-
-
-def review_scope(request):
-    user = request.user
-    if not user.is_active or not user.is_staff:
-        return set()
-    capabilities = (
-        SiteSettings.objects.filter(pk=1)
-        .values_list("remote_capabilities", flat=True)
-        .first()
-    )
-    if not resolved_remote_capabilities(capabilities)["curation_workbench"]:
-        return set()
-    station = getattr(request, "station_scope_ids", None)
-    if user.is_superuser:
-        return station
-    allowed = regional_curator_scope_ids(user) | role_ids(user, "manager")
-    return allowed if station is None else allowed.intersection(station)
-
-
-def review_target(request):
-    """Only a positive entry or recording ID may narrow the review queue."""
-    fields = [key for key in ("entry_id", "recording_id") if key in request.GET]
-    if not fields:
-        return {}
-    key = fields[0]
-    value = request.GET[key]
-    if (
-        len(fields) != 1
-        or len(request.GET.getlist(key)) != 1
-        or not value.isascii()
-        or not value.isdecimal()
-        or len(value) > 19
-        or not 0 < int(value) < 2**63
-    ):
-        raise PermissionDenied
-    return {key: int(value)}
 
 
 @admin.register(UsageSignalGroup)
@@ -97,43 +55,16 @@ class SignalGroupAdmin(admin.ModelAdmin):
         return False
 
     def get_queryset(self, request):
-        scope = review_scope(request)
-        rows = signal_totals(getattr(request, "station_scope_ids", None))
-        if scope is not None:
-            rows = rows.filter(area_id__in=scope)
-        return (
-            rows.filter(disputed() | ~Q(decision=Decision.OPEN))
-            .select_related("area", "entry")
-            .order_by("decision", "-dissent", "pk")
-        )
+        return self.target_rows(request, {})
 
     def get_object(self, request, object_id, from_field=None):
         obj = super().get_object(request, object_id, from_field)
         if obj:
-            signals = active_signals(getattr(request, "station_scope_ids", None))
-            scope = review_scope(request)
-            if scope is not None:
-                signals = signals.filter(dialect_id__in=scope)
-            obj.local_signals = signals.filter(group=obj)
+            obj.local_signals = ReviewQueue(request).signals.filter(group=obj)
         return obj
 
     def target_rows(self, request, target):
-        rows = self.get_queryset(request)
-        if "entry_id" in target:
-            return rows.filter(entry_id=target["entry_id"])
-        if "recording_id" in target:
-            # Only a clip the reviewer can actually see in this queue may
-            # identify a group. Keep the aggregate over the whole group.
-            signals = active_signals(getattr(request, "station_scope_ids", None))
-            scope = review_scope(request)
-            if scope is not None:
-                signals = signals.filter(dialect_id__in=scope)
-            return rows.filter(
-                pk__in=signals.filter(link__recording_id=target["recording_id"]).values(
-                    "group_id"
-                )
-            )
-        return rows
+        return ReviewQueue(request).rows(target)
 
     @admin.display(description="对应词条")
     def word(self, obj):
@@ -150,16 +81,7 @@ class SignalGroupAdmin(admin.ModelAdmin):
     @admin.display(description="按主口音核对")
     def breakdown(self, obj):
         # Report self-selected accents, never places of recording or account data.
-        rows = (
-            obj.local_signals.values("dialect_id", "dialect__name")
-            .annotate(
-                people=Count("user_id", distinct=True),
-                dissenters=Count(
-                    "user_id", distinct=True, filter=Q(kind__in=(Kind.SOUND, Kind.WORD))
-                ),
-            )
-            .order_by("dialect__name", "dialect_id")
-        )
+        rows = accent_counts(obj.local_signals)
         return format_html_join(
             "",
             "<div>{} · 同音 {} 人 · 异读或异词 {} 人</div>",
@@ -207,23 +129,13 @@ class SignalGroupAdmin(admin.ModelAdmin):
     def review_page(self, request):
         closed = request.GET.get("closed") == "1"
         target = review_target(request)
-        rows = self.target_rows(request, target)
-        rows = (
-            rows.exclude(decision=Decision.OPEN)
-            if closed
-            else rows.filter(decision=Decision.OPEN)
-        )
+        queue = ReviewQueue(request)
+        rows = queue.listing(target, closed)
         page = Paginator(rows, 12).get_page(request.GET.get("page"))
-        scope = review_scope(request)
-        station = getattr(request, "station_scope_ids", None)
-        signals = active_signals(station)
-        if scope is not None:
-            signals = signals.filter(dialect_id__in=scope)
-        # Freeze the posted value here, not during deferred template rendering.
-        revisions = review_revisions(page, station)
+        revisions = review_revisions(page, queue.station)
         for row in page:
             row.form_revision = revisions[row.pk]
-            row.local_signals = signals.filter(group=row)
+            row.local_signals = queue.signals.filter(group=row)
             row.accents = self.breakdown(row)
             row.clips = self.players(row)
         return TemplateResponse(
@@ -239,47 +151,24 @@ class SignalGroupAdmin(admin.ModelAdmin):
             },
         )
 
-    @transaction.atomic
     def decide(self, request):
         raw = request.POST.get("group_id", "")
-        decision = request.POST.get("decision")
         if not (
             raw.isascii()
             and raw.isdecimal()
             and len(raw) <= 19
-            and int(raw) < 2**63
-            and decision in Decision.values
+            and 0 < int(raw) < 2**63
         ):
             raise PermissionDenied
-        # Lock the group rather than an aggregate query. Re-check eligibility
-        # inside the transaction. One click only ever affects one dispute.
-        groups = self.target_rows(request, review_target(request))
-        locked = (
-            UsageSignalGroup.objects.select_for_update()
-            .filter(pk=int(raw), pk__in=groups.order_by().values("pk"))
-            .first()
-        )
-        group = groups.filter(pk=locked.pk).first() if locked else None
-        if group is None:
-            raise PermissionDenied
-        current = review_revisions([group], getattr(request, "station_scope_ids", None))
-        if request.POST.get("revision") != current[group.pk]:
+        try:
+            group = decide(
+                request,
+                group_id=int(raw),
+                decision=request.POST.get("decision"),
+                revision=request.POST.get("revision", ""),
+                audit=self.log_change,
+            )
+        except RevisionConflict:
             return "反馈有变化，请重新核对。", messages.WARNING
-        if group.decision != decision:
-            previous = group.get_decision_display()
-            group.decision = decision
-            group.reviewed_by = request.user
-            group.reviewed_at = timezone.now()
-            group.evidence_version += 1
-            group.save(
-                update_fields=[
-                    "decision",
-                    "reviewed_by",
-                    "reviewed_at",
-                    "evidence_version",
-                ]
-            )
-            self.log_change(
-                request, group, f"{previous} → {group.get_decision_display()}"
-            )
+        if group:
             return f"已处理 · {group.get_decision_display()}", messages.SUCCESS

@@ -271,7 +271,7 @@ function officialCollectionTarget({
       if (name) label = `「${name}」怎么称呼？`;
     }
   } else if (!id) return null;
-  else if (['list', 'comparison'].includes(mode)) params.mode = mode;
+  else if (['list', 'comparison', 'gallery'].includes(mode)) params.mode = mode;
   if (id) params.topic_id = id;
   if (typeof dialect === 'string' && STABLE_DIALECT.test(dialect)) params.dialect = dialect;
   return { params, label: label || '官方集盒' };
