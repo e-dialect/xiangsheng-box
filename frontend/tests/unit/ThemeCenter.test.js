@@ -1771,6 +1771,18 @@ describe('Theme center page', () => {
     ))).toBe(true);
   });
 
+  it('keeps the cache warning until a full catalog reconnect succeeds', async () => {
+    const wrapper = mountPage();
+    wrapper.vm.catalogFail = true;
+    wrapper.vm.onCatalogRefresh(true);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.text()).toContain('当前展示为缓存数据');
+    expect(wrapper.vm.catalogFail).toBe(false);
+    wrapper.vm.onCatalogRefresh(false);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.text()).not.toContain('当前展示为缓存数据');
+  });
+
   it('shows a retry empty state when the catalog request fails', async () => {
     const wrapper = mountPage();
     wrapper.vm.catalogFail = true;

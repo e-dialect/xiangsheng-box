@@ -1,6 +1,7 @@
 import { isLoggedIn } from '@/services/authGuard';
 import {
   bindThemeNetworkFlush,
+  catalogVersions,
   clearThemeLocalState,
   currentThemeSession,
   flushThemeCloudQueue,
@@ -121,7 +122,7 @@ export async function fetchThemeCatalog() {
 export async function fetchThemeDetail(themeId) {
   const id = String(themeId || '').trim();
   if (!id) return null;
-  const key = `theme:${id}:${readThemeStorage(THEME_CATALOG_VERSION_KEY)}`;
+  const key = `theme:${id}:${catalogVersions().theme}`;
   if (detailInflight.has(key)) return detailInflight.get(key);
   const task = request(
     'GET',
@@ -140,7 +141,7 @@ export async function fetchThemeDetail(themeId) {
 export async function fetchDecorationDetail(decorationId) {
   const id = String(decorationId || '').trim();
   if (!id) return null;
-  const key = `dress:${id}:${readThemeStorage(THEME_CATALOG_VERSION_KEY)}`;
+  const key = `dress:${id}:${catalogVersions().dress}`;
   if (detailInflight.has(key)) return detailInflight.get(key);
   const task = request(
     'GET',
@@ -273,11 +274,12 @@ function restoreCachedCatalogIntoRuntime(runtime) {
   }
 }
 
-async function hydrateCloudConfigRemoteStyles(config, runtime) {
+async function hydrateCloudConfigRemoteStyles(config, runtime, isCurrent) {
   if (!config || typeof config !== 'object') return false;
   restoreCachedCatalogIntoRuntime(runtime);
   const catalog = runtime.defaultCatalog?.() || { themes: [], dresses: [] };
   let changed = false;
+  const versions = catalogVersions();
   const themeId = String(config.global_theme_id || '').trim();
   const remoteTheme = (catalog.themes || []).find((row) => row.id === themeId);
   const needsThemeDetail = Boolean(
@@ -288,7 +290,7 @@ async function hydrateCloudConfigRemoteStyles(config, runtime) {
   if (needsThemeDetail) {
     try {
       const detail = await fetchThemeDetail(themeId);
-      if (detail) {
+      if (detail && isCurrent() && versions.theme === catalogVersions().theme) {
         runtime.mergeRemoteCatalog({ themes: [detail] });
         if (!remoteTheme) {
           upsertCatalogCacheItem('theme', detail);
@@ -302,6 +304,7 @@ async function hydrateCloudConfigRemoteStyles(config, runtime) {
       // Missing/404 or offline remote theme gracefully falls back to default.
     }
   }
+  if (!isCurrent() || versions.dress !== catalogVersions().dress) return changed;
   const dressIds = [...new Set(
     Object.values(config.decoration_map || {})
       .map((id) => String(id || '').trim())
@@ -316,7 +319,7 @@ async function hydrateCloudConfigRemoteStyles(config, runtime) {
       const wasInCatalog = Boolean((catalog.dresses || []).find((row) => row.id === id));
       try {
         const detail = await fetchDecorationDetail(id);
-        if (detail) {
+        if (detail && isCurrent() && versions.dress === catalogVersions().dress) {
           runtime.mergeRemoteCatalog({ dresses: [detail] });
           if (!wasInCatalog) {
             upsertCatalogCacheItem('dress', detail);
@@ -344,7 +347,7 @@ export async function pullThemeCloudState(isCurrent = currentThemeSession()) {
   const config = await fetchThemeConfig();
   if (!isCurrent()) return { ok: false, reason: 'session-changed' };
   const runtime = themeRuntime();
-  await hydrateCloudConfigRemoteStyles(config, runtime);
+  await hydrateCloudConfigRemoteStyles(config, runtime, isCurrent);
   if (!isCurrent()) return { ok: false, reason: 'session-changed' };
   runtime.hydrateFromCloudConfig(config);
   try {

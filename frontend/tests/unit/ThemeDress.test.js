@@ -18,7 +18,7 @@ import {
   resetThemeSessionState,
 } from '@/services/themeCenter';
 import { getAppliedOutfitVars } from '@/services/themeSchema';
-import { resetThemeFaultAdapters } from '@/services/themeFault';
+import { resetThemeFaultAdapters, THEME_CATALOG_VERSION_KEY } from '@/services/themeFault';
 import ThemeDressPage from '@/pages/users/theme-dress.vue';
 
 vi.mock('@/services/feedback', () => ({
@@ -280,6 +280,32 @@ describe('Theme dress page', () => {
       row.event === 'theme_apply_invalid_item'
       && row.params.item_status === '已下架'
     ))).toBe(true);
+  });
+
+  it('does not revive a removed decoration from a pending share link', async () => {
+    const id = 'remote-removed-card';
+    uni.setStorageSync(THEME_CATALOG_VERSION_KEY, 10);
+    uni.request = vi.fn(async ({ url }) => {
+      if (!url.endsWith(`/decorations/${id}/`)) return { statusCode: 202, data: {} };
+      uni.setStorageSync(THEME_CATALOG_VERSION_KEY, 11);
+      return {
+        statusCode: 200,
+        data: {
+          decoration_id: id,
+          name: '已下架',
+          group: 'cards',
+          component_type: 'card',
+          status: 'available',
+          style_json: { borderRadius: '16px' },
+        },
+      };
+    });
+    const wrapper = mountPage();
+    await wrapper.vm.$options.onLoad.call(wrapper.vm, { group: 'cards', id });
+    expect(uni.getStorageSync(THEME_CATALOG_VERSION_KEY)).toBe(11);
+    expect(getDressItem(id)).toBeNull();
+    expect(wrapper.vm.detailItem).toBeNull();
+    expect(uni.getStorageSync('decoration_cache')).toBe('');
   });
 
   it('fetches an uncached remote decoration on deep-link onLoad and reactively refreshes list', async () => {

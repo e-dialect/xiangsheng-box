@@ -502,6 +502,7 @@ import {
   abortThemePreview,
   beginThemeApply,
   beginThemePreview,
+  catalogVersions,
   isThemePreviewActive,
   isThemeSdkSupported,
   THEME_FAULT_TOAST,
@@ -581,12 +582,13 @@ export default {
       let match = this.items.find((item) => item.id === shareId);
       if (!match) {
         try {
+          const version = catalogVersions().dress;
           const detail = await fetchDecorationDetail(shareId);
-          if (detail) {
+          if (detail && version === catalogVersions().dress) {
             mergeRemoteCatalog({ dresses: [detail] });
             upsertCatalogCacheItem('dress', detail);
-            match = this.items.find((item) => item.id === shareId);
           }
+          match = this.items.find((item) => item.id === shareId);
         } catch {
           // Ignore 404 or offline errors when resolving a shared dress link.
         }

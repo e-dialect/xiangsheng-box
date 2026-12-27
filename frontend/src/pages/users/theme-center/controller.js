@@ -124,6 +124,7 @@ import {
   loadThemeCatalog,
   onThemePreviewStyleHydrated,
   refreshThemeMemberStatus,
+  THEME_CATALOG_REFRESHED,
   THEME_FAULT_TOAST,
 } from '@/services/themeFault';
 import { cleanThemeShareQuery, themeSharePayload } from '@/utils/themeShare';
@@ -335,6 +336,7 @@ export default {
   },
   async onLoad(options) {
     bindThemeNetworkFlush();
+    uni.$on?.(THEME_CATALOG_REFRESHED, this.onCatalogRefresh);
     this.sdkSupported = isThemeSdkSupported();
     if (!this.sdkSupported) {
       await confirmDialog({
@@ -376,6 +378,9 @@ export default {
     this.refreshOutfit();
     this.reportThemeCenterEnter();
   },
+  onUnload() {
+    uni.$off?.(THEME_CATALOG_REFRESHED, this.onCatalogRefresh);
+  },
   onHide() {
     trackThemeCenterLeave();
   },
@@ -416,24 +421,25 @@ export default {
       await this.retryCatalog();
       await this.syncAccountAndMember();
     },
+    onCatalogRefresh(stale) {
+      this.catalogFail = false;
+      this.catalogStale = Boolean(stale);
+      this.refreshOutfit();
+      if (this.searching && this.searchForm.keyword) this.runSearch({ toast: false });
+    },
     async retryCatalog() {
       this.catalogLoading = true;
       const started = Date.now();
       try {
         const catalog = await loadThemeCatalog();
-        this.catalogStale = Boolean(catalog.stale);
-        this.catalogFail = !catalog.ok && !catalog.stale;
-        if (catalog.ok && catalog.data) {
-          mergeRemoteCatalog(catalog.data);
-        }
-        if (catalog.ok || catalog.stale) {
-          this.refreshOutfit();
-          if (this.searching && this.searchForm.keyword) {
-            this.runSearch({ toast: false });
-          }
+        if (catalog.ok && catalog.data) mergeRemoteCatalog(catalog.data);
+        if (catalog.ok || catalog.stale) this.onCatalogRefresh(catalog.stale);
+        else {
+          this.catalogFail = true;
+          this.catalogStale = false;
         }
         if (catalog.ok) {
-          rehydrateActiveRemoteStyles().then((changed) => {
+          rehydrateActiveRemoteStyles(catalog.data?.partial).then((changed) => {
             if (changed) this.refreshOutfit();
           });
         }

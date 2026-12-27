@@ -2,7 +2,7 @@ import { shallowMount, flushPromises } from '@vue/test-utils';
 import {
   afterEach, beforeEach, expect, it, vi,
 } from 'vitest';
-import { postThemeEvent } from '@/services/themeApi';
+import { postThemeEvent, pullThemeCloudState } from '@/services/themeApi';
 import AppShell from '@/components/AppShell.vue';
 import PageShell from '@/components/PageShell.vue';
 import {
@@ -231,4 +231,99 @@ it.each([
   } finally {
     unsubscribe();
   }
+});
+
+it.each([
+  ['theme', theme, getThemeById],
+  ['dress', dress, getDressItem],
+])('discards a late cloud %s detail after the catalog prunes the item', async (kind, item, lookup) => {
+  store.token = 'member';
+  mergeRemoteCatalog((await loadThemeCatalog()).data);
+  let finish;
+  uni.request.mockImplementation(({ url }) => {
+    if (url.includes('remote-')) {
+      return new Promise((resolve) => { finish = () => resolve(reply(url)); });
+    }
+    const config = {
+      global_theme_id: kind === 'theme' ? item.id : 'default',
+      decoration_map: kind === 'dress' ? { cards: item.id } : {},
+    };
+    return Promise.resolve({ statusCode: 200, data: url.endsWith('/config/') ? config : {} });
+  });
+  const pull = pullThemeCloudState();
+  await flushPromises();
+  expect(finish).toBeTypeOf('function');
+  setThemeCatalogFetcher(async () => ({ catalog_version: 12, themes: [], dresses: [] }));
+  mergeRemoteCatalog((await loadThemeCatalog()).data);
+  finish();
+  await pull;
+  expect(lookup(item.id)).toBeNull();
+  expect(readCachedRemoteStyle(kind, item.id)).toBeNull();
+  expect(store[kind === 'theme' ? 'theme_cache' : 'decoration_cache']).toEqual([]);
+});
+
+it.each([
+  ['theme', theme, getThemeById, dress, getDressItem],
+  ['dress', dress, getDressItem, theme, getThemeById],
+])('updates only the successful %s side on a partial reconnect', async (
+  kind,
+  item,
+  lookup,
+  fallback,
+  lookupFallback,
+) => {
+  const partial = { themes: kind !== 'theme', dresses: kind !== 'dress' };
+  setThemeCatalogFetcher(async () => ({ ...catalog(version), partial }));
+  const oldStyle = lookupFallback(fallback.id).remoteStyle;
+  const expected = kind === 'theme' ? { navBackground: '#123456' } : { borderRadius: '22px' };
+  reconnect({ isConnected: true });
+  await flushPromises();
+  expect(lookup(item.id).remoteStyle).toEqual(expected);
+  expect(lookup(item.id).remoteStyleVersion).toBe(11);
+  expect(readCachedRemoteStyle(kind, item.id)).toEqual(expected);
+  expect(lookupFallback(fallback.id).remoteStyle).toEqual(oldStyle);
+  expect(lookupFallback(fallback.id).remoteStyleVersion).toBe(10);
+  expect(store[THEME_CATALOG_VERSION_KEY]).toBe(10);
+  expect(uni.request.mock.calls.filter(([{ url }]) => /remote-/.test(url))).toHaveLength(1);
+  dropMemory();
+  const wrapper = shallowMount(PageShell, { props: { title: '乡音' } });
+  expect(lookup(item.id).remoteStyleVersion).toBe(11);
+  expect(lookupFallback(fallback.id).remoteStyle).toEqual(oldStyle);
+  wrapper.unmount();
+
+  setThemeCatalogFetcher(async () => catalog(10));
+  expect(await loadThemeCatalog()).toMatchObject({ ok: false, stale: true });
+  setThemeCatalogFetcher(async () => catalog(11));
+  reconnect({ isConnected: true });
+  await flushPromises();
+  expect(store[THEME_CATALOG_VERSION_KEY]).toBe(11);
+  expect(readCachedRemoteStyle(kind, item.id)).toEqual(expected);
+  expect(lookupFallback(fallback.id).remoteStyleVersion).toBe(11);
+});
+
+it('isolates pending dress previews when only the dress catalog advances', async () => {
+  const pending = [];
+  uni.request.mockImplementation(({ method, url }) => {
+    if (method === 'POST') return Promise.resolve({ statusCode: 202, data: {} });
+    return new Promise((resolve) => { pending.push((radius) => resolve(reply(url, radius))); });
+  });
+  setThemeCatalogFetcher(async () => ({
+    ...catalog(version), partial: { themes: true, dresses: false },
+  }));
+  mergeRemoteCatalog((await loadThemeCatalog()).data);
+  await postThemeEvent('theme_preview_click', dress.id);
+  expect(pending).toHaveLength(1);
+  version = 12;
+  reconnect({ isConnected: true });
+  await flushPromises();
+  expect(pending).toHaveLength(2);
+  pending[1]('28px');
+  await flushPromises();
+  pending[0]('16px');
+  await flushPromises();
+  expect(getDressItem(dress.id)).toMatchObject({
+    remoteStyleVersion: 12, remoteStyle: { borderRadius: '28px' },
+  });
+  expect(readCachedRemoteStyle('dress', dress.id)).toEqual({ borderRadius: '28px' });
+  expect(readCachedRemoteStyle('theme', theme.id)).toEqual({ navBackground: '#abcdef' });
 });

@@ -28,7 +28,7 @@ import {
   DEFAULT_THEME_ID,
 } from '@/services/theme/contracts';
 import {
-  THEME_CATALOG_VERSION_KEY,
+  catalogVersions,
   captureGuestThemeSnapshot,
   notifyThemePreviewStyleHydrated,
   parseThemeStyle,
@@ -154,9 +154,9 @@ export async function hydrateRemoteItemStyle(
     };
   }
   try {
-    const version = readThemeStorage(THEME_CATALOG_VERSION_KEY);
+    const version = catalogVersions()[normalizedKind];
     const detail = await fetchDetail(id);
-    if (version !== readThemeStorage(THEME_CATALOG_VERSION_KEY)
+    if (version !== catalogVersions()[normalizedKind]
         || (stillSelected && !stillSelected())) {
       return { ok: false, hydrated: false, reason: 'stale' };
     }
@@ -199,9 +199,10 @@ export async function hydrateRemoteItemStyle(
   }
 }
 
-export async function rehydrateActiveRemoteStyles() {
+export async function rehydrateActiveRemoteStyles(partial) {
   const tasks = [];
   const enqueue = (kind, item, selected) => {
+    if (kind === 'theme' ? partial?.themes : partial?.dresses) return;
     if (!item?.remoteOnly || !item.needsStyleHydration) return;
     const stillSelected = () => selected() === item && !item.removed && !item.retired
       && hasPermission(kind, item);
