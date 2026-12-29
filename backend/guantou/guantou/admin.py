@@ -1277,6 +1277,15 @@ class RegisterSuggestionAdmin(admin.ModelAdmin):
 
     @admin.display(description="核对")
     def editor_link(self, item):
+        if (
+            item.reading.get("entry_id") != item.variant.entry_id
+            or item.reading.get("dialect_id") != item.variant.dialect_id
+        ):
+            return (
+                "归属已变更，仅可选择不采纳"
+                if item.status == "pending"
+                else "归属已变更"
+            )
         return format_html(
             '<a href="{}">查看当前读音</a>',
             reverse(
@@ -1294,6 +1303,7 @@ class RegisterSuggestionAdmin(admin.ModelAdmin):
                     request.user,
                     accept,
                     scope=getattr(request, "station_scope_ids", None),
+                    allow_reassigned_return=not accept,
                 )
             except ValidationError as error:
                 skipped += 1

@@ -1,12 +1,14 @@
 """Suggestions are private until an administrator adopts their exact target."""
 
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, OperationalError, transaction
 from django.utils import timezone
 from rest_framework import serializers
 
 from lexicon.models import RegisterSuggestion
+from utils.exceptions.types.conflict import ConflictException
 from .models import Entry, PronunciationVariant
+from .review_transactions import sqlite_write_conflict
 from .pronunciation_register import (
     _reading,
     _units,
@@ -38,8 +40,17 @@ def _combined(variant, writing, units):
     return clean
 
 
-@transaction.atomic
 def submit_suggestion(variant, user, payload):
+    try:
+        return _submit_suggestion(variant, user, payload)
+    except OperationalError as exc:
+        if not sqlite_write_conflict(exc):
+            raise
+        raise ConflictException("建议正在更新，请刷新后重试") from exc
+
+
+@transaction.atomic
+def _submit_suggestion(variant, user, payload):
     if not isinstance(payload, dict) or payload.keys() - {"writing", "units", "reason"}:
         raise serializers.ValidationError("请提交当前读音的逐字建议")
     reason = payload.get("reason", "")
@@ -73,18 +84,29 @@ def submit_suggestion(variant, user, payload):
 
 
 @transaction.atomic
-def review_suggestion(pk, reviewer, accept, reason="", scope=None):
+def review_suggestion(
+    pk, reviewer, accept, reason="", scope=None, *, allow_reassigned_return=False
+):
     from .v2_views import visible_entries_for_user
 
     item = RegisterSuggestion.objects.select_for_update().get(pk=pk)
     variant = PronunciationVariant.objects.select_for_update().get(pk=item.variant_id)
     entry = Entry.objects.select_for_update().get(pk=variant.entry_id)
     grants = review_authority(reviewer, (variant.dialect,), scope)
-    if (
-        item.reading.get("dialect_id") != variant.dialect_id
-        or item.reading.get("entry_id") != entry.pk
+    original_entry = item.reading.get("entry_id")
+    original_dialect = item.reading.get("dialect_id")
+    if any(
+        type(key) is not int or key <= 0 for key in (original_entry, original_dialect)
     ):
         raise PermissionDenied
+    if original_entry != entry.pk or original_dialect != variant.dialect_id:
+        # Only the unscoped admin already sees both sides of a reassignment.
+        # A stale mobile request must never turn into a cross-region decision.
+        if not reviewer.is_superuser or scope is not None:
+            raise PermissionDenied
+        if accept or not allow_reassigned_return:
+            raise ValidationError("读音归属已变更，仅可在全站后台选择不采纳")
+        reason = "读音所属词条或地区已变更，请核对当前读音后重新提交。"
     if scope is not None and entry.usage_dialect_id not in scope:
         raise PermissionDenied
     if item.status != "pending":
@@ -109,5 +131,5 @@ def review_suggestion(pk, reviewer, accept, reason="", scope=None):
     item.reviewer = reviewer
     item.reviewed_at = timezone.now()
     item.save(update_fields=["status", "reviewer", "reviewed_at"])
-    record_decision(item, reviewer, grants, reason, entry.pk, variant.dialect_id)
+    record_decision(item, reviewer, grants, reason, original_entry, original_dialect)
     return item

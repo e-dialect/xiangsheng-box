@@ -2,7 +2,7 @@ from django.contrib.auth.models import User
 from django.test import override_settings
 from inbox.models import Notification
 from lexicon.models import RegisterSuggestion
-from rest_framework.test import APIClient, APITestCase
+from rest_framework.test import APIClient, APITestCase, APITransactionTestCase
 from siteconfig.models import ProductProfile, StationRule
 
 from .models import (
@@ -231,6 +231,139 @@ class MobileSuggestionTests(APITestCase):
         self.assertEqual(RegisterSuggestion.objects.get(pk=pk).status, "pending")
         self.assertFalse(Notification.objects.exists())
 
+    @override_settings(BOX_STATION_ROOTS={"local": "mobile"})
+    def check_reassignment(self, field):
+        from django.core.exceptions import PermissionDenied
+        from django.test import Client
+        from django.urls import reverse
+        from .register_review import review_suggestion
+
+        pk = self.register_suggestion()
+        old = RegisterSuggestion.objects.get(pk=pk)
+        writing = "行路"
+        if field == "entry":
+            writing = "步行"
+            entry = Entry.objects.create(usage_dialect=self.point, status="reviewed")
+            EntryWriting.objects.create(
+                entry=entry,
+                writing=shared_form(writing),
+                relation_type="primary",
+                status="reviewed",
+            )
+            self.variant.entry = entry
+        else:
+            self.variant.dialect = self.other
+        self.variant.save(update_fields=[field])
+        path = reverse("admin:lexicon_registersuggestion_changelist")
+        admin = Client()
+        decline = {"action": "decline", "_selected_action": [pk]}
+        self.reviewer.is_staff = True
+        self.reviewer.save(update_fields=["is_staff"])
+        manager = User.objects.create_user("destination", is_staff=True)
+        CuratorGrant.objects.create(
+            user=manager, role="regional_curator", dialect=self.other
+        )
+        root = User.objects.create_superuser("global")
+        for user, headers in (
+            (self.reviewer, {}),
+            (manager, {}),
+            (root, {"HTTP_X_BOX_STATION": "local"}),
+        ):
+            admin.force_login(user)
+            self.assertNotContains(admin.get(path, **headers), "私人说明")
+            admin.post(path, decline, **headers)
+            self.mobile.force_authenticate(user)
+            self.assertEqual(self.queue("register"), [])
+            for status in ("accepted", "returned"):
+                self.assertEqual(self.review(pk, "register", status).status_code, 404)
+            with self.assertRaises(PermissionDenied):
+                review_suggestion(
+                    pk,
+                    user,
+                    False,
+                    scope={self.point.pk, self.other.pk} if headers else None,
+                    allow_reassigned_return=True,
+                )
+
+        admin.force_login(root)
+        self.assertContains(admin.get(path), "归属已变更，仅可选择不采纳")
+        admin.post(path, {**decline, "action": "approve"})
+        old.refresh_from_db()
+        self.assertEqual(old.status, "pending")
+        self.assertFalse(CurationAction.objects.exists())
+        self.assertFalse(Notification.objects.exists())
+        self.assertEqual(reading_register_annotations([self.variant]), {})
+
+        self.assertEqual(admin.post(path, decline).status_code, 302)
+        admin.post(path, decline)
+        old.refresh_from_db()
+        self.assertEqual((old.status, old.reviewer_id), ("returned", root.pk))
+        self.assertIsNotNone(old.reviewed_at)
+        self.assertEqual(old.reason, "私人说明")
+        action = CurationAction.objects.get()
+        self.assertEqual(action.actor, root)
+        self.assertEqual(action.target_id, self.variant.pk)
+        for snapshot, status in (
+            (action.before_snapshot, "pending"),
+            (action.after_snapshot, "returned"),
+        ):
+            self.assertEqual(snapshot["status"], status)
+            self.assertEqual(snapshot["suggestion_id"], pk)
+            self.assertEqual(snapshot["dialect"]["id"], self.point.pk)
+            self.assertEqual(snapshot["entry_id"], self.entry.pk)
+            self.assertNotIn("私人说明", str(snapshot))
+        notice = Notification.objects.get()
+        self.assertFalse(notice.public)
+        self.assertEqual(notice.recipient, self.reader)
+        self.assertEqual(notice.metadata["target_id"], self.entry.pk)
+        self.assertIn("已变更", notice.description)
+        self.assertNotIn("私人说明", notice.description)
+        url = f"/pronunciation-variants/{self.variant.pk}/register-suggestions/"
+        payload = {
+            "writing": writing,
+            "units": [{"character": c, "stratum": "literary"} for c in writing],
+            "reason": "新建议",
+        }
+        result = self.client.post(url, payload, format="json")
+        self.assertEqual(result.status_code, 201, result.data)
+        self.assertEqual(self.client.post(url, payload, format="json").status_code, 400)
+        new = RegisterSuggestion.objects.get(status="pending")
+        self.assertEqual(new.author, self.reader)
+        self.assertEqual(new.reading["entry_id"], self.variant.entry_id)
+        self.assertEqual(new.reading["dialect_id"], self.variant.dialect_id)
+        self.mobile.force_authenticate(manager if field == "dialect" else self.reviewer)
+        self.assertEqual(self.queue("register"), [new.pk])
+        self.assertNotContains(
+            self.mobile.get("/curation/suggestions/?kind=register"), "私人说明"
+        )
+        self.assertEqual(self.review(new.pk, "register").status_code, 200)
+        self.assertEqual(self.review(pk, "register").status_code, 404)
+
+    def test_global_admin_can_only_return_reassigned_entry_suggestion(self):
+        self.check_reassignment("entry")
+
+    def test_global_admin_can_only_return_reassigned_dialect_suggestion(self):
+        self.check_reassignment("dialect")
+
+    def test_failed_reassignment_notice_rolls_back_private_decision(self):
+        from unittest.mock import patch
+        from .register_review import review_suggestion
+
+        pk = self.register_suggestion()
+        PronunciationVariant.objects.filter(pk=self.variant.pk).update(
+            dialect=self.other
+        )
+        with patch.object(Notification.objects, "create", side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                review_suggestion(
+                    pk,
+                    User.objects.create_superuser("global"),
+                    False,
+                    allow_reassigned_return=True,
+                )
+        self.assertEqual(RegisterSuggestion.objects.get(pk=pk).status, "pending")
+        self.assertFalse(CurationAction.objects.exists())
+
     def test_peer_history_has_scope_and_status_without_reader_content(self):
         peer = User.objects.create_user("same-region")
         grant = CuratorGrant.objects.create(
@@ -449,3 +582,62 @@ class MobileSuggestionTests(APITestCase):
             admin.get(reverse("admin:lexicon_registersuggestion_changelist")),
             "私人说明",
         )
+
+
+class RegisterResubmissionTests(APITransactionTestCase):
+    setUp = MobileSuggestionTests.setUp
+    register_suggestion = MobileSuggestionTests.register_suggestion
+
+    def test_parallel_resubmission_after_admin_return(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from unittest.mock import patch
+
+        from django.db import connection, connections
+        from django.urls import resolve
+        from rest_framework.test import APIRequestFactory, force_authenticate
+        from . import register_review
+
+        pk = self.register_suggestion()
+        PronunciationVariant.objects.filter(pk=self.variant.pk).update(
+            dialect=self.other
+        )
+        old = register_review.review_suggestion(
+            pk,
+            User.objects.create_superuser("global"),
+            False,
+            allow_reassigned_return=True,
+        )
+        url = f"/pronunciation-variants/{old.variant_id}/register-suggestions/"
+        endpoint = resolve(url)
+        payload = {"writing": old.writing, "units": old.units}
+        barrier = Barrier(2, timeout=15)
+        validate = register_review._combined
+
+        def checked(*args):
+            result = validate(*args)
+            # Only SQLite permits both readers to reach this point under lock.
+            if connection.vendor == "sqlite":
+                barrier.wait()
+            return result
+
+        def submit():
+            try:
+                request = APIRequestFactory().post(url, payload, format="json")
+                force_authenticate(request, self.reader)
+                return endpoint.func(request, **endpoint.kwargs).status_code
+            finally:
+                connections.close_all()
+
+        with patch.object(register_review, "_combined", side_effect=checked):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                first, second = pool.submit(submit), pool.submit(submit)
+                statuses = sorted([first.result(timeout=25), second.result(timeout=25)])
+        self.assertIn(statuses, ([201, 400], [201, 409]))
+        new = RegisterSuggestion.objects.get(status="pending")
+        self.assertEqual(
+            (new.author_id, new.variant_id), (old.author_id, old.variant_id)
+        )
+        self.assertEqual(new.reading["dialect_id"], self.other.pk)
+        self.assertEqual(CurationAction.objects.count(), 1)
+        self.assertEqual(Notification.objects.count(), 1)
