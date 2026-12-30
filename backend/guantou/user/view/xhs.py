@@ -24,7 +24,7 @@ from utils.exceptions.types.forbidden import ForbiddenException
 from utils.exceptions.types.not_found import NotBoundXhs, NotFoundException
 
 XHS_TOKEN_URL = "https://miniapp.xiaohongshu.com/api/rmp/token"
-XHS_CODE_TO_SESSION_URL = "https://miniapp.xiaohongshu.com/api/rmp/code2Session"
+XHS_CODE_TO_SESSION_URL = "https://miniapp.xiaohongshu.com/api/rmp/session"
 
 
 def _decode_json_body(request) -> dict:
@@ -43,13 +43,18 @@ def _extract_code(body: dict) -> str:
     return code
 
 
-def _has_provider_error(data: dict) -> bool:
-    if data.get("success") is False:
-        return True
+def _provider_payload(data):
+    # HTTP 200 is not a business success code. The session API can omit
+    # success, but any supplied failure indicator must take precedence.
+    if not isinstance(data, dict) or data.get("success", True) is not True:
+        return {}
+    if not any(key in data for key in ("success", "code", "errcode")):
+        return {}
     for key in ("errcode", "code"):
-        if key in data and data[key] not in (0, "0", 200, "200", None):
-            return True
-    return False
+        if key in data and str(data[key]) != "0":
+            return {}
+    payload = data.get("data", data)
+    return payload if isinstance(payload, dict) else {}
 
 
 def require_xhs_allowed(user):
@@ -60,7 +65,8 @@ def require_xhs_allowed(user):
 class XhsOpenId:
     """
     小红书小程序登录凭证校验
-    先使用 app_id + app_secret 获取并缓存 access_token，再通过 code2Session 换取 openid。
+    应用凭证接口使用 appid，登录凭证交换接口使用 app_id。
+    https://miniapp.xiaohongshu.com/doc/DC414670
     """
 
     def __init__(self, code):
@@ -88,18 +94,19 @@ class XhsOpenId:
             res = requests.post(
                 self.token_url,
                 json={"appid": self.app_id, "secret": self.app_secret},
+                allow_redirects=False,
                 timeout=8,
             )
-            res.raise_for_status()
+            if res.status_code != 200:
+                raise NotFoundException("小红书登录服务暂时不可用")
             data = res.json()
         except (requests.RequestException, ValueError) as exc:
             raise NotFoundException("小红书登录服务暂时不可用") from exc
-        if not isinstance(data, dict) or _has_provider_error(data):
+        payload = _provider_payload(data)
+        token = payload.get("access_token")
+        if not isinstance(token, str) or not token.strip():
             raise NotFoundException("小红书登录服务暂时不可用")
-        payload = data.get("data") if isinstance(data.get("data"), dict) else data
-        token = str(payload.get("access_token") or "").strip()
-        if not token:
-            raise NotFoundException("小红书登录服务暂时不可用")
+        token = token.strip()
         raw_ttl = payload.get("expire_in") or payload.get("expires_in") or 7200
         try:
             ttl = max(60, int(raw_ttl) - 300)
@@ -120,23 +127,23 @@ class XhsOpenId:
             res = requests.get(
                 self.session_url,
                 params={
-                    "appid": self.app_id,
+                    "app_id": self.app_id,
                     "access_token": access_token,
                     "code": self.code,
                 },
+                allow_redirects=False,
                 timeout=8,
             )
-            res.raise_for_status()
+            if res.status_code != 200:
+                raise NotFoundException("小红书登录服务暂时不可用")
             data = res.json()
         except (requests.RequestException, ValueError) as exc:
             raise NotFoundException("小红书登录服务暂时不可用") from exc
-        if not isinstance(data, dict) or _has_provider_error(data):
+        payload = _provider_payload(data)
+        openid = payload.get("openid") or payload.get("open_id")
+        if not isinstance(openid, str) or not openid.strip():
             raise NotFoundException("小红书登录凭证无效或已过期")
-        payload = data.get("data") if isinstance(data.get("data"), dict) else data
-        openid = str(payload.get("openid") or payload.get("open_id") or "").strip()
-        if not openid:
-            raise NotFoundException("小红书登录响应缺少用户标识")
-        self.response_data = {**payload, "openid": openid}
+        self.response_data = {**payload, "openid": openid.strip()}
 
     def get_openid(self) -> str:
         self._fetch_data()

@@ -881,6 +881,115 @@ class XhsAuthTests(TestCase):
             }
         )
 
+    @patch("user.view.xhs.requests.get")
+    @patch("user.view.xhs.requests.post")
+    def test_xhs_uses_distinct_token_and_session_contracts(self, post, get):
+        self._mock_xhs_api(post, get)
+        response = self.client.post(
+            "/login/xhs",
+            {"code": "once", "app_id": "ignored", "auto_register": True},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("xhs_sk_1", response.content.decode())
+        self.assertEqual(
+            get.call_args.args, ("https://miniapp.xiaohongshu.com/api/rmp/session",)
+        )
+        self.assertEqual(
+            get.call_args.kwargs["params"],
+            {
+                "app_id": "xhs_app_test_id",
+                "access_token": "xhs_access_token_1",
+                "code": "once",
+            },
+        )
+        self.assertEqual(
+            post.call_args.args, ("https://miniapp.xiaohongshu.com/api/rmp/token",)
+        )
+        self.assertEqual(
+            post.call_args.kwargs["json"],
+            {
+                "appid": "xhs_app_test_id",
+                "secret": "xhs_app_test_secret",
+            },
+        )
+        for request in (post, get):
+            self.assertEqual(request.call_count, 1)
+            self.assertIs(request.call_args.kwargs["allow_redirects"], False)
+
+        # The login guide also spells the identifier open_id.
+        get.return_value = _MockXhsHttpResponse(
+            {"code": 0, "data": {"open_id": "xhs_openid_001", "session_key": "key"}}
+        )
+        returning = self.client.post(
+            "/login/xhs", {"code": "another"}, content_type="application/json"
+        )
+        self.assertEqual(returning.status_code, 200)
+        self.assertEqual(returning.json()["id"], response.json()["id"])
+        self.assertFalse(returning.json()["is_new"])
+
+    @patch("user.view.xhs.requests.get")
+    @patch("user.view.xhs.requests.post")
+    def test_provider_failures_cannot_create_or_bind_accounts(self, post, get):
+        self._mock_xhs_api(post, get)
+        member = User.objects.create_user(username="existing")
+        info = UserInfo.objects.create(user=member)
+        auth = {"HTTP_AUTHORIZATION": f"Bearer {generate_token(member)}"}
+        rejected = self.client.put(
+            f"/users/{member.pk}/xhs",
+            {"code": "unused"},
+            content_type="application/json",
+        )
+        self.assertIn(rejected.status_code, (401, 403))
+        post.assert_not_called()
+        get.assert_not_called()
+        for result in [
+            {"success": False, "code": 0, "data": {"openid": "rejected"}},
+            {"data": {"openid": "unconfirmed"}},
+            {"success": "false", "data": {"openid": "malformed"}},
+            {"success": True, "code": 200, "data": {"openid": "nonzero"}},
+            {"success": True, "code": 0, "data": {"openid": ["invalid"]}},
+            {"success": True, "code": 0, "data": {}},
+        ]:
+            with self.subTest(result=result):
+                get.return_value = _MockXhsHttpResponse(result)
+                for request, url, headers in [
+                    (self.client.post, "/login/xhs", {}),
+                    (self.client.post, "/users/xhs/register", {}),
+                    (self.client.put, f"/users/{member.pk}/xhs", auth),
+                ]:
+                    response = request(
+                        url,
+                        {"code": "bad", "username": "untrusted", "auto_register": True},
+                        content_type="application/json",
+                        **headers,
+                    )
+                    self.assertEqual(response.status_code, 404)
+                    self.assertNotIn("token", response.json())
+        info.refresh_from_db()
+        self.assertEqual(info.xhs, "")
+        self.assertEqual(User.objects.count(), 1)
+
+    @patch("user.view.xhs.requests.get")
+    @patch("user.view.xhs.requests.post")
+    def test_xhs_token_failure_stops_before_session_exchange(self, post, get):
+        for status, token in [(302, "redirect"), (200, ["invalid"])]:
+            with self.subTest(status=status):
+                cache.clear()
+                get.reset_mock()
+                post.return_value = _MockXhsHttpResponse(
+                    {"success": True, "code": 0, "data": {"access_token": token}},
+                    status,
+                )
+                response = self.client.post(
+                    "/login/xhs",
+                    {"code": "unused", "auto_register": True},
+                    content_type="application/json",
+                )
+                self.assertEqual(response.status_code, 404)
+                get.assert_not_called()
+                self.assertFalse(User.objects.exists())
+
     @override_settings(XHS_MINI_APP_ID="", XHS_MINI_APP_SECRET="")
     def test_unconfigured_xhs_credentials_degrade_gracefully_with_404(self):
         response = self.client.post(
