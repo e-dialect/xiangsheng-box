@@ -166,6 +166,16 @@ test('a failed transfer stays with its owner when the next login declines it', a
   expect(claims).toEqual([['sample-1', 'Bearer fixture-7']]);
   expect(viewers).toEqual(['Bearer fixture-7', 'Bearer fixture-8']);
   await expect.poll(() => ended).toEqual(['sample-2']);
+
+  await button('退出登录').click();
+  await page.locator('[data-type="confirm"]').click();
+  await expect(page).not.toHaveURL(/users\/me$/);
+  await login(7, false);
+  await expect(button('重新带入本次游客足迹')).toBeVisible();
+  expect(claims).toEqual([
+    ['sample-1', 'Bearer fixture-7'],
+    ['sample-1', 'Bearer fixture-7'],
+  ]);
 });
 
 test('purpose selection is separate from public access and supports partial withdrawal', async ({ page }, testInfo) => {
