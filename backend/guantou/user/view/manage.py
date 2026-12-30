@@ -205,7 +205,9 @@ class Manage(View):
         if user.id != id:
             raise ForbiddenException
         info = demjson3.decode(request.body)["user"]
-        if "telephone" in info:
+        # Older clients echo the stored (sometimes formatted) value. Profile
+        # writes drop telephone below, so an exact echo requires no rebinding.
+        if "telephone" in info and info["telephone"] != user.user_info.telephone:
             phone = normalize_phone(info["telephone"])
             try:
                 if phone != user.user_info.telephone:

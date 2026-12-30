@@ -227,6 +227,27 @@ class PhoneIdentityTests(PhoneFixture, TestCase):
         self.assertEqual(receipt["review_reason"], "投稿人已撤回")
         self.assertEqual(self.client.get(detail).status_code, 404)
 
+    def test_profile_can_echo_an_unchanged_legacy_phone_but_never_edit_it(self):
+        stored = "138 0000-0000"
+        self.profile.telephone = stored
+        self.profile.save(update_fields=["telephone"])
+        auth = {"HTTP_AUTHORIZATION": f"Bearer {generate_token(self.old)}"}
+
+        def edit(phone, nickname):
+            return self.client.put(
+                f"/users/{self.old.pk}",
+                {"user": {"nickname": nickname, "telephone": phone}},
+                content_type=JSON,
+                **auth,
+            )
+
+        self.assertEqual(edit(stored, "保留号码").status_code, 200)
+        self.assertEqual(edit("13900000000", "禁止换绑").status_code, 400)
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.nickname, "保留号码")
+        self.assertEqual(self.profile.telephone, stored)
+        self.assertIsNone(self.profile.phone_verified_at)
+
     def test_normalization_and_ambiguous_historical_number(self):
         for bad in ["+8613800000000", "１３８００００００００", "1380000000x"]:
             self.assertEqual(
