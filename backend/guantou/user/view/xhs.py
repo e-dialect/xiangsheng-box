@@ -233,11 +233,11 @@ class XhsRegister(View):
         try:
             with transaction.atomic():
                 user.save()
+                # The XHS code verifies only the openid. Phone binding requires SMS verification.
                 user_info = UserInfo(
                     user=user,
                     xhs=openid,
                     nickname=body.get("nickname") or user.username,
-                    telephone=body.get("telephone", ""),
                 )
                 if "avatar" in body:
                     user_info.avatar = upload_avatar(

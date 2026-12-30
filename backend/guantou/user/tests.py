@@ -958,6 +958,32 @@ class XhsAuthTests(TestCase):
 
     @patch("user.view.xhs.requests.get")
     @patch("user.view.xhs.requests.post")
+    def test_xhs_register_ignores_unverified_phone_numbers(self, mock_post, mock_get):
+        owner = User.objects.create_user(username="phone_owner")
+        taken = "13800000000"
+        UserInfo.objects.create(user=owner, telephone=taken)
+        client = Client(raise_request_exception=False)
+        for index, phone in enumerate(("invalid", "13900000000", taken)):
+            with self.subTest(phone=phone):
+                openid = f"xhs_new_{index}"
+                self._mock_xhs_api(mock_post, mock_get, openid=openid)
+                response = client.post(
+                    "/users/xhs/register",
+                    {
+                        "username": f"xhs_new_{index}",
+                        "code": f"code_{index}",
+                        "telephone": phone,
+                    },
+                    content_type="application/json",
+                )
+                self.assertEqual(response.status_code, 200)
+                info = UserInfo.objects.get(user_id=response.json()["id"])
+                self.assertEqual(info.xhs, openid)
+                self.assertEqual(info.telephone, "")
+        self.assertEqual(UserInfo.objects.get(telephone=taken).user_id, owner.pk)
+
+    @patch("user.view.xhs.requests.get")
+    @patch("user.view.xhs.requests.post")
     def test_xhs_register_bind_unbind_email_guard_and_staff_block(
         self, mock_post, mock_get
     ):
