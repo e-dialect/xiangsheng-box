@@ -146,7 +146,10 @@ class SourceExampleTests(TestCase):
         from .example_queries import matching_examples
 
         book = self.edition(DICTIONARY, "合成量词")
-        _, record = self.word(book, "合乙", "量词：蜀～甲丨蜀～乙。")
+        sense, record = self.word(book, "合乙", "量词：蜀～甲丨蜀～乙。")
+        # Only the indexed witness can satisfy the search, never the JSON fallback.
+        sense.examples = []
+        sense.save(update_fields=["examples"])
         prepare_anchors([book])
         with patch("lexicon.example_index.VERSION", 1), patch(
             "lexicon.example_index.documented_examples",
@@ -158,10 +161,53 @@ class SourceExampleTests(TestCase):
         self.assertEqual(len(before), 1)
         examples = self.form("合乙")["senses"][0]["examples"]
         self.assertEqual([x["text"] for x in examples], ["蜀合乙甲", "蜀合乙乙。"])
+        for query in ("蜀合乙甲", "蜀合乙乙"):
+            self.assertEqual(
+                [item["id"] for item in self.search(query)["results"]], [sense.entry_id]
+            )
+        self.assertEqual(self.search("蜀合乙甲丨蜀合乙乙")["count"], 0)
+        self.assertEqual(self.search("甲丨蜀")["count"], 0)
         self.assertFalse(matching_examples("蜀合乙甲丨蜀合乙乙", [book.scope_id]))
         with self.assertRaises(ValueError):
             rebuild_source_examples([book.pk], apply=True)
         self.assertEqual(list(rows.values()), before)
+
+        # An unrelated public witness cannot replace a hidden or invalid one.
+        self.word(self.book, "合乙", "另义：另～。")
+        rows.update(review_flags=["punctuation"])
+        self.assertEqual(self.search("蜀合乙甲")["count"], 0)
+        rows.update(review_flags=[], position=1)
+        self.assertEqual(self.search("蜀合乙甲")["count"], 0)
+        rows.update(position=0)
+        book.public = False
+        book.save(update_fields=["public"])
+        self.assertEqual(self.search("蜀合乙甲")["count"], 0)
+        book.public = True
+        book.scope = Dialect.objects.create(code="other-index", name="异地")
+        book.save(update_fields=["public", "scope"])
+        self.assertEqual(self.search("蜀合乙乙")["count"], 0)
+        self.assertEqual(list(rows.values()), before)
+
+    def test_splitting_v1_list_does_not_reassign_other_slots(self):
+        from unittest.mock import patch
+
+        book = self.edition(DICTIONARY, "合成量词")
+        parts = ["蜀～甲丨蜀～乙。", "跟～丙。"]
+        sense, record = self.word(book, "合乙", "量词：" + "△".join(parts))
+        sense.examples = []
+        sense.save(update_fields=["examples"])
+        prepare_anchors([book])
+        with patch("lexicon.example_index.VERSION", 1), patch(
+            "lexicon.example_index.documented_examples", return_value={1: parts}
+        ):
+            rebuild_source_examples([book.pk], apply=True)
+        rows = SourceExample.objects.filter(record=record)
+        self.assertEqual(self.search("跟合乙丙")["count"], 1)
+        rows.filter(position=1).update(review_flags=["punctuation"])
+        self.assertEqual(self.search("跟合乙丙")["count"], 0)
+        self.assertEqual(self.search("蜀合乙乙")["count"], 1)
+        rows.filter(position=0).update(input_digest="0" * 64)
+        self.assertEqual(self.search("蜀合乙乙")["count"], 0)
 
     def test_unchanged_version_one_witness_remains_searchable_and_untouched(self):
         self.build()

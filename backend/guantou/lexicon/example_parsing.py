@@ -149,7 +149,7 @@ def covered_projections(examples, source, shown):
     return covered
 
 
-def documented_examples(record):
+def documented_examples(record, *, legacy_slots=False):
     original = record.evidence.original_gloss or record.evidence.original_text
     if record.edition.source not in {DICTIONARY, JMCH, LEGACY}:
         return {}
@@ -173,7 +173,13 @@ def documented_examples(record):
             examples = section.partition("△")[2]
         else:
             continue
-        output[number] = printed_parts(examples, record.edition.source)
+        # A v1 slot precedes any splitting of a printed list. Its position
+        # cannot be used to index the flattened v2 fragments.
+        output[number] = (
+            list(example_fragments(examples))
+            if legacy_slots
+            else printed_parts(examples, record.edition.source)
+        )
     return output
 
 

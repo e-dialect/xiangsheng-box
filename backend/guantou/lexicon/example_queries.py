@@ -7,8 +7,8 @@ from django.db.models.functions import Trim
 
 from guantou.models import Entry, EntrySense, EntryWriting
 from .credits import public_note
-from .example_index import VERSION, example_text, intact, source_digest
-from .example_parsing import documented_examples
+from .example_index import VERSION, example_text, intact, problems, source_digest
+from .example_parsing import documented_examples, printed_parts
 from .reading_examples import examples_for_record
 from .models import SourceExample, SourceRecord, SourceSenseAnchor
 from .queries import public_records
@@ -82,21 +82,38 @@ def published_examples(scope):
     )
 
 
-def _current_projection(row):
-    """Keep unchanged v1 search hits only when the new grammar agrees."""
+def _search_projections(row):
+    """Use a v1 witness as a candidate, never as a combined search result."""
     if row.parser_version == VERSION:
-        return True
+        yield row.example
+        return
     record = row.record
-    if record.edition.source == LITERARY:
-        fragments = [item.fragment for item in examples_for_record(record)]
+    source = record.edition.source
+    if source == LITERARY:
+        slots = [item.fragment for item in examples_for_record(record)]
     else:
-        fragments = documented_examples(record).get(row.source_sense_number, ())
-    return (
-        row.position < len(fragments)
-        and fragments[row.position] == row.fragment
-        and example_text(row.fragment, record.headword, row.example.kind).key
-        == row.example_id
-    )
+        slots = documented_examples(record, legacy_slots=True).get(
+            row.source_sense_number, ()
+        )
+    if (
+        row.position >= len(slots)
+        or slots[row.position] != row.fragment
+        or example_text(row.fragment, record.headword, row.example.kind).key
+        != row.example_id
+    ):
+        return
+    if source == LITERARY:
+        yield row.example
+        return
+    parts = printed_parts(row.fragment, source)
+    if parts == [row.fragment]:
+        # The original slot has already passed its own review checks.
+        yield row.example
+        return
+    for fragment in parts:
+        projected = example_text(fragment, record.headword, row.example.kind)
+        if not any(problems(projected, fragment)):
+            yield projected
 
 
 def matching_examples(query, scope):
@@ -119,9 +136,9 @@ def matching_examples(query, scope):
         for row in candidates.iterator(chunk_size=500)
         if row.input_digest == source_digest(row.record)
         and intact(row.example)
-        and _current_projection(row)
         and any(
             term in public_note(value).casefold()
-            for value in (row.example.text, row.example.translation)
+            for projected in _search_projections(row)
+            for value in (projected.text, projected.translation)
         )
     }
