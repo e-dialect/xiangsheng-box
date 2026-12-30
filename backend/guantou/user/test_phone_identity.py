@@ -77,6 +77,7 @@ class PhoneIdentityTests(PhoneFixture, TestCase):
         viewer = User.objects.create_user(username="other-viewer")
         UserInfo.objects.create(user=viewer)
         auth = {"HTTP_AUTHORIZATION": "Bearer " + generate_token(viewer)}
+        handles = {}
         for action in ("create", "renew"):
             with self.subTest(action=action):
                 proof = self.client.post(
@@ -98,6 +99,22 @@ class PhoneIdentityTests(PhoneFixture, TestCase):
                 )
                 self.assertEqual(query.json()["users"], [])
                 self.assertRegex(user.username, r"^phone_[0-9a-f]{32}$")
+                own = self.client.get(
+                    f"/users/{user.pk}",
+                    HTTP_AUTHORIZATION="Bearer " + result.json()["token"],
+                )
+                handles[user.pk] = own.json()["user"]["username"]
+                self.assertEqual(handles[user.pk], user.username)
+
+        self.assertEqual(len(handles), 2)
+        for pk, handle in handles.items():
+            restored = Client().post(
+                "/login",
+                {"username": handle, "password": "replacement-secret"},
+                content_type=JSON,
+            )
+            self.assertEqual(restored.status_code, 200)
+            self.assertEqual(token_user(restored.json()["token"]).pk, pk)
 
     def test_renew_keeps_old_identity_content_and_credentials_separate(self):
         entry = Entry.objects.create(created_by=self.old, visibility=False)

@@ -156,6 +156,24 @@ describe('information settings page', () => {
     uploadFile.mockResolvedValue({ url: 'https://example.com/new.png' });
   });
 
+  it.each([14, 32])('shows a %s-digit recovery handle only in the owner security section', async (length) => {
+    const username = `phone_${'a'.repeat(length)}`;
+    const user = {
+      ...profile.user, username, has_password: true, nickname: '',
+    };
+    request.get.mockResolvedValueOnce({ user });
+    const wrapper = await showPage();
+    expect(wrapper.vm.displayUsername).toBe('');
+    expect(wrapper.vm.profileDisplayName).not.toContain(username);
+    expect(wrapper.get('.private-login-name').text()).toContain(username);
+    expect(wrapper.text().split(username)).toHaveLength(2);
+    await wrapper.setData({ user: { ...user, id: 8 } });
+    expect(wrapper.text()).not.toContain(username);
+    await wrapper.setData({ user: { ...user, has_password: false } });
+    expect(wrapper.text()).not.toContain(username);
+    wrapper.unmount();
+  });
+
   it('opens the optional dialect picker and updates only the dialect of an original account', async () => {
     const username = `preview_archive_${'b'.repeat(32)}`;
     const user = { ...profile.user, nickname: '', username, original_account: true, primary_dialect: null };
