@@ -35,7 +35,7 @@ export const detailBody = {
 // Only public, resolved content gets a native share card. Never rebuild a
 // link from the incoming query when the object is still loading or private.
 export const detailShare = {
-  // #ifdef MP-WEIXIN || MP-QQ
+  // #ifdef MP-WEIXIN || MP-QQ || MP-XHS
   onShareAppMessage() { return this.$refs.detailBody?.shareAppMessage?.(); },
   // #endif
   // #ifdef MP-WEIXIN

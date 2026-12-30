@@ -21,7 +21,7 @@ const sharedKeys = {
   collection: ['id', 'topic_id', 'preset', 'mode', 'dialect', 'concept', 'section'],
   recording: ['id', 'comment', 'root', 'share_kind'],
   article: ['id', 'mode'],
-  record: ['entry_id', 'pron_id', 'sense_id', 'dialect_id', 'circle_id', 'tab'],
+  record: ['entry_id', 'pron_id', 'sense_id', 'dialect_id', 'circle_id', 'tab', 'quick'],
 };
 
 const workingTools = new Set([
@@ -108,6 +108,7 @@ function publicParams(key, source) {
     if (name === 'sheet' && !['regions', 'family'].includes(value)) return [];
     if (name === 'share_kind' && value !== 'recording') return [];
     if (name === 'tab' && key === 'record' && !['record', 'correct', 'write'].includes(value)) return [];
+    if (name === 'quick' && (key !== 'record' || String(value) !== '1')) return [];
     return [[name, String(value)]];
   }));
 }

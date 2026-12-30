@@ -13,9 +13,32 @@
 
 {% block extrahead %}
   {{ block.super }}
+  <meta name="color-scheme" content="light dark">
+  <script>
+    (function () {
+      var mode = "auto";
+      try {
+        var saved = window.localStorage.getItem("xsb_admin_theme");
+        if (saved === "auto" || saved === "light" || saved === "dark") {
+          mode = saved;
+        }
+      } catch (e) {}
+      document.documentElement.dataset.theme = mode;
+    })();
+  </script>
+  <script defer src="{% static 'admin/hinghwa/responsive-theme.js' %}"></script>
   {% if has_permission %}
     <script defer src="{% static 'admin/hinghwa/review-audio.js' %}"></script>
   {% endif %}
+{% endblock %}
+
+{% block responsive %}
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="stylesheet" href="{% static 'admin/css/responsive.css' %}">
+  {% if LANGUAGE_BIDI %}
+    <link rel="stylesheet" href="{% static 'admin/css/responsive_rtl.css' %}">
+  {% endif %}
+  <link rel="stylesheet" href="{% static 'admin/hinghwa/responsive-theme.css' %}">
 {% endblock %}
 
 {% block branding %}
@@ -25,17 +48,57 @@
 {% block nav-global %}{% endblock %}
 
 {% block pretitle %}
-  {% load station_workflow %}
-  {% if has_permission and not is_popup %}
-    {% workflow_nav as workflow_links %}
+  {% load station_workflow admin_list %}
+  {% if not is_popup %}
     <nav class="station-nav" aria-label="后台导航">
-      {% for link in workflow_links %}
-        <a href="{{ link.path }}"{% if request.path == link.path %} aria-current="page"{% endif %}>{{ link.label }}</a>
-      {% endfor %}
-      <form method="post" action="{% url 'admin:logout' %}">
-        {% csrf_token %}
-        <button type="submit">退出后台</button>
-      </form>
+      {% if has_permission %}
+        {% workflow_nav as workflow_links %}
+        {% for link in workflow_links %}
+          <a href="{{ link.path }}"{% if request.path == link.path %} aria-current="page"{% endif %}>{{ link.label }}</a>
+        {% endfor %}
+      {% endif %}
+      <button
+        type="button"
+        class="station-theme-toggle"
+        data-admin-theme-toggle
+        data-theme-mode="auto"
+        aria-label="切换后台主题"
+        title="切换后台主题（跟随系统 / 素笺 / 玄墨）"
+      >
+        <span class="station-theme-toggle__dot" aria-hidden="true"></span>
+        <span data-admin-theme-label>主题：跟随系统</span>
+      </button>
+      {% if has_permission %}
+        <form method="post" action="{% url 'admin:logout' %}">
+          {% csrf_token %}
+          <button type="submit">退出后台</button>
+        </form>
+      {% endif %}
     </nav>
+    {% if has_permission %}
+      {# SimpleUI has no native sidebar or changelist filter panel. #}
+      <template data-station-drawers>
+        {% workflow_sections available_apps as sections %}
+        {% if sections %}
+          <nav id="nav-sidebar" class="station-drawer" aria-label="模块目录">
+            <div class="station-drawer-header">
+              <strong>模块目录</strong>
+              <button type="button" class="station-drawer-close" data-admin-drawer-close="nav" aria-label="关闭模块目录">关闭</button>
+            </div>
+            {% for section in sections %}
+              <h3>{{ section.name }}</h3>
+              {% for model in section.models %}
+                <a href="{% firstof model.admin_url model.add_url %}">{{ model.name }}</a>
+              {% endfor %}
+            {% endfor %}
+          </nav>
+        {% endif %}
+        {% if cl.has_filters %}
+          <aside id="changelist-filter" class="station-drawer" aria-label="筛选条件">
+            {% for spec in cl.filter_specs %}{% admin_list_filter cl spec %}{% endfor %}
+          </aside>
+        {% endif %}
+      </template>
+    {% endif %}
   {% endif %}
 {% endblock %}
