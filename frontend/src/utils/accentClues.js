@@ -1,9 +1,10 @@
 import materials from 'station-materials.json';
+import { challengeRoot } from './challengeScope';
 import { publicAccentCode } from './accentCode';
 
 // Packs predating the root field belong to the original Puxian survey.
 // A new pack cannot silently supply homonymous localities in another survey.
-export const ACCENT_ROOT = materials.accentRoot ?? '闽.莆仙';
+export const ACCENT_ROOT = challengeRoot;
 const prefix = `${ACCENT_ROOT}.`;
 
 export function accentPoints(catalog) {

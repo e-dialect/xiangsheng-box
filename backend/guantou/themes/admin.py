@@ -25,6 +25,16 @@ class CatalogAdminMixin:
         super().save_model(request, obj, form, change)
         CatalogVersion.bump()
 
+    def delete_model(self, request, obj):
+        super().delete_model(request, obj)
+        CatalogVersion.bump()
+
+    def delete_queryset(self, request, queryset):
+        has_items = queryset.exists()
+        super().delete_queryset(request, queryset)
+        if has_items:
+            CatalogVersion.bump()
+
     def has_delete_permission(self, request, obj=None):
         if obj is None:
             return request.user.is_superuser

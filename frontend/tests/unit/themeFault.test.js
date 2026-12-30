@@ -3,7 +3,10 @@ import {
 } from 'vitest';
 import {
   applySavedOutfit,
+  getDressItem,
   getThemeById,
+  GLOBAL_THEMES,
+  LOCAL_DRESS_ITEMS,
   persistActiveTheme,
   resetThemeSessionState,
   THEME_PACK_STORAGE_KEY,
@@ -18,17 +21,20 @@ import {
   isQuotaError,
   loadThemeCatalog,
   parseThemeStyle,
+  readCachedRemoteStyle,
   refreshThemeMemberStatus,
   resetThemeFaultAdapters,
   setThemeCatalogFetcher,
   setThemeCloudFlusher,
   setThemeMemberFetcher,
+  THEME_ACTIVE_STYLE_CACHE_KEY,
   THEME_CATALOG_CACHE_KEY,
   THEME_CATALOG_VERSION_KEY,
   THEME_FAULT_KIND,
   THEME_FAULT_TOAST,
   THEME_GUEST_SNAP_KEY,
   themeResourceHealth,
+  writeCachedRemoteStyle,
   writeThemeStorage,
 } from '@/services/themeFault';
 import { bindThemeRuntimeAdapters } from '@/services/themeRuntime';
@@ -277,5 +283,140 @@ describe('themeFault', () => {
     expect(result.member).toBe(false);
     expect(notify).toHaveBeenCalledWith({ title: THEME_FAULT_TOAST.memberExpired });
     expect(uni.getStorageSync(THEME_PACK_STORAGE_KEY)).toBe('member-pine');
+  });
+
+  it('recovers remote catalog metadata and versioned active style when offline', async () => {
+    const pruneRemote = () => {
+      for (let i = GLOBAL_THEMES.length - 1; i >= 0; i -= 1) {
+        if (GLOBAL_THEMES[i]?.id === 'remote-harbor') GLOBAL_THEMES.splice(i, 1);
+      }
+      for (let i = LOCAL_DRESS_ITEMS.length - 1; i >= 0; i -= 1) {
+        if (LOCAL_DRESS_ITEMS[i]?.id === 'cards-remote-harbor') {
+          LOCAL_DRESS_ITEMS.splice(i, 1);
+        }
+      }
+    };
+    try {
+      setThemeCatalogFetcher(async () => ({
+        catalog_version: 5,
+        themes: [
+          { id: 'default', name: '默认方言主题', available: true },
+          {
+            id: 'remote-harbor',
+            name: '海港晚风',
+            description: '远程新上架主题',
+            category: 'dialect',
+            region: 'minnan',
+            access: 'free',
+            available: true,
+            style_json: { accent: 'mist', cardBorderRadius: '18px' },
+          },
+        ],
+        dresses: [
+          {
+            id: 'cards-remote-harbor',
+            name: '海港录音卡',
+            group: 'cards',
+            component_type: 'card',
+            access: 'free',
+            available: true,
+          },
+        ],
+      }));
+      const online = await loadThemeCatalog();
+      expect(online.ok).toBe(true);
+      const cachedThemes = uni.getStorageSync('theme_cache');
+      const remoteMeta = cachedThemes.find((row) => row.id === 'remote-harbor');
+      expect(remoteMeta).toMatchObject({ id: 'remote-harbor', name: '海港晚风' });
+      expect(remoteMeta.style_json).toBeUndefined();
+
+      writeCachedRemoteStyle('theme', 'remote-harbor', {
+        accent: 'mist',
+        cardBorderRadius: '18px',
+      });
+      expect(readCachedRemoteStyle('theme', 'remote-harbor')).toEqual({
+        accent: 'mist',
+        cardBorderRadius: '18px',
+      });
+
+      // Simulate cold boot offline before mergeRemoteCatalog has run in memory.
+      pruneRemote();
+      expect(getThemeById('remote-harbor')).toBeNull();
+      expect(getDressItem('cards-remote-harbor')).toBeNull();
+
+      setThemeCatalogFetcher(() => Promise.reject(new Error('offline')));
+      const offline = await loadThemeCatalog();
+      expect(offline).toMatchObject({
+        ok: false,
+        source: 'cache',
+        stale: true,
+        kind: THEME_FAULT_KIND.NETWORK,
+      });
+      const recoveredTheme = offline.data.themes.find((row) => row.id === 'remote-harbor');
+      const recoveredDress = offline.data.dresses.find(
+        (row) => row.id === 'cards-remote-harbor',
+      );
+      expect(recoveredTheme).toMatchObject({
+        id: 'remote-harbor',
+        name: '海港晚风',
+        available: true,
+        needsStyleHydration: false,
+      });
+      expect(recoveredTheme.style_json).toMatchObject({
+        accent: 'mist',
+        cardBorderRadius: '18px',
+      });
+      expect(recoveredDress).toMatchObject({
+        id: 'cards-remote-harbor',
+        group: 'cards',
+        available: true,
+      });
+
+      // Bumping catalog_version purges the active style cache.
+      setThemeCatalogFetcher(async () => ({
+        catalog_version: 6,
+        themes: [{ id: 'default', name: '默认方言主题', available: true }],
+        dresses: [],
+      }));
+      await loadThemeCatalog();
+      expect(uni.getStorageSync(THEME_ACTIVE_STYLE_CACHE_KEY)).toBe('');
+      expect(readCachedRemoteStyle('theme', 'remote-harbor')).toBeNull();
+    } finally {
+      pruneRemote();
+    }
+  });
+
+  it('preserves cached side when a partial catalog response fails on one endpoint', async () => {
+    writeThemeStorage(THEME_CATALOG_VERSION_KEY, 4);
+    writeThemeStorage('theme_cache', [
+      { id: 'default', name: '默认方言主题', available: true },
+      { id: 'remote-keep', name: '保留远程主题', available: true },
+    ]);
+    setThemeCatalogFetcher(async () => ({
+      catalog_version: 5,
+      themes: [
+        { id: 'default', name: '默认方言主题', available: true },
+        { id: 'remote-keep', name: '保留远程主题', available: true },
+      ],
+      dresses: [{
+        id: 'cards-plain',
+        name: '系统默认录音卡',
+        group: 'cards',
+        available: true,
+      }],
+      partial: { themes: true, dresses: false },
+    }));
+    const result = await loadThemeCatalog();
+    expect(result).toMatchObject({
+      ok: true,
+      source: 'cache',
+      stale: true,
+      kind: THEME_FAULT_KIND.NETWORK,
+    });
+    expect(uni.getStorageSync('theme_cache').map((row) => row.id)).toEqual([
+      'default',
+      'remote-keep',
+    ]);
+    expect(uni.getStorageSync(THEME_CATALOG_VERSION_KEY)).toBe(4);
   });
 });

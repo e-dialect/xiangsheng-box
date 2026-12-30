@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class PrivilegeType(models.TextChoices):
@@ -55,10 +56,12 @@ class CatalogVersion(models.Model):
 
     @classmethod
     def bump(cls):
-        item, _ = cls.objects.get_or_create(pk=1, defaults={"value": 1})
-        item.value = int(item.value or 1) + 1
-        item.save(update_fields=["value", "updated_at"])
-        return item.value
+        cls.objects.get_or_create(pk=1, defaults={"value": 1})
+        cls.objects.filter(pk=1).update(
+            value=models.F("value") + 1,
+            updated_at=timezone.now(),
+        )
+        return int(cls.objects.values_list("value", flat=True).get(pk=1))
 
 
 class ThemeItem(models.Model):

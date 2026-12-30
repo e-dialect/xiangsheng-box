@@ -1,11 +1,88 @@
 <template>
   <view class="stream">
     <view
-      v-if="features.hasAccents"
+      v-if="scope"
+      class="station-tools"
+    >
+      <text
+        v-if="localOnly"
+        class="station-note"
+      >
+        {{ pool.length >= 3 ? '空耳乌龙' : '本地手账' }}
+      </text>
+      <template v-else-if="pool.length >= 3">
+        <BaseButton
+          v-for="item in modes"
+          :key="item.key"
+          size="small"
+          :variant="mode === item.key ? 'primary' : 'ghost'"
+          :aria-pressed="String(mode === item.key)"
+          :text="item.text"
+          @click="switchMode(item.key)"
+        />
+      </template>
+      <BaseButton
+        size="small"
+        variant="ghost"
+        :text="'手账 (' + (cards.length + words.length) + ')'"
+        :aria-pressed="String(drawer)"
+        :expanded="drawer"
+        @click="drawer = !drawer"
+      />
+    </view>
+    <DetectiveNotebookDrawer
+      v-if="drawer"
+      :book="book"
+      :cards="cards"
+      :words="words"
+      @clear="clear"
+    />
+    <text
+      v-if="storageError"
+      role="alert"
+      class="station-note"
+    >
+      本机存储不可用，手账暂未更新。
+    </text>
+    <text
+      v-if="localOnly"
+      class="station-note"
+    >
+      暂时连不上本站，真人录音需联网后再听。
+    </text>
+    <MishearingRoundPanel
+      v-if="mode === 'story' && rows.length"
+      :key="game"
+      :rows="rows"
+      :unavailable="unavailable"
+      :failed-recording="localOnly || audioFailed"
+      @listen="listen"
+      @demo="demo"
+      @lookup="lookup"
+      @restart="restart"
+      @answer="save"
+      @stop="resetAudio"
+    />
+    <view
+      v-else-if="features.hasAccents"
       class="station-panel"
     >
+      <view
+        v-if="collection.canChooseDifficulty"
+        class="station-tools"
+      >
+        <BaseButton
+          v-for="item in levels"
+          :key="item.key"
+          size="small"
+          :variant="difficulty === item.key ? 'primary' : 'ghost'"
+          :aria-pressed="String(difficulty === item.key)"
+          :text="item.text"
+          @click="changeDifficulty(item.key)"
+        />
+      </view>
       <text class="station-title">
-        听 5 秒，猜口音
+        {{ collection.puxian ? '听 5 秒，猜乡镇口音' : '听音辨音 · 听 5 秒，猜地点' }}
       </text>
       <BaseLoading
         v-if="loading"
@@ -34,7 +111,30 @@
         >
           这段录音暂不可用，可以跳过。
         </text>
+        <ClueCardsBar
+          v-if="heard && !answer && round.clues.length"
+          :clues="round.clues"
+          :opened="opened"
+          :unavailable="unavailable"
+          @flip="flip"
+          @demo="demo"
+        />
         <view
+          v-if="!heard"
+          class="preview"
+        >
+          <text class="station-note">
+            先听录音，再选地点
+          </text>
+          <text
+            v-for="point in round.options"
+            :key="point.id"
+          >
+            {{ point.label }}
+          </text>
+        </view>
+        <view
+          v-else-if="!answer"
           class="choices"
           role="group"
           aria-label="选择口音"
@@ -44,31 +144,72 @@
             :key="point.id"
             :text="point.label"
             shape="rectangle"
-            :variant="answer && point.id === round.point.id ? 'primary' : 'ghost'"
-            :disabled="!heard || Boolean(answer)"
+            variant="ghost"
             @click="choose(point.id)"
           />
         </view>
         <view
           v-if="answer"
           aria-live="polite"
-          class="result"
+          class="station-panel"
         >
-          <text>{{ resultText }} · {{ round.point.label }}</text>
-          <BaseButton
-            size="small"
-            variant="ghost"
-            text="完整录音"
-            @click="openRecording"
+          <text class="station-title">
+            {{ resultText }} · {{ round.point.label }}
+          </text>
+          <text v-if="round.zone">
+            {{ round.zone }}
+          </text>
+          <view
+            v-if="round.entry"
+            class="stream station-separator"
+          >
+            <text v-if="round.entry.headword">
+              录音关联词条 · {{ round.entry.headword }}
+            </text>
+            <text v-if="round.entry.gloss">
+              {{ round.entry.gloss }}
+            </text>
+            <BaseButton
+              size="small"
+              variant="ghost"
+              text="去视觉词典看词条"
+              @click="openEntry"
+            />
+          </view>
+          <ClueCardsBar
+            v-if="round.clues.length"
+            revealed
+            :clues="round.clues"
+            :opened="opened"
+            :unavailable="unavailable"
+            @demo="demo"
           />
+          <view class="station-tools">
+            <BaseButton
+              size="small"
+              text="顺手录我们村读法"
+              @click="record"
+            />
+            <BaseButton
+              size="small"
+              variant="ghost"
+              text="去对比两地口音"
+              @click="compare"
+            />
+            <BaseButton
+              size="small"
+              variant="ghost"
+              text="完整录音"
+              @click="openRecording"
+            />
+          </view>
         </view>
         <view class="station-tools">
           <BaseButton
-            v-if="!answer"
+            v-if="heard && !answer"
             size="small"
             variant="ghost"
             text="揭晓"
-            :disabled="!heard"
             @click="reveal"
           />
           <BaseButton
@@ -113,36 +254,69 @@ import { onHide } from '@dcloudio/uni-app';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseLoading from '@/components/BaseLoading.vue';
 import EmptyState from '@/components/EmptyState.vue';
-import { loadAccentCatalog } from '@/services/accentCatalog';
+import {
+  loadCachedAccentCatalog, readNotebook, clearNotebook, recordAnswer,
+} from '@/services/challengeProgress';
+import { productProfile } from '@/services/productProfile';
+import { localChallengeAvailable } from '@/utils/challengeScope';
+import { ACCENT_QUESTIONS } from '@/utils/accentClues';
+import {
+  prepareChallenge, buildTownRound, loadMishearings, drawMishearings,
+} from '@/utils/challengeEngine';
+import { parseIpa, playEdgeReference, stopEdgeReference } from '@/utils/edgeFormantSynth';
 import audioPlayer from '@/services/audioPlayer';
 import { browsingCode, useDialectCapabilities } from '@/services/dialectCapabilities';
 import { observeStationActions, stationActionEnabled } from '@/services/capabilities';
 import {
-  goAccents, goExams, goRecordingDetail, openPage, ROUTES,
+  goRecord, goAccents, goExams, goRecordingDetail, openPage, ROUTES,
 } from '@/services/navigation';
+import MishearingRoundPanel from './challenge/MishearingRoundPanel.vue';
+import DetectiveNotebookDrawer from './challenge/DetectiveNotebookDrawer.vue';
+import ClueCardsBar from './challenge/ClueCardsBar.vue';
 
 let sequence = 0;
-function shuffle(rows) {
-  const result = [...rows];
-  for (let i = result.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [result[i], result[j]] = [result[j], result[i]];
-  }
-  return result;
+function canRender(ipa) {
+  try { return parseIpa(ipa).length > 0; } catch { return false; }
 }
 
 export default {
-  components: { BaseButton, BaseLoading, EmptyState },
+  components: {
+    BaseButton,
+    BaseLoading,
+    EmptyState,
+    MishearingRoundPanel,
+    ClueCardsBar,
+    DetectiveNotebookDrawer,
+  },
   props: { active: { type: Boolean, default: true } },
   setup() {
     sequence += 1;
     const uid = `challenge-${sequence}`;
-    onHide(() => audioPlayer.stop(uid));
-    return { uid, features: useDialectCapabilities(), code: browsingCode };
+    const lifetime = {};
+    onHide(() => lifetime.stop?.());
+    return {
+      uid,
+      lifetime,
+      code: browsingCode,
+      features: useDialectCapabilities(browsingCode, { reuseWhenOffline: true }),
+    };
   },
   data() {
     return {
-      points: [],
+      collection: {},
+      mode: 'town',
+      modes: [{ key: 'town', text: '听音辨镇' }, { key: 'story', text: '空耳乌龙' }],
+      levels: [{ key: 'easy', text: '轻松（跨片）' }, { key: 'hard', text: '老乡（邻镇）' }],
+      difficulty: 'easy',
+      pool: [],
+      rows: [],
+      game: 0,
+      unavailable: [],
+      opened: [],
+      used: false,
+      drawer: false,
+      storageError: false,
+      book: readNotebook(),
       round: null,
       loading: false,
       failed: false,
@@ -156,18 +330,35 @@ export default {
   computed: {
     resultText() {
       if (this.answer === 'reveal') return '答案';
-      return this.answer === this.round.point.id ? '答对了' : '这次没猜中';
+      if (this.answer !== this.round.point.id) return '这次没猜中';
+      return this.used ? '循音破案' : '一耳识乡音';
+    },
+    cards() {
+      return this.collection.puxian
+        ? ACCENT_QUESTIONS.filter((q) => this.book.unlockedClues.includes(q.key)) : [];
+    },
+    words() {
+      return this.pool.filter((q) => this.book.solvedMishearings.includes(q.id))
+        .map((q) => q.headword);
+    },
+    context() {
+      return [this.scope, this.localOnly, productProfile.key, productProfile.default_dialect];
     },
     canTest() { return stationActionEnabled('self_test'); },
-    scope() { return this.active && this.features.hasAccents ? this.code : ''; },
+    localOnly() {
+      return this.active
+        && localChallengeAvailable(this.features, this.code, productProfile.default_dialect);
+    },
+    scope() { return this.active && (this.features.hasAccents || this.localOnly) ? this.code : ''; },
     playLabel() {
       if (this.phase === 'playing') return '停止播放';
       if (this.phase === 'loading') return '取消加载';
       return this.heard ? '再听一次' : '听这段乡音';
     },
   },
-  watch: { scope: { immediate: true, handler: 'load' } },
+  watch: { context: { immediate: true, handler: 'load' } },
   mounted() {
+    this.lifetime.stop = this.stop;
     this.stopObserving = observeStationActions();
     this.detach = audioPlayer.subscribe(({ uid, phase }) => {
       clearTimeout(this.timer);
@@ -185,57 +376,128 @@ export default {
     this.stopObserving?.();
   },
   methods: {
-    stop() { clearTimeout(this.timer); audioPlayer.stop(this.uid); },
+    stop() {
+      clearTimeout(this.timer);
+      audioPlayer.stop(this.uid);
+      stopEdgeReference(this.uid);
+    },
+    resetAudio() { this.stop(); this.audioFailed = false; },
     async load() {
       this.version += 1;
       const { version, scope } = this;
-      this.stop();
-      this.points = [];
+      const station = productProfile.default_dialect;
+      this.resetAudio();
+      this.mode = 'town';
+      this.pool = [];
+      this.unavailable = [];
+      this.rows = [];
+      this.drawer = false;
+      this.book = readNotebook();
+      this.storageError = false;
+      this.collection = {};
       this.round = null;
+      this.difficulty = 'easy';
       this.failed = false;
       this.loading = Boolean(scope);
       if (!scope) return;
-      try {
-        const { dialects } = await loadAccentCatalog();
+      loadMishearings(scope, station).then((pool) => {
         if (version !== this.version) return;
-        const labels = new Set();
-        this.points = dialects.filter((point) => {
-          if (!point.id || !point.label || labels.has(point.label)
-            || !point.sample_recording_ids?.some((id) => Number.isSafeInteger(id) && id > 0)
-            || (scope !== 'all' && !point.code?.startsWith(`${scope}.`) && scope !== point.code)) return false;
-          labels.add(point.label);
-          return true;
-        });
-        if (this.points.length > 1) this.next();
+        this.pool = pool;
+        if (this.localOnly && pool.length >= 3) this.switchMode('story');
+        this.unavailable.push(...pool.filter((q) => !canRender(q.ipa)).map((q) => q.ipa));
+      }).catch(() => { /* The town game works without the optional pack. */ });
+      try {
+        const catalog = await loadCachedAccentCatalog({ localOnly: this.localOnly });
+        if (version !== this.version) return;
+        this.collection = prepareChallenge(catalog, scope, station);
+        if (!this.localOnly && this.mode === 'town') this.next();
       } catch {
         if (version === this.version) this.failed = true;
       } finally { if (version === this.version) this.loading = false; }
     },
+    switchMode(mode) {
+      if (this.mode === mode) return;
+      this.resetAudio();
+      this.mode = mode;
+      if (mode === 'story') this.restart();
+      else this.next();
+    },
+    restart() {
+      this.resetAudio();
+      this.game += 1;
+      this.rows = drawMishearings(this.pool, this.book.solvedMishearings);
+    },
+    changeDifficulty(key) {
+      if (this.difficulty === key) return;
+      this.difficulty = key;
+      this.next();
+    },
     next() {
-      this.stop();
-      this.audioFailed = false;
+      this.resetAudio();
       this.answer = null;
       this.heard = false;
-      const previous = this.round?.id;
-      const choices = shuffle(this.points.flatMap((point) => point.sample_recording_ids
-        .filter((id) => Number.isSafeInteger(id) && id > 0 && id !== previous)
-        .map((id) => ({ id, point }))));
-      const [round] = choices;
-      if (!round) { this.round = null; return; }
-      const other = shuffle(this.points.filter((point) => point.id !== round.point.id)).slice(0, 2);
-      this.round = { ...round, options: shuffle([round.point, ...other]) };
-    },
-    play() {
-      if (!this.round || !this.active) return;
-      this.audioFailed = false;
-      audioPlayer.togglePlay(this.uid, { recordingId: this.round.id }, () => {
-        this.audioFailed = true;
+      this.used = false;
+      this.opened = [];
+      const { points = [], profiles = [] } = this.collection;
+      this.round = buildTownRound(points, profiles, {
+        difficulty: this.difficulty, previousId: this.round?.id,
+      });
+      this.round?.clues.forEach((clue) => {
+        if (clue.demoIpa && !canRender(clue.demoIpa)) Object.assign(clue, { demoIpa: '' });
       });
     },
+    flip(key) {
+      this.used = true;
+      this.opened = this.opened.includes(key)
+        ? this.opened.filter((k) => k !== key) : [...this.opened, key];
+    },
+    demo(ipa) {
+      if (!this.active) return;
+      playEdgeReference(this.uid, ipa, {
+        onUnavailable: () => { this.unavailable.push(ipa); },
+      });
+    },
+    play() {
+      if (this.round) this.listen(this.round.id);
+    },
+    listen(recordingId) {
+      if (!this.active) return;
+      stopEdgeReference(this.uid);
+      this.audioFailed = false;
+      audioPlayer.togglePlay(this.uid, { recordingId }, () => {
+        this.audioFailed = true;
+      }, { anonymous: true });
+    },
+    save(result) {
+      this.stop();
+      this.storageError = false;
+      try { this.book = recordAnswer(result); } catch { this.storageError = true; }
+    },
+    clear() {
+      this.storageError = false;
+      try { this.book = clearNotebook(); } catch { this.storageError = true; }
+    },
     choose(id) {
-      if (this.heard && !this.answer) { this.stop(); this.answer = id; }
+      if (!this.heard || this.answer) return;
+      this.answer = id;
+      this.save({
+        correct: id === this.round.point.id,
+        zeroClue: !this.used,
+        clues: this.round.clues.map((c) => c.key),
+      });
+    },
+    record() { this.stop(); goRecord({ dialect_id: this.round.point.id }); },
+    lookup(q) {
+      this.stop();
+      // Current search pages read keywords. Preserve the challenge's q link as well.
+      openPage(ROUTES.search, { q, keywords: q });
     },
     reveal() { this.choose('reveal'); },
+    openEntry() {
+      if (!this.answer || !this.round?.entry) return;
+      this.stop();
+      openPage(ROUTES.entryDetail, { id: this.round.entry.id });
+    },
     openRecording() { this.stop(); goRecordingDetail(this.round.id); },
     compare() { this.stop(); goAccents(); },
     test() { this.stop(); goExams(); },
@@ -246,14 +508,14 @@ export default {
 <style scoped>
 @import './stream.css';
 .challenge-audio { justify-self: center; }
-.choices { display: grid; gap: var(--space-2); }
-.result {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
+.choices, .preview {
+  display: grid;
   gap: var(--space-2);
-  color: var(--accent-color);
-  font-weight: 650;
+  text-align: center;
+}
+.preview {
+  padding: var(--space-2);
+  background: var(--surface-subtle-color);
+  border-radius: var(--radius-md);
 }
 </style>
