@@ -154,6 +154,11 @@ class XhsOpenId:
         return str(self.response_data.get("session_key") or "")
 
 
+def _registration_nickname(body, fallback):
+    nickname = str(body.get("nickname") or "").strip() or fallback
+    return nickname[: UserInfo._meta.get_field("nickname").max_length]
+
+
 class XhsLogin(View):
     """小红书小程序一键登录（支持未绑定时零摩擦自动建号）"""
 
@@ -178,7 +183,6 @@ class XhsLogin(View):
             return JsonResponse(
                 {"msg": "当前小红书未绑定账号", "reason": "xhs_unbound"}, status=404
             )
-        raw_nickname = str(body.get("nickname") or "").strip()[:100]
         try:
             with transaction.atomic():
                 username = f"xhs_{secrets.token_hex(16)}"
@@ -189,7 +193,7 @@ class XhsLogin(View):
                 UserInfo.objects.create(
                     user=user,
                     xhs=openid,
-                    nickname=raw_nickname or f"乡友 {user.pk}",
+                    nickname=_registration_nickname(body, f"乡友 {user.pk}"),
                 )
         except IntegrityError:
             existing = (
@@ -244,7 +248,7 @@ class XhsRegister(View):
                 user_info = UserInfo(
                     user=user,
                     xhs=openid,
-                    nickname=body.get("nickname") or user.username,
+                    nickname=_registration_nickname(body, user.username),
                 )
                 if "avatar" in body:
                     user_info.avatar = upload_avatar(
