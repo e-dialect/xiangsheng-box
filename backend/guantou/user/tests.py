@@ -1080,6 +1080,42 @@ class XhsAuthTests(TestCase):
 
     @patch("user.view.xhs.requests.get")
     @patch("user.view.xhs.requests.post")
+    def test_xhs_registration_bounds_nickname_and_fallback(self, mock_post, mock_get):
+        for index, (path, fields, expected) in enumerate(
+            [
+                (
+                    "/users/xhs/register",
+                    {"username": "longnick", "nickname": "乡" * 101},
+                    "乡" * 100,
+                ),
+                ("/users/xhs/register", {"username": "a" * 101}, "a" * 100),
+                (
+                    "/users/xhs/register",
+                    {"username": "trimmed", "nickname": "   "},
+                    "trimmed",
+                ),
+                (
+                    "/login/xhs",
+                    {"auto_register": True, "nickname": "  " + "乡" * 101},
+                    "乡" * 100,
+                ),
+            ]
+        ):
+            with self.subTest(index=index):
+                self._mock_xhs_api(mock_post, mock_get, openid=f"xhs_length_{index}")
+                response = self.client.post(
+                    path,
+                    {"code": f"length_{index}", **fields},
+                    content_type="application/json",
+                )
+                self.assertEqual(response.status_code, 200)
+                info = UserInfo.objects.get(user_id=response.json()["id"])
+                self.assertEqual(info.nickname, expected)
+                if "username" in fields:
+                    self.assertEqual(info.user.username, fields["username"])
+
+    @patch("user.view.xhs.requests.get")
+    @patch("user.view.xhs.requests.post")
     def test_xhs_register_ignores_unverified_phone_numbers(self, mock_post, mock_get):
         owner = User.objects.create_user(username="phone_owner")
         taken = "13800000000"
