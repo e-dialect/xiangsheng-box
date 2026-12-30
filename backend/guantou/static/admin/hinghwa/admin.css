@@ -1,36 +1,76 @@
-:root {
-  color-scheme: light dark;
-  --workbench-bg: #f3f6f8;
-  --workbench-surface: #fff;
-  --workbench-text: #16232c;
-  --workbench-muted: #4d5e68;
-  --workbench-border: #d4dee3;
-  --workbench-accent: #155c63;
-  --workbench-accent-hover: #0b454b;
+:root,
+html[data-theme="light"] {
+  color-scheme: light;
+  --workbench-bg: #f6f3ec;
+  --body-bg: #faf9f6;
+  --workbench-surface: #ffffff;
+  --workbench-surface-subtle: #f1ede4;
+  --workbench-text: #1f1d1a;
+  --workbench-muted: #5c564e;
+  --workbench-border: #e2dcd0;
+  --workbench-accent: #c43c29;
+  --workbench-accent-hover: #a32f1e;
+  --workbench-accent-subtle: #fdf2f0;
+  --workbench-on-accent: #ffffff;
   --workbench-focus: #b45309;
+  --workbench-diff-del-bg: #fde7e3;
+  --workbench-diff-del-fg: #872619;
+  --workbench-diff-ins-bg: #dcf2e4;
+  --workbench-diff-ins-fg: #145535;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --workbench-bg: #151c20;
-    --workbench-surface: #202a30;
-    --workbench-text: #f1f5f6;
-    --workbench-muted: #c0cbd0;
-    --workbench-border: #46565e;
-    --workbench-accent: #9bdbd8;
-    --workbench-accent-hover: #c2eeeb;
+  :root:not([data-theme="light"]),
+  html[data-theme="auto"] {
+    color-scheme: dark;
+    --workbench-bg: #121110;
+    --body-bg: #121110;
+    --workbench-surface: #1c1a18;
+    --workbench-surface-subtle: #25221f;
+    --workbench-text: #f2efe9;
+    --workbench-muted: #b5aea3;
+    --workbench-border: #36322d;
+    --workbench-accent: #e26d54;
+    --workbench-accent-hover: #f08a73;
+    --workbench-accent-subtle: #2e1d19;
+    --workbench-on-accent: #141110;
     --workbench-focus: #fbbf24;
+    --workbench-diff-del-bg: #3d1d1a;
+    --workbench-diff-del-fg: #f9b4a8;
+    --workbench-diff-ins-bg: #163526;
+    --workbench-diff-ins-fg: #9be2b8;
   }
 }
 
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --workbench-bg: #121110;
+  --body-bg: #121110;
+  --workbench-surface: #1c1a18;
+  --workbench-surface-subtle: #25221f;
+  --workbench-text: #f2efe9;
+  --workbench-muted: #b5aea3;
+  --workbench-border: #36322d;
+  --workbench-accent: #e26d54;
+  --workbench-accent-hover: #f08a73;
+  --workbench-accent-subtle: #2e1d19;
+  --workbench-on-accent: #141110;
+  --workbench-focus: #fbbf24;
+  --workbench-diff-del-bg: #3d1d1a;
+  --workbench-diff-del-fg: #f9b4a8;
+  --workbench-diff-ins-bg: #163526;
+  --workbench-diff-ins-fg: #9be2b8;
+}
+
 body {
+  background-color: var(--body-bg);
   color: var(--workbench-text);
 }
 
 #content {
   box-sizing: border-box;
   width: 100%;
-  max-width: 1320px;
+  max-width: 1440px;
   margin-inline: auto;
   padding: clamp(16px, 3vw, 36px);
 }
@@ -204,7 +244,7 @@ body {
   color: var(--workbench-text);
 }
 
-/* The theme forces a blue link color, including current and visited links. */
+/* Override bundled SimpleUI blue links while respecting button active states. */
 #content .station-nav a,
 #content .station-workbench a {
   color: var(--workbench-accent) !important;
@@ -216,7 +256,7 @@ body {
 
 #content .station-nav a[aria-current],
 #content .station-nav a:hover {
-  color: var(--workbench-surface) !important;
+  color: var(--workbench-on-accent) !important;
 }
 
 .station-nav--jump,
@@ -224,9 +264,14 @@ body {
   margin: 18px 0 0;
 }
 
+.station-nav [data-admin-theme-toggle],
 .station-nav form,
 .station-workbench__section-heading > a {
   margin-inline-start: auto;
+}
+
+.station-nav [data-admin-theme-toggle] + form {
+  margin-inline-start: 0;
 }
 
 .station-nav a,
@@ -235,6 +280,7 @@ body {
 .station-queue summary {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   padding: 9px 13px;
   border: 1px solid var(--workbench-border);
   border-radius: 8px;
@@ -250,7 +296,7 @@ body {
 .station-nav a:hover,
 .station-nav button:hover,
 .station-queue summary:hover {
-  color: var(--workbench-surface);
+  color: var(--workbench-on-accent);
   background: var(--workbench-accent);
   border-color: var(--workbench-accent);
 }
@@ -312,7 +358,7 @@ body {
 }
 
 .station-task-links .has-tasks {
-  color: var(--workbench-surface);
+  color: var(--workbench-on-accent);
   background: var(--workbench-accent);
 }
 
@@ -330,13 +376,13 @@ body {
 }
 
 .review-diff del {
-  background: #ffe3de;
-  color: #872d1e;
+  background: var(--workbench-diff-del-bg);
+  color: var(--workbench-diff-del-fg);
 }
 
 .review-diff ins {
-  background: #d6f2df;
-  color: #145535;
+  background: var(--workbench-diff-ins-bg);
+  color: var(--workbench-diff-ins-fg);
 }
 
 .station-queue label,

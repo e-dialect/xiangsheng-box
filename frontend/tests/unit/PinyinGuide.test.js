@@ -5,6 +5,7 @@ import {
 import PinyinGuide from '@/components/localtools/PinyinGuide.vue';
 import LocalToolsPage from '@/pages/phonology/filter.vue';
 import { CITY_DIALECT } from '@/services/citySpeech';
+import * as navigation from '@/services/navigation';
 import { productProfile } from '@/services/productProfile';
 import pinyin from '../../../backend/guantou/localtools/examples/pinyin.json';
 import quiz from '../../../backend/guantou/localtools/examples/quiz.json';
@@ -125,6 +126,37 @@ describe('拼音方案试听', () => {
       expect(quiz.source).toContain('乡音社旧版拼音方案');
     } finally {
       productProfile.default_dialect = original;
+    }
+  });
+
+  it('links unlinked localReference examples to search and ignores non-Han placeholders', async () => {
+    const openSpy = vi.spyOn(navigation, 'openPage').mockImplementation(() => '');
+    const wrapper = guide({
+      localReference: true,
+      soundRows: [{ character: '破', form: 'pua4', entry_id: 4334 }],
+    });
+    try {
+      const searchBou = wrapper.findAllComponents({ name: 'BaseButton' })
+        .find((button) => button.props('ariaLabel') === '按「布」查词');
+      expect(searchBou).toBeDefined();
+      await searchBou.vm.$emit('click');
+      expect(openSpy).toHaveBeenCalledWith(navigation.ROUTES.search, {
+        keywords: '布',
+        dialect: CITY_DIALECT,
+      });
+
+      const entryBtn = wrapper.findAllComponents({ name: 'BaseButton' })
+        .find((button) => button.props('ariaLabel') === '查看词条');
+      expect(entryBtn).toBeDefined();
+
+      // Switch to 韵母 · 塞尾 where `uh` has `example: '*'` and ensure no search button for `*`
+      await select(wrapper, '韵母 · 塞尾');
+      const starBtn = wrapper.findAllComponents({ name: 'BaseButton' })
+        .find((button) => String(button.props('ariaLabel') || '').includes('*'));
+      expect(starBtn).toBeUndefined();
+    } finally {
+      openSpy.mockRestore();
+      wrapper.unmount();
     }
   });
 });

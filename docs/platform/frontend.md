@@ -25,6 +25,8 @@
 
 按[主题说明](themes/README.md)保持浅色、深色和跟随系统的一致性。首次访问跟随系统，日间为「素笺 · 朱砂」，夜间为「玄墨 · 绛砂」。已保存的明暗模式和个人配色继续生效。主导航用印线、字重和选中状态标示当前入口，键盘焦点另有描边。参见[四入口导航验收](https://github.com/e-dialect/xiangsheng-box/issues/217)。外观不会改变资料归属、审核资格和导航含义。新增或替换控件时，在 PR 中关联页面和问题，记录已测平台、尺寸及仍需真机确认的操作。
 
+网络恢复后，即使没有打开主题中心，也会按新版完整目录补取已选且仍有权限的远程主题和局部装扮样式。游客重启时从同版本缓存恢复。参见 [#877](https://github.com/e-dialect/xiangsheng-box/pull/877) 和[重连回归](../../frontend/tests/unit/ThemeReconnect.test.js)。
+
 手机底栏和宽屏侧栏使用同一套[主导航](../../frontend/src/services/axisNavigation.js)。点当前栏目可回根页面，长按或按方向键 ↓ 打开快捷入口，由 [TDesign Popup](https://github.com/e-dialect/xiangsheng-box/pull/842) 承载。Tab 和 Shift+Tab 在选项之间循环，Esc 或点遮罩收起后，焦点回到原入口。访客可以先看贡献方式，真正录制、投稿和管理前仍核对登录与权限。录音草稿和进行中的测试保留在原任务中。见 [宽屏导航](https://github.com/e-dialect/xiangsheng-box/pull/827) 和 [快捷操作测试](../../frontend/tests/e2e/axis-shortcuts.spec.js)。
 
 [乡音卡](../../frontend/src/components/EntryRecordingCard.vue)只在能逐字对齐时排逐字标记，整词标记留在词头旁。原始录音标音优先，来自词条的补充标记需有唯一、已审核的读音依据。音标自然换行，播放条有真实振幅才画波形。海报按钮沿用[公开录音查验](https://github.com/e-dialect/xiangsheng-box/pull/806)。列表省略空白说明，原有授权条件仍约束每次访问。
@@ -64,6 +66,12 @@
 在投稿正文末尾输入 `#` 和词面，从站内公开候选中选择词条。读者点 `#样词[entry:21]` 的词面可速览并打开词条，仅有公开可播候选的词条显示试听按钮。首屏按词条编号去重，每批最多 50 项，自动查询前 4 批，其余可打开速览核验。每次试听都会重新确认词条已审、实录公开且仍与该词条关联。保留原有逐字点选查词入口。
 
 独立一行的 `#对比[entry:21, entry:22]` 可展开两至六个公开词条，`#概念:月亮` 打开概念查询。公开文章中，独立一行的规范哔哩哔哩 BV 视频网址可在 H5 上点击加载播放器，小程序可复制链接。其他文本按原文显示。渲染入口见[文章阅读器](../../frontend/src/components/details/ArticleReader.vue)，合成数据验收见[词卡浏览器测试](../../frontend/tests/e2e/article-word-cards.spec.js)。
+
+## 乡音反馈分歧与补录
+
+地区整理员从「词条 → 查依据 → 查看整理记录 → 核对乡音反馈分歧」打开 `/pages/curation/signals`，可按主口音查看去重后的同音和异议人数，点开仍公开的录音。选择并存、按子片核对、待补真人录音或不采用后需确认。可从已处理页重开。若遇到反馈变化，请重新加载并再次核对，客户端不会自动重试裁决。
+
+只有明确要求按子片核对或补录、且仍有至少五人参与和至少一人持异议的组，才在词条详情显示征音引导。公众看不到投票人、分片票数和录音地点。补录沿用现有投稿表单，仍需核实发声人方言点和授权。[移动端验证](../../frontend/tests/e2e/mobile-signal-review.spec.js) 使用合成数据。
 
 ## 同一页在不同屏幕上的行为
 
