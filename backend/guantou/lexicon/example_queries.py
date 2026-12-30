@@ -7,7 +7,9 @@ from django.db.models.functions import Trim
 
 from guantou.models import Entry, EntrySense, EntryWriting
 from .credits import public_note
-from .example_index import VERSION, intact, source_digest
+from .example_index import VERSION, example_text, intact, source_digest
+from .example_parsing import documented_examples
+from .reading_examples import examples_for_record
 from .models import SourceExample, SourceRecord, SourceSenseAnchor
 from .queries import public_records
 from .sources import LITERARY
@@ -73,10 +75,27 @@ def published_examples(scope):
         Exists(allowed),
         Exists(current),
         reading | Q(Exists(anchor)),
-        parser_version=VERSION,
+        parser_version__in=(1, VERSION),
         sense__status=EntrySense.Status.REVIEWED,
         sense__entry_id=F("record__entry_id"),
         example__headword=F("record__headword"),
+    )
+
+
+def _current_projection(row):
+    """Keep unchanged v1 search hits only when the new grammar agrees."""
+    if row.parser_version == VERSION:
+        return True
+    record = row.record
+    if record.edition.source == LITERARY:
+        fragments = [item.fragment for item in examples_for_record(record)]
+    else:
+        fragments = documented_examples(record).get(row.source_sense_number, ())
+    return (
+        row.position < len(fragments)
+        and fragments[row.position] == row.fragment
+        and example_text(row.fragment, record.headword, row.example.kind).key
+        == row.example_id
     )
 
 
@@ -90,7 +109,7 @@ def matching_examples(query, scope):
             review_flags=[],
         )
         .select_related("record__edition", "record__evidence", "example")
-        .defer("record__raw", "record__notes")
+        .defer("record__notes")
     )
     # Filter after live byline substitution too. Hidden titles and stale source
     # material must not produce a hit, even when directly queried.
@@ -100,6 +119,7 @@ def matching_examples(query, scope):
         for row in candidates.iterator(chunk_size=500)
         if row.input_digest == source_digest(row.record)
         and intact(row.example)
+        and _current_projection(row)
         and any(
             term in public_note(value).casefold()
             for value in (row.example.text, row.example.translation)

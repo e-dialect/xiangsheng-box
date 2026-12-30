@@ -110,6 +110,67 @@ class SourceExampleTests(TestCase):
     def search(self, term):
         return self.get("/entries/", mode="example", q=term)
 
+    def test_printed_list_includes_shared_first_member(self):
+        book = self.edition(DICTIONARY, "合成量词")
+        sense, _ = self.word(book, "合乙", "量词：蜀～甲。")
+        sense.examples = ["蜀～甲丨蜀～乙"]
+        sense.save(update_fields=["examples"])
+        raw = "量词：蜀～甲丨蜀～乙。"
+        SourceRecord.objects.create(
+            edition=book,
+            entry=sense.entry,
+            source_key="second",
+            headword="合乙",
+            kind="entry",
+            owns_entry=False,
+            raw={"释义": raw},
+            evidence=EvidenceRecord.objects.create(
+                source_type="book",
+                original_writing="合乙",
+                original_gloss=raw,
+                original_text=raw,
+            ),
+        )
+        for indexed in (False, True):
+            if indexed:
+                self.build()
+            examples = self.form("合乙")["senses"][0]["examples"]
+            self.assertEqual(
+                [x["text"].rstrip("。") for x in examples], ["蜀合乙甲", "蜀合乙乙"]
+            )
+            self.assertEqual(len(examples[0]["sources"]), 2)
+
+    def test_previous_parser_combined_list_falls_back_without_rewriting_index(self):
+        from unittest.mock import patch
+
+        from .example_queries import matching_examples
+
+        book = self.edition(DICTIONARY, "合成量词")
+        _, record = self.word(book, "合乙", "量词：蜀～甲丨蜀～乙。")
+        prepare_anchors([book])
+        with patch("lexicon.example_index.VERSION", 1), patch(
+            "lexicon.example_index.documented_examples",
+            return_value={1: ["蜀～甲丨蜀～乙。"]},
+        ):
+            rebuild_source_examples([book.pk], apply=True)
+        rows = SourceExample.objects.filter(record=record)
+        before = list(rows.values())
+        self.assertEqual(len(before), 1)
+        examples = self.form("合乙")["senses"][0]["examples"]
+        self.assertEqual([x["text"] for x in examples], ["蜀合乙甲", "蜀合乙乙。"])
+        self.assertFalse(matching_examples("蜀合乙甲丨蜀合乙乙", [book.scope_id]))
+        with self.assertRaises(ValueError):
+            rebuild_source_examples([book.pk], apply=True)
+        self.assertEqual(list(rows.values()), before)
+
+    def test_unchanged_version_one_witness_remains_searchable_and_untouched(self):
+        self.build()
+        SourceExample.objects.update(parser_version=1)
+        before = list(SourceExample.objects.order_by("pk").values())
+        self.assertGreater(self.search("再试甲乙")["count"], 0)
+        self.assertEqual(self.build()["new_occurrences"], 0)
+        self.assertEqual(list(SourceExample.objects.order_by("pk").values()), before)
+
     def test_one_text_many_originals_and_exact_archive_only(self):
         self.assertEqual(self.build()["new_texts"], 2)
         self.assertEqual(SourceExample.objects.count(), 4)
@@ -280,6 +341,8 @@ class SourceExampleTests(TestCase):
 
     def test_non_dictionary_import_does_not_trigger_unsuitable_parser(self):
         from unittest.mock import patch
+
+        from .example_queries import matching_examples
         from .testing import add_test_localities
         from tempfile import TemporaryDirectory
         from pathlib import Path

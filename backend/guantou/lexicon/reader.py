@@ -658,7 +658,7 @@ class ReaderPage:
         passages = []
         seen = {}
         printed_examples = set()
-        printed_fragments = defaultdict(set)
+        shown_by_source = defaultdict(set)
         stored_lists = set()
         single_archive = False
         edition_source = None
@@ -734,9 +734,7 @@ class ReaderPage:
                 return
             if source:
                 # A shared passage can be attested by several distinct sources.
-                printed_fragments[(source.pk, source_number)].add(
-                    raw.strip().rstrip("。")
-                )
+                shown_by_source[(source.pk, source_number)].add(raw.strip())
             if key in seen:
                 if proof and proof not in seen[key]["sources"]:
                     seen[key]["sources"].append(proof)
@@ -832,7 +830,6 @@ class ReaderPage:
                     if exact or single_archive:
                         edition_source = record.edition.source
                     printed = by_number.get(item.number, ())
-                    start = len(passages)
                     if printed and all(
                         x.sense_id == sense.pk or archived_unsplit for x in printed
                     ):
@@ -848,18 +845,19 @@ class ReaderPage:
                             source_examples = documented_examples(record)
                         for example in source_examples.get(item.number, ()):
                             add_example(example, record, item.number)
-                    if item.examples and len(passages) - start > 1:
+                    if item.examples:
                         stored_lists.update(
                             covered_projections(
                                 item.examples,
                                 record.edition.source,
-                                {
-                                    fields["original_text"]
-                                    for fields, _, _ in passages[start:]
-                                },
+                                shown_by_source.get((record.pk, item.number), set()),
                             )
                         )
         if isinstance(sense.examples, list):
+            printed_fragments = [
+                {text.rstrip("。") for text in shown}
+                for shown in shown_by_source.values()
+            ]
             for example in sense.examples:
                 if isinstance(example, str):
                     # Old importers sometimes kept the entire sequence as well.
@@ -874,7 +872,7 @@ class ReaderPage:
                             len(parts) > 1
                             and all(p.rstrip("。") in fragments for p in parts)
                         )
-                        for fragments in printed_fragments.values()
+                        for fragments in printed_fragments
                     ):
                         continue
                     add_example(example)
