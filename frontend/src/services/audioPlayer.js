@@ -1,3 +1,4 @@
+import rawRequest from '@/utils/rawRequest';
 import { markActivity } from '@/services/guestVisit';
 import {
   CITY_DIALECT, CITY_SPEECH_LIMIT, synthesizeAccentSpeech, synthesizeCitySpeech,
@@ -119,7 +120,13 @@ async function preview(plan) {
 }
 
 async function recording(id, session) {
-  const row = await (session.shared ? sharedRecording(id) : getRecording(id));
+  let row;
+  if (session.anonymous) {
+    row = await rawRequest.get(`/recordings/${id}/`, null, {
+      auth: false, visitor: false, loading: false,
+    });
+    if (row?.is_test) return null;
+  } else row = await (session.shared ? sharedRecording(id) : getRecording(id));
   if (session !== current) return null;
   if (!publicRecordingAvailable(row, id)) {
     throw Object.assign(new Error('录音暂未公开'), { code: 'NOT_PUBLIC' });
@@ -205,7 +212,7 @@ async function start(item, options) {
     publish();
     if (current !== session) return;
     const { source } = item;
-    const notePlay = source?.recordingId ? markActivity('play') : null;
+    const notePlay = source?.recordingId && !session.anonymous ? markActivity('play') : null;
     let media;
     if (typeof source === 'string') media = { source };
     else if (source.articleEntryId) media = await articleRecording(source.articleEntryId, session);
@@ -253,7 +260,7 @@ async function start(item, options) {
 }
 
 function togglePlay(uid, input, onError, {
-  onTimeUpdate, startAt, shared = false, waveform = false,
+  onTimeUpdate, startAt, shared = false, waveform = false, anonymous = false,
 } = {}) {
   if (!uid) return null;
   if (current?.uid === uid) {
@@ -263,7 +270,7 @@ function togglePlay(uid, input, onError, {
   const source = playableSource(input);
   if (!source) return null;
   start({ uid, source }, {
-    onError, onTimeUpdate, startAt, shared, waveform,
+    onError, onTimeUpdate, startAt, shared, waveform, anonymous,
   });
   return current?.uid === uid ? current.cancel : null;
 }
