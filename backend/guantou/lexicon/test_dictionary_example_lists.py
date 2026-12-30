@@ -184,6 +184,8 @@ class PrintedListReaderTests(TestCase):
         stored = [
             "蜀～甲丨蜀～乙",
             "蜀～甲丨蜀～丙",
+            "蜀～甲｜蜀～丙",
+            "蜀～甲｜蜀～乙",
             {"text": "手工补充", "translation": "另注"},
         ]
         sense = EntrySense.objects.create(
@@ -209,6 +211,24 @@ class PrintedListReaderTests(TestCase):
                 original_text=raw,
             ),
         )
+        # Each source covers only half of the old combined example 甲丨丙.
+        # The full list 甲丨乙, in contrast, is attested by the first source.
+        second = "量词：蜀～丙丨蜀～丁。"
+        SourceRecord.objects.create(
+            edition=book,
+            entry=entry,
+            source_key="other",
+            headword="合乙",
+            kind="entry",
+            owns_entry=False,
+            raw={"释义": second},
+            evidence=EvidenceRecord.objects.create(
+                source_type="book",
+                original_writing="合乙",
+                original_gloss=second,
+                original_text=second,
+            ),
+        )
         for indexed in (False, True):
             if indexed:
                 prepare_anchors([book])
@@ -220,7 +240,15 @@ class PrintedListReaderTests(TestCase):
             examples = response.json()["senses"][0]["examples"]
             self.assertEqual(
                 [x["text"] for x in examples],
-                ["蜀合乙甲", "蜀合乙乙。", "蜀合乙甲丨蜀合乙丙", "手工补充"],
+                [
+                    "蜀合乙甲",
+                    "蜀合乙乙。",
+                    "蜀合乙丙",
+                    "蜀合乙丁。",
+                    "蜀合乙甲丨蜀合乙丙",
+                    "蜀合乙甲｜蜀合乙丙",
+                    "手工补充",
+                ],
             )
             self.assertEqual(
                 [x["source"]["id"] for x in examples[:2]], [record.pk, record.pk]

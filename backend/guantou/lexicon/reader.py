@@ -658,7 +658,7 @@ class ReaderPage:
         passages = []
         seen = {}
         printed_examples = set()
-        printed_fragments = set()
+        printed_fragments = defaultdict(set)
         stored_lists = set()
         single_archive = False
         edition_source = None
@@ -730,11 +730,16 @@ class ReaderPage:
                 return
             byline = citation(source) if source else None
             proof = {**byline, "source_sense_number": source_number} if byline else None
+            if key not in seen and len(passages) == MAX_EXAMPLES:
+                return
+            if source:
+                # A shared passage can be attested by several distinct sources.
+                printed_fragments[(source.pk, source_number)].add(
+                    raw.strip().rstrip("。")
+                )
             if key in seen:
                 if proof and proof not in seen[key]["sources"]:
                     seen[key]["sources"].append(proof)
-                return
-            if len(passages) == MAX_EXAMPLES:
                 return
             if (
                 not source
@@ -744,7 +749,6 @@ class ReaderPage:
                 return
             if source:
                 printed_examples.add(key)
-                printed_fragments.add(raw.strip().rstrip("。"))
             fields = {
                 "original_text": published[:MAX_TEXT],
                 "translation": translation,
@@ -863,10 +867,14 @@ class ReaderPage:
                     if example.strip().rstrip("。") in stored_lists:
                         continue
                     parts = list(example_fragments(example))
-                    if example.lstrip("△").strip().rstrip("。") in printed_fragments:
-                        continue
-                    if len(parts) > 1 and all(
-                        p.rstrip("。") in printed_fragments for p in parts
+                    whole = example.lstrip("△").strip().rstrip("。")
+                    if any(
+                        whole in fragments
+                        or (
+                            len(parts) > 1
+                            and all(p.rstrip("。") in fragments for p in parts)
+                        )
+                        for fragments in printed_fragments.values()
                     ):
                         continue
                     add_example(example)
