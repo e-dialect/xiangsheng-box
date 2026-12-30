@@ -209,3 +209,20 @@ it('cancels the write if the workbench is disabled during confirmation', async (
   expect(posts()).toEqual([]);
   expect(page.vm.rows).toEqual([]);
 });
+
+it.each([0, 1])('broadens the current tab %s without retaining the entry filter', async (closed) => {
+  await show();
+  MobileSignals.onLoad.call(page.vm, { entry_id: '42' });
+  const row = closed ? { ...card, decision: 'audio' } : card;
+  request.mockResolvedValueOnce(listing(row, { count: 13, page: 2 }));
+  await page.vm.load(2, closed);
+  request.mockResolvedValueOnce(listing(row));
+  await button('当前词条 #42 · 查看全部词条').trigger('click');
+  await flushPromises();
+  expect(request).toHaveBeenLastCalledWith('GET', endpoint, { page: 1, closed }, expect.any(Object));
+  request.mockResolvedValueOnce({ group_id: 91, decision: closed ? 'open' : 'audio' });
+  await button(closed ? '撤销处理' : '待补真人录音').trigger('click');
+  await flushPromises();
+  expect(posts()[0][1]).toBe(endpoint);
+  expect(request).toHaveBeenLastCalledWith('GET', endpoint, { page: 1, closed }, expect.any(Object));
+});
