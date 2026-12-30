@@ -175,7 +175,7 @@ def _complete(phone, body, context=None):
             record_binding(profile, "phone_verified", user, source=source)
     else:
         user = User.objects.create_user(
-            username=f"phone_{secrets.token_hex(7)}", password=password
+            username=f"phone_{secrets.token_hex(16)}", password=password
         )
         if profile:
             profile.telephone = ""

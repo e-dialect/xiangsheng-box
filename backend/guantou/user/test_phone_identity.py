@@ -71,6 +71,34 @@ class PhoneFixture:
 
 @settings
 class PhoneIdentityTests(PhoneFixture, TestCase):
+    def test_create_and_renew_hide_generated_login_from_other_users(self):
+        self.profile.telephone = ""
+        self.profile.save(update_fields=["telephone"])
+        viewer = User.objects.create_user(username="other-viewer")
+        UserInfo.objects.create(user=viewer)
+        auth = {"HTTP_AUTHORIZATION": "Bearer " + generate_token(viewer)}
+        for action in ("create", "renew"):
+            with self.subTest(action=action):
+                proof = self.client.post(
+                    "/login/phone",
+                    {"phone": PHONE, "code": self.issue()},
+                    content_type=JSON,
+                ).json()
+                self.assertEqual(
+                    proof["step"], "create" if action == "create" else "choose"
+                )
+                result = self.decide(proof["ticket"], action=action)
+                self.assertEqual(result.status_code, 200)
+                user = token_user(result.json()["token"])
+                profile = self.client.get(f"/users/{user.pk}", **auth)
+                self.assertEqual(profile.status_code, 200)
+                self.assertNotIn(user.username, str(profile.json()))
+                query = self.client.get(
+                    "/users", {"search": user.username[:10]}, **auth
+                )
+                self.assertEqual(query.json()["users"], [])
+                self.assertRegex(user.username, r"^phone_[0-9a-f]{32}$")
+
     def test_renew_keeps_old_identity_content_and_credentials_separate(self):
         entry = Entry.objects.create(created_by=self.old, visibility=False)
         EntryBookmark.objects.create(user=self.old, entry=entry)
