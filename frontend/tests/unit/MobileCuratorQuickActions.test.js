@@ -560,7 +560,7 @@ describe('mobile curator quick actions & submission receipt loop', () => {
         reason: '环境杂音较大；建议靠近麦克风重录',
         changes: { status: 'rejected', revision: '2026-12-24T12:00:00Z' },
       });
-      expect(notifySuccess).toHaveBeenCalledWith('已退回并通知投稿人补充修改');
+      expect(notifySuccess).toHaveBeenCalledWith('已退回');
       expect(wrapper.emitted('updated')).toHaveLength(1);
       wrapper.unmount();
     });

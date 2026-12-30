@@ -672,7 +672,7 @@ export default {
           reason: this.composedRejectReason,
           changes: this.revisionChanges('rejected'),
         });
-        notifySuccess('已退回并通知投稿人补充修改');
+        notifySuccess('已退回');
         this.activePanel = '';
         this.rejectSupplement = '';
         this.$emit('updated');
