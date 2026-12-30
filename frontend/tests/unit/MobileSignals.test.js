@@ -40,7 +40,9 @@ const card = {
   decision: 'open',
   summary: '吃饭',
   area: { id: 2, name: '福州' },
-  accents: [{ id: 4, name: '鼓楼', agree: 5, dissent: 2 }],
+  accents: [{
+    id: 4, name: '鼓楼', agree: 5, dissent: 2,
+  }],
   recording_ids: [33],
   revision,
 };
@@ -193,7 +195,7 @@ it('keeps the selected entry on both reads and decisions until explicitly broade
   expect(request).toHaveBeenLastCalledWith('GET', endpoint, { page: 1, closed: 0, entry_id: 42 }, expect.any(Object));
   request.mockResolvedValueOnce({ group_id: 91, decision: 'audio' });
   await page.vm.decide(page.vm.rows[0], 'audio');
-  expect(posts()[0][1]).toBe(endpoint + '?entry_id=42');
+  expect(posts()[0][1]).toBe(`${endpoint}?entry_id=42`);
   page.vm.showAll();
   await flushPromises();
   expect(request).toHaveBeenLastCalledWith('GET', endpoint, { page: 1, closed: 0 }, expect.any(Object));
