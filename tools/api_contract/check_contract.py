@@ -211,6 +211,7 @@ AUXILIARY_V2_PATHS = {
     "/entries/popular/": {"get"},
     "/entries/daily/": {"get"},
     "/recordings/daily/": {"get"},
+    "/curation/usage-signals/": {"get", "post"},
     "/recordings/random/": {"get"},
     "/recordings/{recording_id}/like/": {"put", "delete"},
     "/entry-comments/": {"get", "post"},
@@ -238,6 +239,7 @@ PLATFORM_SCHEMAS = {
         "usage_attestation",
         "curation_workbench",
         "wechat_auth",
+        "xhs_auth",
     },
     "ProductEventWrite": {
         "session_id",

@@ -19,13 +19,24 @@ export function isWechatMiniProgram() {
   return canUseWechatMiniProgramAuth();
 }
 
-/** Native share buttons are supported by the configured WeChat and QQ targets. */
-export function canUseNativeMiniProgramShare() {
+export function isXhsMiniProgram() {
   let enabled = false;
-  // #ifdef MP-WEIXIN || MP-QQ
+  // #ifdef MP-XHS
   enabled = true;
   // #endif
-  // #ifndef MP-WEIXIN || MP-QQ
+  // #ifndef MP-XHS
+  enabled = false;
+  // #endif
+  return enabled;
+}
+
+/** Native share buttons are supported by the configured WeChat, QQ, and XHS targets. */
+export function canUseNativeMiniProgramShare() {
+  let enabled = false;
+  // #ifdef MP-WEIXIN || MP-QQ || MP-XHS
+  enabled = true;
+  // #endif
+  // #ifndef MP-WEIXIN || MP-QQ || MP-XHS
   enabled = false;
   // #endif
   return enabled;
@@ -40,6 +51,34 @@ export function isQQMiniProgram() {
   enabled = false;
   // #endif
   return enabled;
+}
+
+export function isMiniProgram() {
+  let enabled = false;
+  // #ifdef MP-WEIXIN || MP-QQ || MP-XHS
+  enabled = true;
+  // #endif
+  // #ifndef MP-WEIXIN || MP-QQ || MP-XHS
+  enabled = false;
+  // #endif
+  return enabled;
+}
+
+export function miniProgramPlatform() {
+  let target = '';
+  // #ifdef MP-WEIXIN
+  target = 'mp-weixin';
+  // #endif
+  // #ifdef MP-XHS
+  target = 'mp-xhs';
+  // #endif
+  // #ifdef MP-QQ
+  target = 'mp-qq';
+  // #endif
+  // #ifndef MP-WEIXIN || MP-XHS || MP-QQ
+  target = '';
+  // #endif
+  return target;
 }
 
 /**

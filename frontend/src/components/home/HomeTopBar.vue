@@ -157,7 +157,7 @@ export default {
 .home-top-bar__row { min-width: 0; }
 .home-top-bar__range { font-size: var(--font-size-sm); color: var(--text-secondary-color); }
 .home-top-bar__row :deep(.dialect-filter) { width: 100%; }
-/* #ifdef MP-WEIXIN */
+/* #ifdef MP-WEIXIN || MP-XHS */
 .home-top-bar__masthead { padding-right: 88px; }
 /* #endif */
 .home-top-bar__links { flex: none; }

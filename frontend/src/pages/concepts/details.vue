@@ -54,7 +54,7 @@
                 class="concept-tour"
                 @click="toggleTour"
               />
-              <!-- #ifdef H5 || MP-WEIXIN -->
+              <!-- #ifdef H5 || MP-WEIXIN || MP-XHS -->
               <LexiconPoster
                 v-if="pageVisible && canMakePoster"
                 :id="concept.id"
@@ -183,7 +183,7 @@
 </template>
 
 <script>
-import { isWechatMiniProgram } from '@/services/platform';
+import * as platform from '@/services/platform';
 import { showWechatShareMenu } from '@/services/pageShare';
 import DialectStarMap from '@/components/atlas/DialectStarMap.vue';
 import BaseButton from '@/components/BaseButton.vue';
@@ -195,11 +195,11 @@ import CulturalMediaFigure from '@/components/lexicon/CulturalMediaFigure.vue';
 import RecommendationCards from '@/components/lexicon/RecommendationCards.vue';
 import ReaderText from '@/components/lexicon/ReaderText.vue';
 import RegionCompare from '@/components/lexicon/RegionCompare.vue';
-// #ifdef H5 || MP-WEIXIN
+// #ifdef H5 || MP-WEIXIN || MP-XHS
 import LexiconPoster from '@/components/lexicon/LexiconPoster.vue';
 import { comparisonRows } from '@/services/lexiconPoster';
 // #endif
-// #ifdef MP-WEIXIN
+// #ifdef MP-WEIXIN || MP-XHS
 import { canUseMiniPosterCanvas } from '@/utils/miniPosterCanvas';
 // #endif
 import { goCollectionDetail, openPage, ROUTES } from '@/services/navigation';
@@ -223,7 +223,7 @@ export default {
     ReaderText,
     RecommendationCards,
     RegionCompare,
-    // #ifdef H5 || MP-WEIXIN
+    // #ifdef H5 || MP-WEIXIN || MP-XHS
     LexiconPoster,
     // #endif
   },
@@ -255,9 +255,9 @@ export default {
     };
   },
   computed: {
-    // #ifdef H5 || MP-WEIXIN
+    // #ifdef H5 || MP-WEIXIN || MP-XHS
     canMakePoster() {
-      // #ifdef MP-WEIXIN
+      // #ifdef MP-WEIXIN || MP-XHS
       if (!canUseMiniPosterCanvas()) return false;
       // #endif
       return comparisonRows(this.expressions).length >= 3;
@@ -271,7 +271,9 @@ export default {
   onShow() {
     this.pageVisible = true;
     refreshReadingAccent();
-    if (isWechatMiniProgram()) showWechatShareMenu();
+    const isMini = ('isWechatMiniProgram' in platform && platform.isWechatMiniProgram?.())
+      || ('isXhsMiniProgram' in platform && platform.isXhsMiniProgram?.());
+    if (isMini) showWechatShareMenu();
   },
   onLoad(options) {
     this.initialFocus = {

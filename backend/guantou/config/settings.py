@@ -96,12 +96,15 @@ BOX_MINI_API_HOSTS = env.json(
     ),
 )
 
+# Only the deployment's shared station registry can bind an XHS gateway.
+BOX_XHS_API_HOSTS = {}
 BOX_SHARED_HOSTS = bind_station_hosts(
     env.str("BOX_STATION_REGISTRY", ""),
     env.str("BOX_STATION_ENV", "production" if ENVIRONMENT == "production" else "test"),
     BOX_STATION_ROOTS,
     BOX_STATION_HOSTS,
     BOX_MINI_API_HOSTS,
+    BOX_XHS_API_HOSTS,
 )
 
 # Application definition
@@ -347,6 +350,24 @@ if WECHAT_BRIDGE_MINI_VERSION not in ("release", "trial", "develop") or (
 # silently reuse mini-program credentials for web authorization.
 WEB_APP_ID = env.str("WEB_APP_ID", "")
 WEB_APP_SECRET = env.str("WEB_APP_SECRET", "")
+
+# parameter of xiaohongshu mini-program login (optional; closed when unconfigured)
+XHS_MINI_APP_ID = env.str("XHS_MINI_APP_ID", "")
+XHS_MINI_APP_SECRET = env.str("XHS_MINI_APP_SECRET", "")
+
+
+def xhs_auth_configured():
+    from django.conf import settings as django_settings
+
+    app_id = str(getattr(django_settings, "XHS_MINI_APP_ID", "") or "").strip()
+    app_secret = str(getattr(django_settings, "XHS_MINI_APP_SECRET", "") or "").strip()
+    return bool(
+        app_id
+        and not app_id.startswith("DEFAULT_")
+        and app_secret
+        and not app_secret.startswith("DEFAULT_")
+    )
+
 
 # parameter of jwt
 JWT_KEY = env.str("JWT_KEY", "DEFAULT_JWT_KEY")

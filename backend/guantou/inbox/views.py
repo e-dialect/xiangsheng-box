@@ -87,7 +87,9 @@ class Notifications(View):
             verbs = [item for item in request.GET["verb"].split(",") if item]
             if not verbs:
                 raise BadRequestException("verb 不能为空")
-            known_verbs = {value for value, _label in Notification.Verb.choices}
+            known_verbs = {value for value, _label in Notification.Verb.choices} | {
+                "curation.review"
+            }
             unknown = [value for value in verbs if value not in known_verbs]
             if unknown:
                 raise BadRequestException(f"未知 verb: {', '.join(unknown)}")
@@ -96,6 +98,7 @@ class Notifications(View):
         page_size = int(request.GET.get("pageSize", 10))
         page = int(request.GET.get("page", 1))
         pages = Paginator(notifications, page_size)
+        unread_count = Notification.objects.filter(recipient=user, unread=True).count()
         return JsonResponse(
             {
                 "notifications": [
@@ -104,6 +107,7 @@ class Notifications(View):
                 ],
                 "total": notifications.count(),
                 "pages": pages.num_pages,
+                "unread_count": unread_count,
             },
             status=200,
         )

@@ -31,9 +31,15 @@
         >
           {{ shortCredit }}
         </text>
+        <text
+          v-else-if="variant === 'cover' && coverCredit"
+          class="cultural-media__pill"
+        >
+          {{ coverCredit }}
+        </text>
       </view>
       <view
-        v-if="variant !== 'thumb'"
+        v-if="variant !== 'thumb' && variant !== 'cover'"
         class="cultural-media__meta"
       >
         <text class="cultural-media__caption">
@@ -131,9 +137,10 @@ export default {
     variant: {
       type: String,
       default: 'inline',
-      validator: (value) => ['thumb', 'banner', 'inline'].includes(value),
+      validator: (value) => ['thumb', 'banner', 'inline', 'cover'].includes(value),
     },
   },
+  emits: ['unavailable'],
   data: () => ({
     loadingFull: false,
     imageGeneration: 0,
@@ -176,6 +183,9 @@ export default {
     },
     metaLine() {
       return [this.creditText, this.licenseLabel].filter(Boolean).join(' · ');
+    },
+    coverCredit() {
+      return this.metaLine || this.shortCredit;
     },
     ariaLabel() {
       return ['查看风物配图', this.altText, this.creditText].filter(Boolean).join('，');
@@ -244,6 +254,7 @@ export default {
     handleThumbError() {
       this.failed = true;
       this.dialogOpen = false;
+      this.$emit('unavailable');
     },
     previewOriginal() {
       if (!this.fullSrc || this.fullFailed) return;
@@ -309,6 +320,30 @@ export default {
   aspect-ratio: 16 / 6;
   max-height: 200px;
   border-radius: var(--radius-lg);
+}
+.cultural-media--cover,
+.cultural-media--cover .cultural-media__trigger {
+  display: block;
+  width: 100%;
+}
+.cultural-media--cover .cultural-media__frame {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--cultural-media-radius, var(--radius-lg));
+}
+.cultural-media__pill {
+  position: absolute;
+  inset: auto var(--space-2) var(--space-2) auto;
+  max-width: calc(100% - 2 * var(--space-2));
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+  color: var(--on-immersive-color);
+  background: var(--veil-color);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .cultural-media--inline .cultural-media__trigger {
   display: flex;

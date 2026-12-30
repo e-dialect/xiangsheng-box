@@ -15,7 +15,7 @@ yarn build:region pxm --env test --dry-run
 
 ## 新增地区
 
-在 `frontend/profiles/stations.json` 增加一个对象。地区 ID 以小写字母开头，可包含小写字母、数字和连字符。命名与长度由[构建脚本](../../frontend/scripts/build-station.mjs)校验。配置包含产品名 `name`、小程序 `appid`、两种环境的网页后端 `api` 和 H5 地址 `h5`。AppID 可以是一份共享值，也可以按 `test` 和 `production` 分别填写。地区版还要指定已有方言完整路径 `dialect`，例如 `闽.莆仙`。只有全站版 `box` 留空。可选字段包括 `mini_api`、`separate_mini_api`、`credit` 和 `icon`。小程序 API 默认继承网页 API。将 `separate_mini_api` 设为 `true` 后，构建含小程序的平台组合时会校验两个 API 主机名不同。
+在 `frontend/profiles/stations.json` 增加一个对象。地区 ID 以小写字母开头，可包含小写字母、数字和连字符。命名与长度由[构建脚本](../../frontend/scripts/build-station.mjs)校验。配置包含产品名 `name`、小程序 `appid`、两种环境的网页后端 `api` 和 H5 地址 `h5`。AppID 可以是一份共享值，也可以按 `test` 和 `production` 分别填写。地区版还要指定已有方言完整路径 `dialect`，例如 `闽.莆仙`。只有全站版 `box` 留空。可选字段包括 `mini_api`、`separate_mini_api`、`credit` 和 `icon`。微信小程序 API 默认继承网页 API。将 `separate_mini_api` 设为 `true` 后，构建含小程序的平台组合时会校验两个 API 主机名不同。
 
 字段示例直接看[清单中的地区配置](../../frontend/profiles/stations.json)，可选口音资料见[前端资料说明](../../frontend/profiles/README.md)。构建出错时先看[各插件的职责](../../frontend/build/README.md)。
 
@@ -24,6 +24,12 @@ API 和 H5 地址使用 HTTPS，且不得包含凭据、查询或片段。API �
 环境变量前缀为 `STATION_<地区>_`，地区 ID 转大写，连字符写作下划线。可覆盖的字段为 `MINI_APPID`、`API_URL`、`MP_API_URL`、`H5_BASE`、`TITLE` 和 `ICON`。例如先读取 `STATION_SAMPLE_REGION_TEST_API_URL`，然后读取通用的 `STATION_SAMPLE_REGION_API_URL`，最后使用清单的 `api.test`。若主机只登记在另一个环境，构建会拒绝使用。可选的 `fixed_endpoints` 列出必须使用清单地址的环境。列入固定环境后，网页 API、小程序 API 和 H5 地址都必须与清单一致。这些配置会写入客户端或导出清单，只放可公开的标识和地址。
 
 构建向前端传入 `VITE_BOX_STATION` 和 `VITE_BOX_PRODUCT_PROFILE` 作为地区 ID，`VITE_PRODUCT_NAME`、`VITE_PRODUCT_CREDIT`、`VITE_PRODUCT_DIALECT` 和 `VITE_PRODUCT_ICON` 作为产品标识，`VITE_STATION_ICON` 也使用同一图标。两端的 `VITE_BACKEND_URL` 分别取网页和小程序 API，`VITE_H5_BASE_URL` 使用该地区和环境的 H5 地址。小程序 AppID 写入临时的 uni-app manifest。
+
+## 小红书分站
+
+导出前先为对应站点和环境开通独立的 HTTPS 网关，保留请求的原始 Host，并在前后端共用的站点清单中填写 `xhs_api.test` 或 `xhs_api.production`。只填小写域名的 HTTPS 源地址，不带端口、路径、查询或凭据。Django 从 `BOX_STATION_REGISTRY` 和 `BOX_STATION_ENV` 读取清单，按域名固定站点及平台。微信沿用 `mini_api`，两个专用域名不能与网页或其他站点共用。客户端平台提示不能改变网关绑定。
+
+配置 `xhs_appid` 或对应环境的 `STATION_<地区>_<环境>_XHS_APPID` 后，可先用 `yarn build:region pxm mp-xhs --env test --dry-run` 核对 `xhs_api_origin`。仓库示例未开通小红书域名，指定 `mp-xhs` 的单端和组合导出都会在编译前停止。默认 `all` 仍只构建 H5 和微信。编译完成后还需真机验证登录、分享与接收，并按平台要求完成审核。
 
 ## 登记后端范围
 

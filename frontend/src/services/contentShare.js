@@ -1,10 +1,11 @@
 import { currentProductName, productShareTitle } from '@/services/productProfile';
 import { openPage, pageUrl, ROUTES } from '@/services/navigation';
-import { publicSearchFilters, publicSearchShareParams } from '@/services/publicSearchFilters';
+import { publicSearchFilters, publicSearchShareParams, readPublicSearchFilters } from '@/services/publicSearchFilters';
 import { validExamShareId } from '@/services/exams';
 import { validConceptCode } from '@/services/lexicon';
+import { readLocalParam } from '@/services/localTools';
 import { showWechatShareMenu, WECHAT_SHARE_IMAGE } from '@/services/pageShare';
-import { canUseNativeMiniProgramShare, isQQMiniProgram } from '@/services/platform';
+import * as platform from '@/services/platform';
 import { recordingAccent } from '@/utils/recordingPresentation';
 import { readingPlace } from '@/utils/readingContext';
 import { readingLocation } from '@/utils/dialectTree';
@@ -271,7 +272,7 @@ function officialCollectionTarget({
       if (name) label = `「${name}」怎么称呼？`;
     }
   } else if (!id) return null;
-  else if (['list', 'comparison'].includes(mode)) params.mode = mode;
+  else if (['list', 'comparison', 'gallery'].includes(mode)) params.mode = mode;
   if (id) params.topic_id = id;
   if (typeof dialect === 'string' && STABLE_DIALECT.test(dialect)) params.dialect = dialect;
   return { params, label: label || '官方集盒' };
@@ -469,6 +470,55 @@ export function qqContentShareMessage(message, kind) {
   };
 }
 
+// QQ delivers launch parameters through App.onShow. Only public page kinds
+// can be restored, never a caller-supplied path or arbitrary query fields.
+const QQ_PAGES = ['exams', 'examReport', 'phonologyFilter', 'concepts', 'dialectAtlas', 'search'];
+
+export function nativePageShareMessage(message) {
+  if (!('isQQMiniProgram' in platform && platform.isQQMiniProgram())) return message;
+  const [route, query] = message.path.split('?');
+  const kind = QQ_PAGES.find((key) => ROUTES[key] === route);
+  if (!kind) return message;
+  return { ...message, query: `box_share=${kind}${query ? `&${query}` : ''}` };
+}
+
+function qqPageParams(kind, query) {
+  if (kind === 'examReport') return validExamShareId(query.id) ? { id: query.id } : null;
+  if (kind === 'exams') return {};
+  if (kind === 'dialectAtlas') {
+    return mapShareParams({ layer: query.layer, place: readLocalParam(query.place) });
+  }
+  if (kind === 'concepts') {
+    const message = publicPageShareMessage(ROUTES.concepts, {
+      source_id: query.source_id, mode: query.mode, q: readLocalParam(query.q),
+    });
+    return Object.fromEntries(routeParams(message.path, ROUTES.concepts) || []);
+  }
+  if (kind === 'search') {
+    const params = {};
+    if (SEARCH_MODES.has(query.mode)) params.mode = query.mode;
+    if (params.mode === 'sound' && query.sound_scope === 'cross_accent') {
+      params.sound_scope = 'cross_accent';
+    }
+    if (query.sharedKeyword) {
+      params.sharedKeyword = readLocalParam(query.sharedKeyword).slice(0, 120);
+    }
+    const filters = readPublicSearchFilters(query.filters);
+    if (Object.keys(filters).length) params.filters = JSON.stringify(filters);
+    return params;
+  }
+  if (kind === 'phonologyFilter') {
+    const { tool, quiz } = query;
+    const dialect = readLocalParam(query.dialect);
+    if (!['pinyin', 'sounds', 'quiz'].includes(tool)) return null;
+    if (dialect && !STABLE_DIALECT.test(dialect)) return null;
+    if (tool !== 'quiz') return { dialect, tool };
+    if (!dialect || !/^[A-Za-z0-9_.-]{1,80}$/.test(quiz || '')) return null;
+    return { dialect, tool, quiz };
+  }
+  return null;
+}
+
 export function openQQSharedContent(query) {
   const routes = {
     entry: ROUTES.entryDetail,
@@ -476,11 +526,16 @@ export function openQQSharedContent(query) {
     collection: ROUTES.collectionDetail,
   };
   const kind = query?.box_share;
-  const route = Object.prototype.hasOwnProperty.call(routes, kind) ? routes[kind] : null;
+  const isPage = QQ_PAGES.includes(kind);
+  if (!isPage && !Object.prototype.hasOwnProperty.call(routes, kind)) return;
+  const route = isPage ? ROUTES[kind] : routes[kind];
   if (!route) return;
   const id = positiveId(query.id);
   let params = { id };
-  if (kind === 'collection' && query.id == null) {
+  if (isPage) {
+    params = qqPageParams(kind, query);
+    if (!params) return;
+  } else if (kind === 'collection' && query.id == null) {
     // Rebuild the same allowlisted public target, never forward calculator input.
     const target = officialCollectionTarget({
       topicId: query.topic_id,
@@ -509,11 +564,11 @@ export function openQQSharedContent(query) {
 }
 
 export function syncContentShareMenu(page, shareable) {
-  if (!canUseNativeMiniProgramShare()) return;
+  if (!platform.canUseNativeMiniProgramShare()) return;
   const pages = getCurrentPages();
   const owner = pages[pages.length - 1]?.$vm;
   if (owner !== page && owner?.$refs?.detailBody !== page) return;
   if (!shareable) uni.hideShareMenu({ fail() {} });
-  else if (isQQMiniProgram()) uni.showShareMenu({ fail() {} });
+  else if (platform.isQQMiniProgram()) uni.showShareMenu({ fail() {} });
   else showWechatShareMenu();
 }

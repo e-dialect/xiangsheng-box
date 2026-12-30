@@ -64,6 +64,27 @@
       </view>
       <!-- #endif -->
 
+      <!-- #ifdef MP-XHS -->
+      <view
+        v-if="xhsLoginAvailable && !bindingWechat"
+        class="login-choice"
+      >
+        <BaseButton
+          v-if="!accountLoginSelected"
+          block
+          text="小红书一键登录"
+          :loading="submitting"
+          @click="startXhsLogin"
+        />
+        <BaseButton
+          block
+          variant="ghost"
+          :text="accountLoginSelected ? '返回小红书登录' : '使用账号密码'"
+          @click="toggleAccountLogin"
+        />
+      </view>
+      <!-- #endif -->
+
       <!-- #ifdef H5 || APP-PLUS -->
       <WechatBridgeLogin
         v-if="!bindingWechat"
@@ -269,10 +290,9 @@ import {
 } from '@/services/authGuard';
 import { cancelLogin, canReturnToGuestPage, guestReturnDestination } from '@/services/authJourney';
 import { CAPABILITIES, isCapabilityEnabled } from '@/services/capabilities';
-import {
-  mpLogin, normalLogin,
-  pendingLoginProfileKey, retryLoginProfile,
-} from '@/services/login';
+import { notify } from '@/services/feedback';
+import * as loginService from '@/services/login';
+import * as platform from '@/services/platform';
 import {
   goLoginForget, goLoginRegister, goLoginWechatRegister, ROUTES,
 } from '@/services/navigation';
@@ -282,6 +302,15 @@ import { prepareGuestBack, takeRecoveredUsername } from '@/services/login/formNa
 import profileRecovery from './mixin/profileRecovery';
 
 const PHONE_CODE_LOGIN_ENABLED = import.meta.env.VITE_PHONE_CODE_LOGIN_ENABLED === 'true';
+
+function readXhsLoginAvailable() {
+  if (!('isXhsMiniProgram' in platform) || typeof platform.isXhsMiniProgram !== 'function') {
+    return false;
+  }
+  if (!platform.isXhsMiniProgram()) return false;
+  const cap = CAPABILITIES && CAPABILITIES.XHS_AUTH;
+  return Boolean(cap && isCapabilityEnabled(cap));
+}
 
 export default {
   name: 'LoginPage',
@@ -302,6 +331,7 @@ export default {
   data() {
     return {
       wechatLoginAvailable: isCapabilityEnabled(CAPABILITIES.WECHAT_AUTH),
+      xhsLoginAvailable: readXhsLoginAvailable(),
       accountLoginSelected: false,
       goLoginRegister,
       goLoginWechatRegister,
@@ -329,10 +359,16 @@ export default {
     };
   },
   computed: {
+    quickLoginAvailable() {
+      return this.wechatLoginAvailable || this.xhsLoginAvailable;
+    },
     loginLead() {
       if (this.bindingWechat) return '验证后再确认绑定。';
-      return this.wechatLoginAvailable && !this.accountLoginSelected
-        ? '用微信登录，或选择账号密码。' : '使用用户名和密码登录，注册时用邮箱验证。';
+      if (!this.accountLoginSelected) {
+        if (this.wechatLoginAvailable) return '用微信登录，或选择账号密码。';
+        if (this.xhsLoginAvailable) return '用小红书一键登录，或选择账号密码。';
+      }
+      return '使用用户名和密码登录，注册时用邮箱验证。';
     },
     canUsePhoneLogin() {
       return this.phoneCodeLoginEnabled && !this.bindingWechat;
@@ -341,10 +377,10 @@ export default {
       return this.intent?.action === 'wechat_bind';
     },
     showLoginAlternatives() {
-      return this.bindingWechat || !this.wechatLoginAvailable || this.accountLoginSelected;
+      return this.bindingWechat || !this.quickLoginAvailable || this.accountLoginSelected;
     },
     registrationLabel() {
-      return this.wechatLoginAvailable ? '邮箱注册' : '用户注册';
+      return this.quickLoginAvailable ? '邮箱注册' : '用户注册';
     },
     intentVoluntary() {
       return Boolean(this.intent?.voluntary);
@@ -372,10 +408,11 @@ export default {
     this.removeGuestBack = prepareGuestBack(destination?.url || ROUTES.search, this.cancelLogin);
   },
   onShow() {
-    if (this.profilePending && this.profileKey !== pendingLoginProfileKey()) {
+    if (this.profilePending && this.profileKey !== loginService.pendingLoginProfileKey()) {
       this.profilePending = false;
     }
     this.wechatLoginAvailable = isCapabilityEnabled(CAPABILITIES.WECHAT_AUTH);
+    this.xhsLoginAvailable = readXhsLoginAvailable();
     const recovered = takeRecoveredUsername();
     if (recovered) {
       this.username = recovered;
@@ -410,16 +447,16 @@ export default {
     },
     async retryProfile() {
       if (this.submitting) return;
-      if (!this.profileKey || this.profileKey !== pendingLoginProfileKey()) {
+      if (!this.profileKey || this.profileKey !== loginService.pendingLoginProfileKey()) {
         this.profilePending = false;
         return;
       }
       this.submitting = true;
       try {
-        await retryLoginProfile(this.profileKey);
+        await loginService.retryLoginProfile(this.profileKey);
       } finally {
         this.submitting = false;
-        this.profilePending = this.profileKey === pendingLoginProfileKey();
+        this.profilePending = this.profileKey === loginService.pendingLoginProfileKey();
       }
     },
     cancelLogin() {
@@ -446,7 +483,27 @@ export default {
       this.submitting = true;
       try {
         const generation = this.loginGeneration;
-        await mpLogin(this.openAccountLogin, {
+        await loginService.mpLogin(this.openAccountLogin, {
+          isCurrent: () => generation === this.loginGeneration,
+          onProfilePending: this.onProfilePending,
+          onProfileRetry: this.onProfileRetry,
+        });
+      } finally {
+        this.submitting = false;
+      }
+    },
+    async startXhsLogin() {
+      if (this.submitting) return;
+      this.xhsLoginAvailable = readXhsLoginAvailable();
+      if (!this.xhsLoginAvailable || !('xhsLogin' in loginService)) {
+        notify({ title: '当前环境暂不支持小红书快捷登录', icon: 'none' });
+        this.openAccountLogin();
+        return;
+      }
+      this.submitting = true;
+      try {
+        const generation = this.loginGeneration;
+        await loginService.xhsLogin(this.openAccountLogin, {
           isCurrent: () => generation === this.loginGeneration,
           onProfilePending: this.onProfilePending,
           onProfileRetry: this.onProfileRetry,
@@ -546,7 +603,7 @@ export default {
       this.submitting = true;
       try {
         const generation = this.loginGeneration;
-        await normalLogin(username, password, {
+        await loginService.normalLogin(username, password, {
           isCurrent: () => generation === this.loginGeneration,
           onProfilePending: this.onProfilePending,
           onProfileRetry: this.onProfileRetry,

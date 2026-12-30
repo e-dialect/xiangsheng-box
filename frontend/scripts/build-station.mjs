@@ -1,7 +1,21 @@
+/* eslint-disable no-await-in-loop, no-restricted-syntax */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { appendFile, cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  appendFile,
+  cp,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,18 +26,49 @@ const profilePath = path.join(frontendRoot, 'profiles', 'stations.json');
 const workflowPath = path.join(repoRoot, '.github', 'workflows', 'build-station.yml');
 const stationId = /^[a-z][a-z0-9-]{0,39}(?![\s\S])/;
 const versionId = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}(?![\s\S])/;
-const platforms = ['h5', 'mp-weixin'];
+const defaultPlatforms = ['h5', 'mp-weixin'];
+const supportedPlatforms = ['h5', 'mp-weixin', 'mp-xhs'];
 const environments = ['test', 'production'];
+const placeholderXhsAppid = new RegExp(
+  '^(?:touristappid|__uni__.*|wx[a-f0-9]{16}|todo|tbd|none|null|undefined'
+  + '|placeholder|changeme|example|dummy|test|your[-_]?app[-_]?id|xhs[-_]?0+|0+)$',
+  'i',
+);
 const usage = [
-  'Usage: yarn build:region <region> [h5|mp-weixin|all] [--env test|production] [--dry-run]',
-  '       yarn build:region --region <region> [--platform h5|mp-weixin|all] [--env test|production]',
-  '       yarn build:station --station <region> [--platform h5|mp-weixin|all] [--env test|production]',
+  'Usage: yarn build:region <region> [h5|mp-weixin|mp-xhs|all] [--env test|production] [--dry-run]',
+  '       yarn build:region --region <region> [--platform h5|mp-weixin|mp-xhs|all] [--env test|production]',
+  '       yarn build:station --station <region> [--platform h5|mp-weixin|mp-xhs|all] [--env test|production]',
   '       yarn build:region --list | --sync-workflow',
 ].join('\n');
 
 function fail(message) {
   process.stderr.write(`[build-station] ${message}\n${usage}\n`);
   process.exit(2);
+}
+
+function validXhsAppid(value) {
+  return typeof value === 'string'
+    && /^[A-Za-z0-9][A-Za-z0-9_-]{3,63}(?![\s\S])/.test(value)
+    && !placeholderXhsAppid.test(value);
+}
+
+function validOptionalAppidConfig(value) {
+  return value === undefined
+    || typeof value === 'string'
+    || (Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+      && Object.entries(value).every(([key, item]) => (
+        environments.includes(key) && typeof item === 'string'
+      )));
+}
+
+function resolveTargets(rawPlatform) {
+  if (rawPlatform === 'all') return [...defaultPlatforms];
+  const parts = String(rawPlatform).split(',');
+  if (!parts.length || new Set(parts).size !== parts.length
+    || parts.some((item) => !supportedPlatforms.includes(item))) {
+    fail(`Unsupported platform: ${rawPlatform}`);
+  }
+  return parts;
 }
 
 function argsMap(argv) {
@@ -33,17 +78,15 @@ function argsMap(argv) {
     if (['--list', '--sync-workflow', '--help', '--dry-run', '--variable-prefix'].includes(arg)) {
       if (result[arg]) fail(`Duplicate argument: ${arg}`);
       result[arg] = true;
-      continue;
-    }
-    if (['--region', '--station', '--platform', '--env'].includes(arg)) {
+    } else if (['--region', '--station', '--platform', '--env'].includes(arg)) {
       const key = arg === '--region' ? 'station' : arg.slice(2);
       if (result[key] || !argv[index + 1] || argv[index + 1].startsWith('-')) fail(`Invalid argument: ${arg}`);
       result[key] = argv[index + 1];
       index += 1;
-      continue;
+    } else {
+      if (arg.startsWith('-') || (result.station && result.platform)) fail(`Invalid argument: ${arg}`);
+      result[result.station ? 'platform' : 'station'] = arg;
     }
-    if (arg.startsWith('-') || (result.station && result.platform)) fail(`Invalid argument: ${arg}`);
-    result[result.station ? 'platform' : 'station'] = arg;
   }
   return result;
 }
@@ -59,8 +102,9 @@ function httpsUrl(value, label) {
 }
 
 function baseUrl(url) {
-  url.pathname = `${url.pathname.replace(/\/+$/, '')}/`;
-  return url.href;
+  const normalized = new URL(url.href);
+  normalized.pathname = `${normalized.pathname.replace(/\/+$/, '')}/`;
+  return normalized.href;
 }
 
 function hostname(url) {
@@ -69,13 +113,28 @@ function hostname(url) {
 
 function registeredHosts(profiles, environment) {
   const hosts = new Set();
+  const xhsHosts = new Set();
   for (const [station, profile] of Object.entries(profiles)) {
     for (const field of ['api', 'mini_api', 'h5']) {
       const value = profile[field]?.[environment];
       if (value !== undefined) hosts.add(hostname(httpsUrl(value, `${station}.${field}.${environment}`)));
     }
+    const raw = profile.xhs_api?.[environment];
+    if (raw !== undefined) {
+      const host = hostname(httpsUrl(raw, `${station}.xhs_api.${environment}`));
+      const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+      if ((raw !== `https://${host}` && raw !== `https://${host}/`)
+        || host.length > 253 || host.split('.').some((part) => !label.test(part))
+        || xhsHosts.has(host)) {
+        fail(`${station}.xhs_api requires a unique HTTPS host without port or path`);
+      }
+      xhsHosts.add(host);
+    }
   }
-  return hosts;
+  for (const host of xhsHosts) {
+    if (hosts.has(host)) fail(`xhs_api conflicts with a registered web or WeChat host: ${host}`);
+  }
+  return { hosts, xhsHosts };
 }
 
 function gitValue(args, fallback = 'unknown') {
@@ -112,7 +171,9 @@ async function exportDirectory(segments) {
 async function hashTree(root, sizes) {
   const result = Object.create(null);
   async function visit(dir) {
-    for (const entry of (await readdir(dir, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+    const entries = (await readdir(dir, { withFileTypes: true }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
       const full = path.join(dir, entry.name);
       const relative = path.relative(root, full).split(path.sep).join('/');
       if (entry.isDirectory()) await visit(full);
@@ -151,10 +212,17 @@ const profiles = await readJson(profilePath);
 if (!profiles || typeof profiles !== 'object' || Array.isArray(profiles)) fail('Invalid station profile catalog');
 const stations = Object.keys(profiles).sort();
 for (const id of stations) {
-  const { name, dialect, separate_mini_api: separateMiniApi, fixed_endpoints: fixedEndpoints } = profiles[id] || {};
+  const {
+    name,
+    dialect,
+    separate_mini_api: separateMiniApi,
+    fixed_endpoints: fixedEndpoints,
+    xhs_appid: xhsAppidConfig,
+  } = profiles[id] || {};
   if (!stationId.test(id) || typeof name !== 'string' || !name.trim()
     || (id !== 'box' && (typeof dialect !== 'string' || dialect.split('.').some((part) => !part || part !== part.trim())))
     || (separateMiniApi !== undefined && typeof separateMiniApi !== 'boolean')
+    || !validOptionalAppidConfig(xhsAppidConfig)
     || (fixedEndpoints !== undefined && (!Array.isArray(fixedEndpoints)
       || fixedEndpoints.some((value) => !environments.includes(value))))) {
     fail(`Invalid station profile: ${JSON.stringify(id)}`);
@@ -167,21 +235,24 @@ if (options['--list'] || options['--sync-workflow']) {
     for (const id of stations) process.stdout.write(`${id}\t${profiles[id].name}\n`);
   } else {
     const workflow = await readFile(workflowPath, 'utf8');
-    const marker = /^        options: \[[^\r\n]*\] # Generated from frontend\/profiles\/stations\.json$/gm;
-    if ([...workflow.matchAll(marker)].length !== 1) fail('Missing or duplicate station choice marker in workflow');
+    const marker = /^\s{8}options: \[[^\r\n]*\] # Generated from frontend\/profiles\/stations\.json$/gm;
+    if ([...workflow.matchAll(marker)].length !== 1) {
+      fail('Missing or duplicate station choice marker in workflow');
+    }
     const choices = stations.map((id) => JSON.stringify(id)).join(', ');
-    const updated = workflow.replace(marker, `        options: [${choices}] # Generated from frontend/profiles/stations.json`);
+    const replacement = `        options: [${choices}] # Generated from frontend/profiles/stations.json`;
+    const updated = workflow.replace(marker, replacement);
     if (updated !== workflow) await writeFile(workflowPath, updated);
   }
   process.exit(0);
 }
 
-const station = options.station;
+const { station } = options;
 const platform = options.platform || 'all';
 const environment = options.env || 'production';
 if (!station) fail('A region is required');
 if (!stationId.test(station) || !Object.hasOwn(profiles, station)) fail(`Unknown station: ${JSON.stringify(station)}`);
-if (platform !== 'all' && !platforms.includes(platform)) fail(`Unsupported platform: ${platform}`);
+const targets = resolveTargets(platform);
 if (!environments.includes(environment)) fail(`Unsupported env: ${environment}`);
 
 const profile = profiles[station];
@@ -200,6 +271,22 @@ function setting(name, fallback) {
 
 const appid = setting('MINI_APPID', profile.appid?.[environment] || profile.appid);
 if (typeof appid !== 'string' || !/^wx[a-f0-9]{16}(?![\s\S])/.test(appid)) fail(`${envPrefix}MINI_APPID is missing or invalid`);
+const rawEnvXhsValues = [
+  process.env[`${envPrefix}${environment.toUpperCase()}_XHS_APPID`],
+  process.env[`${envPrefix}XHS_APPID`],
+  process.env[`${envPrefix}${environment.toUpperCase()}_XHS_MINI_APPID`],
+  process.env[`${envPrefix}XHS_MINI_APPID`],
+  process.env.REGION_BUILD_XHS_APPID,
+  process.env.XHS_MINI_APPID,
+];
+const envXhsAppid = rawEnvXhsValues.find((val) => typeof val === 'string' && val.length > 0);
+const configuredXhsAppid = typeof profile.xhs_appid === 'object' && profile.xhs_appid !== null
+  ? profile.xhs_appid[environment]
+  : profile.xhs_appid;
+const xhsAppid = envXhsAppid || configuredXhsAppid || '';
+if ((targets.includes('mp-xhs') || Boolean(xhsAppid)) && !validXhsAppid(xhsAppid)) {
+  fail(`${envPrefix}XHS_APPID is missing or invalid`);
+}
 const api = httpsUrl(setting('API_URL', profile.api?.[environment]), `${envPrefix}API_URL`);
 const miniApi = httpsUrl(setting('MP_API_URL', profile.mini_api?.[environment] || api.origin), `${envPrefix}MP_API_URL`);
 const h5 = httpsUrl(setting('H5_BASE', profile.h5?.[environment]), `${envPrefix}H5_BASE`);
@@ -209,7 +296,10 @@ const currentHosts = registeredHosts(profiles, environment);
 const otherHosts = registeredHosts(profiles, otherEnvironment);
 for (const [name, url] of [['API_URL', api], ['MP_API_URL', miniApi], ['H5_BASE', h5]]) {
   const host = hostname(url);
-  if (otherHosts.has(host) && !currentHosts.has(host)) {
+  if (currentHosts.xhsHosts.has(host) || otherHosts.xhsHosts.has(host)) {
+    fail(`${envPrefix}${name} conflicts with an xhs_api host`);
+  }
+  if (otherHosts.hosts.has(host) && !currentHosts.hosts.has(host)) {
     fail(`${envPrefix}${name} uses a host registered only for ${otherEnvironment}`);
   }
 }
@@ -222,10 +312,21 @@ if (profile.fixed_endpoints?.includes(environment)) {
     fail(`${station} ${environment} requires the API and H5 endpoints in the station catalog`);
   }
 }
-if (profile.separate_mini_api && platform !== 'h5'
+const hasMiniTarget = targets.some((target) => target === 'mp-weixin' || target === 'mp-xhs');
+if (profile.separate_mini_api && hasMiniTarget
   && hostname(miniApi) === hostname(api)) {
   fail(`${station} requires a separate mini-program API host`);
 }
+// Django pins mini_api to WeChat. XHS needs its own registry-bound host;
+// an environment override or a client platform header cannot establish that binding.
+let xhsApi;
+if (targets.includes('mp-xhs')) {
+  const raw = profile.xhs_api?.[environment];
+  if (!raw) fail(`${station}.xhs_api.${environment} is required for mp-xhs exports`);
+  xhsApi = httpsUrl(raw, `${station}.xhs_api.${environment}`);
+  if (otherHosts.hosts.has(hostname(xhsApi))) fail('xhs_api conflicts with another environment');
+}
+const apiOrigins = { h5: api.origin, 'mp-weixin': miniApi.origin, 'mp-xhs': xhsApi?.origin };
 const h5BasePath = new URL(h5BaseUrl).pathname;
 const title = setting('TITLE', profile.name);
 if (typeof title !== 'string' || !title.trim()) fail(`${envPrefix}TITLE must not be empty`);
@@ -237,7 +338,6 @@ if (typeof version !== 'string' || !versionId.test(version) || version.endsWith(
 if (environment === 'production' && version.toLowerCase() === 'test') {
   fail('The version name test is reserved for the test export directory');
 }
-const targets = platform === 'all' ? platforms : [platform];
 const exportSegments = ['dist', 'exports', station, ...(environment === 'test' ? ['test'] : [])];
 const exportPath = path.posix.join(...exportSegments, version);
 const buildIdentity = {
@@ -249,6 +349,7 @@ const buildIdentity = {
   version,
   platforms: targets,
   appid,
+  ...(xhsApi ? { xhs_appid: xhsAppid, xhs_api_origin: xhsApi.origin } : {}),
   api_origin: api.origin,
   mini_api_origin: miniApi.origin,
   h5_base: h5BaseUrl,
@@ -281,21 +382,29 @@ try {
       const relative = path.relative(frontendRoot, source);
       if (!relative) return true;
       const first = relative.split(path.sep)[0];
-      return !first.startsWith('.env') && !['node_modules', 'dist', 'output', 'test-results', 'playwright-report', '.env', '.env.local'].includes(first);
+      const excluded = [
+        'node_modules', 'dist', 'output', 'test-results', 'playwright-report', '.env', '.env.local',
+      ];
+      return !first.startsWith('.env') && !excluded.includes(first);
     },
   });
   await symlink(path.join(frontendRoot, 'node_modules'), path.join(tempFrontend, 'node_modules'), 'dir');
   const sourceDir = path.join(tempFrontend, 'src');
   const manifestFile = path.join(sourceDir, 'manifest.json');
   const pagesFile = path.join(sourceDir, 'pages.json');
-  if (!(await lstat(sourceDir)).isDirectory() || !(await lstat(manifestFile)).isFile() || !(await lstat(pagesFile)).isFile()) {
+  if (!(await lstat(sourceDir)).isDirectory()
+    || !(await lstat(manifestFile)).isFile()
+    || !(await lstat(pagesFile)).isFile()) {
     throw new Error('Expected ordinary source manifests in the temporary frontend');
   }
   const manifest = await readJson(manifestFile);
   manifest.name = title;
   manifest['mp-weixin'].appid = appid;
+  if (targets.includes('mp-xhs')) {
+    manifest['mp-xhs'] = { ...(manifest['mp-xhs'] || {}), appid: xhsAppid };
+  }
   manifest['app-plus'].distribute.sdkConfigs.oauth.weixin.appid = appid;
-  manifest['h5'].title = title;
+  manifest.h5.title = title;
   manifest.h5.router.base = h5BasePath;
   manifest.h5.publicPath = h5BasePath;
   await writeFile(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
@@ -306,6 +415,7 @@ try {
   await mkdir(stagedExportRoot);
   const files = {};
   let miniProgramBytes;
+  let xhsMiniProgramBytes;
   for (const target of targets) {
     const built = path.join(tempFrontend, 'dist', 'build', target);
     const env = {
@@ -316,7 +426,7 @@ try {
       UNI_INPUT_DIR: sourceDir,
       MODE: environment,
       PREVIEW_BASE: h5BasePath,
-      VITE_BACKEND_URL: target === 'mp-weixin' ? miniApi.origin : api.origin,
+      VITE_BACKEND_URL: apiOrigins[target],
       VITE_BOX_STATION: station,
       VITE_BOX_PRODUCT_PROFILE: station,
       VITE_PRODUCT_NAME: title,
@@ -328,7 +438,13 @@ try {
       UNI_OUTPUT_DIR: built,
     };
     const script = `build:${target}:checked`;
-    const result = spawnSync('yarn', ['run', script], { cwd: tempFrontend, env, encoding: 'utf8', stdio: 'inherit' });
+    const result = spawnSync(
+      'yarn',
+      ['run', script],
+      {
+        cwd: tempFrontend, env, encoding: 'utf8', stdio: 'inherit',
+      },
+    );
     if (result.error) throw result.error;
     if (result.status !== 0) throw new Error(`${script} failed with exit code ${result.status}`);
     const entry = path.join(built, target === 'h5' ? 'index.html' : 'app.json');
@@ -341,7 +457,10 @@ try {
     files[target] = await hashTree(staged, sizes);
     if (target === 'mp-weixin') {
       miniProgramBytes = packageBytes(await readJson(entry), sizes);
-      console.log(`[build-station] mini program bytes ${JSON.stringify(miniProgramBytes)}`);
+      process.stdout.write(`[build-station] mini program bytes ${JSON.stringify(miniProgramBytes)}\n`);
+    } else if (target === 'mp-xhs') {
+      xhsMiniProgramBytes = packageBytes(await readJson(entry), sizes);
+      process.stdout.write(`[build-station] mp-xhs mini program bytes ${JSON.stringify(xhsMiniProgramBytes)}\n`);
     }
     if (target === 'h5') {
       // Recheck the actual entry after all compiler plugins have finished.
@@ -374,10 +493,16 @@ try {
     git_dirty: existsSync(path.join(repoRoot, '.git'))
       ? Boolean(gitValue(['status', '--porcelain', '--', '.', ':(exclude).playwright-cli/'], '')) : null,
     built_at: new Date().toISOString(),
-    ...(miniProgramBytes ? { mini_program_bytes: miniProgramBytes } : {}),
+    ...(miniProgramBytes || xhsMiniProgramBytes
+      ? { mini_program_bytes: miniProgramBytes || xhsMiniProgramBytes }
+      : {}),
+    ...(xhsMiniProgramBytes ? { xhs_mini_program_bytes: xhsMiniProgramBytes } : {}),
     files,
   };
-  await writeFile(path.join(stagedExportRoot, 'build-manifest.json'), `${JSON.stringify(buildManifest, null, 2)}\n`);
+  await writeFile(
+    path.join(stagedExportRoot, 'build-manifest.json'),
+    `${JSON.stringify(buildManifest, null, 2)}\n`,
+  );
 
   const lockPath = path.join(exportParent, `.${version.toLowerCase()}-lock`);
   await mkdir(lockPath);
@@ -385,11 +510,14 @@ try {
     const previous = await pathInfo(exportRoot);
     if (previous) {
       const previousManifestPath = path.join(exportRoot, 'build-manifest.json');
-      const previousManifest = previous.isDirectory() && (await pathInfo(previousManifestPath))?.isFile()
-        ? await readJson(previousManifestPath) : null;
+      const hasManifestFile = previous.isDirectory()
+        && (await pathInfo(previousManifestPath))?.isFile();
+      const previousManifest = hasManifestFile ? await readJson(previousManifestPath) : null;
       if (previousManifest?.station !== station || previousManifest?.version !== version
         || previousManifest?.environment !== environment) {
-        throw new Error(`Existing directory is not an export for ${station}/${environment}/${version}: ${exportRoot}`);
+        throw new Error(
+          `Existing directory is not an export for ${station}/${environment}/${version}: ${exportRoot}`,
+        );
       }
       await rename(exportRoot, backupRoot);
     }
@@ -399,7 +527,10 @@ try {
       if (previous) {
         preserveBackup = true;
         await rename(backupRoot, exportRoot).catch((restoreError) => {
-          throw new Error(`Cannot restore ${exportRoot}; previous export retained at ${backupRoot}`, { cause: restoreError });
+          throw new Error(
+            `Cannot restore ${exportRoot}; previous export retained at ${backupRoot}`,
+            { cause: restoreError },
+          );
         });
         preserveBackup = false;
       }

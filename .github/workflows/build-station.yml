@@ -17,7 +17,7 @@ on:
         required: true
         type: choice
         default: all
-        options: [h5, mp-weixin, all]
+        options: [h5, mp-weixin, mp-xhs, "h5,mp-weixin,mp-xhs", all]
       environment:
         description: API and H5 destination profile
         required: true
@@ -75,6 +75,7 @@ jobs:
           BUILD_PLATFORM: ${{ inputs.platform }}
           BUILD_ENVIRONMENT: ${{ inputs.environment }}
           REGION_BUILD_MINI_APPID: ${{ vars[format('{0}{1}_MINI_APPID', steps.region.outputs.prefix, inputs.environment)] || vars[format('{0}MINI_APPID', steps.region.outputs.prefix)] }}
+          REGION_BUILD_XHS_APPID: ${{ vars[format('{0}{1}_XHS_APPID', steps.region.outputs.prefix, inputs.environment)] || vars[format('{0}XHS_APPID', steps.region.outputs.prefix)] || vars.XHS_MINI_APPID }}
           REGION_BUILD_API_URL: ${{ vars[format('{0}{1}_API_URL', steps.region.outputs.prefix, inputs.environment)] || vars[format('{0}API_URL', steps.region.outputs.prefix)] }}
           REGION_BUILD_MP_API_URL: ${{ vars[format('{0}{1}_MP_API_URL', steps.region.outputs.prefix, inputs.environment)] || vars[format('{0}MP_API_URL', steps.region.outputs.prefix)] }}
           REGION_BUILD_H5_BASE: ${{ vars[format('{0}{1}_H5_BASE', steps.region.outputs.prefix, inputs.environment)] || vars[format('{0}H5_BASE', steps.region.outputs.prefix)] }}

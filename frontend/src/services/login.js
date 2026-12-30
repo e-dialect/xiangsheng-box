@@ -19,13 +19,61 @@ import {
   toDialectOnboarding,
 } from '@/services/dialectOnboarding';
 import { readTrail, returnToTask } from '@/services/authOrigin';
-import { isWechatMiniProgram } from '@/services/platform';
+import { notify } from '@/services/feedback';
+import * as platform from '@/services/platform';
 import { hydrateAppSessionFromStorage } from '@/services/session';
 import { getWechatCode } from '@/services/wechatBridge';
 import { endGuestDraftSession } from '@/services/recordingDrafts';
 import { detachVisitForLogin, transferVisit } from '@/services/guestVisit';
 import { afterThemeLogin, afterThemeLogout } from '@/services/themeApi';
 import rawRequest from '../utils/rawRequest';
+
+function canUseWechatAuth() {
+  if ('default' in platform && typeof platform.default === 'function' && platform.default()) {
+    return true;
+  }
+  if ('isWechatMiniProgram' in platform && typeof platform.isWechatMiniProgram === 'function') {
+    return Boolean(platform.isWechatMiniProgram());
+  }
+  return false;
+}
+
+function canUseXhsAuth() {
+  return 'isXhsMiniProgram' in platform && typeof platform.isXhsMiniProgram === 'function'
+    ? Boolean(platform.isXhsMiniProgram())
+    : false;
+}
+
+export async function getXhsCode() {
+  if (!canUseXhsAuth()) throw new Error('当前平台不支持小红书授权');
+  if (typeof uni === 'undefined' || typeof uni.login !== 'function') {
+    throw new Error('无法取得小红书登录凭证，请重试');
+  }
+  const code = await new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (fn, val) => {
+      if (settled) return;
+      settled = true;
+      fn(val);
+    };
+    try {
+      const maybePromise = uni.login({
+        success: (res) => finish(resolve, res?.code || ''),
+        fail: (err) => finish(reject, err || new Error('获取小红书授权失败')),
+      });
+      if (maybePromise && typeof maybePromise.then === 'function') {
+        maybePromise.then(
+          (res) => finish(resolve, Array.isArray(res) ? (res[1]?.code || '') : (res?.code || '')),
+          (err) => finish(reject, err),
+        );
+      }
+    } catch (err) {
+      finish(reject, err);
+    }
+  });
+  if (!code) throw new Error('无法取得小红书登录凭证，请重试');
+  return code;
+}
 
 export function resumeInterruptedPageAfterLogin(userId = uni.getStorageSync('id')) {
   const intent = peekInterceptIntent();
@@ -167,6 +215,7 @@ function generateUsernameSuffix(length = 10) {
  * 使用微信 code 进行一键注册
  */
 export async function registerWithWechatCode(code, options = {}) {
+  if (!canUseWechatAuth()) throw new Error('当前平台不支持微信授权');
   const { isCurrent = () => true } = options;
   if (!isCurrent()) return;
   const res = await rawRequest.post('/users/wechat/register', {
@@ -178,7 +227,7 @@ export async function registerWithWechatCode(code, options = {}) {
 
 export async function mpLogin(onFallback = () => goLogin(), options = {}) {
   const { isCurrent = () => true } = options;
-  if (!isWechatMiniProgram()) {
+  if (!canUseWechatAuth()) {
     if (isCurrent()) onFallback();
     return;
   }
@@ -200,6 +249,40 @@ export async function mpLogin(onFallback = () => goLogin(), options = {}) {
       return;
     }
     uni.showToast({ title: error.message || '微信登录失败，请重试', icon: 'none' });
+  }
+}
+
+export async function xhsLogin(onFallback = () => goLogin(), options = {}) {
+  const { isCurrent = () => true } = options;
+  if (!canUseXhsAuth()) {
+    if (isCurrent()) onFallback();
+    return null;
+  }
+  let code;
+  try {
+    code = await getXhsCode();
+  } catch (error) {
+    if (isCurrent()) {
+      notify({ title: error?.message || '小红书授权失败，请重试', icon: 'none' });
+      onFallback();
+    }
+    return null;
+  }
+  if (!isCurrent()) return null;
+  try {
+    const result = await rawRequest.post(
+      '/login/xhs',
+      { code, auto_register: true },
+      { auth: false },
+    );
+    if (isCurrent()) {
+      await afterLogin(result, { ...options, isNew: Boolean(result?.is_new) });
+    }
+    return result;
+  } catch (error) {
+    if (!isCurrent()) return null;
+    notify({ title: error?.message || '小红书登录失败，请重试', icon: 'none' });
+    return null;
   }
 }
 

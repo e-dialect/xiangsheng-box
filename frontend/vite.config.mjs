@@ -4,6 +4,7 @@ import uniModule from '@dcloudio/vite-plugin-uni';
 import alias from '@rollup/plugin-alias';
 import { resolve } from 'path';
 import { fileURLToPath } from 'url';
+import { miniChallenge } from './build/miniChallenge.mjs';
 import { miniIconStyles } from './build/miniIconStyles.mjs';
 import { h5NotFoundRoutePlugin } from './build/h5NotFoundRoutePlugin.mjs';
 
@@ -84,7 +85,8 @@ export default defineConfig({
   },
   plugins: [
     publicStationPlugin(projectRootDir),
-    ...(process.env.UNI_PLATFORM === 'mp-weixin' ? [miniIconStyles(projectRootDir)] : []),
+    ...(['mp-weixin', 'mp-xhs'].includes(process.env.UNI_PLATFORM) ? [miniIconStyles(projectRootDir)] : []),
+    ...(process.env.UNI_PLATFORM === 'mp-weixin' ? [miniChallenge()] : []),
     uni(),
     ...(process.env.UNI_PLATFORM === 'h5' ? [localH5Styles, localH5Login] : []),
     alias(),
@@ -93,6 +95,8 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
+      ...(process.env.VITE_PRODUCT_DIALECT && !/^闽\.莆仙(?:\.|$)/u.test(process.env.VITE_PRODUCT_DIALECT)
+        ? { './puxianChallengeSeed': resolve(projectRootDir, 'profiles/empty-materials.json') } : {}),
       '@': resolve(projectRootDir, 'src'),
       'station-materials.json': resolve(projectRootDir, process.env.STATION_MATERIALS_FILE || 'profiles/empty-materials.json'),
     },

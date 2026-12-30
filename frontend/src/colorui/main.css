@@ -1878,7 +1878,7 @@ button.cuIcon.lg {
 
 .cu-custom .cu-bar {
 	min-height: 0px;
-	/* #ifdef MP-WEIXIN */
+	/* #ifdef MP-WEIXIN || MP-XHS */
 	padding-right: 220upx;
 	/* #endif */
 	/* #ifdef MP-ALIPAY */

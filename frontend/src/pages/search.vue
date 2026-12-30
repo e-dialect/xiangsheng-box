@@ -644,7 +644,8 @@ import {
   indexReaderItems, listWrittenForms, openConcept, openLexiconTopics, openWrittenForm,
 } from '@/services/lexicon';
 import { wordReadings } from '@/components/lexicon/wordPresentation';
-import { isWechatMiniProgram } from '@/services/platform';
+import { nativePageShareMessage } from '@/services/contentShare';
+import * as platform from '@/services/platform';
 import {
   canUseSystemShare, hasShareTarget, sharePage, showWechatShareMenu, WECHAT_SHARE_IMAGE,
 } from '@/services/pageShare';
@@ -1091,7 +1092,12 @@ export default {
       const term = this.appliedFilters?.keyword;
       return term !== this.submittedKeyword ? term : '';
     },
-    shareType() { return isWechatMiniProgram() ? 'share' : ''; },
+    shareType() {
+      const nativeShare = ('canUseNativeMiniProgramShare' in platform && platform.canUseNativeMiniProgramShare?.())
+        || ('isWechatMiniProgram' in platform && platform.isWechatMiniProgram?.())
+        || ('isXhsMiniProgram' in platform && platform.isXhsMiniProgram?.());
+      return nativeShare ? 'share' : '';
+    },
     canSystemShare: canUseSystemShare,
     keywordShare() {
       const params = publicSearchShareParams(this.submittedKeyword, this.appliedFilters);
@@ -1283,15 +1289,18 @@ export default {
   async onLoad(routeOptions = {}) {
     const viewport = takeSearchViewport();
     const options = { ...routeOptions, ...readSoundLookupSearch(routeOptions.sound_lookup) };
-    // #ifdef MP-WEIXIN
-    if (isWechatMiniProgram()) showWechatShareMenu();
+    // #ifdef MP-WEIXIN || MP-XHS || MP-QQ
+    const isMini = ('canUseNativeMiniProgramShare' in platform && platform.canUseNativeMiniProgramShare?.())
+      || ('isWechatMiniProgram' in platform && platform.isWechatMiniProgram?.())
+      || ('isXhsMiniProgram' in platform && platform.isXhsMiniProgram?.());
+    if (isMini) showWechatShareMenu();
     // #endif
     this.history = searchHistory();
     this.searchMode = entrySearchMode(options.mode);
     this.filters.soundScope = this.searchMode === 'sound' && options.sound_scope === 'cross_accent'
       ? 'cross_accent' : '';
     this.filters.keyword = options.keywords || options.key || '';
-    // #ifdef MP-WEIXIN
+    // #ifdef MP-WEIXIN || MP-XHS || MP-QQ
     if (typeof options.sharedKeyword === 'string') {
       try {
         this.filters.keyword = decodeURIComponent(options.sharedKeyword);
@@ -1338,14 +1347,16 @@ export default {
       }
     }
   },
-  // #ifdef MP-WEIXIN
+  // #ifdef MP-WEIXIN || MP-XHS || MP-QQ
   onShareAppMessage() {
     const card = paneShareMessage();
     if (card) return card;
     const { title = `查找词条｜${currentProductName()}`, query } = this.keywordShare || {};
     const path = query ? `${ROUTES.search}?${query}` : ROUTES.search;
-    return { title, path, imageUrl: WECHAT_SHARE_IMAGE };
+    return nativePageShareMessage({ title, path, imageUrl: WECHAT_SHARE_IMAGE });
   },
+  // #endif
+  // #ifdef MP-WEIXIN
   onShareTimeline() {
     const card = paneShareMessage();
     if (card) return card;

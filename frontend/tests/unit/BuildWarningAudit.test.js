@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { auditBuildOutput } from '../../scripts/build-with-warning-audit.mjs';
+/* eslint-disable import/extensions */
+import {
+  auditBuildOutput,
+  auditWechatMarkup,
+  auditXhsMarkup,
+} from '../../scripts/build-with-warning-audit.mjs';
+/* eslint-enable import/extensions */
 
 describe('frontend build warning audit', () => {
   it('rejects static and dynamic imports that cannot split into chunks', () => {
@@ -38,26 +44,34 @@ describe('frontend build warning audit', () => {
     const output = '(!) /repo/src/services/themeSchema.js is dynamically imported by a.js but also statically imported by b.js, dynamic import will not move module into another chunk.';
 
     expect(auditBuildOutput(output, 'mp-weixin').violations).toEqual([output]);
+    expect(auditBuildOutput(output, 'mp-xhs').violations).toEqual([output]);
   });
 });
 
 describe('compiled WeChat article media boundary', () => {
-  it('checks nested WXML and fails closed when the output is absent', async () => {
-    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  it('checks nested WXML and XHSML and fails closed when the output is absent', async () => {
+    const {
+      mkdtempSync, mkdirSync, writeFileSync, rmSync,
+    } = await import('node:fs');
     const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
-    const { auditWechatMarkup } = await import('../../scripts/build-with-warning-audit.mjs');
     const root = mkdtempSync(join(tmpdir(), 'article-wxml-'));
     try {
       expect(() => auditWechatMarkup(root)).toThrow('No compiled WXML');
+      expect(() => auditXhsMarkup(root)).toThrow('No compiled XHSML');
       mkdirSync(join(root, 'pages'));
       const file = join(root, 'pages', 'article.wxml');
+      const xhsFile = join(root, 'pages', 'article.xhsml');
       writeFileSync(file, '<view><!-- <video/> --><video-guidance /></view>');
+      writeFileSync(xhsFile, '<view><!-- <web-view/> --><video-guidance /></view>');
       expect(auditWechatMarkup(root)).toBe(1);
-      for (const tag of ['<video/>', '<WEB-VIEW src="x" />']) {
+      expect(auditXhsMarkup(root)).toBe(1);
+      ['<video/>', '<WEB-VIEW src="x" />'].forEach((tag) => {
         writeFileSync(file, tag);
         expect(() => auditWechatMarkup(root)).toThrow('article.wxml');
-      }
+        writeFileSync(xhsFile, tag);
+        expect(() => auditXhsMarkup(root)).toThrow('article.xhsml');
+      });
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

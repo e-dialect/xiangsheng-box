@@ -2,7 +2,7 @@ from django.urls import path
 from django.views.decorators.csrf import csrf_exempt
 
 from .. import verification, views
-from ..view import wechat
+from ..view import wechat, xhs
 from ..view.follow import FollowManage, FollowRecommendations
 from ..view.forget import Forget
 from ..view.manage import Manage, ManageEmail, ManagePassword
@@ -27,4 +27,7 @@ urlpatterns = [
     path("wechat/web", csrf_exempt(wechat.WechatWebLogin.as_view())),
     path("wechat/web/register", csrf_exempt(wechat.WechatWebRegister.as_view())),
     path("<int:id>/wechat/web", csrf_exempt(wechat.BindWechatWeb.as_view())),
+    path("xhs", csrf_exempt(xhs.XhsLogin.as_view())),
+    path("xhs/register", csrf_exempt(xhs.XhsRegister.as_view())),
+    path("<int:id>/xhs", csrf_exempt(xhs.BindXhs.as_view())),
 ]

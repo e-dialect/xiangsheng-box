@@ -22,10 +22,12 @@ import {
   applyRemoteEntitlement,
   hydrateFavoriteMap,
   hydrateFromCloudConfig,
+  hydrateRemoteItemStyle,
   hydrateSavedOutfits,
   mergeGuestThemeSnapshot,
   persistActiveTheme,
   persistLocalDress,
+  rehydrateActiveRemoteStyles,
   setOverlayLocalDress,
 } from '@/services/theme/sync';
 import { bindThemeRuntimeAdapters } from '@/services/themeRuntime';
@@ -89,10 +91,12 @@ bindThemeRuntimeAdapters({
   getThemeSorts: () => THEME_SORTS,
   hydrateFavoriteMap,
   hydrateFromCloudConfig,
+  hydrateRemoteItemStyle,
   hydrateSavedOutfits,
   mergeGuestThemeSnapshot,
   mergeRemoteCatalog,
   persistActiveTheme,
   persistLocalDress,
+  rehydrateActiveRemoteStyles,
   setOverlayLocalDress,
 });
