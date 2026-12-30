@@ -140,6 +140,11 @@ class XhsOpenId:
         except (requests.RequestException, ValueError) as exc:
             raise NotFoundException("小红书登录服务暂时不可用") from exc
         payload = _provider_payload(data)
+        if any(
+            payload.get(k, self.app_id) != self.app_id
+            for k in ("appid", "app_id", "appId")
+        ):
+            raise NotFoundException("小红书登录凭证无效或已过期")
         openid = payload.get("openid") or payload.get("open_id")
         if not isinstance(openid, str) or not openid.strip():
             raise NotFoundException("小红书登录凭证无效或已过期")
@@ -151,7 +156,8 @@ class XhsOpenId:
 
     def get_session_key(self) -> str:
         self._fetch_data()
-        return str(self.response_data.get("session_key") or "")
+        key = self.response_data.get("session_key")
+        return key if isinstance(key, str) else ""
 
 
 class XhsLogin(View):

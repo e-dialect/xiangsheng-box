@@ -321,6 +321,121 @@ describe('mp-xhs one-click login, WeChat guardrails, and cross-platform account 
     wrapper.unmount();
   });
 
+  function consentButton(wrapper) {
+    return wrapper.findAllComponents({ name: 'TDesignStub' })
+      .find((btn) => btn.props('openType') === 'getPhoneNumber');
+  }
+
+  async function phonePage() {
+    vi.spyOn(platform, 'isXhsMiniProgram').mockReturnValue(true);
+    vi.spyOn(httpClient, 'request').mockResolvedValueOnce({ capabilities: { xhs_auth: true } });
+    await hydrateCapabilities();
+    const wrapper = mount(LoginPage, {
+      global: { stubs: { PageShell: { template: '<main><slot /></main>' } } },
+    });
+    wrapper.vm.$options.onLoad.call(wrapper.vm, {});
+    await wrapper.setData({ xhsPhoneEnabled: true, phoneCodeLoginEnabled: false });
+    expect(consentButton(wrapper)).toBeUndefined();
+    wrapper.findAllComponents(BaseButton).find((btn) => btn.props('text') === '使用小红书手机号').vm.$emit('click');
+    await flushPromises();
+    expect(uni.login).toHaveBeenCalledOnce();
+    expect(consentButton(wrapper).props('openType')).toBe('getPhoneNumber');
+    return wrapper;
+  }
+
+  it('exchanges only the pre-consent XHS code and keeps the explicit renewal gate', async () => {
+    const wrapper = await phonePage();
+    const post = vi.spyOn(rawRequest, 'post').mockResolvedValueOnce({
+      step: 'choose', ticket: 'one-use', phone: '13800000000',
+    });
+    const after = vi.spyOn(loginService, 'afterLogin').mockResolvedValue();
+    consentButton(wrapper).vm.$emit('getphonenumber', {
+      detail: {
+        encryptedData: 'fixture', iv: 'vector', phone: 'ignored', appId: 'ignored',
+      },
+    });
+    await flushPromises();
+    expect(post).toHaveBeenCalledWith('/login/xhs/phone', {
+      code: 'xhs_oauth_code_1', encryptedData: 'fixture', iv: 'vector',
+    }, { auth: false });
+    expect(uni.login).toHaveBeenCalledOnce();
+    expect(after).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain('不是我的账号，创建新账号');
+    wrapper.findAllComponents(BaseButton).find((btn) => btn.props('text') === '不是我的账号，创建新账号').vm.$emit('click');
+    await wrapper.setData({ phonePassword: 'new-secret' });
+    uni.showModal = vi.fn(({ success }) => success({ confirm: false }));
+    await wrapper.vm.finishPhone();
+    expect(post).toHaveBeenCalledOnce();
+    uni.showModal = vi.fn(({ success }) => success({ confirm: true }));
+    post.mockResolvedValueOnce({ id: 42, token: 'synthetic-token', is_new: true });
+    await wrapper.vm.finishPhone();
+    expect(post).toHaveBeenLastCalledWith('/login/xhs/phone', {
+      phone: '13800000000', ticket: 'one-use', action: 'renew', password: 'new-secret', confirmed: true,
+    }, { auth: false });
+    expect(after).toHaveBeenCalledOnce();
+    expect(wrapper.vm.phone).toBe('');
+    expect(wrapper.vm.phoneTicket).toBe('');
+    wrapper.unmount();
+  });
+
+  it('discards denied and late phone callbacks without auto-registering or refreshing', async () => {
+    const wrapper = await phonePage();
+    const post = vi.spyOn(rawRequest, 'post');
+    await wrapper.vm.receiveXhsPhone({ detail: { errMsg: 'getPhoneNumber:fail user deny' } });
+    await wrapper.vm.receiveXhsPhone({ detail: { encryptedData: 'late', iv: 'vector' } });
+    expect(post).not.toHaveBeenCalled();
+    expect(uni.login).toHaveBeenCalledOnce();
+    await wrapper.vm.prepareXhsPhone();
+    wrapper.vm.$options.onHide.call(wrapper.vm);
+    await wrapper.vm.receiveXhsPhone({ detail: { encryptedData: 'late', iv: 'vector' } });
+    expect(post).not.toHaveBeenCalled();
+    expect(wrapper.vm.phoneTicket).toBe('');
+    wrapper.unmount();
+  });
+
+  it.each(['expired', 'rotated', 'logged-in'])('requires explicit retry after %s consent', async (reason) => {
+    let token = '';
+    uni.getStorageSync.mockImplementation((key) => (key === 'token' ? token : ''));
+    const wrapper = await phonePage();
+    const post = vi.spyOn(rawRequest, 'post').mockResolvedValue({ step: 'choose', ticket: 'lost', phone: '13800000000' });
+    if (reason === 'expired') vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 300001);
+    else token = 'other-session';
+    if (reason === 'logged-in') uni.getStorageSync.mockReturnValue('other-owner');
+    const detail = { encryptedData: 'late', iv: 'vector' };
+    await wrapper.vm.receiveXhsPhone({ detail });
+    await wrapper.vm.receiveXhsPhone({ detail });
+    expect(post).not.toHaveBeenCalled();
+    expect(wrapper.vm.phoneTicket).toBe('');
+    expect(wrapper.vm.xhsPhoneReady).toBe(false);
+    expect(uni.login).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+
+  it('drops an in-flight proof and a pending confirmation after token replacement', async () => {
+    let token = 'first';
+    uni.getStorageSync.mockImplementation((key) => ({ id: 8, token }[key] || ''));
+    const wrapper = await phonePage();
+    const post = vi.spyOn(rawRequest, 'post').mockResolvedValue({ step: 'choose', ticket: 'one-use', phone: '13800000000' });
+    const detail = { encryptedData: 'proof', iv: 'vector' };
+    const pending = wrapper.vm.receiveXhsPhone({ detail });
+    token = 'second';
+    await pending;
+    expect(wrapper.vm.phoneTicket).toBe('');
+    await wrapper.vm.prepareXhsPhone();
+    await wrapper.vm.receiveXhsPhone({ detail });
+    wrapper.vm.chooseRenewal();
+    await wrapper.setData({ phonePassword: 'new-secret' });
+    uni.showModal = vi.fn(({ success }) => {
+      token = 'third';
+      success({ confirm: true });
+    });
+    await wrapper.vm.finishPhone();
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(wrapper.vm.phoneTicket).toBe('');
+    expect(wrapper.vm.phonePassword).toBe('');
+    wrapper.unmount();
+  });
+
   it('suppresses WeChat mini-program diversion copy on mp-xhs and renders XHS bind row', async () => {
     vi.spyOn(platform, 'isXhsMiniProgram').mockReturnValue(true);
     const wrapper = mount(AccountSettingsMenu, {

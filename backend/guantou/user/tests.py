@@ -323,32 +323,33 @@ class PhoneAuthenticationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["demo_code"], code)
 
-    def test_verified_phone_auto_registers_then_logs_into_same_account(self):
-        self.send_code("123456")
-        first = self.client.post(
-            "/login/phone",
-            data={"phone": self.phone, "code": "123456"},
-            content_type="application/json",
-        )
-
-        self.assertEqual(first.status_code, 200)
-        self.assertTrue(first.json()["is_new"])
-        user = User.objects.get(id=first.json()["id"])
-        self.assertFalse(user.has_usable_password())
-        self.assertEqual(user.user_info.telephone, self.phone)
-        self.assertEqual(PhoneChallenge.objects.get().digest, "")
-
-        SmsWindow.objects.update(resets_at=timezone.now())
-        self.send_code("654321")
-        second = self.client.post(
-            "/login/phone",
-            data={"phone": self.phone, "code": "654321"},
-            content_type="application/json",
-        )
-
-        self.assertEqual(second.status_code, 200)
-        self.assertFalse(second.json()["is_new"])
-        self.assertEqual(second.json()["id"], user.id)
+    def test_verified_phone_requires_explicit_creation_and_password_login(self):
+        for action in ("create", "login"):
+            SmsWindow.objects.update(resets_at=timezone.now())
+            self.send_code("123456")
+            pending = self.client.post(
+                "/login/phone",
+                {"phone": self.phone, "code": "123456"},
+                content_type="application/json",
+            )
+            self.assertEqual(set(pending.json()), {"step", "ticket"})
+            result = self.client.post(
+                "/login/phone",
+                {
+                    "phone": self.phone,
+                    "ticket": pending.json()["ticket"],
+                    "action": action,
+                    "password": "my-password",
+                },
+                content_type="application/json",
+            )
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(result.json()["is_new"], action == "create")
+            user = User.objects.get()
+            self.assertTrue(user.has_usable_password())
+            self.assertEqual(user.user_info.telephone, self.phone)
+            self.assertEqual(token_user(result.json()["token"]), user)
+            self.assertEqual(PhoneChallenge.objects.get().decision_digest, "")
 
     def test_code_is_one_time_and_wrong_code_is_rejected(self):
         self.send_code("123456")
@@ -387,7 +388,11 @@ class WechatPasswordlessRegistrationTests(TestCase):
     def test_wechat_registration_requires_no_password(self, get_openid):
         response = self.client.post(
             "/users/wechat/register",
-            data={"jscode": "one-time-code", "username": "wx_demo_user"},
+            data={
+                "jscode": "one-time-code",
+                "username": "wx_demo_user",
+                "telephone": "13800000000",
+            },
             content_type="application/json",
         )
 
@@ -395,6 +400,7 @@ class WechatPasswordlessRegistrationTests(TestCase):
         user = User.objects.get(id=response.json()["id"])
         self.assertFalse(user.has_usable_password())
         self.assertEqual(user.user_info.wechat, "openid-1")
+        self.assertEqual(user.user_info.telephone, "")
 
     @patch("user.view.wechat.OpenId.get_openid", return_value="openid-1")
     def test_wechat_login_matches_openid_exactly(self, get_openid):
@@ -599,8 +605,8 @@ class UserPrimaryDialectTests(TestCase):
             HTTP_AUTHORIZATION=f"Bearer {generate_token(self.user)}",
         )
 
-        self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.json()["message"], "手机号已被其他账号使用")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["message"], "请验证新手机号")
 
     def test_owner_can_update_primary_dialect_id(self):
         response = self.client.put(
@@ -832,10 +838,17 @@ class AvatarUrlTests(TestCase):
         self.assertFalse(User.objects.filter(username="avatar-wechat").exists())
         response = self.client.post(
             endpoint,
-            {"username": "avatar-wechat", "code": "fixture"},
+            {
+                "username": "avatar-wechat",
+                "code": "fixture",
+                "telephone": "13800000000",
+            },
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(
+            UserInfo.objects.get(wechat="fixture-wechat-avatar").telephone, ""
+        )
         self.assertEqual(
             UserInfo.objects.get(wechat="fixture-wechat-avatar").avatar, provider_photo
         )
