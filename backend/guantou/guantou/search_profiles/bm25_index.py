@@ -8,8 +8,7 @@ from struct import Struct
 
 from django.db.models import Exists, OuterRef, Q
 from lexicon.credits import public_note
-from lexicon.example_index import intact, source_digest
-from lexicon.example_queries import published_examples
+from lexicon.example_queries import published_examples, search_projections
 from lexicon.models import ConceptAlias, SourceRecord, SenseRelation, SemanticNeighbor
 from lexicon.queries import (
     public_entries,
@@ -272,15 +271,14 @@ class BM25Index:
             published_examples(scope)
             .filter(review_flags=[])
             .select_related("record__edition", "record__evidence", "example")
-            .defer("record__raw", "record__notes")
+            # Legacy literary slots need their original gloss. Read it in
+            # small batches rather than lazily reloading each source record.
+            .defer("record__notes")
         )
-        for row in examples.iterator():
-            if row.input_digest == source_digest(row.record) and intact(row.example):
+        for row in examples.iterator(chunk_size=128):
+            for projected in search_projections(row):
                 notes[row.record.entry_id].extend(
-                    (
-                        public_note(row.example.text),
-                        public_note(row.example.translation),
-                    )
+                    (public_note(projected.text), public_note(projected.translation))
                 )
         from ..v2_views import available_recording_links_for_user
 

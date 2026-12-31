@@ -298,7 +298,7 @@ def evidenced_answer(row, obj, scope):
     # Match only clips explicitly bound to this version of the reading.
     bindings = {
         link.recording_id: link.sense.bound_pronunciation_id
-        for link in obj.available_recording_links
+        for link in getattr(obj, "available_recording_links", ())
         if link.sense_id
     }
 
@@ -322,7 +322,7 @@ def evidenced_answer(row, obj, scope):
                 s.gloss, obj.public_book_sources, sense_number=s.sense_number
             )
         )
-        for s in obj.senses.all()
+        for s in obj.card_senses
         if s.status == EntrySense.Status.REVIEWED
         and (
             not s.bound_pronunciation_id

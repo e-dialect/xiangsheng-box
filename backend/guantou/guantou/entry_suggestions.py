@@ -1,4 +1,9 @@
-from django.db import transaction
+from django.db import IntegrityError, transaction
+from django.db.models import Prefetch
+from lexicon.credits import public_note
+from lexicon.presentation import public_evidenced_gloss
+from siteconfig.stations import require_action
+from .orthography import public_books, recording_prefetch
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied, NotFound
 
@@ -29,8 +34,23 @@ class SuggestionInput(serializers.Serializer):
         return attrs
 
 
+def public_value(entry, field):
+    # Use the same source credits and public recording votes as EntrySerializer.
+    if field == EntrySuggestion.Field.SUMMARY:
+        records = public_books().filter(entry_id=entry.pk)
+        return public_note(public_evidenced_gloss(entry.summary, records))
+    snapshot = Entry.objects.prefetch_related(
+        recording_prefetch(),
+        Prefetch(
+            "dictionary_records", queryset=public_books(), to_attr="public_book_sources"
+        ),
+        "entry_writings__writing",
+    ).get(pk=entry.pk)
+    return _display_writing(snapshot)
+
+
 @transaction.atomic
-def submit_suggestion(*, actor, entry_id, data):
+def submit_suggestion(*, actor, entry_id, data, request=None):
     from .v2_views import visible_entries_for_user
 
     if not actor.is_authenticated or not actor.is_active:
@@ -49,11 +69,10 @@ def submit_suggestion(*, actor, entry_id, data):
     form.is_valid(raise_exception=True)
     values = form.validated_data
     # Writing links can change without advancing the parent timestamp.
-    original = (
-        entry.summary
-        if values["field"] == EntrySuggestion.Field.SUMMARY
-        else _display_writing(entry)
-    )
+    if request is not None:
+        require_action(request, "correction", values["dialect"].pk)
+        require_action(request, "correction", entry.usage_dialect_id)
+    original = public_value(entry, values["field"])
     if (
         values["entry_version"] != entry.updated_at
         or values["original_value"] != original
@@ -61,6 +80,14 @@ def submit_suggestion(*, actor, entry_id, data):
         raise serializers.ValidationError("词条已更新，请核对原文后重新提交")
     if values["proposed_value"] == original.strip():
         raise serializers.ValidationError({"proposed_value": "建议值与原文相同"})
-    return EntrySuggestion.objects.create(
-        entry=entry, original_entry_id=entry.pk, contributor=actor, **values
-    )
+    try:
+        with transaction.atomic():
+            return EntrySuggestion.objects.create(
+                entry=entry, original_entry_id=entry.pk, contributor=actor, **values
+            )
+    except IntegrityError:
+        if EntrySuggestion.objects.filter(
+            entry=entry, contributor=actor, field=values["field"], status="pending"
+        ).exists():
+            raise serializers.ValidationError("这个字段已有待审核的建议，请勿重复提交")
+        raise

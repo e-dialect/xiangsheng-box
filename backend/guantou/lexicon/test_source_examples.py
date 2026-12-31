@@ -113,6 +113,126 @@ class SourceExampleTests(TestCase):
     def search(self, term):
         return self.get("/entries/", mode="example", q=term)
 
+    def test_printed_list_includes_shared_first_member(self):
+        book = self.edition(DICTIONARY, "合成量词")
+        sense, _ = self.word(book, "合乙", "量词：蜀～甲。")
+        sense.examples = ["蜀～甲丨蜀～乙"]
+        sense.save(update_fields=["examples"])
+        raw = "量词：蜀～甲丨蜀～乙。"
+        SourceRecord.objects.create(
+            edition=book,
+            entry=sense.entry,
+            source_key="second",
+            headword="合乙",
+            kind="entry",
+            owns_entry=False,
+            raw={"释义": raw},
+            evidence=EvidenceRecord.objects.create(
+                source_type="book",
+                original_writing="合乙",
+                original_gloss=raw,
+                original_text=raw,
+            ),
+        )
+        for indexed in (False, True):
+            if indexed:
+                self.build()
+            examples = self.form("合乙")["senses"][0]["examples"]
+            self.assertEqual(
+                [x["text"].rstrip("。") for x in examples], ["蜀合乙甲", "蜀合乙乙"]
+            )
+            self.assertEqual(len(examples[0]["sources"]), 2)
+
+    def test_previous_parser_combined_list_falls_back_without_rewriting_index(self):
+        from unittest.mock import patch
+
+        from .example_queries import matching_examples
+
+        book = self.edition(DICTIONARY, "合成量词")
+        sense, record = self.word(book, "合乙", "量词：蜀～甲丨蜀～乙。")
+        # Only the indexed witness can satisfy the search, never the JSON fallback.
+        sense.examples = []
+        sense.save(update_fields=["examples"])
+        prepare_anchors([book])
+        with patch("lexicon.example_index.VERSION", 1), patch(
+            "lexicon.example_index.documented_examples",
+            return_value={1: ["蜀～甲丨蜀～乙。"]},
+        ):
+            rebuild_source_examples([book.pk], apply=True)
+        rows = SourceExample.objects.filter(record=record)
+        before = list(rows.values())
+        self.assertEqual(len(before), 1)
+        examples = self.form("合乙")["senses"][0]["examples"]
+        self.assertEqual([x["text"] for x in examples], ["蜀合乙甲", "蜀合乙乙。"])
+        for query in ("蜀合乙甲", "蜀合乙乙"):
+            self.assertEqual(
+                [item["id"] for item in self.search(query)["results"]], [sense.entry_id]
+            )
+        self.assertEqual(self.search("蜀合乙甲丨蜀合乙乙")["count"], 0)
+        self.assertEqual(self.search("甲丨蜀")["count"], 0)
+        self.assertFalse(matching_examples("蜀合乙甲丨蜀合乙乙", [book.scope_id]))
+        with self.assertRaises(ValueError):
+            rebuild_source_examples([book.pk], apply=True)
+        self.assertEqual(list(rows.values()), before)
+
+        # An unrelated public witness cannot replace a hidden or invalid one.
+        self.word(self.book, "合乙", "另义：另～。")
+        rows.update(review_flags=["punctuation"])
+        self.assertEqual(self.search("蜀合乙甲")["count"], 0)
+        rows.update(review_flags=[], position=1)
+        self.assertEqual(self.search("蜀合乙甲")["count"], 0)
+        rows.update(position=0)
+        book.public = False
+        book.save(update_fields=["public"])
+        self.assertEqual(self.search("蜀合乙甲")["count"], 0)
+        book.public = True
+        book.scope = Dialect.objects.create(code="other-index", name="异地")
+        book.save(update_fields=["public", "scope"])
+        self.assertEqual(self.search("蜀合乙乙")["count"], 0)
+        self.assertEqual(list(rows.values()), before)
+
+    def test_splitting_v1_list_does_not_reassign_other_slots(self):
+        from unittest.mock import patch
+
+        book = self.edition(DICTIONARY, "合成量词")
+        parts = ["蜀～甲丨蜀～乙。", "跟～丙。"]
+        sense, record = self.word(book, "合乙", "量词：" + "△".join(parts))
+        sense.examples = []
+        sense.save(update_fields=["examples"])
+        prepare_anchors([book])
+        with patch("lexicon.example_index.VERSION", 1), patch(
+            "lexicon.example_index.documented_examples", return_value={1: parts}
+        ):
+            rebuild_source_examples([book.pk], apply=True)
+        rows = SourceExample.objects.filter(record=record)
+        self.assertEqual(self.search("跟合乙丙")["count"], 1)
+        rows.filter(position=1).update(review_flags=["punctuation"])
+        self.assertEqual(self.search("跟合乙丙")["count"], 0)
+        self.assertEqual(self.search("蜀合乙乙")["count"], 1)
+        # The semantic index must respect the same boundaries as literal search.
+        from guantou.search_profiles.bm25_index import BM25Index
+
+        notes = {}
+        with patch.object(
+            BM25Index,
+            "add",
+            lambda _, pk, region, fields: notes.update({pk: fields[3]}),
+        ):
+            BM25Index.build(None)
+        self.assertIn("蜀合乙乙", notes[record.entry_id])
+        self.assertNotIn("蜀合乙甲丨蜀合乙乙", notes[record.entry_id])
+        self.assertNotIn("跟合乙丙", notes[record.entry_id])
+        rows.filter(position=0).update(input_digest="0" * 64)
+        self.assertEqual(self.search("蜀合乙乙")["count"], 0)
+
+    def test_unchanged_version_one_witness_remains_searchable_and_untouched(self):
+        self.build()
+        SourceExample.objects.update(parser_version=1)
+        before = list(SourceExample.objects.order_by("pk").values())
+        self.assertGreater(self.search("再试甲乙")["count"], 0)
+        self.assertEqual(self.build()["new_occurrences"], 0)
+        self.assertEqual(list(SourceExample.objects.order_by("pk").values()), before)
+
     def test_one_text_many_originals_and_exact_archive_only(self):
         self.assertEqual(self.build()["new_texts"], 2)
         self.assertEqual(SourceExample.objects.count(), 4)
@@ -321,6 +441,8 @@ class SourceExampleTests(TestCase):
 
     def test_non_dictionary_import_does_not_trigger_unsuitable_parser(self):
         from unittest.mock import patch
+
+        from .example_queries import matching_examples
         from .testing import add_test_localities
         from tempfile import TemporaryDirectory
         from pathlib import Path

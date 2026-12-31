@@ -214,6 +214,44 @@ class SmartSearchTests(TestCase):
             self.assertEqual(self.get("吃早饭")["results"][0]["id"], self.food.pk)
             build.assert_called_once()
 
+    def test_page_projection_matches_full_relations_without_per_card_queries(self):
+        from .v2_views import entry_api_queryset, bind_card_dialects
+        from .v2_serializers import EntryCardSerializer, page_register_annotations
+
+        unknown = self.add("未定地区", "例", "di1")
+        Entry.objects.filter(pk=unknown.pk).update(usage_dialect=None)
+        first = unknown.pronunciation_variants.get()
+        other = PronunciationVariant.objects.create(
+            entry=unknown,
+            dialect=self.other,
+            status="reviewed",
+            plan_romanization="di1",
+            plan_search="di",
+            base_romanization="di1",
+        )
+        PronunciationVariant.objects.create(
+            entry=unknown, dialect=self.city, status="rejected", base_romanization="di1"
+        )
+        ids = [unknown.pk, self.father.pk, self.food.pk]
+        full = list(entry_api_queryset(None).filter(pk__in=ids).order_by("pk"))
+        expected = EntryCardSerializer(full, many=True).data
+        cards = list(entry_api_queryset(None, page_ids=ids).order_by("pk"))
+        with self.assertNumQueries(1):
+            bind_card_dialects(cards)
+        context = {"page_register_annotations": page_register_annotations(cards)}
+        with self.assertNumQueries(0):
+            result = EntryCardSerializer(cards, many=True, context=context).data
+        self.assertEqual(result, expected)
+        self.assertIsNone(result[-1]["usage_dialect"])
+        self.assertEqual(
+            {r["id"] for r in result[-1]["pronunciation_variants"]},
+            {first.pk, other.pk},
+        )
+        for scope, variant in [(self.city, first), (self.other, other)]:
+            rows = self.get("di1", dialect_id=scope.pk, mode="sound")["results"]
+            card = next(r for r in rows if r["id"] == unknown.pk)
+            self.assertEqual(card["reading_match"]["variant_id"], variant.pk)
+
     def test_page_registers_are_batched_without_changing_the_cards(self):
         from unittest.mock import patch
         from .pronunciation_register import reading_register_annotations

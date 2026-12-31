@@ -285,6 +285,38 @@ class AttestedLabelTests(TestCase):
         self.assertFalse(sense.concept_links.exists())
         self.assertEqual(EntrySenseConcept.objects.filter(concept=concept).count(), 1)
 
+    def test_old_one_sense_anchor_does_not_export_the_first_meaning_to_a_whole_transcript(
+        self,
+    ):
+        from .parsing import parse_definition
+
+        raw = "①首个意义：～甲|②第二个意义：～乙。"
+        book, first = self.source(JMCH, "777", "试词", raw)
+        _, whole = self.source(LEGACY, "778", "试词", raw, contributor=7654)
+        # An import made before the two example fields were recognised
+        # left the unsplit draft anchored at number one.
+        first.gloss = book.entry.summary = "首个意义"
+        first.save(update_fields=["gloss"])
+        book.entry.save(update_fields=["summary"])
+        editions = DictionaryEdition.objects.filter(
+            scope=self.scope, source__in=(JMCH, LEGACY)
+        )
+        with patch(
+            "lexicon.anchors.parse_source_definition",
+            side_effect=lambda source, text: parse_definition(text),
+        ):
+            prepare_anchors(editions)
+        self.assertEqual(prepare_anchors(editions), 2)
+        self.assertTrue(
+            SourceSenseAnchor.objects.filter(sense=whole, number=1).exists()
+        )
+        self.execute(apply=True)
+        self.assertTrue(first.concept_links.exists())
+        self.assertFalse(whole.concept_links.exists())
+        preview = self.transcripts()
+        self.assertEqual(preview["changes"], 0)
+        self.assertFalse(whole.concept_links.exists())
+
     def test_protects_existing_editorial_record_and_refuses_changed_origins(self):
         record, sense, concept = self.original_and_transcription()
         self.transcripts(apply=True)

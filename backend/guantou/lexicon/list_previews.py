@@ -20,7 +20,7 @@ from guantou.place_directory import query_id
 from guantou.reading_scope import reading_subtree
 
 from .credits import public_note
-from .parsing import CIRCLED, parse_definition
+from .parsing import contains_multiple_senses
 from .queries import public_expression_links
 
 RECORDING = "sense__entry__recording_links__recording"
@@ -57,11 +57,7 @@ def exact_concept_audio(scope, concept_ids):
 
 
 def has_one_gloss(gloss):
-    # Unsplit legacy glosses may encode several numbered senses in one field.
-    return (
-        not gloss.lstrip().startswith(CIRCLED[0])
-        or len(parse_definition(gloss).senses) <= 1
-    )
+    return not contains_multiple_senses(gloss)
 
 
 def preview_accent(params, scope):

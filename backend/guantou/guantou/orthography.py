@@ -227,9 +227,17 @@ def ranked_writings(links, books=(), votes=()):
     return rows
 
 
+def _writing_links(entry):
+    return (
+        entry.card_writings
+        if hasattr(entry, "card_writings")
+        else entry.entry_writings.all()
+    )
+
+
 def display_writings(entry):
     return ranked_writings(
-        entry.entry_writings.all(),
+        _writing_links(entry),
         getattr(entry, "public_book_sources", ()),
         getattr(entry, "writing_votes", ()),
     )
@@ -247,7 +255,7 @@ def matching_writing(entry, rows, params):
         return None
     needle = query.casefold()
     by_text = defaultdict(set)
-    for link in entry.entry_writings.all():
+    for link in _writing_links(entry):
         if link.is_current and link.status != EntryWriting.Status.REJECTED:
             by_text[link.writing.text].add(link.writing.normalized_text.casefold())
     for match in (

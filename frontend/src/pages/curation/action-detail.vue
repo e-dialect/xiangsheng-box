@@ -51,8 +51,8 @@
             <view class="muted">
               此类操作提供有限只读摘要。
             </view>
-            <view>修改前状态：{{ action.before_snapshot?.status || '未提供' }}</view>
-            <view>修改后状态：{{ action.after_snapshot?.status || '未提供' }}</view>
+            <view>修改前状态：{{ statusLabel(action.before_snapshot) }}</view>
+            <view>修改后状态：{{ statusLabel(action.after_snapshot) }}</view>
           </template>
           <BaseButton
             variant="ghost"
@@ -156,6 +156,12 @@ export default {
     actionLabel,
     authorityLines,
     sessionChanged() { this.entryId = null; this.error = '账号已变更，请重新加载'; },
+    statusLabel(snapshot) {
+      if (snapshot?.suggestion_kind) {
+        return ({ pending: '待审核', accepted: '已采纳', returned: '已退回' })[snapshot.status] || '未提供';
+      }
+      return snapshot?.status || '未提供';
+    },
     scopeLabel(snapshot) {
       return dialectBreadcrumb(snapshot?.usage_dialect || snapshot?.dialect);
     },
@@ -172,6 +178,10 @@ export default {
         if (!valid()) return;
         this.action = result;
         if (result.target_type === 'entry') this.entryId = result.target_id;
+        if (result.target_type === 'pronunciation'
+          && result.after_snapshot?.suggestion_kind === 'register') {
+          this.entryId = result.after_snapshot.entry_id;
+        }
         await this.loadSources();
       } catch (error) {
         if (valid()) this.error = reviewError(error);
