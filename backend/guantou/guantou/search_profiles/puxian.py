@@ -371,16 +371,16 @@ def _mutation(before, current):
     return ()
 
 
-def _class(value, groups):
-    return next((group[0] for group in groups if value in group), value)
+def _classes(*groups):
+    return {member: group[0] for group in groups for member in group}
 
 
-_PLACES = (
+_PLACES = _classes(
     ("b", "p", "m", "w"),
     ("t", "d", "n", "l", "s", "z", "c"),
     ("g", "k", "h", "ng"),
 )
-_VOWELS = (
+_VOWELS = _classes(
     ("i", "y", "ie", "ye"),
     ("e", "oe", "ae"),
     ("o", "or", "ou", "uo"),
@@ -388,18 +388,23 @@ _VOWELS = (
 )
 
 
+_CODAS = _classes(("ng", "n", "ⁿ"), ("h", "ʔ"))
+
+
 def _feature(a, b, groups):
     if a == b:
         return 1.0
-    return 0.65 if _class(a, groups) == _class(b, groups) else 0.0
+    return 0.65 if groups.get(a, a) == groups.get(b, b) else 0.0
+
+
+_NUMBERED = re.compile(r"[a-z]+ⁿ?[1-7](?: [a-z]+ⁿ?[1-7])*")
+_MISSING_CODA = re.compile(r"(?<!h)[67]")
 
 
 @lru_cache(maxsize=128)
 def _segments(plan):
     # The indexing path normally receives space-separated, numbered citation forms.
-    if re.fullmatch(r"[a-z]+ⁿ?[1-7](?: [a-z]+ⁿ?[1-7])*", plan) and not re.search(
-        r"(?<!h)[67]", plan
-    ):
+    if _NUMBERED.fullmatch(plan) and not _MISSING_CODA.search(plan):
         return tuple(_syllable(part[:-1]) for part in plan.split())
     grids = _grids(plan)
     return tuple(_syllable(slot[0].key) for slot in grids[0]) if grids else ()
@@ -515,7 +520,7 @@ class PuxianSearchProfile(BaseDialectSearchProfile):
         return (
             0.35 * _feature(a.onset, b.onset, _PLACES)
             + 0.45 * _feature(a.nucleus, b.nucleus, _VOWELS)
-            + 0.20 * _feature(a.coda, b.coda, (("ng", "n", "ⁿ"), ("h", "ʔ")))
+            + 0.20 * _feature(a.coda, b.coda, _CODAS)
         )
 
     def bucket_keys(self, plan):
@@ -524,8 +529,8 @@ class PuxianSearchProfile(BaseDialectSearchProfile):
             return ()
         first = syllables[0]
         return (
-            f"{len(syllables)}:i:{_class(first.onset,_PLACES)}",
-            f"{len(syllables)}:v:{_class(first.nucleus,_VOWELS)}",
+            f"{len(syllables)}:i:{_PLACES.get(first.onset, first.onset)}",
+            f"{len(syllables)}:v:{_VOWELS.get(first.nucleus, first.nucleus)}",
         )
 
     def similarity(self, raw, plan):

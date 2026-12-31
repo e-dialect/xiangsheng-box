@@ -569,11 +569,11 @@ def page_has_written_claims(page_ids):
     )
 
 
-def entry_api_queryset(user, *, direct_scope=False, page_ids=None):
+def entry_api_queryset(user, *, direct_scope=False, page_ids=None, snapshot=None):
     from lexicon.atlas import public_audio
     from .orthography import public_books, recording_prefetch
 
-    citations = public_books()
+    citations = snapshot.book_sources.all() if snapshot is not None else public_books()
     links = available_recording_links_for_user(user).select_related(
         "recording", "sense"
     )
@@ -894,12 +894,12 @@ class EntryViewSet(viewsets.ModelViewSet):
         return self.search.ordered(queryset)
 
     @staticmethod
-    def annotate_writing_index(request, rows):
+    def annotate_writing_index(request, rows, *, snapshot=None):
         if rows and request.query_params.get("include_writing_index") == "1":
             from lexicon.written_forms import indexed_search_entries
 
             indexed = indexed_search_entries(
-                getattr(request, "station_scope_ids", None), rows
+                getattr(request, "station_scope_ids", None), rows, snapshot=snapshot
             )
             for item in rows:
                 item["in_writing_index"] = item["id"] in indexed
@@ -914,6 +914,7 @@ class EntryViewSet(viewsets.ModelViewSet):
 
     @public_page
     def list(self, request, *args, **kwargs):
+        snapshot = self.search.smart.cache if self.search.smart else None
         if self.search.term:
             # Rank and paginate IDs once. Hydrating only that page keeps
             # broad joins and per-entry evidence counts out of keyword search.
@@ -934,7 +935,10 @@ class EntryViewSet(viewsets.ModelViewSet):
                 {
                     item.pk: item
                     for item in entry_api_queryset(
-                        request.user, direct_scope=picker, page_ids=selected
+                        request.user,
+                        direct_scope=picker,
+                        page_ids=selected,
+                        snapshot=snapshot,
                     )
                 }
                 if selected
@@ -962,7 +966,7 @@ class EntryViewSet(viewsets.ModelViewSet):
                 item["reading_match"] = reading_matches[item["id"]]
         if self.search.term and self.search.smart and isinstance(response.data, dict):
             self.search.smart.decorate(response.data, by_id, self.search.reading_scope)
-        self.annotate_writing_index(request, rows)
+        self.annotate_writing_index(request, rows, snapshot=snapshot)
         # A published example is searchable under its complete spelling.
         # Never turn it into a fabricated Entry, an audio or a search hit
         # outside the active filters. Existing dictionary results take priority.

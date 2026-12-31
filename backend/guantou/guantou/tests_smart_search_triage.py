@@ -241,6 +241,19 @@ class SmartSearchTests(TestCase):
                 ):
                     self.assertEqual(data, self.client.get(path, {"q": query}).json())
 
+    def test_spelling_keys_preserve_unicode_and_ascii_boundaries(self):
+        for raw, expected in (
+            ("LORNG2 ba5", "lorngba"),
+            ("a.1-b'2", "ab"),
+            ("ɡɑⁿ·Ü", "gany"),
+            ("u\u0308", "y"),
+            ("a" * 321, ""),
+            ("a1?", ""),
+            ("1di", ""),
+            ("DIH6", "dih"),
+        ):
+            self.assertEqual(flat_spelling(raw), expected, raw)
+
     def test_compact_index_retains_large_ids_and_counts_after_eviction(self):
         from .search_profiles.bm25_index import BM25Index, Postings
 
@@ -647,6 +660,100 @@ class GraphReuseTests(TransactionTestCase):
         self.edge = SemanticNeighbor.objects.create(
             source=food, target=morning, public=True, rank=1, score=0.5, batch="test"
         )
+
+    def test_worker_warmup_reuses_scoped_public_indexes_and_invalidates(self):
+        from .search_profiles.catalog import catalog, warm_station
+        from .search_profiles.bm25_index import BM25Index
+        from .search_profiles.catalog import Sounds
+        from django.db import transaction
+
+        station = {"HTTP_X_BOX_STATION": "local"}
+        params = {"search": "吃早饭", "include_writing_index": 1}
+        with self.settings(BOX_STATION_ROOTS={"local": self.local.code}):
+            self.assertTrue(warm_station("local:sound"))
+            first = catalog({self.local.pk})
+            self.assertIsNone(first._meanings)
+            self.assertNotIn("local", vars(first.pronunciations))
+            self.assertTrue(warm_station("local:lookup"))
+            snapshot = catalog({self.local.pk})
+            self.assertIn("local", vars(snapshot.pronunciations))
+            self.assertIn(self.a.pk, snapshot.meanings.ids)
+            self.assertNotIn(self.c.pk, snapshot.meanings.ids)
+            with patch.object(
+                BM25Index, "build", side_effect=AssertionError
+            ), patch.object(Sounds, "__init__", side_effect=AssertionError):
+                data = self.client.get("/entries/", params, **station).json()
+                self.assertEqual([r["id"] for r in data["results"]], [self.a.pk])
+                self.assertTrue(data["results"][0]["in_writing_index"])
+                self.assertEqual(
+                    self.client.get(
+                        "/entries/", {"search": "di"}, **station
+                    ).status_code,
+                    200,
+                )
+            self.assertIsNone(snapshot.book_sources._result_cache)
+            self.assertIsNone(snapshot.reviewed_writings._result_cache)
+            with transaction.atomic():
+                Entry.objects.filter(pk=self.a.pk).update(visibility=False)
+                self.assertFalse(warm_station("local:lookup"))
+                self.assertFalse(
+                    self.client.get("/entries/", params, **station).json()["count"]
+                )
+                transaction.set_rollback(True)
+            self.assertIs(catalog({self.local.pk}), snapshot)
+            Entry.objects.filter(pk=self.a.pk).update(visibility=False)
+            self.assertFalse(
+                self.client.get("/entries/", params, **station).json()["count"]
+            )
+            self.assertIsNot(catalog({self.local.pk}), snapshot)
+
+    def test_warm_templates_never_retain_rows_or_override_visible_scope(self):
+        from .search_profiles.catalog import catalog, warm_station
+        from lexicon.written_forms import indexed_search_entries
+        from django.db import transaction
+
+        local = frozenset({self.local.pk})
+        rows = [
+            {"id": self.a.pk, "display_writing": "食昼"},
+            {"id": self.c.pk, "display_writing": "他站"},
+        ]
+        with self.settings(BOX_STATION_ROOTS={"local": self.local.code}):
+            self.assertTrue(warm_station("local:lookup"))
+        snapshot = catalog(local)
+        self.assertEqual(
+            indexed_search_entries(local, rows, snapshot=snapshot), {self.a.pk}
+        )
+        self.assertEqual(
+            indexed_search_entries({self.remote.pk}, rows, snapshot=snapshot),
+            {self.c.pk},
+        )
+        with transaction.atomic():
+            Entry.objects.filter(pk=self.a.pk).update(visibility=False)
+            self.assertFalse(indexed_search_entries(local, rows, snapshot=snapshot))
+            transaction.set_rollback(True)
+        self.assertEqual(
+            indexed_search_entries(local, rows, snapshot=snapshot), {self.a.pk}
+        )
+
+    def test_worker_does_not_publish_unversioned_or_mixed_snapshot(self):
+        from .search_profiles import catalog as module
+
+        previous = module.catalog({self.remote.pk})
+        with self.settings(BOX_STATION_ROOTS={"local": self.local.code}):
+            with patch.object(module, "revision", return_value=None):
+                self.assertFalse(module.warm_station("local:lookup"))
+            self.assertIs(module._snapshot, previous)
+            build = module.Sounds
+
+            def withdraw(cache):
+                sounds = build(cache)
+                Entry.objects.filter(pk=self.a.pk).update(visibility=False)
+                return sounds
+
+            with patch.object(module, "Sounds", side_effect=withdraw):
+                self.assertFalse(module.warm_station("local:sound"))
+            self.assertIs(module._snapshot, previous)
+            self.assertNotIn(self.a.pk, module.catalog({self.local.pk}).meanings.ids)
 
     def test_literal_then_semantic_preserves_weights_and_neighbors(self):
         from .search_profiles.catalog import catalog

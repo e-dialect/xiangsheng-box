@@ -38,6 +38,36 @@ def catalog(scope):
         return _snapshot
 
 
+def warm_station(spec):
+    """Build one optional worker snapshot before serving, never warm request pages."""
+    global _snapshot
+    from lexicon.credits import public_credits
+    from siteconfig.stations import root_for, station_query_scope
+
+    station, _, mode = spec.partition(":")
+    if not station or mode not in {"sound", "lookup"} or _in_transaction():
+        return False
+    version = revision()
+    if version is None:
+        return False
+    root = root_for(station)
+    key = frozenset(root.descendant_ids()) if root else None
+    # Match StationMiddleware, including nested visibility and credit queries.
+    # Keep this candidate private until the entire build is current.
+    with station_query_scope(key), public_credits(key):
+        candidate = Catalog(key, version)
+        _ = candidate.book_sources, candidate.reviewed_writings
+        sounds = candidate.pronunciations
+        if mode == "lookup":
+            _ = sounds.local
+            _ = candidate.meanings
+    with _lock:
+        if revision() != version:
+            return False
+        _snapshot = candidate
+        return True
+
+
 class Catalog:
     def __init__(self, scope, version=None):
         self.scope = scope
@@ -46,6 +76,20 @@ class Catalog:
         self._graph = None
         self._meanings = None
         self._pronunciations = None
+
+    # Unevaluated, public-only templates. Callers always clone/filter before
+    # use, so publication and station predicates still execute on every page.
+    @cached_property
+    def book_sources(self):
+        from ..orthography import public_books
+
+        return public_books()
+
+    @cached_property
+    def reviewed_writings(self):
+        from lexicon.written_forms import indexed_writings
+
+        return indexed_writings(self.scope, include_archived=False)
 
     @property
     def graph(self):
