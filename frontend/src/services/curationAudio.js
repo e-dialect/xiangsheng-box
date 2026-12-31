@@ -24,7 +24,7 @@ async function checkDraft(task) {
 
 // Page-local, never persisted. Warming only follows an explicit listen.
 // Always recheck the revision and the protected asset before reusing a blob.
-export function createReviewPlayer(onChange, onError) {
+export function createReviewPlayer(onChange, onError, onListened) {
   const warm = new Map();
   let current;
 
@@ -43,6 +43,27 @@ export function createReviewPlayer(onChange, onError) {
     stop();
     warm.forEach((pending) => pending.then((media) => media?.release()));
     warm.clear();
+  }
+
+  function warmUpcoming(upcoming = [], valid = () => false) {
+    // #ifdef H5
+    if (typeof valid !== 'function' || !valid()) return;
+    const next = (Array.isArray(upcoming) ? upcoming : []).filter(reviewableAudio).slice(0, 2);
+    warm.forEach((pending, id) => {
+      if (!next.some((item) => item.media_id === id)) {
+        warm.delete(id);
+        pending.then((expired) => expired?.release());
+      }
+    });
+    next.forEach((item) => {
+      const id = item.media_id;
+      if (warm.has(id)) return;
+      const pending = checkDraft(item)
+        .then(() => (valid() && warm.get(id) === pending ? recordingAudio(id) : null))
+        .catch(() => null);
+      warm.set(id, pending);
+    });
+    // #endif
   }
 
   async function toggle(task, upcoming, valid) {
@@ -85,26 +106,16 @@ export function createReviewPlayer(onChange, onError) {
         if (session.handle === handle) stop();
       });
       session.handle = playManaged(session.media.source, {
-        onEnded() { if (live()) stop(); },
+        onEnded() {
+          if (!live()) return;
+          stop();
+          onListened?.(task);
+        },
         onError() { if (live()) { stop(); onError('录音播放失败'); } },
       });
       // #ifdef H5
       if (!live()) return;
-      const next = upcoming.filter(reviewableAudio).slice(0, 2);
-      warm.forEach((pending, id) => {
-        if (!next.some((item) => item.media_id === id)) {
-          warm.delete(id);
-          pending.then((expired) => expired?.release());
-        }
-      });
-      next.forEach((item) => {
-        const id = item.media_id;
-        if (warm.has(id)) return;
-        const pending = checkDraft(item)
-          .then(() => (valid() && warm.get(id) === pending ? recordingAudio(id) : null))
-          .catch(() => null);
-        warm.set(id, pending);
-      });
+      warmUpcoming(upcoming, valid);
       // #endif
     } catch (error) {
       if (live()) { stop(); onError(error?.message || '录音暂时无法试听'); }
@@ -112,5 +123,10 @@ export function createReviewPlayer(onChange, onError) {
       if (current === session && !valid()) clear();
     }
   }
-  return { toggle, stop, clear };
+  return {
+    toggle,
+    stop,
+    clear,
+    warm: warmUpcoming,
+  };
 }

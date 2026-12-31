@@ -48,6 +48,11 @@
           v-for="row in rows"
           :key="row.id"
           class="mine-record"
+          :class="{
+            'mine-record--clickable': Boolean(row.recordingLink),
+            'mine-record--rejected': row.rejectedRecording,
+          }"
+          @click="row.recordingLink && openRecord(row.recordingLink)"
         >
           <text class="mine-record__title">
             {{ row.title || currentTab.label }}
@@ -59,6 +64,13 @@
             {{ [row.status, row.date].filter(Boolean).join(' · ') }}
           </text>
           <text
+            v-if="row.reviewReason"
+            class="mine-record__reason"
+            user-select
+          >
+            退回原因 · {{ row.reviewReason }}
+          </text>
+          <text
             v-if="row.detail"
             class="mine-record__detail"
             user-select
@@ -68,6 +80,7 @@
           <view
             v-if="row.preview || visibleLinks(row).length"
             class="mine-record__actions"
+            @click.stop
           >
             <BaseButton
               v-if="row.preview"
@@ -81,7 +94,7 @@
               v-for="link in visibleLinks(row)"
               :key="link.route"
               size="small"
-              variant="ghost"
+              :variant="link.variant || 'ghost'"
               :text="link.label"
               @click="openRecord(link)"
             />
@@ -250,7 +263,12 @@ export default {
     rowData(item) {
       const detail = this.tab === 'corrections'
         ? [item.body, item.reason].filter(Boolean).join('\n') : String(item.detail || '');
+      const reviewReason = String(item.review_reason || '').trim();
+      const statusText = String(item.status || '').trim();
+      const rejectedRecording = positiveId(item.recording_id)
+        && (Boolean(reviewReason) || ['不采用', '已退回', '本次未采用', 'rejected'].includes(statusText));
       const links = [];
+      let recordingLink = null;
       if (positiveId(item.article_id)) {
         links.push({
           route: ROUTES.articleDetail,
@@ -263,7 +281,13 @@ export default {
         links.push({ route: ROUTES.entryDetail, label: '查看词条', params: { id: item.entry_id } });
       }
       if (positiveId(item.recording_id)) {
-        links.push({ route: ROUTES.recordingDetail, label: '听录音', params: { id: item.recording_id } });
+        recordingLink = {
+          route: ROUTES.recordingDetail,
+          label: rejectedRecording ? '去重录修改' : '听录音',
+          variant: rejectedRecording ? 'primary' : 'ghost',
+          params: { id: item.recording_id },
+        };
+        links.push(recordingLink);
       }
       return {
         id: item.id,
@@ -272,6 +296,9 @@ export default {
         date: item.date?.slice(0, 10),
         detail,
         preview: detailPreview(detail),
+        reviewReason,
+        rejectedRecording,
+        recordingLink,
         links,
       };
     },
@@ -362,8 +389,22 @@ export default {
   border: 1px solid var(--border-color);
   overflow-wrap: anywhere;
 }
+.mine-record--clickable { cursor: pointer; }
+.mine-record--rejected {
+  border-color: var(--danger-color);
+  background: linear-gradient(155deg, var(--danger-subtle-color), var(--surface-color) 72%);
+}
 .mine-record__title { font-size: 18px; font-weight: 700; color: var(--text-color); }
 .mine-record__meta { font-size: 13px; color: var(--text-secondary-color); }
+.mine-record__reason {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--danger-subtle-color);
+  color: var(--danger-color);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  line-height: 1.55;
+}
 .mine-record__detail { font-size: 16px; line-height: 1.65; white-space: pre-wrap; }
 .mine-records :deep(.base-button) { margin: 0; }
 </style>
