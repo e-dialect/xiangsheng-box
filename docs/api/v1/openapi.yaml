@@ -1595,6 +1595,7 @@ paths:
       operationId: reviewUsageSignals
       summary: 按地区查看匿名分歧，每页 12 组
       parameters:
+        - { name: access_only, in: query, description: 传 1 仅返回当前账号本站入口权限 allowed，不加载队列, schema: { type: string, enum: ["1"] } }
         - { name: page, in: query, schema: { type: integer, minimum: 1 } }
         - { name: closed, in: query, schema: { type: string, enum: ["0", "1"] } }
         - { name: entry_id, in: query, schema: { type: integer } }
@@ -1607,6 +1608,7 @@ paths:
               schema:
                 type: object
                 properties:
+                  allowed: { type: boolean, description: 仅 access_only=1 返回 }
                   count: { type: integer }
                   page: { type: integer }
                   has_next: { type: boolean }
