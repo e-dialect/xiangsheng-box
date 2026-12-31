@@ -38,7 +38,7 @@ from .reading_examples import public_reading_records
 
 from .queries import public_concepts, public_entries, public_expression_links
 from .models import SourceRecord
-from .parsing import parse_definition
+from .parsing import contains_multiple_senses
 from .views import public_object, station_scope
 
 
@@ -498,7 +498,7 @@ def atlas(request):
         for entry_id, sense_id, gloss in EntrySense.objects.filter(
             entry_id__in=entry_ids
         ).values_list("entry_id", "id", "gloss"):
-            if len(parse_definition(gloss).senses) > 1:
+            if contains_multiple_senses(gloss):
                 unsplit.add(entry_id)
                 unsplit_senses.add(sense_id)
         links = links.filter(

@@ -136,8 +136,11 @@ def independent_label(cue):
 
 
 @lru_cache(maxsize=1024)
-def original_senses(definition):
-    return {item.number: item.gloss for item in parse_definition(definition).senses}
+def original_senses(definition, source=None):
+    return {
+        item.number: item.gloss
+        for item in parse_definition(definition, source=source).senses
+    }
 
 
 def anchor_rows(scope, editions, *, require_cue=True):
@@ -169,7 +172,8 @@ def original_anchor(row):
         and row.sense.entry_id == record.entry_id
         and row.sense.sense_number == row.number
         and record.evidence.original_writing == record.headword
-        and original_senses(definition).get(row.number) == row.gloss
+        and original_senses(definition, record.edition.source).get(row.number)
+        == row.gloss
         and cue_for(row.gloss) == row.cue
         and address(record, row.number, row.gloss) == row.code
     )
@@ -246,6 +250,8 @@ def historical_signature(record, raw, *, book):
 
 def legacy_preserved(row):
     definition = row.record.evidence.original_gloss
+    # Retain the import-era fingerprint of an existing proof. New transfers
+    # must also pass the source-aware single-sense check below.
     return (
         original_anchor(row)
         and not row.record.owns_entry
@@ -273,6 +279,8 @@ def legacy_links(scope, editions, selected, occupied):
     )
     wanted, conflicted = {}, set()
     for row in jmch_rows:
+        if len(original_senses(row.evidence.original_gloss, JMCH)) != 1:
+            continue
         signature = historical_signature(row, row.raw, book=True)
         if signature in wanted:
             conflicted.add(signature)

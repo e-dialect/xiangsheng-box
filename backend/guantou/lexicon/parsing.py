@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass, field
 
-from .sources import LITERARY, UNKNOWN
+from .sources import DICTIONARY, JMCH, LEGACY, LITERARY, UNKNOWN
 
 CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
 NUMBER = rf"[{CIRCLED}]|[1-9][0-9]?"
@@ -68,9 +68,115 @@ class ParsedDefinition:
     issues: list[tuple[str, str, int | None]] = field(default_factory=list)
 
 
-def definition_sections(body):
-    # The numbered run must begin with ①. Other circled numerals can be
-    # references embedded in unnumbered prose, and skipped labels are flagged.
+def _balanced(section):
+    pairs = {"（": "）", "(": ")", "“": "”", "【": "】", "《": "》"}
+    stack = []
+    for char in section:
+        if char in pairs:
+            stack.append(pairs[char])
+        elif char in pairs.values():
+            if not stack or stack.pop() != char:
+                return False
+    return not stack
+
+
+def _example_section(text):
+    fields = HAN_EXAMPLE.split(text, maxsplit=1)
+    if len(fields) != 2 or not re.search("[～~]", fields[1]):
+        return False
+    gloss = fields[0]
+    return bool(re.match(r"^[（(\u3400-\u9fff]", gloss)) and not gloss.startswith(
+        ("参看", "参见", "另见", "同【", "义同", "見", "见【", "参照", "注：")
+    )
+
+
+def _numbered_examples(body, source):
+    """Recognise a complete printed run whose examples abut the next heading."""
+    markers = "".join(re.findall(rf"[{CIRCLED}]", body))
+    if markers == "②":
+        # An unnumbered opening sense is only safe when *both* sections
+        # have a complete, independent example including a headword slot.
+        first, second = body.split("②")
+        if first.endswith("。") and all(
+            _example_section(part) and _balanced(part) for part in (first, second)
+        ):
+            return [(1, first), (2, second)]
+        return None
+    if len(markers) < 2 or not CIRCLED.startswith(markers):
+        return None
+    prefix, *parts = re.split(rf"[{CIRCLED}]", body)
+    if re.fullmatch(r"(?:副词[。，]|量词。(?:用于)?)", prefix):
+        # Keep the printed lead-in in the first gloss so that existing
+        # source-addresses stay valid. Do not copy it onto later senses.
+        if not _example_section(parts[0]) or not all(
+            _example_section(part) or re.fullmatch(r"用于[\u3400-\u9fff]+。", part)
+            for part in parts[1:]
+        ):
+            return None
+        parts[0] = prefix + "①" + parts[0]
+    elif prefix:
+        # Some works put the first heading *after* its short gloss.
+        if (
+            len(parts) != 2
+            or not parts[0].endswith("。")
+            or not re.fullmatch(r"[\u3400-\u9fff]{1,12}[:：]", prefix)
+        ):
+            return None
+        parts[0] = prefix + parts[0]
+        if not all(map(_example_section, parts)):
+            return None
+    if not prefix and all(s.endswith(tuple("。！？!?；;\n")) for s in parts[:-1]):
+        # The ordinary parser handles standard headings and references.
+        return None
+    if not all(s.strip() and _balanced(s) for s in parts):
+        return None
+    for i, current in enumerate(parts[1:]):
+        previous = parts[i]
+        if previous[-1] in "。！？!?；;\n":
+            continue
+        # Never turn a translation, quotation, figure or reference into
+        # a new definition. Check BOTH sides of the nonstandard boundary.
+        if not _example_section(previous) or previous.endswith(
+            ("参见", "参看", "另见", "义同", "参照", "之义")
+        ):
+            return None
+        if not previous.endswith(("）", ")", "|", "｜")) and not (
+            source in (JMCH, LEGACY)
+            and re.search(r"[～~][\u3400-\u9fff]{0,2}$", previous)
+        ):
+            return None
+        if not _example_section(current):
+            # A short, example-less intervening gloss can end at the next
+            # regular header, but never at an unverified terminal numeral.
+            if not (
+                source in (JMCH, LEGACY)
+                and i + 2 < len(parts)
+                and re.fullmatch(r"[\u3400-\u9fff]{2,10}；", current)
+                and _example_section(parts[i + 2])
+            ):
+                return None
+    return [
+        (n, (item.rstrip("|｜") if n < len(parts) else item).strip())
+        for n, item in enumerate(parts, 1)
+    ]
+
+
+def contains_multiple_senses(gloss):
+    """A whole-word recording cannot settle a multi-sense transcription.
+
+    At this stage only the gloss is available. Use the broader transcription
+    grammar to exclude unqualified audio, never to assign a new sense to it.
+    """
+    return "②" in gloss and len(parse_definition(gloss, source=LEGACY).senses) > 1
+
+
+def definition_sections(body, *, source=None):
+    # Only apply printed syntax to known editions and their transcription.
+    # The caller retains the original archival entry and its review status.
+    if source in (DICTIONARY, JMCH, LEGACY) and "②" in body:
+        sections = _numbered_examples(body, source)
+        if sections:
+            return sections, None
     if not body.startswith(CIRCLED[0]):
         return [(1, body)], None
     expected = 0
@@ -98,7 +204,7 @@ def definition_sections(body):
     return sections, dangling.group() if dangling else None
 
 
-def parse_definition(text):
+def parse_definition(text, *, source=None):
     body, separator, annotation = text.strip().partition("‖")
     # Some editions append marked notes directly without a double bar.
     first_marker = MARKER.search(body)
@@ -107,7 +213,7 @@ def parse_definition(text):
         body = body[: first_marker.start()]
         annotation = remainder + (separator + annotation if separator else "")
     parsed = ParsedDefinition(notes=annotation)
-    sections, dangling = definition_sections(body.strip())
+    sections, dangling = definition_sections(body.strip(), source=source)
     if dangling:
         parsed.issues.append(("irregular-sense-number", dangling, None))
     if not body.strip():
@@ -232,4 +338,4 @@ def make_reference(match, default_number, mark=""):
 def parse_source_definition(source, text, note=""):
     if source in (LITERARY, UNKNOWN):
         return ParsedDefinition(senses=[ParsedSense(1, text.strip(), usage_note=note)])
-    return parse_definition(text)
+    return parse_definition(text, source=source)
