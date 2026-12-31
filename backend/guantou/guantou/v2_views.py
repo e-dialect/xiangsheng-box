@@ -858,9 +858,22 @@ class EntryViewSet(viewsets.ModelViewSet):
 
     @cached_property
     def search(self):
+        request = self.request
+        params = request.query_params
+        # The middleware just traversed the same physical subtree. The
+        # station boundary also clips any extra phonological-zone members.
+        if (
+            request.method in {"GET", "HEAD"}
+            and getattr(request, "station_scope_ids", None)
+            and params.get("dialect_scope") == "subtree"
+            and params.get("dialect_id") == str(request.station_root_id)
+        ):
+            selected = request.station_scope_ids
+        else:
+            selected = selected_dialect_ids(request)
         return EntrySearch(
-            self.request,
-            selected_dialect_ids(self.request),
+            request,
+            selected,
             available_recording_links_for_user(self.request.user),
             public_concept_links(),
         )
@@ -908,10 +921,9 @@ class EntryViewSet(viewsets.ModelViewSet):
             visible = visible_entries_for_user(request.user, direct_scope=picker)
             if not request.query_params.get("status"):
                 visible = visible.exclude(status=Entry.Status.REDIRECTED)
-            ordered_ids = self.search.ordered(
+            matched = self.search.ordered_ids(
                 self.search.apply(visible, self.search_recording_filter)
-            ).values_list("pk", flat=True)
-            matched = list(ordered_ids)
+            )
             if self.search.smart:
                 matched = self.search.smart.expand(
                     self.search, matched, visible, self.search_recording_filter
@@ -1007,7 +1019,7 @@ class EntryViewSet(viewsets.ModelViewSet):
             from lexicon.views import concept_data, search_concepts
 
             scope = getattr(request, "station_scope_ids", None)
-            if not EntrySenseConcept.objects.exists():
+            if not self.search.has_concept_links:
                 response.data["concepts"] = []
                 return response
             eligible = self.search.apply(
