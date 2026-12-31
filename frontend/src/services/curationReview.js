@@ -23,7 +23,7 @@ export function getEvidence(id) {
 
 export function listEntryActions(id, page = 1) {
   return request.get('/curation/actions/', {
-    target_type: 'entry', target_id: id, page, page_size: 20,
+    entry_id: id, page, page_size: 20,
   }, true, OPTIONS);
 }
 

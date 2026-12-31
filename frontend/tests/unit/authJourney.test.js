@@ -222,3 +222,11 @@ describe('auth journey', () => {
     });
   });
 });
+
+it('returns only to a valid suggestion target without carrying a private draft', () => {
+  const route = (entryId) => resolveAuthDestination({
+    action: 'suggest_entry', context: { entryId, source: '个人说明' },
+  });
+  expect(route(23).url).toBe('/pages/entries/details?id=23');
+  expect(route('23&entry_id=4').url).toBeUndefined();
+});

@@ -1314,7 +1314,32 @@ class EntrySuggestion(models.Model):
     source = models.TextField()
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Status(models.TextChoices):
+        PENDING = "pending", "待核对"
+        ACCEPTED = "accepted", "已采纳"
+        RETURNED = "returned", "已退回"
+
+    status = models.CharField(
+        "审核状态",
+        max_length=12,
+        choices=Status.choices,
+        default=Status.PENDING,
+        db_index=True,
+    )
+    reviewer = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_reason = models.TextField(blank=True)
+
     class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("contributor", "entry", "field"),
+                condition=models.Q(status="pending"),
+                name="entry_one_pending_per_field",
+            )
+        ]
         verbose_name = "词条修订建议"
         verbose_name_plural = "词条修订建议"
 

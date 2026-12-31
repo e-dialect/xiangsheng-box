@@ -219,7 +219,7 @@ describe('stage two curation loop', () => {
     await service.listEntryEvidence(7, 2);
     await service.listEntryActions(7, 3);
     expect(request.get).toHaveBeenCalledWith('/evidence-records/', { entry_id: 7, page: 2, page_size: 20 }, true, { loading: false });
-    expect(request.get).toHaveBeenCalledWith('/curation/actions/', { target_type: 'entry', target_id: 7, page: 3, page_size: 20 }, true, { loading: false });
+    expect(request.get).toHaveBeenCalledWith('/curation/actions/', { entry_id: 7, page: 3, page_size: 20 }, true, { loading: false });
   });
 
   it('uses fresh owner-only staff information to enable a staff account with no grant', async () => {

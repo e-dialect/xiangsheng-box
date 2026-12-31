@@ -19,6 +19,7 @@ from .v2_permissions import (
 from .reading_scheme import plan_values, citation_plan
 from lexicon.models import RegisterSuggestion
 from .register_review import review_suggestion
+from .suggestion_review import matching_register_targets, station_suggestion_history
 from .admin_pronunciation_register import ReadingRegisterForm
 from utils.admin.audio import audio_player
 from utils.admin.review_diff import review_diff
@@ -42,6 +43,7 @@ from .models import (
     DialectCircle,
     Entry,
     EntryBookmark,
+    EntrySuggestion,
     EntrySense,
     EntrySenseConcept,
     EntryWriting,
@@ -960,6 +962,9 @@ class CuratorApplicationAdmin(admin.ModelAdmin):
 class CurationActionAdmin(admin.ModelAdmin):
     readonly_fields = ("text_changes",)
 
+    def get_queryset(self, request):
+        return station_suggestion_history(super().get_queryset(request), request)
+
     @admin.display(description="文字与读音变化")
     def text_changes(self, obj):
         return review_diff(obj.before_snapshot, obj.after_snapshot)
@@ -1125,6 +1130,54 @@ class LocationAccessAdmin(admin.ModelAdmin):
     has_delete_permission = has_change_permission
 
 
+@admin.register(EntrySuggestion)
+class EntrySuggestionAdmin(admin.ModelAdmin):
+    list_display = (
+        "original_entry_id",
+        "dialect",
+        "field",
+        "original_value",
+        "proposed_value",
+        "status",
+        "created_at",
+    )
+    list_filter = ("status", "field")
+    readonly_fields = tuple(field.name for field in EntrySuggestion._meta.fields)
+
+    def get_queryset(self, request):
+        scope = _regional_scope(request)
+        if scope is None:
+            scope = getattr(request, "station_scope_ids", None)
+        rows = super().get_queryset(request).select_related("dialect", "entry")
+        return (
+            rows
+            if scope is None
+            else rows.filter(dialect_id__in=scope, entry__usage_dialect_id__in=scope)
+        )
+
+    def has_view_permission(self, request, obj=None):
+        scope = _regional_scope(request)
+        return (
+            scope is None
+            or bool(scope)
+            and (
+                obj is None
+                or (
+                    obj.dialect_id in scope
+                    and obj.entry
+                    and obj.entry.usage_dialect_id in scope
+                )
+            )
+        )
+
+    has_module_permission = has_view_permission
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    has_delete_permission = has_add_permission = has_change_permission
+
+
 @admin.register(RegisterSuggestion)
 class RegisterSuggestionAdmin(admin.ModelAdmin):
     list_display = (
@@ -1162,7 +1215,18 @@ class RegisterSuggestionAdmin(admin.ModelAdmin):
             .select_related("variant__dialect__parent__parent")
         )
         scope = _regional_scope(request)
-        return qs if scope is None else qs.filter(variant__dialect_id__in=scope)
+        station = getattr(request, "station_scope_ids", None)
+        if station is not None:
+            qs = qs.filter(
+                variant__dialect_id__in=station,
+                variant__entry__usage_dialect_id__in=station,
+            )
+        if scope is not None:
+            qs = qs.filter(variant__dialect_id__in=scope)
+        # Never show the previous region's private text after a reassignment.
+        if scope is not None or station is not None:
+            qs = matching_register_targets(qs)
+        return qs
 
     def has_view_permission(self, request, obj=None):
         scope = _regional_scope(request)
@@ -1213,6 +1277,15 @@ class RegisterSuggestionAdmin(admin.ModelAdmin):
 
     @admin.display(description="核对")
     def editor_link(self, item):
+        if (
+            item.reading.get("entry_id") != item.variant.entry_id
+            or item.reading.get("dialect_id") != item.variant.dialect_id
+        ):
+            return (
+                "归属已变更，仅可选择不采纳"
+                if item.status == "pending"
+                else "归属已变更"
+            )
         return format_html(
             '<a href="{}">查看当前读音</a>',
             reverse(
@@ -1225,7 +1298,13 @@ class RegisterSuggestionAdmin(admin.ModelAdmin):
         decided, skipped = 0, 0
         for pk in list(queryset.filter(status="pending").values_list("pk", flat=True)):
             try:
-                review_suggestion(pk, request.user, accept)
+                review_suggestion(
+                    pk,
+                    request.user,
+                    accept,
+                    scope=getattr(request, "station_scope_ids", None),
+                    allow_reassigned_return=not accept,
+                )
             except ValidationError as error:
                 skipped += 1
                 if skipped == 1:

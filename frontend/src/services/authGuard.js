@@ -4,6 +4,7 @@ import { isH5Runtime } from '@/services/platform';
 import { notify } from '@/services/feedback';
 
 export const PROTECTED_ACTIONS = {
+  suggest_entry: '提交词条修订建议',
   interact_entry: '参与词条讨论',
   interact_recording: '回应乡音',
   manage_collection: '收纳乡音',

@@ -24,6 +24,11 @@
             当前地区：{{ dialectBreadcrumb(entry.usage_dialect) }}
           </view>
           <BaseButton
+            v-if="canReviewSuggestions"
+            text="审核词条与文白读建议"
+            @click="openSuggestions"
+          />
+          <BaseButton
             variant="ghost"
             text="返回词条"
             @click="openEntry"
@@ -224,6 +229,7 @@
 </template>
 
 <script>
+import { checkSuggestionsAccess } from '@/services/entrySuggestions';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseForm from '@/components/BaseForm.vue';
 import BaseField from '@/components/BaseField.vue';
@@ -247,6 +253,7 @@ import {
 
 function initialState() {
   return {
+    canReviewSuggestions: false,
     entry: null,
     loading: false,
     entryError: '',
@@ -346,6 +353,9 @@ export default {
       this.ownerId = uni.getStorageSync('id') || 'guest';
       this.entryError = '账号已变更，请重新加载';
     },
+    openSuggestions() {
+      if (this.canReviewSuggestions) openPage(ROUTES.suggestionReview, { entry_id: this.id });
+    },
     openEntry() { openPage(ROUTES.entryDetail, { id: this.id }); },
     openAction(id) { openPage(ROUTES.curationActionDetail, { id, entry_id: this.id }); },
     selectDialect({ value }) { if (!this.busy) this.form.dialectId = value; },
@@ -383,6 +393,10 @@ export default {
     },
     async loadContext() {
       const valid = this.reviewGuard();
+      this.canReviewSuggestions = false;
+      checkSuggestionsAccess().then((allowed) => {
+        if (valid()) this.canReviewSuggestions = allowed;
+      });
       this.contextLoading = true; this.contextError = ''; this.summary = null;
       this.contextRetryable = false;
       this.canReviewSignals = false;
