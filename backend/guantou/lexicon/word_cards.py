@@ -160,7 +160,9 @@ def sense_rank(sense, writing, variant, variants, shared, sources):
         for record in sources:
             if record.edition.source != DICTIONARY:
                 continue
-            parsed = parse_definition(record.evidence.original_gloss or "")
+            parsed = parse_definition(
+                record.evidence.original_gloss or "", source=DICTIONARY
+            )
             if any(
                 item.number == sense.sense_number and item.gloss == sense.gloss
                 for item in parsed.senses

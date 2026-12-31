@@ -21,7 +21,8 @@ from .parsing import parse_definition
 from .reading_examples import examples_for_record
 from .sources import DICTIONARY, JMCH, LEGACY, LITERARY
 
-VERSION = 1
+# Version 2 splits printed lists and distinguishes printed notes from translations.
+VERSION = 2
 SUPPORTED = {DICTIONARY, JMCH, LEGACY, LITERARY}
 
 
@@ -49,7 +50,7 @@ def source_digest(record):
 
 
 def example_text(fragment, headword, kind):
-    body, translation, note = split_translation(fragment)
+    body, translation, note = split_translation(fragment, printed=True)
     text, ranges = restore_headword(body, headword)
     fields = {
         "kind": kind,
@@ -78,6 +79,7 @@ def problems(example, fragment):
     if (
         not body.strip()
         or any(c in body for c in "△｜|")
+        or (example.note and fragment.count("（") != fragment.count("）"))
         or any(
             body.count(left) != body.count(right)
             for left, right in [("（", "）"), ("(", ")")]
@@ -113,7 +115,7 @@ def prepared(record, anchors, readings):
         parts = documented_examples(record)
         if not parts:
             return
-        parsed = parse_definition(original)
+        parsed = parse_definition(original, source=source)
         kind = ExampleText.Kind.USAGE
         numbering = any(
             problem[0] == "irregular-sense-number" for problem in parsed.issues
@@ -177,12 +179,12 @@ def slot(row):
     return row.record_id, row.source_sense_number, row.position
 
 
-def signature(row):
+def signature(row, *, version=None):
     return [
         row.example_id,
         row.fragment,
         row.sense_id,
-        row.parser_version,
+        row.parser_version if version is None else version,
         row.input_digest,
         row.review_flags,
     ]
@@ -252,7 +254,8 @@ def rebuild_source_examples(edition_ids, *, apply=False, expect=None):
             prior = old.pop(slot(row), None)
             if prior is None:
                 added.append(row)
-            elif prior != signature(row):
+            elif prior != signature(row) and prior != signature(row, version=1):
+                # Identical v1 slots can stay in place. Never rewrite a changed slot.
                 raise ValueError("既有用例与底本、义项或校对状态不符，不覆盖原校对")
             inventory.append([slot(row), signature(row), prior is None])
             report["occurrences"] += 1

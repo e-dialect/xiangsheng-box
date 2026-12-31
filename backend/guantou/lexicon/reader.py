@@ -17,11 +17,15 @@ from guantou.models import Entry, EntrySense, EntrySenseConcept, EntryWriting
 from .credits import public_note
 from .models import ConceptAlias, LegacyBookCredit, SourceRecord, SourceSenseAnchor
 from .example_index import SUPPORTED
+from .literary_example_lists import examples_before_note
 from .example_queries import attach_examples
 from .parsing import parse_source_definition
 from .example_parsing import (
+    covered_projections,
     documented_examples,
     example_fragments,
+    inline_example_field,
+    printed_parts,
     restore_headword,
     split_translation,
 )
@@ -80,20 +84,26 @@ def simple_region(region):
     return {"id": region.pk, "name": region.name} if region else None
 
 
-def reader_gloss(text, passages, *, unsplit=False):
+def reader_gloss(text, passages, *, unsplit=False, edition_source=None):
     """Only elide a book example when its full content is served separately."""
     stem, marker, tail = text.partition("△")
-    if unsplit and (separator := re.search("[:：]", text)):
+    inline = inline_example_field(text, edition_source)
+    if inline:
+        stem, tail = inline
+        marker = True
+    elif unsplit and (separator := re.search("[:：]", text)):
         stem, marker, tail = text.partition(separator.group())
     if not marker or not stem.strip() or not tail.strip():
         return text
-    printed = {
-        fields["original_text"]
-        for fields, _, _ in passages
-        if fields.get("source") and fields.get("original_text")
-    }
-    fragments = set(example_fragments(tail))
-    return stem.rstrip() if fragments and fragments <= printed else text
+    printed = defaultdict(set)
+    for fields, _, _ in passages:
+        if fields.get("source") and fields.get("original_text"):
+            key = fields["source"]["id"], fields.get("source_sense_number")
+            printed[key].add(fields["original_text"])
+    fragments = set(printed_parts(tail, edition_source))
+    if fragments and any(fragments <= shown for shown in printed.values()):
+        return stem.rstrip()
+    return text
 
 
 @dataclass
@@ -648,8 +658,10 @@ class ReaderPage:
         passages = []
         seen = {}
         printed_examples = set()
-        printed_fragments = set()
+        shown_by_source = defaultdict(set)
+        stored_lists = set()
         single_archive = False
+        edition_source = None
 
         def context(text, source=None, restored=()):
             return Passage(
@@ -700,7 +712,9 @@ class ReaderPage:
                 if translation:
                     body, note = display, None
                 else:
-                    body, translation, note = split_translation(display)
+                    body, translation, note = split_translation(
+                        display, printed=bool(source)
+                    )
                 body = public_book_gloss(body, archived=from_book)
                 if translation:
                     translation = public_note(
@@ -716,11 +730,14 @@ class ReaderPage:
                 return
             byline = citation(source) if source else None
             proof = {**byline, "source_sense_number": source_number} if byline else None
+            if key not in seen and len(passages) == MAX_EXAMPLES:
+                return
+            if source:
+                # A shared passage can be attested by several distinct sources.
+                shown_by_source[(source.pk, source_number)].add(raw.strip())
             if key in seen:
                 if proof and proof not in seen[key]["sources"]:
                     seen[key]["sources"].append(proof)
-                return
-            if len(passages) == MAX_EXAMPLES:
                 return
             if (
                 not source
@@ -730,7 +747,6 @@ class ReaderPage:
                 return
             if source:
                 printed_examples.add(key)
-                printed_fragments.add(raw.strip().rstrip("。"))
             fields = {
                 "original_text": published[:MAX_TEXT],
                 "translation": translation,
@@ -782,10 +798,13 @@ class ReaderPage:
                             )
                         # Remove only the exact examples that have their own line.
                         # Explanations, place notes and quotations survive verbatim.
-                        remaining = original
-                        for sample in fragments:
-                            remaining = remaining.replace(sample.fragment, "", 1)
-                        adapted_gloss = remaining.strip(" ，,。；;、：:")
+                        # In a form-led gloss, the note may describe the
+                        # compound. Keep its subject in the visible sentence.
+                        if not examples_before_note(original, record.headword):
+                            remaining = original
+                            for sample in fragments:
+                                remaining = remaining.replace(sample.fragment, "", 1)
+                            adapted_gloss = remaining.strip(" ，,。；;、：:")
                 continue
             parsed = parse_source_definition(record.edition.source, original)
             source_examples = None
@@ -808,6 +827,8 @@ class ReaderPage:
                         {"source_sense_number": item.number, **citation(record)}
                     )
                     single_archive |= archived_unsplit and len(parsed.senses) == 1
+                    if exact or single_archive:
+                        edition_source = record.edition.source
                     printed = by_number.get(item.number, ())
                     if printed and all(
                         x.sense_id == sense.pk or archived_unsplit for x in printed
@@ -824,20 +845,60 @@ class ReaderPage:
                             source_examples = documented_examples(record)
                         for example in source_examples.get(item.number, ()):
                             add_example(example, record, item.number)
+                    if item.examples:
+                        stored_lists.update(
+                            covered_projections(
+                                item.examples,
+                                record.edition.source,
+                                shown_by_source.get((record.pk, item.number), set()),
+                            )
+                        )
         if isinstance(sense.examples, list):
+            printed_fragments = [
+                {text.rstrip("。") for text in shown}
+                for shown in shown_by_source.values()
+            ]
             for example in sense.examples:
                 if isinstance(example, str):
                     # Old importers sometimes kept the entire sequence as well.
                     # Never discard a user addition or a partially covered line.
+                    if example.strip().rstrip("。") in stored_lists:
+                        continue
                     parts = list(example_fragments(example))
-                    if len(parts) > 1 and all(
-                        p.rstrip("。") in printed_fragments for p in parts
+                    whole = example.lstrip("△").strip().rstrip("。")
+                    if any(
+                        whole in fragments
+                        or (
+                            len(parts) > 1
+                            and all(p.rstrip("。") in fragments for p in parts)
+                        )
+                        for fragments in printed_fragments
                     ):
                         continue
                     add_example(example)
                 elif isinstance(example, dict):
+                    text = as_text(example.get("content")) or as_text(
+                        example.get("text")
+                    )
+                    # A stored projection can also carry a printed note.
+                    # Match all fields before suppressing its duplicate.
+                    if (
+                        example.get("note")
+                        and (
+                            text.rstrip("。！？.!?；;").strip(),
+                            (
+                                as_text(example.get("type")) or "例句",
+                                as_text(example.get("translation"))
+                                or as_text(example.get("explain"))
+                                or None,
+                                as_text(example.get("note")),
+                            ),
+                        )
+                        in printed_examples
+                    ):
+                        continue
                     add_example(
-                        as_text(example.get("content")) or as_text(example.get("text")),
+                        text,
                         translation=as_text(example.get("translation"))
                         or as_text(example.get("explain"))
                         or None,
@@ -853,6 +914,7 @@ class ReaderPage:
             ),
             passages,
             unsplit=single_archive,
+            edition_source=edition_source,
         )
         # Place notes and quotations can refer to the headword without being
         # standalone words. Resolve the printed placeholder for the reader

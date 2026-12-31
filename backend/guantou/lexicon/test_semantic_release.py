@@ -145,6 +145,37 @@ class SemanticReleaseTests(TestCase):
             )
             return json.loads(result.getvalue())
 
+    def test_neighbor_only_release_keeps_existing_shelves(self):
+        manifest = deepcopy(self.manifest)
+        manifest["topics"] = []
+        manifest["neighbors"][0].update(topic=self.other_topic.slug, reason="contrast")
+        manifest["neighbors"][1]["reason"] = "contrast"
+        original = list(Topic.objects.order_by("pk").values())
+        self.assertEqual(self.run_manifest(manifest)["summary"]["topics_created"], 0)
+        self.assertFalse(SemanticRelease.objects.exists())
+        self.run_manifest(manifest, apply=True)
+        rows = SemanticNeighbor.objects.filter(batch=manifest["batch"], public=True)
+        self.assertEqual(rows.filter(reason="contrast").count(), 2)
+        self.assertEqual(rows.filter(topic=self.other_topic).count(), 1)
+        self.assertEqual(self.run_manifest(manifest, apply=True)["status"], "existing")
+        self.run_manifest(manifest, apply=True, withdraw=True)
+        self.assertFalse(rows.exists())
+        self.assertEqual(original, list(Topic.objects.order_by("pk").values()))
+        self.assertFalse(SemanticTopicMembership.objects.exists())
+
+    def test_neighbor_only_release_still_requires_public_targets_and_topics(self):
+        manifest = deepcopy(self.manifest)
+        manifest["topics"] = []
+        with self.assertRaises(CommandError):
+            self.run_manifest(manifest, apply=True)  # Unknown topic
+        manifest["neighbors"][0].update(topic="", target="private")
+        with self.assertRaises(CommandError):
+            self.run_manifest(manifest, apply=True)
+        manifest["neighbors"] = []
+        with self.assertRaises(CommandError):
+            self.run_manifest(manifest, apply=True)
+        self.assertFalse(SemanticRelease.objects.exists())
+
     def test_preview_rolls_back_and_apply_is_repeatable(self):
         report = self.run_manifest()
         self.assertFalse(report["applied"])

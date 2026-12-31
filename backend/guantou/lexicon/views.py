@@ -210,7 +210,7 @@ def sense_citation(record, sense):
     # Only reproduce unambiguous regional notes from the published dictionary
     # text. Private editorial notes and comments are not part of this citation.
     if record.edition.source == DICTIONARY:
-        parsed = parse_definition(record.evidence.original_gloss)
+        parsed = parse_definition(record.evidence.original_gloss, source=DICTIONARY)
         if (
             len(parsed.senses) == 1
             and parsed.senses[0].number == sense.sense_number

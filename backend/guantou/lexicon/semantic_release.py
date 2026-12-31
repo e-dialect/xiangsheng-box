@@ -69,8 +69,8 @@ def validate(manifest):
         check_text(label, 160, "概念标题")
 
     topics = manifest["topics"]
-    if not isinstance(topics, list) or not topics:
-        raise ValueError("栏目清单不能为空")
+    if not isinstance(topics, list):
+        raise ValueError("栏目清单须为列表")
     rows = {}
     for row in topics:
         check_fields(row, TOPIC_FIELDS, "栏目")
@@ -111,6 +111,10 @@ def validate(manifest):
     neighbors = manifest["neighbors"]
     if not isinstance(neighbors, list):
         raise ValueError("近邻须为列表")
+    # A subsequent recommendation batch may refer to already public topics.
+    # It must not recreate or reparent a topic merely to carry new neighbors.
+    if not topics and not neighbors:
+        raise ValueError("栏目与近邻不能同时为空")
     seen = set()
     for row in neighbors:
         check_fields(row, NEIGHBOR_FIELDS, "近邻", optional=("reason",))

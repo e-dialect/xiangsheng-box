@@ -97,7 +97,11 @@ def originals(root, editions, scope, unique, links, proofs):
             continue
         values = historical_signature(row.record, row.record.raw, book=True)
         if values and unique[True, signature(values)] == 1:
-            records[signature(values)] = row.code, claim.concept
+            # Historical transfers keep their exact proof on replay. A source
+            # that now has multiple attested senses cannot authorise a new
+            # whole-transcription link to its first meaning.
+            single = len(original_senses(row.record.evidence.original_gloss, JMCH)) == 1
+            records[signature(values)] = row.code, claim.concept, single
     return records
 
 
@@ -134,10 +138,13 @@ def plan(root, edition):
             or row.record.entry.status != Entry.Status.DRAFT
         ):
             continue
-        source_code, concept = books[key]
+        source_code, concept, single = books[key]
         note = NOTE + digest([edition, row.code, source_code, concept.code, key])
         existing = links[row.sense_id]
         if not existing and not row.reviewed_proof_id:
+            if not single:
+                report["multiple_original_senses"] += 1
+                continue
             new.append((row.sense_id, row.record_id, concept.pk, note))
         elif len(existing) == 1:
             prior = existing[0]
