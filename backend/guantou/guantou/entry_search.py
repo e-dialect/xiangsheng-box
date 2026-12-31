@@ -19,13 +19,13 @@ from django.db.models import (
     When,
 )
 from django.db.models.functions import Coalesce, Lower, Replace
-from django.db.models.lookups import In
+from django.db.models.lookups import Exact, In
 
 from lexicon.models import ConceptAlias, SourceRecord
 from utils.exceptions.types.bad_request import BadRequestException
 
 from .orthography import filter_writing_type
-from .reading_scheme import has_shared_contour
+from .reading_scheme import flat_spelling, has_shared_contour
 from .models import (
     Concept,
     Entry,
@@ -169,6 +169,23 @@ class ReadingMatch:
                 )
                 for rank, kind, condition in self.rules
             ]
+            if explicit and language:
+                # A tone mark can also belong to a different language. Preserve
+                # its original lookup on that row, never the BUC projection.
+                native = flat_spelling(term)
+                if native:
+                    compact = Replace(Lower("plan_romanization"), Value(" "), Value(""))
+                    joined = "".join(term.casefold().split())
+                    untoned = Q(plan_search=native)
+                    if any(ch.isdigit() for ch in term):
+                        untoned &= ~Q(plan_romanization="")
+                    self.rules.extend(
+                        [
+                            (30, "plan", ~language & Q(Exact(compact, Value(joined)))),
+                            (40, "untoned", ~language & untoned),
+                        ]
+                    )
+                    self.alternate |= ~language & _whole_alternate_match([native])
             self.rules.append((60, CROSS_ACCENT, self.alternate))
 
     def condition(self, *, include_alternates=True):

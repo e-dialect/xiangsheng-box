@@ -1576,7 +1576,10 @@ export default {
       const clue = this.searchMeta?.normalized_query || this.appliedFilters?.keyword;
       const scope = this.searchMeta?.inferred_dialect?.id || this.appliedFilters?.dialectId;
       const intent = this.searchMeta?.intent;
-      const meaning = (!this.searchMeta || ['GENERAL_LOOKUP', 'ASK_HOW_TO_SAY'].includes(intent))
+      // Advanced filters can omit search metadata. Keep ambiguous readings as clues.
+      const meaning = (this.searchMeta
+        ? ['GENERAL_LOOKUP', 'ASK_HOW_TO_SAY'].includes(intent)
+        : hanCharacters((clue || '').replace(/[\s，。！？、,.!?]/gu, '')).length > 0)
         && !['ROUTE_PHONETIC', 'ROUTE_HOMOPHONE_HAN', 'ROUTE_MIXED'].includes(this.searchMeta?.route)
         && !['sound', 'literal'].includes(this.appliedFilters?.searchMode);
       const initial = meaning ? sanitizeInitialGloss(clue) : '';

@@ -1669,6 +1669,21 @@ describe('search controls and reading cards', () => {
     wrapper.unmount();
   });
 
+  it.each(['di', 'dṳ̂', '郎ba'])('keeps %s as a clue without search metadata', (keyword) => {
+    const navigateTo = vi.fn();
+    vi.stubGlobal('uni', { navigateTo });
+    const wrapper = mountSearch({
+      searched: true,
+      entries: [],
+      appliedFilters: { keyword, searchMode: 'all', romanization: 'di' },
+    });
+    wrapper.get('[data-search-state="empty"]').getComponent({ name: 'EmptyState' }).vm.$emit('action');
+    const url = new URL(navigateTo.mock.calls[0][0].url, 'http://localhost');
+    expect(url.searchParams.get('clue')).toBe(keyword);
+    expect(url.searchParams.has('initial_gloss')).toBe(false);
+    wrapper.unmount();
+  });
+
   it('searches the confirmed value even before the last change reaches v-model', () => {
     const page = pageContext();
     page.filters.keyword = '郎罢';

@@ -661,6 +661,37 @@ class EntrySearchModesTests(TestCase):
         self.assertEqual(secondary[0]["id"], self.private_topic.pk)
         self.assertEqual(secondary[0]["reading_match"]["kind"], "plan")
 
+    def test_marked_native_romanization_survives_outside_puxian(self):
+        for entry, point, plan, alternate in (
+            (self.exact, self.putian, "zing3", ""),
+            (self.outside, self.foreign, "cing2", "ma"),
+            (self.meaning, self.foreign, "ma1", ""),
+            (self.partial, self.foreign, "zing3", ""),
+        ):
+            PronunciationVariant.objects.create(
+                entry=entry,
+                dialect=point,
+                plan_romanization=plan,
+                plan_search=plan[:-1],
+                plan_alternates=alternate,
+                base_romanization="local",
+                status="reviewed",
+            )
+
+        def ids(term, **params):
+            response = self.client.get("/entries/", {"romanization": term, **params})
+            self.assertEqual(response.status_code, 200)
+            return {row["id"] for row in response.json()["results"]}
+
+        self.assertEqual(ids("cîng"), {self.exact.pk, self.outside.pk})
+        self.assertEqual(
+            ids("ci\u0302ng", dialect_id=self.foreign.pk), {self.outside.pk}
+        )
+        self.assertEqual(
+            ids("mā", dialect_id=self.foreign.pk), {self.meaning.pk, self.outside.pk}
+        )
+        self.assertEqual(ids("cîng", dialect_id=self.putian.pk), {self.exact.pk})
+
     def test_buc_projection_does_not_apply_to_sibling_readings(self):
         for entry, point in ((self.exact, self.putian), (self.outside, self.foreign)):
             PronunciationVariant.objects.create(
