@@ -1,10 +1,14 @@
 """Synthetic transcription pairs. Never use a real legacy export here."""
 
 import sqlite3
+from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from django.test import TestCase
+from django.contrib.auth import get_user_model
+from django.test import TestCase, override_settings
+from rest_framework.test import APIClient
 
 from guantou.models import (
     Dialect,
@@ -166,8 +170,6 @@ class TranscriptionAliasTests(TestCase):
 
     def test_shared_form_and_later_private_bookmark(self):
         from django.contrib import admin
-        from django.contrib.auth import get_user_model
-        from rest_framework.test import APIClient
 
         readonly = admin.site.get_model_admin(WritingForm).get_readonly_fields(
             None, self.form
@@ -191,6 +193,114 @@ class TranscriptionAliasTests(TestCase):
         self.assertTrue(owner.delete(url).data["changed"])
         self.assertFalse(EntryBookmark.objects.filter(user=user).exists())
         self.assertEqual(owner.get(f"/entries/{self.old}/").data["id"], self.target)
+
+    def member(self, username):
+        client = APIClient()
+        client.force_authenticate(
+            user=get_user_model().objects.create_user(username=username)
+        )
+        return client
+
+    def assert_daily(self, member, expected):
+        for client in (self.client, member):
+            for day in (1, 2):
+                with self.subTest(day=day, member=client is member), patch(
+                    "guantou.v2_views.timezone.localdate",
+                    return_value=date(2026, 1, day),
+                ):
+                    response = client.get(
+                        "/entries/daily/", {"dialect_id": self.root.pk}
+                    )
+                    if expected is None:
+                        self.assertEqual(response.status_code, 204)
+                    else:
+                        self.assertEqual(response.status_code, 200)
+                        self.assertEqual(response.json()["id"], expected)
+
+    def test_bookmarks_follow_each_edition_without_changing_saved_ids(self):
+        owner = self.member("bookmark-owner")
+        reader = self.member("other-reader")
+        urls = {pk: f"/entries/{pk}/bookmark/" for pk in (self.old, self.target)}
+        for hidden, visible in [(self.archive, self.book), (self.book, self.archive)]:
+            with self.subTest(source=hidden.edition.source):
+                for url in urls.values():
+                    self.assertTrue(owner.put(url).data["changed"])
+                before = owner.get("/entries/bookmarks/").data
+                self.assertEqual({row["id"] for row in before["results"]}, set(urls))
+                edition = hidden.edition
+                edition.public = False
+                edition.save(update_fields=["public"])
+                saved = owner.get("/entries/bookmarks/", {"page_size": 1}).data
+                self.assertEqual(saved["count"], 1)
+                self.assertEqual(
+                    [row["id"] for row in saved["results"]], [visible.entry_id]
+                )
+                self.assertTrue(saved["results"][0]["is_bookmarked"])
+                self.assertEqual(
+                    owner.get(f"/entries/{hidden.entry_id}/").status_code, 404
+                )
+                self.assertEqual(
+                    owner.get(f"/entries/{visible.entry_id}/").data["id"],
+                    visible.entry_id,
+                )
+                self.assertEqual(reader.put(urls[hidden.entry_id]).status_code, 404)
+                self.assertEqual(reader.get("/entries/bookmarks/").data["count"], 0)
+                self.assertEqual(owner.put(urls[hidden.entry_id]).status_code, 404)
+                removed = owner.delete(urls[hidden.entry_id]).data
+                self.assertEqual(
+                    removed,
+                    {"entry_id": hidden.entry_id, "changed": True, "bookmarked": False},
+                )
+                self.assertEqual(EntryBookmark.objects.get().entry_id, visible.entry_id)
+                self.assertTrue(owner.delete(urls[visible.entry_id]).data["changed"])
+                edition.public = True
+                edition.save(update_fields=["public"])
+                self.assertTrue(active(None).exists())
+
+    def test_daily_uses_public_candidates_before_counting(self):
+        member = self.member("daily-reader")
+        for hidden, visible in [(self.archive, self.book), (self.book, self.archive)]:
+            hidden.edition.public = False
+            hidden.edition.save(update_fields=["public"])
+            self.assert_daily(member, visible.entry_id)
+            hidden.edition.public = True
+            hidden.edition.save(update_fields=["public"])
+        DictionaryEdition.objects.filter(
+            pk__in=[self.archive.edition_id, self.book.edition_id]
+        ).update(public=False)
+        self.assert_daily(member, None)
+        ordinary = Entry.objects.create(
+            summary="普通词条", usage_dialect=self.root, visibility=True
+        )
+        private = Entry.objects.create(
+            summary="非公开", usage_dialect=self.root, visibility=False
+        )
+        self.assertEqual(
+            member.put(f"/entries/{private.pk}/bookmark/").status_code, 404
+        )
+        self.assert_daily(member, ordinary.pk)
+        self.assertTrue(member.put(f"/entries/{ordinary.pk}/bookmark/").data["changed"])
+        self.assertEqual(member.get("/entries/bookmarks/").data["count"], 1)
+
+    @override_settings(BOX_STATION_ROOTS={"other": "other-root"})
+    def test_withdrawn_bookmark_preserves_owner_cleanup_only(self):
+        Dialect.objects.create(name="其他地区", code="other-root")
+        owner = self.member("withdrawn-owner")
+        other = self.member("other-owner")
+        url = f"/entries/{self.old}/bookmark/"
+        self.assertEqual(self.client.get("/entries/bookmarks/").status_code, 401)
+        self.assertEqual(self.client.put(url).status_code, 401)
+        self.assertTrue(owner.put(url).data["changed"])
+        self.archive.edition.public = False
+        self.archive.edition.save(update_fields=["public"])
+        Entry.objects.filter(pk=self.old).update(visibility=False)
+        self.assertEqual(owner.get("/entries/bookmarks/").data["count"], 0)
+        self.assertEqual(owner.put(url).status_code, 404)
+        self.assertEqual(self.client.delete(url).status_code, 401)
+        self.assertEqual(other.delete(url).status_code, 404)
+        self.assertEqual(owner.delete(url, HTTP_X_BOX_STATION="other").status_code, 404)
+        self.assertTrue(owner.delete(url).data["changed"])
+        self.assertFalse(EntryBookmark.objects.exists())
 
     def test_replay_frozen_source_key_preserves_archive_link(self):
         with TemporaryDirectory() as folder:

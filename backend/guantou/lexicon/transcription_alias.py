@@ -112,23 +112,25 @@ def active(scope):
     )
 
 
-def retained(rows, scope, *, collapse, filtered=False):
+def source_visible(rows):
     # Entries outside a compacted pair keep their original visibility policy.
     pairs = compacted()
     rows = rows.exclude(
         pk__in=pairs.filter(record__edition__public=False).values("record__entry_id")
     )
-    rows = rows.exclude(
+    return rows.exclude(
         pk__in=pairs.filter(original__edition__public=False).values(
             "original__entry_id"
         )
     )
-    if collapse:
-        pairs = active(scope)
-        if filtered:
-            pairs = pairs.filter(original__entry_id__in=rows.order_by().values("pk"))
-        rows = rows.exclude(pk__in=pairs.values("record__entry_id"))
-    return rows
+
+
+def collapse_transcriptions(rows, scope, *, filtered=False):
+    """Group matching list hits only. Saved entries keep their own IDs."""
+    pairs = active(scope)
+    if filtered:
+        pairs = pairs.filter(original__entry_id__in=rows.order_by().values("pk"))
+    return rows.exclude(pk__in=pairs.values("record__entry_id"))
 
 
 def resolve_transcription(entry, scope):
