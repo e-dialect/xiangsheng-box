@@ -1358,9 +1358,12 @@ export default {
         const alias = entry.transcription_alias;
         if (alias && alias.entry === this.id && entry.id !== this.id) {
           this.id = entry.id;
-          if (this.selectedReading === alias.reading[0]) this.selectedReading = alias.reading[1];
-          if (this.anchorSenseId === alias.sense[0]) this.anchorSenseId = alias.sense[1];
-          return this.load();
+          const [oldReading, reading] = alias.reading;
+          const [oldSense, sense] = alias.sense;
+          if (this.selectedReading === oldReading) this.selectedReading = reading;
+          if (this.anchorSenseId === oldSense) this.anchorSenseId = sense;
+          await this.load();
+          return;
         }
         this.entry = entry;
         if (!this.canFilterRegions
