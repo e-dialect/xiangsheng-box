@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.test import Client, TestCase
 
@@ -255,6 +256,36 @@ class InboxApiTests(TestCase):
 
         self.assertIsNone(result)
         self.assertFalse(Notification.objects.exists())
+
+    def test_review_with_missing_profiles_is_readable_without_exposing_login(self):
+        actor = User.objects.create_user("private-editor-login")
+        recipient = User.objects.create_user("private-reader-login")
+        row = Notification.objects.create(
+            actor=actor,
+            recipient=recipient,
+            verb=Notification.Verb.CURATION_REVIEW,
+            description="请补充来源",
+            public=False,
+            metadata={"status": "returned", "reason": "请补充来源"},
+        )
+        response = self.client.get(
+            "/notifications",
+            {"verb": "curation.review"},
+            HTTP_AUTHORIZATION=bearer(recipient),
+        )
+        self.assertEqual(response.status_code, 200)
+        item = response.json()["notifications"][0]
+        self.assertEqual(item["id"], row.pk)
+        self.assertEqual(item["review"]["reason"], "请补充来源")
+        for key, account in (("from", actor), ("to", recipient)):
+            self.assertEqual(item[key]["nickname"], f"乡友 {account.pk}")
+            self.assertEqual(item[key]["avatar"], settings.DEFAULT_AVATAR_URL)
+            self.assertNotContains(response, account.username)
+            self.assertFalse(UserInfo.objects.filter(user=account).exists())
+        other = self.client.get(
+            "/notifications", HTTP_AUTHORIZATION=bearer(self.sender)
+        )
+        self.assertEqual(other.json()["notifications"], [])
 
     def test_curation_review_notification_exposes_structured_review_and_url_fallback(
         self,
