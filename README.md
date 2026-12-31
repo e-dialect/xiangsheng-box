@@ -20,7 +20,7 @@
 
 ## 本地启动
 
-在仓库根目录运行下列命令。已有 `.env` 时保留现有配置。
+仅在本地开发目录运行。先用 `docker compose config --images` 核对镜像名。若环境中有发布标签或摘要，请勿执行 `build` 或 `up --build`，以免覆盖本地同名标签或误用部署配置。
 
 ```sh
 test -f .env || cp .env.example .env
@@ -42,9 +42,14 @@ yarn build:region --region pxm --platform h5 --env test --dry-run
 默认使用官方源。国内网络可以只为本次构建切换，也可以在本地 `.env` 设置 `BOX_BUILD_MIRROR=cn`。命令行设置优先，空值和其他取值会使构建失败。
 
 ```sh
-docker compose build backend frontend
-BOX_BUILD_MIRROR=cn docker compose build backend frontend
-BOX_BUILD_MIRROR=official docker compose build backend frontend
+# 在子 shell 中只改下一行的 cn 或 official，分别使用独立的本地标签。
+(
+  export BOX_BUILD_MIRROR=cn
+  export BACKEND_IMAGE="box-local/backend:$BOX_BUILD_MIRROR"
+  export FRONTEND_IMAGE="box-local/frontend:$BOX_BUILD_MIRROR"
+  docker compose --env-file .env.example config --images &&
+  docker compose --env-file .env.example build backend frontend
+)
 ```
 
 | 构建参数 | Debian 与安全更新 | Python | 前端 Yarn Classic |
@@ -54,7 +59,11 @@ BOX_BUILD_MIRROR=official docker compose build backend frontend
 
 两份 Compose 配置都支持该参数。直接用 Docker 构建时传 `--build-arg BOX_BUILD_MIRROR=cn`。切换会分别缓存依赖层。两种模式使用 HTTPS 和 Debian 签名校验，Yarn 只在临时副本中替换下载域名，保留锁定版本和完整性校验。源不可用时构建报错。镜像同步可能滞后，Python 版本范围内的实际解析结果可能不同。
 
-该开关只影响从源码构建时的包下载。拉取 CI 已构建的发布镜像无需设置。若拉取 Docker Hub 基础镜像受限，请另按运维规范为 Docker daemon 或 BuildKit 配置可信代理，切勿将凭据写入构建参数。
+该开关只影响包下载。Compose 仍按 `BACKEND_IMAGE` 和 `FRONTEND_IMAGE` 标记构建结果，项目名不能隔离显式标签。上例只构建，不启动服务。
+
+**恢复预选 CI 镜像**时，按[发布清单](docs/platform/images.md)将部署环境的两个镜像引用固定为各自的 `仓库@sha256:清单摘要`，用 `docker compose config --images` 核对后执行 `docker compose pull backend frontend`。比对镜像 ID 与清单的 `configDigest` 及源码修订，勿依赖本地同名标签。完成迁移兼容、备份及回退验收后，才可在获批的部署环境用 `docker compose up -d --no-build --pull never backend frontend`。
+
+若拉取 Docker Hub 基础镜像受限，请另按运维规范为 Docker daemon 或 BuildKit 配置可信代理，切勿将凭据写入构建参数。
 
 ## 参与项目
 
