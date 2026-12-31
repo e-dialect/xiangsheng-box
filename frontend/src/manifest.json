@@ -126,5 +126,15 @@
     "fallbackLocale" : "zh-Hans",
     "mp-qq" : {
         "appid" : "1000000000"
+    },
+    "mp-xhs" : {
+        "appid" : "touristappid",
+        "usingComponents" : true,
+        "optimization" : {
+            "subPackages" : true
+        },
+        "uniStatistics" : {
+            "enable" : false
+        }
     }
 }

@@ -2,7 +2,7 @@
   <PageShell :title="pageTitle">
     <view class="tools-wrap">
       <view class="tools-selector">
-        <view>
+        <view class="tools-selector__current">
           <text class="tools-caption">
             当前方言
           </text>
@@ -11,6 +11,7 @@
           </text>
         </view>
         <BaseButton
+          class="tools-selector__action"
           size="small"
           variant="ghost"
           :text="selectorVisible ? '收起方言' : '选择方言'"
@@ -117,7 +118,7 @@
             class="tools-share"
             size="small"
             variant="ghost"
-            :open-type="wechat ? 'share' : ''"
+            :open-type="nativeMiniShare ? 'share' : ''"
             toolbar
             icon="share"
             title="分享这组题"
@@ -154,8 +155,8 @@ import {
   hasShareTarget, sharePage, showWechatShareMenu, WECHAT_SHARE_IMAGE,
 } from '@/services/pageShare';
 import { ROUTES } from '@/services/navigation';
-import { publicPageShareMessage } from '@/services/contentShare';
-import { isWechatMiniProgram } from '@/services/platform';
+import { nativePageShareMessage, publicPageShareMessage } from '@/services/contentShare';
+import * as platform from '@/services/platform';
 import { browsingCode } from '@/services/dialectCapabilities';
 import { isHinghwaDialect } from '@/utils/dialectTree';
 import { matchesDialect } from '@/utils/dialectTreeAggregation';
@@ -163,6 +164,14 @@ import { productProfile } from '@/services/productProfile';
 import { resolveSessionUserId } from '@/services/session';
 import { observeSharedOpen } from '@/services/shareObservation';
 import { getUserInfo } from '@/services/user';
+
+function hasNativeMiniShare() {
+  return Boolean(
+    ('canUseNativeMiniProgramShare' in platform && platform.canUseNativeMiniProgramShare?.())
+    || ('isWechatMiniProgram' in platform && platform.isWechatMiniProgram?.())
+    || ('isXhsMiniProgram' in platform && platform.isXhsMiniProgram?.()),
+  );
+}
 
 export default {
   components: {
@@ -196,10 +205,12 @@ export default {
       catalogError: false,
       dialects: [],
       userId: '',
-      wechat: isWechatMiniProgram(),
     };
   },
   computed: {
+    nativeMiniShare() {
+      return hasNativeMiniShare();
+    },
     browsedDialect() {
       return this.dialects.find((dialect) => dialect.qualified_code === this.browsePrefix);
     },
@@ -324,9 +335,12 @@ export default {
     this.$refs.sounds?.stopPlayback();
     this.generation += 1;
   },
+  // #ifdef MP-WEIXIN || MP-XHS || MP-QQ
   onShareAppMessage() {
-    return this.shareMessage || publicPageShareMessage(ROUTES.home);
+    return nativePageShareMessage(this.shareMessage || publicPageShareMessage(ROUTES.home));
   },
+  // #endif
+  // #ifdef MP-WEIXIN
   onShareTimeline() {
     const message = this.shareMessage || publicPageShareMessage(ROUTES.home);
     return {
@@ -335,11 +349,19 @@ export default {
       imageUrl: WECHAT_SHARE_IMAGE,
     };
   },
+  // #endif
   methods: {
     syncShareMenu() {
-      if (!this.wechat) return;
+      if (!this.nativeMiniShare) return;
       if (this.shareMessage) showWechatShareMenu();
-      else uni.hideShareMenu({ menus: ['shareAppMessage', 'shareTimeline'], fail() {} });
+      else if (typeof uni.hideShareMenu === 'function') {
+        // #ifdef MP-WEIXIN
+        uni.hideShareMenu({ menus: ['shareAppMessage', 'shareTimeline'], fail() {} });
+        // #endif
+        // #ifndef MP-WEIXIN
+        uni.hideShareMenu({ fail() {} });
+        // #endif
+      }
     },
     async refresh() {
       this.generation += 1;
@@ -400,7 +422,7 @@ export default {
       this.refresh();
     },
     shareQuiz() {
-      if (!this.wechat) sharePage(this.shareMessage, '已复制题集链接');
+      if (!this.nativeMiniShare) sharePage(this.shareMessage, '已复制题集链接');
     },
   },
 };
@@ -416,6 +438,7 @@ export default {
 }
 .tools-selector,
 .tools-panel {
+  min-width: 0;
   padding: var(--space-3);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
@@ -423,9 +446,17 @@ export default {
 }
 .tools-selector {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   justify-content: space-between;
   align-items: center;
+}
+.tools-selector__current {
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+.tools-selector__action {
+  flex-shrink: 0;
 }
 .tools-nav {
   display: flex;

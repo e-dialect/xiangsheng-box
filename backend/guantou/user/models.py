@@ -13,12 +13,17 @@ class UserInfo(models.Model):
     wechat = models.CharField(
         max_length=128, blank=True, verbose_name="微信标识码"
     )  # openid
+    xhs = models.CharField(
+        max_length=128, blank=True, verbose_name="小红书标识码"
+    )  # openid
     qq = models.CharField(max_length=128, blank=True, verbose_name="qq标识码")  # openid
     nickname = models.CharField(blank=True, max_length=100, verbose_name="昵称")
     birthday = models.DateField(
         blank=True, null=True, default=None, verbose_name="生日"
     )
     telephone = models.CharField(blank=True, max_length=50, verbose_name="电话")
+    # A verified binding must never be used to merge a historical identity.
+    phone_verified_at = models.DateTimeField(null=True, editable=False)
     avatar = models.URLField(
         default="",
         blank=True,
@@ -88,6 +93,11 @@ class UserInfo(models.Model):
                 fields=["wechat"],
                 condition=~models.Q(wechat=""),
                 name="unique_nonempty_user_wechat",
+            ),
+            models.UniqueConstraint(
+                fields=["xhs"],
+                condition=~models.Q(xhs=""),
+                name="unique_nonempty_user_xhs",
             ),
             models.UniqueConstraint(
                 fields=["qq"],
@@ -195,9 +205,22 @@ class PhoneChallenge(models.Model):
     digest = models.CharField(max_length=64, blank=True)
     expires_at = models.DateTimeField(db_index=True)
     attempts = models.PositiveSmallIntegerField(default=0)
+    decision_digest = models.CharField(max_length=64, blank=True, editable=False)
+    decision_snapshot = models.CharField(max_length=64, blank=True, editable=False)
 
 
 class SmsWindow(models.Model):
     key = models.CharField(max_length=64, primary_key=True)
     resets_at = models.DateTimeField(db_index=True)
     count = models.PositiveIntegerField(default=0)
+
+
+class XhsPhoneGrant(models.Model):
+    """Short-lived replay guard. Never persist the number or provider secrets."""
+
+    payload_digest = models.CharField(max_length=64, primary_key=True)
+    code_digest = models.CharField(max_length=64, unique=True)
+    decision_digest = models.CharField(max_length=64, unique=True)
+    decision_snapshot = models.CharField(max_length=64)
+    expires_at = models.DateTimeField(db_index=True)
+    used = models.BooleanField(default=False)

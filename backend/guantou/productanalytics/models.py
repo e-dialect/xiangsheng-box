@@ -16,6 +16,7 @@ class ProductEventName(models.TextChoices):
 class ProductPlatform(models.TextChoices):
     H5 = "h5", "H5"
     WECHAT = "mp-weixin", "微信小程序"
+    XHS = "mp-xhs", "小红书小程序"
     APP = "app", "原生应用"
     UNKNOWN = "unknown", "未知"
 

@@ -252,6 +252,43 @@ class SmartSearchTests(TestCase):
             card = next(r for r in rows if r["id"] == unknown.pk)
             self.assertEqual(card["reading_match"]["variant_id"], variant.pk)
 
+    def test_sparse_result_reloads_public_card_relations_on_change(self):
+        from . import orthography
+
+        with patch.object(orthography, "public_books", side_effect=AssertionError):
+            card = self.get("食昼")["results"][0]
+        self.assertEqual(card["concepts"], [])
+        self.assertEqual(card["book_sources"], [])
+
+        concept = Concept.objects.create(code="breakfast", label="早餐")
+        EntrySenseConcept.objects.create(sense=self.food.senses.get(), concept=concept)
+        self.assertEqual(
+            self.get("食昼")["results"][0]["concepts"][0]["id"], concept.pk
+        )
+        self.assertTrue(self.get("郎罢")["results"][0]["book_sources"])
+        self.edition.public = False
+        self.edition.save()
+        self.assertNotIn(
+            self.father.pk, [row["id"] for row in self.get("郎罢")["results"]]
+        )
+        self.edition.public = True
+        self.edition.save()
+        self.assertTrue(self.get("郎罢")["results"][0]["book_sources"])
+
+    def test_spelling_positions_keep_distinct_original_and_surface(self):
+        from .search_profiles.catalog import catalog
+
+        self.pig.pronunciation_variants.update(
+            plan_search="dy",
+            base_romanization="di1",
+            surface_romanization="di2",
+            ipa="dy",
+        )
+        sounds = catalog({self.city.pk}).pronunciations
+        for key in ("dy", "di"):
+            ids = [sounds.entry_ids[i] for i in sounds.positions(key)]
+            self.assertEqual(ids.count(self.pig.pk), 1)
+
     def test_page_registers_are_batched_without_changing_the_cards(self):
         from unittest.mock import patch
         from .pronunciation_register import reading_register_annotations
@@ -954,3 +991,105 @@ class GraphReuseTests(TransactionTestCase):
         self.assertNotIn("早点", index.concepts)
         self.assertFalse(index.rank("早点"))
         self.assertNotIn("早点", catalog(None).graph.concepts)
+
+    def test_scoped_postings_reuse_requires_identical_public_documents(self):
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from django.db import transaction
+        from .search_profiles.catalog import Catalog
+        from .search_profiles.bm25_index import Postings
+        from .search_profiles.revision import revision
+
+        if os.name != "posix" or revision() is None:
+            self.skipTest("requires local SQLite and POSIX locks")
+
+        def load(point):
+            return Catalog(frozenset({point.pk}), revision()).meanings
+
+        with TemporaryDirectory() as root, patch.dict(
+            os.environ, BOX_SEARCH_POSTINGS_DIR=root
+        ):
+            first = load(self.local)
+            self.assertEqual(list(first.rank("早点")), [self.a.pk])
+            (path,) = Path(root).iterdir()
+            with patch.object(Postings, "append", side_effect=AssertionError):
+                second = load(self.local)
+            self.assertEqual(first.rank("早点"), second.rank("早点"))
+            self.assertEqual(list(second.neighbors("早点")), [self.b.pk])
+            self.assertFalse(second.rank("保密"))
+            original = path.read_bytes()
+            # An intact slot cannot be used with a different projection, even
+            # under the same revision (e.g. changed label policy).
+            from .search_profiles.bm25_index import BM25Index
+
+            with patch.object(BM25Index, "_labels", return_value=()):
+                self.assertFalse(load(self.local).rank("早点"))
+            with transaction.atomic():
+                self.alias.delete()
+                self.assertFalse(load(self.local).rank("早点"))
+                transaction.set_rollback(True)
+            self.assertEqual(path.read_bytes(), original)
+            for broken in (original[:-1], original[:-1] + bytes([original[-1] ^ 1])):
+                path.write_bytes(broken)
+                self.assertEqual(first.rank("早餐"), load(self.local).rank("早餐"))
+                self.assertEqual(path.read_bytes(), original)
+            with patch("guantou.search_profiles.shared_postings._LIMIT", 128):
+                self.assertEqual(first.rank("早点"), load(self.local).rank("早点"))
+                self.assertEqual(path.stat().st_size, 0)
+            self.assertEqual(list(load(self.remote).rank("早点")), [self.c.pk])
+            self.assertEqual(len(list(Path(root).iterdir())), 1)
+            self.assertEqual(first.rank("早点"), load(self.local).rank("早点"))
+            ConceptAlias.objects.filter(label="早点").update(public=False)
+            self.assertFalse(load(self.local).rank("早点"))
+            ConceptAlias.objects.filter(label="早点").update(public=True)
+            self.assertEqual(first.rank("早点"), load(self.local).rank("早点"))
+
+    def test_shared_postings_reject_unsafe_directory_and_unstable_publication(self):
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from .search_profiles.catalog import Catalog
+        from .search_profiles.bm25_index import BM25Index
+        from .search_profiles.revision import revision
+
+        if os.name != "posix" or revision() is None:
+            self.skipTest("requires local SQLite and POSIX locks")
+        scope = frozenset({self.local.pk})
+        with TemporaryDirectory() as root, patch.dict(
+            os.environ, BOX_SEARCH_POSTINGS_DIR=root
+        ):
+            folder = Path(root)
+            folder.chmod(0o755)
+            self.assertTrue(Catalog(scope, revision()).meanings.rank("早点"))
+            self.assertFalse(list(folder.iterdir()))
+            folder.chmod(0o700)
+            self.assertTrue(Catalog(scope).meanings.rank("早点"))
+            self.assertFalse(list(folder.iterdir()))
+            labels = BM25Index._labels
+
+            def withdraw(scope):
+                yield from labels(scope)
+                ConceptAlias.objects.filter(pk=self.alias.pk, public=True).update(
+                    public=False
+                )
+
+            with patch.object(BM25Index, "_labels", side_effect=withdraw):
+                self.assertFalse(Catalog(scope, revision()).meanings.rank("早点"))
+            self.assertFalse(any(f.stat().st_size for f in folder.iterdir()))
+
+    def test_withdrawal_during_first_build_without_a_literal_graph(self):
+        from .search_profiles.catalog import catalog
+        from .search_profiles.bm25_index import BM25Index
+
+        labels = BM25Index._labels
+
+        def withdraw(scope):
+            yield from labels(scope)
+            ConceptAlias.objects.filter(pk=self.alias.pk, public=True).update(
+                public=False
+            )
+
+        snapshot = catalog({self.local.pk})
+        with patch.object(BM25Index, "_labels", side_effect=withdraw):
+            self.assertFalse(snapshot.meanings.rank("早点"))

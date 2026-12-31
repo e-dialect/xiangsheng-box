@@ -44,7 +44,7 @@
         size="1em"
       />
     </view>
-    <!-- #ifdef H5 || MP-WEIXIN -->
+    <!-- #ifdef H5 || MP-WEIXIN || MP-XHS -->
     <BaseButton
       v-if="posterClip"
       icon="image"

@@ -172,6 +172,19 @@
       </SectionBlock>
 
       <SectionBlock title="账号与安全（仅自己可见）">
+        <view
+          v-if="privatePhoneLogin"
+          class="private-login-name"
+        >
+          <view>登录用户名</view>
+          <text
+            selectable
+            user-select
+          >
+            {{ privatePhoneLogin }}
+          </text>
+          <view>请妥善保存。更换手机号后，仍可用这个用户名和密码登录原账号。</view>
+        </view>
         <t-cell
           v-if="originalContact"
           title="预留联系方式"
@@ -307,7 +320,7 @@ import {
 import { readAppSession, resolveSessionUserId } from '@/services/session';
 import { changeUserInfo, getUserInfo } from '@/services/user';
 import { dialectBreadcrumb } from '@/utils/dialectTree';
-import visibleProfileName from '@/services/users/profileIdentity';
+import visibleProfileName, { isPhoneLoginName } from '@/services/users/profileIdentity';
 
 const app = getApp();
 // 微信头像只能写在原生 button[open-type=chooseAvatar] 上，因此保留小程序条件编译。
@@ -385,6 +398,11 @@ export default {
     },
     originalAccount() {
       return this.user.original_account === true;
+    },
+    privatePhoneLogin() {
+      const { id, username } = this.user;
+      if (!id || String(id) !== this.owner || this.user.has_password !== true) return '';
+      return isPhoneLoginName(username) ? username : '';
     },
     displayUsername() {
       return visibleProfileName(this.user.username);
@@ -859,6 +877,18 @@ export default {
 
 .sheet-button::after {
   border: 0;
+}
+
+.private-login-name {
+  padding: 24rpx 32rpx;
+  line-height: 1.6;
+}
+
+.private-login-name text {
+  display: block;
+  word-break: break-all;
+  user-select: text;
+  font-weight: 600;
 }
 
 .sheet-cancel {

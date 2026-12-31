@@ -60,9 +60,14 @@ class PublicIdentityTests(TestCase):
         auth = {"HTTP_AUTHORIZATION": "Bearer " + generate_token(viewer)}
         author = self.person("preview_wx_" + "a" * 32, "蓝色的风")
         other = self.person("phone_8103_deadbeef", "乡友8103")
+        short = self.person("phone_abcdefabcdefab", "小海")
+        self.assertNotIn(
+            short.username, str(self.client.get(f"/users/{short.pk}", **auth).json())
+        )
+        self.assertEqual(user_all(short, private=True)["username"], short.username)
         self.assertEqual(self.client.get("/users").json()["users"], [])
         self.assertEqual(self.client.get("/users?email=").json()["users"], [])
-        for q in ("preview_wx", "aaa", "8103", "phone_", "deadbeef"):
+        for q in ("preview_wx", "aaa", "8103", "phone_", "deadbeef", "abcdefab"):
             data = self.client.get("/users", {"search": q}, **auth).json()
             self.assertEqual(data["users"], [])
         result = self.client.get("/users", {"search": "蓝色"}, **auth).json()["users"]

@@ -1,7 +1,23 @@
 /* eslint-env browser */
 /* global plus */
 import rawRequest from '@/utils/rawRequest';
-import { isH5Runtime } from '@/services/platform';
+import * as platform from '@/services/platform';
+
+function isH5() {
+  return 'isH5Runtime' in platform && typeof platform.isH5Runtime === 'function'
+    ? Boolean(platform.isH5Runtime())
+    : false;
+}
+
+function canUseWechatAuth() {
+  if ('default' in platform && typeof platform.default === 'function' && platform.default()) {
+    return true;
+  }
+  if ('isWechatMiniProgram' in platform && typeof platform.isWechatMiniProgram === 'function') {
+    return Boolean(platform.isWechatMiniProgram());
+  }
+  return false;
+}
 
 const BRIDGE = '/login/wechat/bridge';
 const STORAGE_KEY = 'wechat_login_request';
@@ -10,7 +26,7 @@ const options = {
 };
 
 export function bridgeChannel() {
-  if (!isH5Runtime()) return 'app';
+  if (!isH5()) return 'app';
   const { userAgent, maxTouchPoints } = window.navigator;
   const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(userAgent)
     || (/Macintosh/i.test(userAgent) && maxTouchPoints > 1);
@@ -18,7 +34,7 @@ export function bridgeChannel() {
 }
 
 export function readBridgeAttempt() {
-  if (!isH5Runtime()) return null;
+  if (!isH5()) return null;
   try {
     return JSON.parse(window.sessionStorage.getItem(STORAGE_KEY));
   } catch {
@@ -27,7 +43,7 @@ export function readBridgeAttempt() {
 }
 
 export function storeBridgeAttempt(attempt) {
-  if (!isH5Runtime()) return;
+  if (!isH5()) return;
   try {
     if (attempt) window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(attempt));
     else window.sessionStorage.removeItem(STORAGE_KEY);
@@ -37,7 +53,7 @@ export function storeBridgeAttempt(attempt) {
 }
 
 export function openBridgeLink(url, onError) {
-  if (isH5Runtime()) {
+  if (isH5()) {
     window.location.assign(url);
     return;
   }
@@ -80,6 +96,7 @@ export function getBridgeRequestId(query = {}) {
 }
 
 export async function getWechatCode() {
+  if (!canUseWechatAuth()) throw new Error('当前平台不支持微信授权');
   const result = await uni.login();
   if (!result?.code) throw new Error('无法取得微信登录凭证，请重试');
   return result.code;

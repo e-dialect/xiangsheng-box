@@ -547,7 +547,11 @@ class HinghwaImporter:
             normalize_phone(info.telephone): info
             for info in UserInfo.objects.select_related("user").exclude(telephone="")
         }
-        target_phones = set(target_infos_by_phone)
+        target_phones = {
+            phone
+            for phone, info in target_infos_by_phone.items()
+            if not info.phone_verified_at
+        }
         pending_groups = [
             rows
             for rows in self.user_groups
@@ -584,6 +588,9 @@ class HinghwaImporter:
             target_info = target_infos_by_phone.get(
                 normalize_phone(survivor["telephone"])
             )
+            if target_info and target_info.phone_verified_at:
+                self._add_conflict(rows, "verified_phone_requires_review")
+                continue
             if target_info:
                 if self._source_wins_target(survivor, target_info.user):
                     self.report["normalized"]["source_identity_wins"] += 1
@@ -850,6 +857,9 @@ class HinghwaImporter:
                 if phone
                 else None
             )
+            if target_info and target_info.phone_verified_at:
+                self._add_conflict(rows, "verified_phone_requires_review")
+                continue
             if target_info:
                 source_wins = self._source_wins_target(survivor, target_info.user)
                 if source_wins:

@@ -68,11 +68,14 @@
           @click="$emit('password')"
           @keydown.enter.space.prevent="$emit('password')"
         />
-        <view class="account-settings__action">
+        <view
+          v-if="showWechatRow"
+          class="account-settings__action"
+        >
           <view class="account-settings__action-copy">
             <text>微信</text>
             <text class="account-settings__description">
-              {{ wechatBound ? '已绑定' : (showWechat ? '未绑定' : '未绑定，可在微信小程序中绑定') }}
+              {{ wechatDescription }}
             </text>
           </view>
           <BaseButton
@@ -83,6 +86,26 @@
             :disabled="wechatBusy"
             @click="$emit('wechat')"
             @keydown.enter.space.prevent="activateActionFromKeyboard($event, 'wechat')"
+          />
+        </view>
+        <view
+          v-if="showXhs || xhsBound"
+          class="account-settings__action"
+        >
+          <view class="account-settings__action-copy">
+            <text>小红书</text>
+            <text class="account-settings__description">
+              {{ xhsBound ? '已绑定' : '未绑定' }}
+            </text>
+          </view>
+          <BaseButton
+            v-if="showXhs"
+            variant="ghost"
+            :text="xhsBound ? '解绑小红书' : '绑定小红书'"
+            :loading="xhsBusy"
+            :disabled="xhsBusy"
+            @click="$emit('xhs')"
+            @keydown.enter.space.prevent="activateActionFromKeyboard($event, 'xhs')"
           />
         </view>
       </view>
@@ -117,6 +140,13 @@
 <script>
 import TCell from '@tdesign/uniapp/cell/cell.vue';
 import BaseButton from '@/components/BaseButton.vue';
+import * as platform from '@/services/platform';
+
+function callPlatform(name) {
+  return name in platform && typeof platform[name] === 'function'
+    ? Boolean(platform[name]())
+    : false;
+}
 
 export default {
   name: 'AccountSettingsMenu',
@@ -130,9 +160,26 @@ export default {
     showWechat: { type: Boolean, default: false },
     wechatBound: { type: Boolean, default: false },
     wechatBusy: { type: Boolean, default: false },
+    showXhs: { type: Boolean, default: false },
+    xhsBound: { type: Boolean, default: false },
+    xhsBusy: { type: Boolean, default: false },
   },
-  emits: ['appearance', 'email', 'password', 'wechat', 'logout'],
+  emits: ['appearance', 'email', 'password', 'wechat', 'xhs', 'logout'],
   computed: {
+    isNonWechatMini() {
+      const mini = callPlatform('isMiniProgram')
+        || callPlatform('isXhsMiniProgram')
+        || callPlatform('isQQMiniProgram');
+      return mini && !callPlatform('isWechatMiniProgram');
+    },
+    showWechatRow() {
+      return this.showWechat || this.wechatBound || !this.isNonWechatMini;
+    },
+    wechatDescription() {
+      if (this.wechatBound) return '已绑定';
+      if (this.showWechat || this.isNonWechatMini) return '未绑定';
+      return '未绑定，可在微信小程序中绑定';
+    },
     passwordAction() {
       return this.hasPassword ? '修改密码' : '设置密码';
     },
@@ -143,7 +190,7 @@ export default {
   methods: {
     activateActionFromKeyboard(event, action) {
       // #ifdef H5
-      if (event.repeat || (action === 'wechat' && this.wechatBusy)) return;
+      if (event.repeat || (action === 'wechat' && this.wechatBusy) || (action === 'xhs' && this.xhsBusy)) return;
       this.$emit(action);
       // #endif
     },

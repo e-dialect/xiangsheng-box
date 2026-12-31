@@ -77,6 +77,7 @@ def user_all(user: User, *, private=False) -> dict:
                 "is_admin": user.is_superuser,
                 "is_staff": user.is_staff,
                 "wechat": bool(info.wechat) or imported_wechat_bound(info),
+                "xhs": bool(info.xhs),
                 "has_password": user.has_usable_password(),
                 "followed_dialects": [
                     dialect_ref(dialect) for dialect in info.followed_dialects.all()

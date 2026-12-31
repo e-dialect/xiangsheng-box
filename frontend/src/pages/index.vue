@@ -277,13 +277,15 @@ export default {
     uni.$off('theme-change', this.handleThemeChange);
     stopAudio();
   },
-  // #ifdef MP-WEIXIN
+  // #ifdef MP-WEIXIN || MP-XHS || MP-QQ
   onShareAppMessage() {
     const card = paneShareMessage();
     if (card) return card;
     const { title, path } = defaultContentShareMessage();
     return { title, path };
   },
+  // #endif
+  // #ifdef MP-WEIXIN
   onShareTimeline() {
     const card = paneShareMessage();
     if (card) return card;

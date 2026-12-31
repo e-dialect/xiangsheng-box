@@ -64,6 +64,51 @@
       </view>
       <!-- #endif -->
 
+      <!-- #ifdef MP-XHS -->
+      <view
+        v-if="xhsLoginAvailable && !bindingWechat"
+        class="login-choice"
+      >
+        <BaseButton
+          v-if="!accountLoginSelected"
+          block
+          text="小红书一键登录"
+          :loading="submitting"
+          @click="startXhsLogin"
+        />
+        <template v-if="xhsPhoneEnabled && !accountLoginSelected">
+          <BaseButton
+            v-if="!xhsPhoneReady"
+            class="xhs-phone-prepare"
+            block
+            variant="ghost"
+            text="使用小红书手机号"
+            :disabled="submitting"
+            @click="prepareXhsPhone"
+          />
+          <t-button
+            v-else
+            class="xhs-phone-consent"
+            block
+            open-type="getPhoneNumber"
+            :disabled="submitting"
+            @getphonenumber="receiveXhsPhone"
+          >
+            同意获取手机号用于登录或注册
+          </t-button>
+          <view v-if="xhsPhoneReady">
+            仅验证号码，不会自动绑定小红书账号。
+          </view>
+        </template>
+        <BaseButton
+          block
+          variant="ghost"
+          :text="accountLoginSelected ? '返回小红书登录' : '使用账号密码'"
+          @click="toggleAccountLogin"
+        />
+      </view>
+      <!-- #endif -->
+
       <!-- #ifdef H5 || APP-PLUS -->
       <WechatBridgeLogin
         v-if="!bindingWechat"
@@ -76,7 +121,7 @@
       <!-- #endif -->
 
       <t-tabs
-        v-if="canUsePhoneLogin"
+        v-if="canUsePhoneLogin && !xhsDecision"
         :value="loginMode"
         class="login-tabs"
         :class="{ 'login-alternative--hidden': !showLoginAlternatives }"
@@ -106,10 +151,14 @@
           :maxlength="13"
           placeholder="请输入手机号"
           required
+          :disabled="!!phoneTicket || submitting || sendingCode"
           :error="errors.phone"
           @input="clearFieldError('phone')"
         />
-        <view class="code-row">
+        <view
+          v-if="!phoneTicket"
+          class="code-row"
+        >
           <view class="code-field">
             <BaseField
               v-model="code"
@@ -141,13 +190,61 @@
           Demo 验证码：<text>{{ demoCode }}</text>
         </view>
         <BaseButton
+          v-if="!phoneTicket"
           class="phone-login-button"
+          :disabled="sendingCode"
           block
           :loading="submitting"
           @click="phoneLogin"
         >
-          登录 / 注册
+          验证手机号
         </BaseButton>
+        <template v-else>
+          <view v-if="phoneAction === 'login'">
+            该号码已绑定账号。请用原密码登录，或通过原登录方式找回账号。
+          </view>
+          <view v-else>
+            请为新账号设置密码。登录后到「编辑资料」的「账号与安全」记下登录用户名，换号后仍可登录。
+          </view>
+          <BaseField
+            :key="phoneAction"
+            v-model="phonePassword"
+            class="phone-password"
+            type="password"
+            name="phonePassword"
+            :maxlength="phoneAction === 'login' ? 128 : 32"
+            :label="phoneAction === 'login' ? '原账号密码' : '新账号密码'"
+            :placeholder="phoneAction === 'login' ? '请输入原密码' : '请设置 6 至 32 位密码'"
+            :disabled="submitting"
+            required
+          />
+          <BaseButton
+            block
+            class="phone-finish"
+            :loading="submitting"
+            :text="phoneAction === 'login' ? '登录原账号' : '创建新账号'"
+            @click="finishPhone"
+          />
+          <BaseButton
+            v-if="phoneAction === 'login'"
+            class="phone-renew"
+            variant="ghost"
+            block
+            text="不是我的账号，创建新账号"
+            :disabled="submitting"
+            @click="chooseRenewal"
+          />
+          <BaseButton
+            variant="ghost"
+            block
+            text="取消并重新验证"
+            :disabled="submitting"
+            @click="resetPhone"
+          />
+        </template>
+        <view v-if="phoneMessage">
+          {{ phoneMessage }}
+        </view>
       </view>
 
       <view
@@ -269,19 +366,33 @@ import {
 } from '@/services/authGuard';
 import { cancelLogin, canReturnToGuestPage, guestReturnDestination } from '@/services/authJourney';
 import { CAPABILITIES, isCapabilityEnabled } from '@/services/capabilities';
-import {
-  mpLogin, normalLogin,
-  pendingLoginProfileKey, retryLoginProfile,
-} from '@/services/login';
+import { confirm, notify } from '@/services/feedback';
+import * as loginService from '@/services/login';
+import { captureSessionCheck } from '@/services/session';
+import * as platform from '@/services/platform';
 import {
   goLoginForget, goLoginRegister, goLoginWechatRegister, ROUTES,
 } from '@/services/navigation';
 import { applyFieldErrors, readableErrorMessage } from '@/utils/apiError';
-import { loginWithPhone, requestPhoneCode } from '@/services/phoneAuth';
+import {
+  finishPhoneLogin, loginWithPhone, requestPhoneCode, verifyXhsPhone,
+} from '@/services/phoneAuth';
 import { prepareGuestBack, takeRecoveredUsername } from '@/services/login/formNavigation';
 import profileRecovery from './mixin/profileRecovery';
 
+// The pre-consent code never enters page data, navigation, or persistent storage.
+const pendingXhsCodes = new WeakMap();
+const phoneSessions = new WeakMap();
 const PHONE_CODE_LOGIN_ENABLED = import.meta.env.VITE_PHONE_CODE_LOGIN_ENABLED === 'true';
+
+function readXhsLoginAvailable() {
+  if (!('isXhsMiniProgram' in platform) || typeof platform.isXhsMiniProgram !== 'function') {
+    return false;
+  }
+  if (!platform.isXhsMiniProgram()) return false;
+  const cap = CAPABILITIES && CAPABILITIES.XHS_AUTH;
+  return Boolean(cap && isCapabilityEnabled(cap));
+}
 
 export default {
   name: 'LoginPage',
@@ -302,6 +413,10 @@ export default {
   data() {
     return {
       wechatLoginAvailable: isCapabilityEnabled(CAPABILITIES.WECHAT_AUTH),
+      xhsLoginAvailable: readXhsLoginAvailable(),
+      xhsPhoneEnabled: import.meta.env.VITE_XHS_PHONE_ENABLED === 'true',
+      xhsPhoneReady: false,
+      xhsDecision: false,
       accountLoginSelected: false,
       goLoginRegister,
       goLoginWechatRegister,
@@ -309,6 +424,10 @@ export default {
       intent: null,
       loginMode: PHONE_CODE_LOGIN_ENABLED ? 'phone' : 'password',
       phone: '',
+      phoneTicket: '',
+      phonePassword: '',
+      phoneAction: '',
+      phoneMessage: '',
       code: '',
       username: '',
       password: '',
@@ -329,22 +448,30 @@ export default {
     };
   },
   computed: {
+    quickLoginAvailable() {
+      return this.wechatLoginAvailable || this.xhsLoginAvailable;
+    },
     loginLead() {
       if (this.bindingWechat) return '验证后再确认绑定。';
-      return this.wechatLoginAvailable && !this.accountLoginSelected
-        ? '用微信登录，或选择账号密码。' : '使用用户名和密码登录，注册时用邮箱验证。';
+      if (!this.accountLoginSelected) {
+        if (this.wechatLoginAvailable) return '用微信登录，或选择账号密码。';
+        if (this.xhsLoginAvailable) return '用小红书一键登录，或选择账号密码。';
+      }
+      if (this.xhsDecision) return '已验证小红书手机号，请选择下一步。';
+      if (this.canUsePhoneLogin && this.loginMode === 'phone') return '验证手机号后选择登录或注册。';
+      return '使用用户名和密码登录，注册时用邮箱验证。';
     },
     canUsePhoneLogin() {
-      return this.phoneCodeLoginEnabled && !this.bindingWechat;
+      return (this.phoneCodeLoginEnabled || this.xhsDecision) && !this.bindingWechat;
     },
     bindingWechat() {
       return this.intent?.action === 'wechat_bind';
     },
     showLoginAlternatives() {
-      return this.bindingWechat || !this.wechatLoginAvailable || this.accountLoginSelected;
+      return this.bindingWechat || !this.quickLoginAvailable || this.accountLoginSelected;
     },
     registrationLabel() {
-      return this.wechatLoginAvailable ? '邮箱注册' : '用户注册';
+      return this.quickLoginAvailable ? '邮箱注册' : '用户注册';
     },
     intentVoluntary() {
       return Boolean(this.intent?.voluntary);
@@ -372,10 +499,11 @@ export default {
     this.removeGuestBack = prepareGuestBack(destination?.url || ROUTES.search, this.cancelLogin);
   },
   onShow() {
-    if (this.profilePending && this.profileKey !== pendingLoginProfileKey()) {
+    if (this.profilePending && this.profileKey !== loginService.pendingLoginProfileKey()) {
       this.profilePending = false;
     }
     this.wechatLoginAvailable = isCapabilityEnabled(CAPABILITIES.WECHAT_AUTH);
+    this.xhsLoginAvailable = readXhsLoginAvailable();
     const recovered = takeRecoveredUsername();
     if (recovered) {
       this.username = recovered;
@@ -389,10 +517,10 @@ export default {
     return true;
   },
   onHide() {
-    this.loginGeneration += 1;
+    this.resetPhone();
   },
   onUnload() {
-    this.loginGeneration += 1;
+    this.resetPhone();
     this.removeGuestBack?.();
     this.clearCountdown();
     // Browser/native back can pop this page without calling onBackPress.
@@ -410,21 +538,21 @@ export default {
     },
     async retryProfile() {
       if (this.submitting) return;
-      if (!this.profileKey || this.profileKey !== pendingLoginProfileKey()) {
+      if (!this.profileKey || this.profileKey !== loginService.pendingLoginProfileKey()) {
         this.profilePending = false;
         return;
       }
       this.submitting = true;
       try {
-        await retryLoginProfile(this.profileKey);
+        await loginService.retryLoginProfile(this.profileKey);
       } finally {
         this.submitting = false;
-        this.profilePending = this.profileKey === pendingLoginProfileKey();
+        this.profilePending = this.profileKey === loginService.pendingLoginProfileKey();
       }
     },
     cancelLogin() {
       if (this.cancelling) return;
-      this.loginGeneration += 1;
+      this.resetPhone();
       this.cancelling = true;
       const bridge = this.$refs.wechatBridge;
       const intent = bridge?.attempt?.intent;
@@ -446,7 +574,76 @@ export default {
       this.submitting = true;
       try {
         const generation = this.loginGeneration;
-        await mpLogin(this.openAccountLogin, {
+        await loginService.mpLogin(this.openAccountLogin, {
+          isCurrent: () => generation === this.loginGeneration,
+          onProfilePending: this.onProfilePending,
+          onProfileRetry: this.onProfileRetry,
+        });
+      } finally {
+        this.submitting = false;
+      }
+    },
+    async prepareXhsPhone() {
+      if (this.submitting || !this.xhsPhoneEnabled || !readXhsLoginAvailable()
+        || this.bindingWechat || this.accountLoginSelected) return;
+      this.resetPhone();
+      const generation = this.loginGeneration;
+      this.submitting = true;
+      try {
+        const sameSession = captureSessionCheck();
+        const code = await loginService.getXhsCode();
+        if (generation !== this.loginGeneration || this.accountLoginSelected) return;
+        if (!sameSession()) return;
+        pendingXhsCodes.set(this, { code, created: Date.now(), sameSession });
+        this.xhsPhoneReady = true;
+      } catch {
+        if (generation === this.loginGeneration) notify({ title: '暂无法授权，请选择其他登录方式' });
+      } finally {
+        this.submitting = false;
+      }
+    },
+    async receiveXhsPhone(event) {
+      const prepared = pendingXhsCodes.get(this);
+      pendingXhsCodes.delete(this);
+      this.xhsPhoneReady = false;
+      if (!prepared || this.submitting || !this.xhsPhoneEnabled || !readXhsLoginAvailable()
+        || this.bindingWechat || this.accountLoginSelected) return;
+      if (!prepared.sameSession() || Date.now() - prepared.created >= 300000) {
+        notify({ title: '授权已过期，请重新选择手机号登录' });
+        return;
+      }
+      const generation = this.loginGeneration;
+      this.submitting = true;
+      try {
+        const result = await verifyXhsPhone(prepared.code, event?.detail);
+        if (generation !== this.loginGeneration || this.accountLoginSelected) return;
+        if (!prepared.sameSession() || !readXhsLoginAvailable()) return;
+        phoneSessions.set(this, prepared.sameSession);
+        this.xhsDecision = true;
+        this.accountLoginSelected = true;
+        this.loginMode = 'phone';
+        this.phone = result.phone;
+        this.phoneTicket = result.ticket;
+        this.phoneAction = result.step === 'choose' ? 'login' : 'create';
+      } catch {
+        if (generation === this.loginGeneration) notify({ title: '未能验证手机号，请重新授权或选择其他方式' });
+      } finally {
+        this.submitting = false;
+      }
+    },
+    async startXhsLogin() {
+      if (this.submitting) return;
+      this.resetPhone();
+      this.xhsLoginAvailable = readXhsLoginAvailable();
+      if (!this.xhsLoginAvailable || !('xhsLogin' in loginService)) {
+        notify({ title: '当前环境暂不支持小红书快捷登录', icon: 'none' });
+        this.openAccountLogin();
+        return;
+      }
+      this.submitting = true;
+      try {
+        const generation = this.loginGeneration;
+        await loginService.xhsLogin(this.openAccountLogin, {
           isCurrent: () => generation === this.loginGeneration,
           onProfilePending: this.onProfilePending,
           onProfileRetry: this.onProfileRetry,
@@ -456,11 +653,13 @@ export default {
       }
     },
     openAccountLogin() {
+      if (this.xhsPhoneReady || this.xhsPhoneEnabled) this.resetPhone();
       this.changeMode('password');
       this.accountLoginSelected = true;
     },
     toggleAccountLogin() {
       if (this.accountLoginSelected) {
+        this.resetPhone();
         this.accountLoginSelected = false;
       } else {
         this.openAccountLogin();
@@ -473,6 +672,7 @@ export default {
         ? 'password'
         : nextMode;
       if (resolvedMode === this.loginMode) return;
+      this.resetPhone();
       this.loginMode = resolvedMode;
       // 两种模式字段互斥，切走时清空错误，避免隐藏字段的旧错误阻塞提交。
       this.errors = {
@@ -498,27 +698,33 @@ export default {
       }, 1000);
     },
     async sendPhoneCode() {
-      if (!this.canUsePhoneLogin) return;
+      if (!this.canUsePhoneLogin || this.phoneTicket || this.submitting || this.loginMode !== 'phone') return;
       if (this.countdown > 0 || this.sendingCode) return;
       const phone = String(this.phone || '').trim();
       this.errors.phone = phone ? '' : '请输入手机号';
       if (!phone) return;
+      const generation = this.loginGeneration;
+      this.phoneMessage = '';
       this.sendingCode = true;
       this.demoCode = '';
       try {
         const response = await requestPhoneCode(phone);
+        if (generation !== this.loginGeneration) return;
         this.demoCode = response.delivery === 'demo' ? response.demo_code : '';
         this.startCountdown(response.retry_after);
         uni.showToast({ title: this.demoCode ? '演示码已生成' : '短信已发送', icon: 'success' });
       } catch (error) {
+        if (generation !== this.loginGeneration) return;
         this.errors.phone = error.message || '验证码发送失败';
       } finally {
         this.sendingCode = false;
       }
     },
     async phoneLogin() {
-      if (!this.canUsePhoneLogin) return;
+      if (!this.canUsePhoneLogin || this.phoneTicket || this.submitting || this.loginMode !== 'phone') return;
       const phone = String(this.phone || '').trim();
+      if (this.sendingCode) return;
+      const generation = this.loginGeneration;
       const code = String(this.code || '').trim();
       this.errors.phone = phone ? '' : '请输入手机号';
       this.errors.code = code ? '' : '请输入验证码';
@@ -526,12 +732,92 @@ export default {
       this.$refs.wechatBridge?.cancel();
       this.submitting = true;
       try {
-        await loginWithPhone(phone, code);
+        const sameSession = captureSessionCheck();
+        const pending = await loginWithPhone(phone, code);
+        if (generation !== this.loginGeneration || phone !== this.phone.trim()) return;
+        if (!sameSession()) { this.resetPhone(); return; }
+        phoneSessions.set(this, sameSession);
+        this.phoneTicket = pending.ticket;
+        this.phoneAction = pending.step === 'choose' ? 'login' : 'create';
+        this.code = '';
+        this.demoCode = '';
+        this.phoneMessage = '';
       } catch (error) {
+        if (generation !== this.loginGeneration) return;
         if (!applyFieldErrors(this.errors, error, ['phone', 'code'])) {
           uni.showToast({ title: readableErrorMessage(error) || '登录失败', icon: 'none' });
         }
       } finally {
+        this.submitting = false;
+      }
+    },
+    resetPhone() {
+      phoneSessions.delete(this);
+      pendingXhsCodes.delete(this);
+      this.xhsPhoneReady = false;
+      if (this.xhsDecision) {
+        this.xhsDecision = false;
+        this.phone = '';
+        this.accountLoginSelected = false;
+        this.loginMode = this.phoneCodeLoginEnabled ? 'phone' : 'password';
+      }
+      this.loginGeneration += 1;
+      this.phoneTicket = '';
+      this.phonePassword = '';
+      this.phoneAction = '';
+      this.phoneMessage = '';
+      this.code = '';
+      this.demoCode = '';
+    },
+    chooseRenewal() {
+      if (this.submitting || this.phoneAction !== 'login') return;
+      this.phonePassword = '';
+      this.phoneAction = 'renew';
+      this.phoneMessage = '仅更换号码绑定。原账号的收藏、投稿和其他登录方式仍归原账号。';
+    },
+    async finishPhone() {
+      if (this.submitting || !this.phoneTicket || !this.canUsePhoneLogin) return;
+      const {
+        phone, phonePassword: password, phoneAction: action, phoneTicket: ticket,
+      } = this;
+      if (!password || (action !== 'login' && password.length < 6)) {
+        this.phoneMessage = action === 'login' ? '请输入原账号密码' : '请设置 6 至 32 位密码';
+        return;
+      }
+      const generation = this.loginGeneration;
+      const sameSession = phoneSessions.get(this);
+      const active = () => generation === this.loginGeneration && phone === this.phone
+        && ticket === this.phoneTicket && this.loginMode === 'phone';
+      const isCurrent = () => active() && sameSession?.()
+        && (!this.xhsDecision || readXhsLoginAvailable());
+      this.submitting = true;
+      try {
+        if (!isCurrent()) return;
+        if (action === 'renew') {
+          const accepted = await confirm({
+            title: '确认创建独立新账号？',
+            content: '此号码将解除与原账号的绑定。原账号和数据保留，无法通过此号码访问。',
+            confirmText: '确认换新',
+          });
+          if (!accepted || !isCurrent()) return;
+        }
+        await finishPhoneLogin(phone, {
+          ticket, action, password, confirmed: action === 'renew',
+        }, {
+          isCurrent,
+          onProfilePending: this.onProfilePending,
+          onProfileRetry: this.onProfileRetry,
+        }, this.xhsDecision ? 'xhs' : 'sms');
+        if (active()) this.resetPhone();
+      } catch (error) {
+        if (!isCurrent()) return;
+        const fromXhs = this.xhsDecision;
+        this.resetPhone();
+        const message = readableErrorMessage(error) || '请重新验证手机号';
+        if (fromXhs) notify({ title: message, icon: 'none' });
+        else this.phoneMessage = message;
+      } finally {
+        if (active() && !isCurrent()) this.resetPhone();
         this.submitting = false;
       }
     },
@@ -546,7 +832,7 @@ export default {
       this.submitting = true;
       try {
         const generation = this.loginGeneration;
-        await normalLogin(username, password, {
+        await loginService.normalLogin(username, password, {
           isCurrent: () => generation === this.loginGeneration,
           onProfilePending: this.onProfilePending,
           onProfileRetry: this.onProfileRetry,

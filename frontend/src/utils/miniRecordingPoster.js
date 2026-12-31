@@ -1,10 +1,9 @@
-/* global wx */
 import { miniPosterBase, miniPosterFields } from './recordingPoster';
+import { resolveMiniCanvasToTempFilePath } from './miniPosterCanvas';
 import { paintPoster, POSTER_WIDTH, POSTER_HEIGHT } from './posterCanvas';
 
 export function canMakeMiniPoster() {
-  return Boolean(miniPosterBase() && typeof wx !== 'undefined'
-    && typeof wx.canvasToTempFilePath === 'function');
+  return Boolean(miniPosterBase() && resolveMiniCanvasToTempFilePath());
 }
 
 export async function buildMiniPoster(row, scope) {
@@ -18,7 +17,12 @@ export async function buildMiniPoster(row, scope) {
   if (!canvas) throw new Error('无法创建有声卡片画布');
   paintPoster(canvas, fields);
   return new Promise((resolve, reject) => {
-    wx.canvasToTempFilePath({
+    const exporter = resolveMiniCanvasToTempFilePath();
+    if (!exporter) {
+      reject(new Error('当前环境不支持导出有声卡片'));
+      return;
+    }
+    exporter({
       canvas,
       width: POSTER_WIDTH,
       height: POSTER_HEIGHT,

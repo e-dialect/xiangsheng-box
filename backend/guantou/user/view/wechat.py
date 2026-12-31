@@ -143,7 +143,6 @@ class WechatRegister(View):
                         user=user,
                         wechat=openid,
                         nickname=body.get("nickname", user.username),
-                        telephone=body.get("telephone", ""),
                     )
                     if "avatar" in body:
                         user_info.avatar = upload_avatar(
@@ -401,7 +400,6 @@ class WechatWebRegister(View):
                 nickname=nickname,
                 wechat=openid,
                 avatar=avatar,
-                telephone=body.get("telephone", ""),
             )
         return JsonResponse({"id": user.id, "token": generate_token(user)}, status=200)
 
@@ -426,5 +424,5 @@ class BindWechatWeb(View):
                 return JsonResponse({"msg": "该账户已绑定微信"}, status=409)
 
         user.user_info.wechat = openid
-        user.user_info.save()
+        user.user_info.save(update_fields=["wechat", "updated_at"])
         return JsonResponse({}, status=200)

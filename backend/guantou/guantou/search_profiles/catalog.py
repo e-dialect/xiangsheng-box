@@ -13,6 +13,7 @@ from ..models import EntryWriting, PronunciationVariant
 from ..query_triage import QueryTriageRouter
 from ..reading_scheme import flat_spelling
 from .revision import revision
+from .shared_postings import shared_build
 from .bm25_index import BM25Index, LIMIT, reviewed
 
 _lock = RLock()
@@ -113,10 +114,12 @@ class Catalog:
                     graph is not None and revision() != self.version
                 ):
                     graph = None
-                index = BM25Index.build(self.scope, graph=graph)
+                index = shared_build(self.scope, self.version, graph)
                 # SQLite writers do not take this process's snapshot lock.
                 # Discard the mixed result if publication changed during build.
-                if graph is not None and revision() != self.version:
+                if index is None or (
+                    self.version is not None and revision() != self.version
+                ):
                     del index
                     index = BM25Index.build(self.scope)
                 self._graph = self._meanings = index
@@ -165,13 +168,22 @@ class Sounds:
             self.entry_ids.append(pk)
             self.dialects.append(region)
             self.plans.append(plan)
-            for spelling in {
-                key or flat_spelling(plan),
-                ipa.casefold(),
-                flat_spelling(base) if base else "",
-                flat_spelling(surface) if surface else "",
-            } - {""}:
-                self.keys.append(spelling.encode() + b"\0" + pos.to_bytes(4, "little"))
+            # Most variants yield two distinct keys. Share the suffix and
+            # skip duplicate emission without allocating two temporary sets.
+            suffix = b"\0" + pos.to_bytes(4, "little")
+            primary = key or flat_spelling(plan)
+            phonetic = ipa.casefold()
+            original = flat_spelling(base) if base else ""
+            if primary:
+                self.keys.append(primary.encode() + suffix)
+            if phonetic and phonetic != primary:
+                self.keys.append(phonetic.encode() + suffix)
+            if original and original != primary and original != phonetic:
+                self.keys.append(original.encode() + suffix)
+            if surface:
+                alternate = flat_spelling(surface)
+                if alternate and alternate not in (primary, phonetic, original):
+                    self.keys.append(alternate.encode() + suffix)
             if plan:
                 for bucket in profile.bucket_keys(plan):
                     self.buckets[bucket].append(pos)

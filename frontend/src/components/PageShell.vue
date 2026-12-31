@@ -503,7 +503,7 @@ export default {
   }
 }
 /* #endif */
-/* #ifdef MP-WEIXIN */
+/* #ifdef MP-WEIXIN || MP-XHS */
 .shell-topbar { padding-right: 98px; }
 .shell-heading { justify-content: flex-start; }
 @media (max-width: 520px) {
