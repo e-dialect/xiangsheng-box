@@ -1192,6 +1192,16 @@ class GraphReuseTests(TransactionTestCase):
 
         with patch.object(BM25Index, "documents", side_effect=publish):
             self.assertIn(self.a.pk, catalog(scope).rank_short("甲乙", scope))
+        edition = self._public_source()
+        for public in (True, False, True):
+            DictionaryEdition.objects.filter(pk=edition.pk).update(public=public)
+            scope_cache = catalog(scope)
+            self.assertEqual(self.a.pk in scope_cache.rank_short("丙丁", scope), public)
+            self.assertFalse(
+                catalog({self.remote.pk}).rank_short("丙丁", {self.remote.pk})
+            )
+
+    def _public_source(self):
         edition = DictionaryEdition.objects.create(
             source="test",
             title="合成材料",
@@ -1211,10 +1221,120 @@ class GraphReuseTests(TransactionTestCase):
                 source_type="book", original_gloss="丙和丁"
             ),
         )
-        for public in (True, False, True):
-            DictionaryEdition.objects.filter(pk=edition.pk).update(public=public)
-            scope_cache = catalog(scope)
-            self.assertEqual(self.a.pk in scope_cache.rank_short("丙丁", scope), public)
-            self.assertFalse(
-                catalog({self.remote.pk}).rank_short("丙丁", {self.remote.pk})
+        return edition
+
+    def test_offline_postings_match_live_station_and_follow_publication(self):
+        import os
+        from io import StringIO
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from django.core.management import call_command, CommandError
+        from django.db import transaction
+        from .search_profiles.bm25_index import Postings
+        from .search_profiles.catalog import Catalog
+        from .search_profiles.revision import revision
+
+        if os.name != "posix" or revision() is None:
+            self.skipTest("requires local SQLite and POSIX locks")
+
+        def prepare():
+            output = StringIO()
+            call_command("prepare_search_postings", station="local", stdout=output)
+            return output.getvalue()
+
+        scope = frozenset({self.local.pk})
+        edition = self._public_source()
+        version = revision()
+        expected = Catalog(scope, version).meanings
+        with TemporaryDirectory() as root, patch.dict(
+            os.environ, BOX_SEARCH_POSTINGS_DIR=root
+        ), self.settings(BOX_STATION_ROOTS={"local": self.local.code}):
+            message = prepare()
+            self.assertEqual(revision(), version)
+            path = Path(root) / "postings.v1"
+            self.assertIn(str(path.stat().st_size), message)
+            self.assertNotIn("早点", message)
+            original = path.read_bytes()
+            with transaction.atomic():
+                self.a.senses.update(usage_note="临时修改")
+                with self.assertRaises(CommandError):
+                    prepare()
+                transaction.set_rollback(True)
+            self.assertEqual(path.read_bytes(), original)
+            with patch.object(Postings, "append", side_effect=AssertionError):
+                fresh = Catalog(scope, revision()).meanings
+                for word in ("早餐", "早点", "早飯", "晨起", "保密"):
+                    self.assertEqual(fresh.rank(word), expected.rank(word))
+                self.assertNotIn(self.c.pk, fresh.ids)
+                data = self.client.get(
+                    "/entries/", {"search": "吃早饭"}, HTTP_X_BOX_STATION="local"
+                ).json()
+                self.assertEqual([r["id"] for r in data["results"]], [self.a.pk])
+            self.assertEqual(
+                list(Catalog({self.remote.pk}, revision()).meanings.rank("早点")),
+                [self.c.pk],
             )
+            for public in (False, True):
+                DictionaryEdition.objects.filter(pk=edition.pk).update(public=public)
+                path.write_bytes(original)
+                data = self.client.get(
+                    "/entries/", {"search": "吃早饭"}, HTTP_X_BOX_STATION="local"
+                ).json()
+                self.assertEqual(
+                    [r["id"] for r in data["results"]], [self.a.pk] if public else []
+                )
+                self.assertEqual(
+                    bool(Catalog(scope, revision()).meanings.rank("丙丁")), public
+                )
+            self.alias.public = False
+            self.alias.save()
+            path.write_bytes(original)
+            self.assertFalse(Catalog(scope, revision()).meanings.rank("早点"))
+            self.alias.public = True
+            self.alias.save()
+            self.assertEqual(
+                list(Catalog(scope, revision()).meanings.rank("早点")), [self.a.pk]
+            )
+
+    def test_offline_postings_require_a_verified_current_slot(self):
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from django.core.management import call_command, CommandError
+        from .search_profiles import shared_postings as shared
+        from .search_profiles.revision import revision
+
+        if os.name != "posix" or revision() is None:
+            self.skipTest("requires local SQLite and POSIX locks")
+
+        def reject(station="local"):
+            with self.assertRaises(CommandError):
+                call_command("prepare_search_postings", station=station)
+
+        with TemporaryDirectory() as root, patch.dict(
+            os.environ, BOX_SEARCH_POSTINGS_DIR=""
+        ), self.settings(BOX_STATION_ROOTS={"local": self.local.code}):
+            reject()
+            os.environ["BOX_SEARCH_POSTINGS_DIR"] = root
+            reject("general")
+            reject("unconfigured")
+            folder = Path(root)
+            folder.chmod(0o755)
+            reject()
+            self.assertFalse(list(folder.iterdir()))
+            folder.chmod(0o700)
+            for name, value in (("_lock", False), ("_read", None), ("revision", None)):
+                with patch.object(shared, name, return_value=value):
+                    reject()
+            with patch.object(shared, "_LIMIT", 128):
+                reject()
+            write = shared._write
+
+            def withdraw(*args):
+                result = write(*args)
+                self.a.senses.update(usage_note="更正")
+                return result
+
+            with patch.object(shared, "_write", side_effect=withdraw):
+                reject()
+            self.assertFalse(any(p.stat().st_size for p in folder.iterdir()))

@@ -83,7 +83,7 @@ def _write(stream, key, signature, index):
     p = index.postings
     parts = (memoryview(p.bins).cast("B"), p.terms, p.rows)
     if _HEADER.size + sum(map(len, parts)) > _LIMIT:
-        return
+        return False
     sizes = (len(p.terms), len(p.rows), *index.lengths)
     raw = _HEADER.pack(key, signature, b"", *sizes)
     check = sha256(raw[:64] + raw[96:])
@@ -93,7 +93,61 @@ def _write(stream, key, signature, index):
     stream.truncate()
     for part in (_HEADER.pack(key, signature, check.digest(), *sizes), *parts):
         if stream.write(part) != len(part):
-            break  # A short or interrupted write is a miss on the next open.
+            return False  # A short or interrupted write is a miss on the next open.
+    return True
+
+
+def _key(scope, version):
+    # Bump the format when tokenization or packed layout changes.
+    identity = (
+        "bm25-v1",
+        sys.byteorder,
+        str(connection.settings_dict["NAME"]),
+        sorted(scope),
+    )
+    return sha256(version + repr(identity).encode()).digest()
+
+
+def prepare_station(station):
+    """Build outside the file lock. A service request never waits for tokenization."""
+    from lexicon.credits import public_credits
+    from siteconfig.stations import root_for, station_query_scope
+
+    directory = os.environ.get("BOX_SEARCH_POSTINGS_DIR")
+    if not directory or os.name != "posix":
+        raise ValueError("需要显式设置本机私有 BOX_SEARCH_POSTINGS_DIR")
+    if connection.in_atomic_block or not connection.get_autocommit():
+        raise ValueError("请在资料事务提交后运行")
+    version = revision()
+    if version is None:
+        raise ValueError("缺少有效的 SQLite 公开资料版本")
+    root = root_for(station)
+    if root is None:
+        raise ValueError("仅支持有明确方言根的站点")
+    scope = frozenset(root.descendant_ids())
+    slot = _open(directory)
+    if slot is None:
+        raise ValueError("倒排目录或文件不满足私有权限要求")
+    with slot:
+        key = _key(scope, version)
+        fingerprint = sha256()
+        with station_query_scope(scope), public_credits(scope):
+            index = BM25Index.build(scope, fingerprint=fingerprint)
+        if not _lock(slot):
+            raise ValueError("倒排文件正被使用，请稍后重试")
+        if revision() != version:
+            raise ValueError("构建时公开资料已变化，请重新准备")
+        signature = fingerprint.digest()
+        if not _write(slot, key, signature, index):
+            slot.truncate(0)
+            raise ValueError("倒排超过容量或写入不完整")
+        del index
+        slot.seek(0)
+        saved = _read(slot, key)
+        if not saved or saved[0] != signature or revision() != version:
+            slot.truncate(0)
+            raise ValueError("回读校验失败或资料版本已变化，请重新准备")
+        return os.fstat(slot.fileno()).st_size
 
 
 def shared_build(scope, version, graph):
@@ -116,14 +170,7 @@ def shared_build(scope, version, graph):
     with slot:
         if revision() != version:
             return None  # Catalog retries without the stale graph or slot.
-        # Bump the format when tokenization or packed layout changes.
-        identity = (
-            "bm25-v1",
-            sys.byteorder,
-            str(connection.settings_dict["NAME"]),
-            sorted(scope),
-        )
-        key = sha256(version + repr(identity).encode()).digest()
+        key = _key(scope, version)
         try:
             leader = _lock(slot)
             cached = _read(slot, key) if leader else None
