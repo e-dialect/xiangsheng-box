@@ -555,6 +555,49 @@ class EntrySearchModesTests(TestCase):
                 self.assertEqual(match["variant_id"], variant.pk)
                 self.assertEqual(match["plan_romanization"], "bue5 lai2")
 
+    def test_buc_alternates_match_only_whole_puxian_keys(self):
+        for entry, point, keys in (
+            (self.exact, self.putian, "dyoooo"),
+            (self.partial, self.putian, "dyouououou|test"),
+            (self.meaning, self.xianyou, "aa|dyoouoou|bb"),
+            (self.private_topic, self.putian, "test|dyoooo"),
+            (self.outside, self.foreign, "dyoooo"),
+            (
+                self.add_entry("片段", "非整键", self.putian),
+                self.putian,
+                "xdyoooo|dyoooox",
+            ),
+            (self.add_entry("无键", "未登记", self.putian), self.putian, ""),
+        ):
+            PronunciationVariant.objects.create(
+                entry=entry,
+                dialect=point,
+                base_romanization="fixture",
+                plan_romanization="ba5",
+                plan_search="ba",
+                plan_alternates=keys,
+                status="reviewed",
+            )
+        response = self.client.get(
+            "/entries/", {"search": "dṳ̂ o o o o", "mode": "sound"}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            {
+                row["id"]: row["reading_match"]["kind"]
+                for row in response.json()["results"]
+            },
+            {
+                entry.pk: "cross_accent"
+                for entry in (
+                    self.exact,
+                    self.partial,
+                    self.meaning,
+                    self.private_topic,
+                )
+            },
+        )
+
     def test_buc_many_toned_alternatives_preserve_rank_and_scope(self):
         from .reading_scheme import flat_spelling
 

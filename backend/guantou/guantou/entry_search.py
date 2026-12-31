@@ -61,14 +61,22 @@ def _compact_plan_expression(field="plan_romanization"):
 
 
 def _whole_alternate_match(keys):
-    clauses = [
-        Q(plan_alternates=key)
-        | Q(plan_alternates__startswith=key + "|")
+    # Empty and single-key aliases do not need three LIKEs per candidate.
+    # Preserve exact comparisons for single keys and delimiter boundaries for
+    # multiple keys. Never compare a substring without both boundaries.
+    exact = (
+        Q(plan_alternates=keys[0]) if len(keys) == 1 else Q(plan_alternates__in=keys)
+    )
+    compound = [
+        Q(plan_alternates__startswith=key + "|")
         | Q(plan_alternates__endswith="|" + key)
         | Q(plan_alternates__contains="|" + key + "|")
         for key in keys
     ]
-    return Q(*clauses, _connector=Q.OR)
+    boundary = Q(*compound, _connector=Q.OR)
+    if len(keys) == 1:
+        return exact | boundary
+    return exact | (Q(plan_alternates__contains="|") & boundary)
 
 
 class ReadingMatch:
