@@ -987,6 +987,93 @@ class GraphReuseTests(TransactionTestCase):
             indexed_search_entries(local, rows, snapshot=snapshot), {self.a.pk}
         )
 
+    def test_station_writing_projection_reuses_only_sql(self):
+        from django.db import connection, transaction
+        from lexicon.written_forms import indexed_search_entries
+        from siteconfig.stations import station_query_scope
+        from .search_profiles.catalog import catalog
+
+        local = frozenset({self.local.pk})
+        remote = frozenset({self.remote.pk})
+        first = {"id": self.a.pk, "display_writing": "食昼"}
+        second = {"id": self.b.pk, "display_writing": "晨起"}
+        outside = {"id": self.c.pk, "display_writing": "他站"}
+        snapshot = catalog(local)
+        if connection.vendor != "sqlite" or snapshot.version is None:
+            self.skipTest("requires versioned SQLite station")
+
+        def lookup(*rows):
+            return indexed_search_entries(local, rows, snapshot=snapshot)
+
+        with station_query_scope(local):
+            with self.assertNumQueries(1):
+                self.assertEqual(lookup(first), {self.a.pk})
+            with patch(
+                "lexicon.written_forms.indexed_writings", side_effect=AssertionError
+            ), self.assertNumQueries(1):
+                self.assertEqual(lookup(second, outside), {self.b.pk})
+            self.assertEqual(lookup(dict(first, display_writing="食晝")), set())
+            with transaction.atomic():
+                Entry.objects.filter(pk=self.a.pk).update(visibility=False)
+                self.assertFalse(lookup(first))
+                transaction.set_rollback(True)
+            self.assertEqual(lookup(first), {self.a.pk})
+            with station_query_scope(remote):
+                self.assertFalse(lookup(first, outside))
+                self.assertEqual(
+                    indexed_search_entries(remote, [first, outside], snapshot=snapshot),
+                    {self.c.pk},
+                )
+            with patch.object(
+                type(connection.features), "max_query_params", 1
+            ), self.assertNumQueries(2):
+                self.assertEqual(lookup(second), {self.b.pk})
+
+            # Even a caller holding the old snapshot must see live source changes.
+            edition = self._public_source()
+            edition.public = False
+            edition.save()
+            self.assertFalse(lookup(first))
+            edition.public = True
+            edition.save()
+            self.assertEqual(lookup(first), {self.a.pk})
+            self.a.entry_writings.update(is_current=False)
+            self.assertFalse(lookup(first))
+
+    def test_station_writing_projection_preserves_archived_draft_rule(self):
+        from lexicon.sources import LEGACY
+        from lexicon.written_forms import indexed_search_entries
+        from siteconfig.stations import station_query_scope
+        from .search_profiles.catalog import catalog
+
+        scope = frozenset({self.local.pk})
+        rows = [{"id": self.a.pk, "display_writing": "食昼"}]
+        self.a.senses.update(status=EntrySense.Status.DRAFT)
+        with station_query_scope(scope):
+            snapshot = catalog(scope)
+
+            def check(expected):
+                self.assertEqual(indexed_search_entries(scope, rows), expected)
+                self.assertEqual(
+                    indexed_search_entries(scope, rows, snapshot=snapshot), expected
+                )
+
+            check(set())
+            edition = self._public_source()
+            edition.source = LEGACY
+            edition.save()
+            record = SourceRecord.objects.get(edition=edition)
+            record.owns_entry = False
+            record.save()
+            check(set())
+            original = record.evidence.original_gloss
+            Entry.objects.filter(pk=self.a.pk).update(summary=original)
+            self.a.senses.update(gloss=original)
+            check({self.a.pk})
+            edition.public = False
+            edition.save()
+            check(set())
+
     def test_worker_does_not_publish_unversioned_or_mixed_snapshot(self):
         from .search_profiles import catalog as module
 

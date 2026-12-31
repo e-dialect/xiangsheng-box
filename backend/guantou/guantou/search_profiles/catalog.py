@@ -93,6 +93,20 @@ class Catalog:
 
         return indexed_writings(self.scope, include_archived=False)
 
+    @cached_property
+    def writing_index_sql(self):
+        from django.db.models import F
+        from lexicon.written_forms import indexed_writings
+
+        # Only public predicates and this station's scope. Page IDs, spellings
+        # and the result of permission checks are never part of the template.
+        projection = (
+            indexed_writings(self.scope, include_archived=True)
+            .order_by()
+            .values(box_entry=F("entry_id"), box_text=F("writing__text"))
+        )
+        return projection.query.sql_with_params()
+
     @property
     def graph(self):
         # A literal hit needs only the public one-hop graph. Do not tokenize
