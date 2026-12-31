@@ -56,7 +56,7 @@
             v-if="row.status || row.date"
             class="mine-record__meta"
           >
-            {{ [row.status, row.date].filter(Boolean).join(' · ') }}
+            {{ [statusLabel(row.status), row.date].filter(Boolean).join(' · ') }}
           </text>
           <text
             v-if="row.detail"
@@ -246,6 +246,10 @@ export default {
       this.tab = tab;
       this.clearRecords();
       this.load(1);
+    },
+    statusLabel(status) {
+      return this.tab === 'corrections' && status === '采纳'
+        ? '反馈已采纳，词条需要另行编辑发布' : status;
     },
     rowData(item) {
       const detail = this.tab === 'corrections'
