@@ -241,6 +241,71 @@ class SmartSearchTests(TestCase):
                 ):
                     self.assertEqual(data, self.client.get(path, {"q": query}).json())
 
+    def test_compact_index_retains_large_ids_and_counts_after_eviction(self):
+        from .search_profiles.bm25_index import BM25Index, Postings
+
+        postings = Postings()
+        postings.append("𠮷", 0, 0, 1, 1)
+        for offset in range(600):
+            postings.append(chr(0x4E00 + offset), 0, 1, 1, 600)
+        postings.append("𠮷", 0, 2, 300, 70000)
+        postings.append("𠮷", 1, 0, 1, 1)
+        _, head, count = postings.find("𠮷")
+        self.assertEqual(count, 2)
+        self.assertEqual(
+            list(postings.read(head)),
+            [(1, 0, 1, 1), (0, 2, 255, 65535), (0, 0, 1, 1)],
+        )
+        index = BM25Index()
+        index.add(2**40, None, ("𠮷", "", "同字", ""))
+        self.assertIn(2**40, index.rank("𠮷"))
+        self.assertNotIn(2**40, index.rank("𠮷", {self.city.pk}))
+
+    def test_station_search_preserves_direct_and_expanded_readings(self):
+        from .entry_search import EntrySearch
+
+        def search(term, point, **extra):
+            response = self.client.get(
+                "/entries/",
+                {
+                    "search": term,
+                    "dialect_id": point.pk,
+                    "dialect_scope": "subtree",
+                    "include_writing_index": 1,
+                    "include_concepts": 1,
+                    **extra,
+                },
+                HTTP_X_BOX_STATION="pxm",
+            )
+            self.assertEqual(response.status_code, 200)
+            return {row["id"]: row for row in response.json()["results"]}
+
+        # A Mandarin spelling without a direct reading must not re-rank the
+        # expanded page as if its candidates were published exact matches.
+        with patch.object(
+            EntrySearch,
+            "ranked_variants",
+            autospec=True,
+            side_effect=EntrySearch.ranked_variants,
+        ) as rank:
+            rows = search("langba", self.root, ordering="-id")
+            rank.assert_not_called()
+        self.assertIn(self.father.pk, rows)
+        self.assertIn("match_info", rows[self.father.pk])
+        self.assertNotIn("reading_match", rows[self.father.pk])
+        self.assertEqual(
+            search("lorngba", self.root)[self.father.pk]["reading_match"]["kind"],
+            "untoned",
+        )
+        self.assertNotIn(self.father.pk, search("lorngba", self.other))
+        self.assertEqual(
+            search("郎爸", self.root)[self.father.pk]["match_info"]["kind"],
+            "homophone_approx",
+        )
+        self.assertEqual(
+            search("di", self.city)[self.pig.pk]["match_info"]["kind"], "cross_accent"
+        )
+
     def test_lexical_overlap_requires_one_contiguous_spelling(self):
         from .search_profiles.bm25_index import BM25Index
 
@@ -536,6 +601,7 @@ class GraphReuseTests(TransactionTestCase):
         self.assertEqual(index.ids, full.ids)
         self.assertEqual(index.lengths, full.lengths)
         self.assertEqual(index.postings.rows, full.postings.rows)
+        self.assertFalse(index.postings._recent)
         for term in ("吃早饭", "早飯", "早点", "保密"):
             self.assertEqual(
                 list(index.rank(term).items()), list(full.rank(term).items())

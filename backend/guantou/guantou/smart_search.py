@@ -56,6 +56,7 @@ class SmartSearch:
             self.scope = reading_subtree(node, station)
             self.inferred = self.cache.router.describe(node.pk)
         self.kinds = {}
+        self.extra_ids = set()
 
     def expand(self, search, direct, visible, recording):
         try:
@@ -102,6 +103,9 @@ class SmartSearch:
         extras = sorted(scores.keys() - direct_set, key=lambda pk: (-scores[pk], pk))[
             :LIMIT
         ]
+        # These bounded candidates are disjoint from direct, including when
+        # custom sorting later interleaves both sets.
+        self.extra_ids = set(extras)
         if extras:
             allowed = search.apply(
                 visible.filter(pk__in=extras, status="reviewed", visibility=True),

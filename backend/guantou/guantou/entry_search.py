@@ -552,6 +552,13 @@ class EntrySearch:
             queryset = queryset.filter(
                 pk__in=ids(self.variants(active_conditions=True))
             )
+        elif self.station_scope is not None and self.region_ids == set(
+            self.station_scope
+        ):
+            # The station already restricts entries to these usage dialects.
+            # The first arm of the regional OR covers every such entry, so no
+            # additional reading, clip or attestation can broaden the result.
+            queryset = queryset.filter(usage_dialect_id__in=self.region_ids)
         elif self.region_ids is not None and not (
             include_keyword and self.term and self.mode == "sound"
         ):
@@ -639,6 +646,10 @@ class EntrySearch:
 
     def published_reading_matches(self, results):
         rule = self.ranked_reading()
+        if self.smart and rule is self.keyword_reading and rule is not None:
+            # term_entries already admitted every visible match for this
+            # reading rule. Expanded-only hits have a separate match_info.
+            results = [row for row in results if row["id"] not in self.smart.extra_ids]
         if not results or rule is None:
             return {}
         best = (
