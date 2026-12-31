@@ -39,6 +39,11 @@
           以下资料关联当前词条。提交来源不等于事实已证实。
         </view>
         <BaseButton
+          v-if="canReviewSignals"
+          text="核对乡音反馈分歧"
+          @click="openSignals"
+        />
+        <BaseButton
           v-if="!disabledReason"
           variant="ghost"
           :text="scopeToolsOpen ? '收起整理工具' : '修正地区范围'"
@@ -313,6 +318,11 @@ export default {
       return this.scopeToolsVisible && !this.busy && !this.evidenceLoading && !this.unknownResult
         && Boolean(this.target) && this.selectedEvidence.length > 0;
     },
+    canReviewSignals() {
+      return this.summary?.is_staff || this.summary?.grants?.some(
+        (grant) => grant.is_active && grant.role === 'regional_curator',
+      );
+    },
     scopeToolsVisible() { return this.scopeToolsOpen && !this.disabledReason; },
     descendants() { return strictDescendants(this.dialects, this.entry?.usage_dialect?.id); },
     target() { return this.descendants.find((item) => item.id === this.form.dialectId); },
@@ -342,6 +352,7 @@ export default {
     openEntry() { openPage(ROUTES.entryDetail, { id: this.id }); },
     openAction(id) { openPage(ROUTES.curationActionDetail, { id, entry_id: this.id }); },
     selectDialect({ value }) { if (!this.busy) this.form.dialectId = value; },
+    openSignals() { openPage(ROUTES.signalReview); },
     toggleScopeTools(event) {
       if (this.disabledReason || this.busy || event?.repeat) return;
       this.scopeToolsOpen = !this.scopeToolsOpen;

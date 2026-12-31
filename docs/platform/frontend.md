@@ -15,6 +15,10 @@
 3. 分别考虑 [主导航](../../frontend/src/services/axisNavigation.js)、[登录续接](../../frontend/src/services/authJourney.js)、[分享](sharing.md)、前进和返回。只有公开且可恢复的参数可用于分享和跨站切换。新路由补齐[页面巡检](visual-checks.md)的身份和可复现目标。
 4. 页面请求经相应的业务服务发送。常用入口包括 [词条与录音](../../frontend/src/services/entryRecording.js)、[词典](../../frontend/src/services/lexicon.js)、[方言与圈子](../../frontend/src/services/guantou.js)、[整理](../../frontend/src/services/curationReview.js)和[本地工具](../../frontend/src/services/localTools.js)。请求身份、异常和静默模式见[身份与审计](auth.md)。
 
+## 补词与纠错
+
+[地方站兼容迁移 #424](https://github.com/e-dialect/xiangsheng-box/issues/424) 保留旧纠错回执。「我的记录 → 补词与纠错」的采纳仅表示编辑采纳反馈，公开词条须另行编辑发布。旧状态和来源文字原样保留，不自动转换成 [#731](https://github.com/e-dialect/xiangsheng-box/issues/731) 的结构化建议。
+
 ## UI 约定
 
 先看[项目组件规范](../../frontend/AGENTS.md)和[样式参考](../../frontend/DESIGN.md)。页面壳提供导航、反馈和分享。录音、查词、设置及各类文章复用公共控件。按钮有明确的辅助名称，鼠标和键盘也能完成任务。首屏先回答当前页面的问题，详细证据在对应记录里查阅。
@@ -22,6 +26,8 @@
 [词条页](../../frontend/src/pages/concepts/word.vue)的展开原文、相关概念和口音对比使用 [BaseButton](../../frontend/src/components/BaseButton.vue) 的 `variant="text"`，只有图标的操作使用 `toolbar` 并提供辅助名称。字号、间距和最小高度从[主题变量](../../frontend/src/styles/tokens.scss)读取。页面只负责安排位置，避免用深层选择器改变子组件的按钮。见[词条页样式审查](https://github.com/e-dialect/xiangsheng-box/pull/786#discussion_r4962401303)。
 
 按[主题说明](themes/README.md)保持浅色、深色和跟随系统的一致性。首次访问跟随系统，日间为「素笺 · 朱砂」，夜间为「玄墨 · 绛砂」。已保存的明暗模式和个人配色继续生效。主导航用印线、字重和选中状态标示当前入口，键盘焦点另有描边。参见[四入口导航验收](https://github.com/e-dialect/xiangsheng-box/issues/217)。外观不会改变资料归属、审核资格和导航含义。新增或替换控件时，在 PR 中关联页面和问题，记录已测平台、尺寸及仍需真机确认的操作。
+
+网络恢复后，即使没有打开主题中心，也会按新版完整目录补取已选且仍有权限的远程主题和局部装扮样式。游客重启时从同版本缓存恢复。参见 [#877](https://github.com/e-dialect/xiangsheng-box/pull/877) 和[重连回归](../../frontend/tests/unit/ThemeReconnect.test.js)。
 
 手机底栏和宽屏侧栏使用同一套[主导航](../../frontend/src/services/axisNavigation.js)。点当前栏目可回根页面，长按或按方向键 ↓ 打开快捷入口，由 [TDesign Popup](https://github.com/e-dialect/xiangsheng-box/pull/842) 承载。Tab 和 Shift+Tab 在选项之间循环，Esc 或点遮罩收起后，焦点回到原入口。访客可以先看贡献方式，真正录制、投稿和管理前仍核对登录与权限。录音草稿和进行中的测试保留在原任务中。见 [宽屏导航](https://github.com/e-dialect/xiangsheng-box/pull/827) 和 [快捷操作测试](../../frontend/tests/e2e/axis-shortcuts.spec.js)。
 
@@ -64,6 +70,12 @@
 在投稿正文末尾输入 `#` 和词面，从站内公开候选中选择词条。读者点 `#样词[entry:21]` 的词面可速览并打开词条，仅有公开可播候选的词条显示试听按钮。首屏按词条编号去重，每批最多 50 项，自动查询前 4 批，其余可打开速览核验。每次试听都会重新确认词条已审、实录公开且仍与该词条关联。保留原有逐字点选查词入口。
 
 独立一行的 `#对比[entry:21, entry:22]` 可展开两至六个公开词条，`#概念:月亮` 打开概念查询。公开文章中，独立一行的规范哔哩哔哩 BV 视频网址可在 H5 上点击加载播放器，小程序可复制链接。其他文本按原文显示。渲染入口见[文章阅读器](../../frontend/src/components/details/ArticleReader.vue)，合成数据验收见[词卡浏览器测试](../../frontend/tests/e2e/article-word-cards.spec.js)。
+
+## 乡音反馈分歧与补录
+
+地区整理员从「词条 → 查依据 → 查看整理记录 → 核对乡音反馈分歧」打开 `/pages/curation/signals`，可按主口音查看去重后的同音和异议人数，点开仍公开的录音。选择并存、按子片核对、待补真人录音或不采用后需确认。可从已处理页重开。若遇到反馈变化，请重新加载并再次核对，客户端不会自动重试裁决。
+
+只有明确要求按子片核对或补录、且仍有至少五人参与和至少一人持异议的组，才在词条详情显示征音引导。公众看不到投票人、分片票数和录音地点。补录沿用现有投稿表单，仍需核实发声人方言点和授权。[移动端验证](../../frontend/tests/e2e/mobile-signal-review.spec.js) 使用合成数据。
 
 ## 同一页在不同屏幕上的行为
 
