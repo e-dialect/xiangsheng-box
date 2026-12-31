@@ -890,9 +890,13 @@ class EntryViewSet(viewsets.ModelViewSet):
         from lexicon.transcription_alias import resolve_transcription
 
         entry = self.get_object()
-        resolved = resolve_transcription(
-            entry, getattr(request, "station_scope_ids", None)
-        )
+        # A saved archive ID is also the target of the viewer's DELETE.
+        # Do not replace it with a different entry's bookmark state.
+        resolved = None
+        if not entry.is_bookmarked:
+            resolved = resolve_transcription(
+                entry, getattr(request, "station_scope_ids", None)
+            )
         if resolved:
             entry = get_object_or_404(self.get_queryset(), pk=resolved[0])
             self.check_object_permissions(request, entry)

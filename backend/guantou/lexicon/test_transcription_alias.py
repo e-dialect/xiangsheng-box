@@ -167,15 +167,30 @@ class TranscriptionAliasTests(TestCase):
     def test_shared_form_and_later_private_bookmark(self):
         from django.contrib import admin
         from django.contrib.auth import get_user_model
+        from rest_framework.test import APIClient
 
         readonly = admin.site.get_model_admin(WritingForm).get_readonly_fields(
             None, self.form
         )
         self.assertIn("text", readonly)
         user = get_user_model().objects.create_user(username="synthetic-reader")
-        EntryBookmark.objects.create(user=user, entry_id=self.old)
-        self.assertEqual(EntryBookmark.objects.get(user=user).entry_id, self.old)
-        self.assertTrue(active(None).exists())
+        owner = APIClient()
+        owner.force_authenticate(user=user)
+        url = f"/entries/{self.old}/bookmark/"
+        self.assertTrue(owner.put(url).data["changed"])
+        self.assertFalse(owner.put(url).data["changed"])
+        saved = owner.get("/entries/bookmarks/").data["results"]
+        self.assertEqual([row["id"] for row in saved], [self.old])
+        detail = owner.get(f"/entries/{self.old}/").data
+        self.assertEqual(detail["id"], self.old)
+        self.assertTrue(detail["is_bookmarked"])
+        self.assertNotIn("transcription_alias", detail)
+        guest = self.client.get(f"/entries/{self.old}/").json()
+        self.assertEqual(guest["id"], self.target)
+        self.assertFalse(guest["is_bookmarked"])
+        self.assertTrue(owner.delete(url).data["changed"])
+        self.assertFalse(EntryBookmark.objects.filter(user=user).exists())
+        self.assertEqual(owner.get(f"/entries/{self.old}/").data["id"], self.target)
 
     def test_replay_frozen_source_key_preserves_archive_link(self):
         with TemporaryDirectory() as folder:
