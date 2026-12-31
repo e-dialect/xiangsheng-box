@@ -88,11 +88,12 @@ describe('personal heritage records', () => {
     ]));
     mountPage('corrections');
     await flushPromises();
+    expect(wrapper.vm.rows[0].status).toBe('采纳');
     expect(wrapper.text()).toContain('反馈已采纳，词条需要另行编辑发布');
     expect(wrapper.text()).toContain('旧站记录');
     expect(button('查看词条')).toBeDefined();
     await wrapper.setData({ tab: 'words' });
-    expect(wrapper.vm.rowData({ status: '采纳' }).status).toBe('采纳');
+    expect(wrapper.vm.statusLabel('采纳')).toBe('采纳');
   });
 
   it('requests login once for guests, returns to their tab, and disables sharing', async () => {
