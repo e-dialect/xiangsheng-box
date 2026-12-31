@@ -1,7 +1,9 @@
 """Search independent entry relations without joining their Cartesian product."""
 
 import re
+from array import array
 from functools import cached_property
+from itertools import islice
 
 from django.db import connection
 from django.db.models import (
@@ -400,19 +402,28 @@ class EntrySearch:
         self.explicit_ipa = (
             ReadingMatch(self.ipa, ("ipa",), allow_plan=False) if self.ipa else None
         )
-        self.recording_links = recording_links
-        self.concept_links = concept_links
+        self._recording_links = recording_links
+        self._concept_links = concept_links
+        self.writings = EntryWriting.objects.filter(is_current=True).exclude(
+            status=EntryWriting.Status.REJECTED
+        )
+
+    @cached_property
+    def recording_links(self):
+        return self._recording_links()
+
+    @cached_property
+    def concept_links(self):
+        links = self._concept_links()
         if self.station_scope is not None:
-            self.concept_links = concept_links.filter(
+            return links.filter(
                 Q(lexicon_sources__isnull=True)
                 | Q(
                     lexicon_sources__record__edition__public=True,
                     lexicon_sources__record__entry__usage_dialect_id__in=self.station_scope,
                 )
             )
-        self.writings = EntryWriting.objects.filter(is_current=True).exclude(
-            status=EntryWriting.Status.REJECTED
-        )
+        return links
 
     def variants(self, *, active_conditions):
         rows = PronunciationVariant.objects.exclude(
@@ -661,11 +672,19 @@ class EntrySearch:
             or self.params.get("ordering")
             or any(c.isdigit() for c in self.term)
         ):
-            return list(
+            stream = (
                 self.ordered(queryset)
                 .values_list("pk", flat=True)
                 .iterator(chunk_size=512)
             )
+            # DRF holds the whole ID sequence through serialization. Pack
+            # broad lookups while reading, before a full boxed list exists.
+            first = list(islice(stream, 513))
+            if len(first) <= 512:
+                return first
+            packed = array("q", first)
+            packed.extend(stream)
+            return packed
         ranked = self.ordered(queryset, whole_first=True)
         result = []
         for pk, rank in ranked.values_list("pk", "search_match_rank").iterator():

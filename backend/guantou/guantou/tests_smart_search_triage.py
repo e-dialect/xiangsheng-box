@@ -289,6 +289,43 @@ class SmartSearchTests(TestCase):
             ids = [sounds.entry_ids[i] for i in sounds.positions(key)]
             self.assertEqual(ids.count(self.pig.pk), 1)
 
+    def test_packed_result_ids_keep_full_count_and_page_order(self):
+        from array import array
+
+        entries = Entry.objects.bulk_create(
+            [
+                Entry(
+                    usage_dialect=self.city,
+                    status="reviewed",
+                    visibility=True,
+                    summary="分页连贯",
+                )
+                for _ in range(523)
+            ]
+        )
+        Entry.objects.filter(pk=entries[15].pk).update(visibility=False)
+        expected = [entry.pk for i, entry in enumerate(entries) if i != 15]
+        for page in (1, 26, 27):
+            response = self.client.get(
+                "/entries/",
+                {
+                    "q": "分页连贯",
+                    "ordering": "id",
+                    "page": page,
+                    "page_size": 20,
+                    "dialect_id": self.city.pk,
+                },
+            )
+            self.assertEqual(response.status_code, 200)
+            data = response.json()
+            self.assertEqual(data["count"], len(expected))
+            self.assertEqual(
+                [r["id"] for r in data["results"]],
+                expected[20 * (page - 1) : 20 * page],
+            )
+            paginator = response.renderer_context["view"].paginator.page.paginator
+            self.assertIsInstance(paginator.object_list, array)
+
     def test_page_registers_are_batched_without_changing_the_cards(self):
         from unittest.mock import patch
         from .pronunciation_register import reading_register_annotations
@@ -1093,3 +1130,91 @@ class GraphReuseTests(TransactionTestCase):
         snapshot = catalog({self.local.pk})
         with patch.object(BM25Index, "_labels", side_effect=withdraw):
             self.assertFalse(snapshot.meanings.rank("早点"))
+
+    def test_cold_homophone_miss_skips_postings_until_a_possible_match(self):
+        from .search_profiles.catalog import catalog
+        from .search_profiles.bm25_index import BM25Index
+
+        scope = {self.local.pk}
+        snapshot = catalog(scope)
+        with patch.object(BM25Index, "build", side_effect=AssertionError):
+            self.assertFalse(snapshot.rank_short("甲乙", scope))
+            self.assertFalse(snapshot.rank_short("朝甲", scope))
+            self.assertEqual(list(snapshot.graph.neighbors("早点")), [self.b.pk])
+        self.assertIsNone(snapshot._meanings)
+        expected = BM25Index.build(scope)
+        for term in ("早餐", "早飯", "早点", "食昼", "晨早", "早早"):
+            self.assertEqual(
+                snapshot.rank_short(term, scope), expected.rank(term, scope)
+            )
+        self.assertIsNotNone(snapshot._meanings)
+
+    def test_short_lookup_sees_new_notes_after_negative_and_rollback(self):
+        from django.db import transaction
+        from .search_profiles.catalog import catalog
+
+        scope = {self.local.pk}
+        cold = catalog(scope)
+        self.assertFalse(cold.rank_short("甲乙", scope))
+        with transaction.atomic():
+            self.a.senses.update(usage_note="甲乙")
+            self.assertIn(self.a.pk, catalog(scope).rank_short("甲乙", scope))
+            transaction.set_rollback(True)
+        self.assertFalse(cold.rank_short("甲乙", scope))
+        self.a.senses.update(usage_note="甲和乙")
+        self.assertIn(self.a.pk, catalog(scope).rank_short("甲乙", scope))
+        self.a.senses.update(usage_note="")
+        self.assertFalse(catalog(scope).rank_short("甲乙", scope))
+
+    def test_short_coverage_never_hides_whole_writings_repeated_chars_or_aliases(self):
+        from .search_profiles.bm25_index import BM25Index, ShortCoverage
+
+        SmartSearchTests.add("晨飯", "哈哈", region=self.local)
+        self.a.senses.update(usage_note="甲和乙")
+        scope = {self.local.pk}
+        full = BM25Index.build(scope)
+        coverage = ShortCoverage()
+        self.assertTrue(coverage.excludes(scope, full, "绝无"))
+        for term in ("晨饭", "哈哈", "甲乙", "早点", "早餐", "早飯"):
+            self.assertTrue(full.rank(term, scope), term)
+            self.assertTrue(coverage.possible(term), term)
+
+    def test_short_coverage_invalidated_during_scan_and_after_source_withdrawal(self):
+        from .search_profiles.bm25_index import BM25Index
+        from .search_profiles.catalog import catalog
+
+        scope = {self.local.pk}
+        docs = BM25Index.documents
+
+        def publish(scope, extra):
+            yield from docs(scope, extra)
+            self.a.senses.update(usage_note="甲和乙")
+
+        with patch.object(BM25Index, "documents", side_effect=publish):
+            self.assertIn(self.a.pk, catalog(scope).rank_short("甲乙", scope))
+        edition = DictionaryEdition.objects.create(
+            source="test",
+            title="合成材料",
+            edition="test",
+            scope=self.local,
+            public=True,
+        )
+        SourceRecord.objects.create(
+            edition=edition,
+            entry=self.a,
+            source_key="a",
+            headword="食昼",
+            owns_entry=True,
+            kind="entry",
+            raw={},
+            evidence=EvidenceRecord.objects.create(
+                source_type="book", original_gloss="丙和丁"
+            ),
+        )
+        for public in (True, False, True):
+            DictionaryEdition.objects.filter(pk=edition.pk).update(public=public)
+            scope_cache = catalog(scope)
+            self.assertEqual(self.a.pk in scope_cache.rank_short("丙丁", scope), public)
+            self.assertFalse(
+                catalog({self.remote.pk}).rank_short("丙丁", {self.remote.pk})
+            )

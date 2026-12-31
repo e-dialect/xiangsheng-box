@@ -2,6 +2,7 @@
 
 from array import array
 from collections import Counter, defaultdict
+from functools import cached_property
 from math import log1p
 import re
 from struct import Struct
@@ -57,6 +58,46 @@ def reviewed(scope):
     return searchable(scope).filter(status=Entry.Status.REVIEWED)
 
 
+class ShortCoverage:
+    """Necessary conditions only. Collisions can require ranking, never exclude hits."""
+
+    def __init__(self):
+        self.bits = bytearray(65536)
+
+    def excludes(self, scope, graph, text):
+        for name in graph.concepts:
+            self.mark(name)
+        if self.possible(text):
+            return False
+        for n, (_, _, fields) in enumerate(BM25Index.documents(scope, {}), 1):
+            forms = normalize(fields[0])
+            for a, b in zip(forms, forms[1:]):
+                self.bits[self.pair(a, b)] |= 2
+            self.mark(normalize(fields[2]))
+            self.mark(normalize(fields[3]))
+            # Stop scanning once a hit is possible. Never reuse a partial mask.
+            if n % 128 == 0 and self.possible(text):
+                return False
+        return not self.possible(text)
+
+    def mark(self, value):
+        for c in value:
+            self.bits[ord(c) & 65535] |= 1
+
+    @staticmethod
+    def pair(a, b):
+        return (ord(a) * 257 + ord(b)) & 65535
+
+    def possible(self, text):
+        text = normalize(text)
+        # A writing contributes only when the entire needle occurs. Otherwise
+        # BM25 needs two unigram hits or a bigram from the remaining fields.
+        # Count positions so repeated characters also permit a bigram.
+        return sum(self.bits[ord(c) & 65535] & 1 for c in text) >= 2 or all(
+            self.bits[self.pair(a, b)] & 2 for a, b in zip(text, text[1:])
+        )
+
+
 class Postings:
     """Packed, append-only chains avoid a Python dict/list per rare bigram.
 
@@ -65,10 +106,14 @@ class Postings:
     """
 
     def __init__(self):
-        self.bins = array("I", [0]) * 65536
         self.terms = bytearray(TERM.size)
         self.rows = bytearray(POST.size)
         self._recent = {}
+
+    @cached_property
+    def bins(self):
+        # A graph without postings does not need a quarter megabyte of heads.
+        return array("I", [0]) * 65536
 
     def __len__(self):
         return len(self.terms) // TERM.size - 1
@@ -270,6 +315,18 @@ class BM25Index:
             index.same = graph.same
             for pk, _, names in cls._labels(scope):
                 extra[pk].extend(names)
+        for pk, region, fields in cls.documents(scope, extra):
+            if fingerprint is not None:
+                fingerprint.update(repr((pk, region, fields)).encode())
+            if replay:
+                index._project(pk, region, fields)
+            else:
+                index.add(pk, region, fields)
+        index.postings._recent.clear()
+        return index
+
+    @staticmethod
+    def documents(scope, extra):
         notes = defaultdict(list)
         examples = (
             published_examples(scope)
@@ -353,14 +410,7 @@ class BM25Index:
                 " ".join(sorted(glosses)),
                 " ".join(more),
             )
-            if fingerprint is not None:
-                fingerprint.update(repr((pk, region, fields)).encode())
-            if replay:
-                index._project(pk, region, fields)
-            else:
-                index.add(pk, region, fields)
-        index.postings._recent.clear()
-        return index
+            yield pk, region, fields
 
 
 def benchmark_local_search():

@@ -1,6 +1,7 @@
 from audit.purposes import change_purposes, receipt, record_decision
 from siteconfig.stations import scoped, check_submission, require_action
 from array import array
+from functools import partial
 from datetime import timedelta
 
 from django.db import transaction
@@ -919,8 +920,8 @@ class EntryViewSet(viewsets.ModelViewSet):
         return EntrySearch(
             request,
             selected,
-            available_recording_links_for_user(self.request.user),
-            public_concept_links(),
+            partial(available_recording_links_for_user, self.request.user),
+            public_concept_links,
         )
 
     @cached_property
@@ -980,7 +981,7 @@ class EntryViewSet(viewsets.ModelViewSet):
                 matched = []
             # The DRF paginator retains its complete object_list throughout
             # serialization. Avoid pinning thousands of boxed IDs per page.
-            if len(matched) > 512:
+            if len(matched) > 512 and not isinstance(matched, array):
                 matched = array("q", matched)
             page = self.paginate_queryset(matched)
             selected = page if page is not None else matched
