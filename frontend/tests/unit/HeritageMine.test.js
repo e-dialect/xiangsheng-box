@@ -54,6 +54,7 @@ function mountPage(tab) {
       },
     },
   });
+  wrapper.vm.features.hasCorrections = true;
   HeritageMine.onLoad.call(wrapper.vm, { tab });
   HeritageMine.onShow.call(wrapper.vm);
   return wrapper;
@@ -80,6 +81,20 @@ afterEach(() => {
 });
 
 describe('personal heritage records', () => {
+  it('distinguishes feedback acceptance from publishing a dictionary change', async () => {
+    heritage.mockResolvedValueOnce(page([
+      { id: 1, entry_id: 42, status: '采纳', body: '核对读音' },
+      { id: 2, status: '旧站记录', body: '原始反馈' },
+    ]));
+    mountPage('corrections');
+    await flushPromises();
+    expect(wrapper.text()).toContain('反馈已采纳，词条需要另行编辑发布');
+    expect(wrapper.text()).toContain('旧站记录');
+    expect(button('查看词条')).toBeDefined();
+    await wrapper.setData({ tab: 'words' });
+    expect(wrapper.vm.rowData({ status: '采纳' }).status).toBe('采纳');
+  });
+
   it('requests login once for guests, returns to their tab, and disables sharing', async () => {
     owner = '';
     mountPage('words');

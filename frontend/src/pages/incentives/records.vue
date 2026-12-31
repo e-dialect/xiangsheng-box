@@ -268,7 +268,8 @@ export default {
       return {
         id: item.id,
         title: this.tab === 'corrections' ? item.writing || '词条纠错' : item.title,
-        status: item.status,
+        status: this.tab === 'corrections' && item.status === '采纳'
+          ? '反馈已采纳，词条需要另行编辑发布' : item.status,
         date: item.date?.slice(0, 10),
         detail,
         preview: detailPreview(detail),

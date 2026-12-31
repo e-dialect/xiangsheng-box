@@ -48,7 +48,21 @@ class CommentAdmin(PuxianAdmin):
 @admin.register(Correction)
 class CorrectionAdmin(PuxianAdmin):
     role = "editor"
-    list_display = ("writing", "dialect", "author", "created", "status")
+    list_display = ("writing", "dialect", "author", "created", "feedback_status")
+
+    @admin.display(description="反馈处理", ordering="status")
+    def feedback_status(self, obj):
+        return "已采纳反馈" if obj.status == "accepted" else obj.get_status_display()
+
+    def formfield_for_choice_field(self, db_field, request, **kwargs):
+        if db_field.name == "status":
+            kwargs["label"] = "反馈处理"
+            kwargs["help_text"] = (
+                "采纳只记录反馈处理结果，不会自动新增或修改公开词条。"
+                "请在词条编辑流程中另行核对并发布。"
+            )
+        return super().formfield_for_choice_field(db_field, request, **kwargs)
+
     list_filter = ("status",)
     readonly_fields = (
         "author",

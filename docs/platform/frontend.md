@@ -15,6 +15,10 @@
 3. 分别考虑 [主导航](../../frontend/src/services/axisNavigation.js)、[登录续接](../../frontend/src/services/authJourney.js)、[分享](sharing.md)、前进和返回。只有公开且可恢复的参数可用于分享和跨站切换。新路由补齐[页面巡检](visual-checks.md)的身份和可复现目标。
 4. 页面请求经相应的业务服务发送。常用入口包括 [词条与录音](../../frontend/src/services/entryRecording.js)、[词典](../../frontend/src/services/lexicon.js)、[方言与圈子](../../frontend/src/services/guantou.js)、[整理](../../frontend/src/services/curationReview.js)和[本地工具](../../frontend/src/services/localTools.js)。请求身份、异常和静默模式见[身份与审计](auth.md)。
 
+## 补词与纠错
+
+[地方站兼容迁移 #424](https://github.com/e-dialect/xiangsheng-box/issues/424) 保留旧纠错回执。「我的记录 → 补词与纠错」的采纳仅表示编辑采纳反馈，公开词条须另行编辑发布。旧状态和来源文字原样保留，不自动转换成 [#731](https://github.com/e-dialect/xiangsheng-box/issues/731) 的结构化建议。
+
 ## UI 约定
 
 先看[项目组件规范](../../frontend/AGENTS.md)和[样式参考](../../frontend/DESIGN.md)。页面壳提供导航、反馈和分享。录音、查词、设置及各类文章复用公共控件。按钮有明确的辅助名称，鼠标和键盘也能完成任务。首屏先回答当前页面的问题，详细证据在对应记录里查阅。
