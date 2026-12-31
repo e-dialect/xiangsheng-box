@@ -245,6 +245,10 @@ def review_entry(pk, reviewer, accept, reason, scope=None):
         ):
             raise ValidationError("词条已更新，不能直接采纳旧建议，请核对后退回")
         if item.field == "summary":
+            # The public snapshot may omit source credits or editorial marks.
+            # Never overwrite text that was absent from the reviewer's diff.
+            if entry.summary != item.original_value:
+                raise ValidationError("公开大意与存档原文不同，请退回并转人工核对")
             entry.summary = item.proposed_value
             entry.save(update_fields=["summary", "updated_at"])
         else:
