@@ -2,6 +2,8 @@ services:
   backend:
     build:
       context: ./backend/guantou
+      args:
+        BOX_BUILD_MIRROR: ${BOX_BUILD_MIRROR-official}
     image: ${BACKEND_IMAGE:-guantou-backend}
     container_name: ${BACKEND_CONTAINER:-guantou-backend}
     restart: unless-stopped
@@ -94,6 +96,7 @@ services:
     build:
       context: ./frontend
       args:
+        BOX_BUILD_MIRROR: ${BOX_BUILD_MIRROR-official}
         VITE_PHONE_CODE_LOGIN_ENABLED: ${VITE_PHONE_CODE_LOGIN_ENABLED:-false}
     image: ${FRONTEND_IMAGE:-guantou-frontend}
     container_name: ${FRONTEND_CONTAINER:-guantou-frontend}

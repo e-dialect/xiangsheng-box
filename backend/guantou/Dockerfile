@@ -2,11 +2,20 @@ FROM python:3.12-bookworm
 
 WORKDIR /usr/src/guantou-backend
 
-# Update apt sources to use Huawei Cloud mirror
-RUN sed -i 's@deb.debian.org@repo.huaweicloud.com@g' /etc/apt/sources.list.d/debian.sources
-
-# Install system dependencies
-RUN apt-get update && \
+ARG BOX_BUILD_MIRROR=official
+# Keep Debian suites and archive signing keys intact for both repositories.
+RUN set -eu; \
+    case "$BOX_BUILD_MIRROR" in \
+      official) host=deb.debian.org ;; \
+      cn) host=repo.huaweicloud.com ;; \
+      *) echo 'BOX_BUILD_MIRROR must be official or cn' >&2; exit 2 ;; \
+    esac; \
+    sources=/etc/apt/sources.list.d/debian.sources; \
+    sed -i "s|^URIs: https\?://deb\.debian\.org/|URIs: https://$host/|" "$sources"; \
+    test "$(grep -c '^URIs:' "$sources")" = 2; \
+    grep -Fx "URIs: https://$host/debian" "$sources"; \
+    grep -Fx "URIs: https://$host/debian-security" "$sources"; \
+    apt-get update --error-on=any && \
     apt-get install -y ffmpeg fonts-wqy-zenhei && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
@@ -16,8 +25,11 @@ RUN ffprobe -version >/dev/null
 
 # Copy and install Python dependencies
 COPY requirements.txt .
-RUN python -m pip install --no-cache-dir --upgrade pip && \
-    python -m pip install --no-cache-dir -i https://mirrors.aliyun.com/pypi/simple/ -r requirements.txt
+RUN set -eu; \
+    index=https://pypi.org/simple/; \
+    if [ "$BOX_BUILD_MIRROR" = cn ]; then index=https://mirrors.aliyun.com/pypi/simple/; fi; \
+    python -m pip install --no-cache-dir -i "$index" --upgrade pip && \
+    python -m pip install --no-cache-dir -i "$index" -r requirements.txt
 
 # Copy application code
 COPY . .

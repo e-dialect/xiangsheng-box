@@ -37,6 +37,25 @@ yarn build:region --list
 yarn build:region --region pxm --platform h5 --env test --dry-run
 ```
 
+### 切换构建依赖源
+
+默认使用官方源。国内网络可以只为本次构建切换，也可以在本地 `.env` 设置 `BOX_BUILD_MIRROR=cn`。命令行设置优先，空值和其他取值会使构建失败。
+
+```sh
+docker compose build backend frontend
+BOX_BUILD_MIRROR=cn docker compose build backend frontend
+BOX_BUILD_MIRROR=official docker compose build backend frontend
+```
+
+| 构建参数 | Debian 与安全更新 | Python | 前端 Yarn Classic |
+| --- | --- | --- | --- |
+| `official`（默认、CI） | deb.debian.org | pypi.org | registry.npmjs.org |
+| `cn` | repo.huaweicloud.com | mirrors.aliyun.com | registry.npmmirror.com |
+
+两份 Compose 配置都支持该参数。直接用 Docker 构建时传 `--build-arg BOX_BUILD_MIRROR=cn`。切换会分别缓存依赖层。两种模式使用 HTTPS 和 Debian 签名校验，Yarn 只在临时副本中替换下载域名，保留锁定版本和完整性校验。源不可用时构建报错。镜像同步可能滞后，Python 版本范围内的实际解析结果可能不同。
+
+该开关只影响从源码构建时的包下载。拉取 CI 已构建的发布镜像无需设置。若拉取 Docker Hub 基础镜像受限，请另按运维规范为 Docker daemon 或 BuildKit 配置可信代理，切勿将凭据写入构建参数。
+
 ## 参与项目
 
 欢迎参与资料核对、体验反馈、文档、开发和测试。初次使用 Git 的贡献者可先试试[协作练习场](https://github.com/e-dialect/code-contributing-practice)。提交采用 [Conventional Commits](CONTRIBUTING.md)，例如 `docs: 补充方言介绍的填写方法`。提交前请按[检查指南](docs/platform/testing.md)核对受影响的功能。
