@@ -100,7 +100,21 @@ def valid_writing(writing):
     return 1 <= len(writing) <= 160 and not re.search(r"[\x00-\x1f\x7f]", writing)
 
 
-def indexed_search_entries(scope, rows):
+def indexed_writings(scope, *, include_archived):
+    # Search serializes only the current primary writing. Compare the exact text
+    # and reuse the same sense and scope checks as the public writing endpoint.
+    senses = public_form_senses(
+        scope,
+        OuterRef(OuterRef("writing__text")),
+        include_archived=include_archived,
+    ).filter(entry_id=OuterRef("entry_id"))
+    return current_writings().filter(
+        Exists(senses),
+        relation_type=EntryWriting.RelationType.PRIMARY,
+    )
+
+
+def indexed_search_entries(scope, rows, *, snapshot=None):
     requested = {
         row["id"]: row["display_writing"].strip()
         for row in rows
@@ -112,18 +126,11 @@ def indexed_search_entries(scope, rows):
     has_drafts = EntrySense.objects.filter(
         entry_id__in=requested, status=EntrySense.Status.DRAFT
     ).exists()
-    # Search serializes only the current primary writing. Compare the exact text
-    # and reuse the same sense and scope checks as the public writing endpoint.
-    senses = public_form_senses(
-        scope,
-        OuterRef(OuterRef("writing__text")),
-        include_archived=has_drafts,
-    ).filter(entry_id=OuterRef("entry_id"))
-    indexed = current_writings().filter(
-        Exists(senses),
-        entry_id__in=requested,
-        relation_type=EntryWriting.RelationType.PRIMARY,
-    )
+    if not has_drafts and snapshot is not None and snapshot.scope == scope:
+        primary = snapshot.reviewed_writings
+    else:
+        primary = indexed_writings(scope, include_archived=has_drafts)
+    indexed = primary.filter(entry_id__in=requested)
     return {
         entry_id
         for entry_id, text in indexed.values_list("entry_id", "writing__text")
