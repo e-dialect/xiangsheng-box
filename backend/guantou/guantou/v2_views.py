@@ -4,6 +4,7 @@ from array import array
 from functools import partial
 from datetime import timedelta
 
+from django.contrib.auth.models import User
 from django.db import transaction
 from django.db.models import (
     BooleanField,
@@ -636,13 +637,17 @@ def entry_api_queryset(
         entries = with_collection_state(entries)
     cards = page_ids is not None
     senses = EntrySense.objects.all()
-    variants = (
-        scoped(PronunciationVariant.objects.all(), "dialect_id")
-        .exclude(status=PronunciationVariant.Status.REJECTED)
-        .select_related("created_by")
+    variants = scoped(PronunciationVariant.objects.all(), "dialect_id").exclude(
+        status=PronunciationVariant.Status.REJECTED
     )
     if cards:
-        # List cards need neither the creator nor the complete example JSON.
+        # Share authors across the scoped page. UserLiteSerializer also
+        # needs the optional profile, even when several readings share a user.
+        authors = User.objects.select_related("user_info").only(
+            "username", "user_info__nickname", "user_info__avatar"
+        )
+        variants = variants.prefetch_related(Prefetch("created_by", queryset=authors))
+        # Cards need neither the sense creator nor the complete example JSON.
         senses = senses.only(
             "entry_id", "status", "sense_number", "gloss", "bound_pronunciation_id"
         )
@@ -651,7 +656,9 @@ def entry_api_queryset(
             "usage_dialect__parent__parent__parent", "created_by"
         )
         senses = senses.select_related("created_by")
-        variants = variants.select_related("dialect__parent__parent__parent")
+        variants = variants.select_related(
+            "created_by", "dialect__parent__parent__parent"
+        )
     return entries.prefetch_related(
         *audio,
         *books,
