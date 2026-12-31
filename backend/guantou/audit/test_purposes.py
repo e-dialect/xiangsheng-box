@@ -8,10 +8,7 @@ from guantou.models import Dialect, Recording, RecordingMedia
 from .purposes import VERSION, require_recording_purpose
 
 
-@override_settings(
-    RECORDING_OPTIONAL_PURPOSES=["research", "training", "synthesis", "commercial"]
-)
-class PurposeTests(TestCase):
+class PurposeFixture(TestCase):
     def setUp(self):
         self.owner = User.objects.create_user("synthetic-recorder")
         self.other = User.objects.create_user("synthetic-listener")
@@ -54,6 +51,38 @@ class PurposeTests(TestCase):
         self.recording.status = Recording.Status.PUBLISHED
         self.recording.save()
 
+
+@override_settings(RECORDING_OPTIONAL_PURPOSES=[])
+class ClosedPurposeTests(PurposeFixture):
+    def test_declining_extra_uses_preserves_public_access_until_withdrawal(self):
+        self.publish()
+        anonymous = APIClient()
+        other = APIClient()
+        other.force_authenticate(self.other)
+        self.assertEqual(self.post(["research"]).status_code, 403)
+        decision = self.post([])
+        self.assertEqual(decision.status_code, 200)
+        self.assertEqual(decision.data["offered"], [])
+        self.assertEqual(decision.data["effective"], [])
+        self.assertEqual(self.recording.purpose_events.last().operation, "decline")
+        for viewer in (anonymous, other):
+            detail = viewer.get(self.path)
+            self.assertEqual(detail.status_code, 200)
+            self.assertTrue(detail.data["visibility"])
+            self.assertNotIn("purpose_receipt", detail.data)
+        self.assertEqual(self.member.post(self.path + "withdraw/").status_code, 200)
+        for viewer in (anonymous, other):
+            self.assertEqual(viewer.get(self.path).status_code, 404)
+        owner = self.member.get(self.path)
+        self.assertEqual(owner.data["status"], "withdrawn")
+        self.assertEqual(owner.data["purpose_receipt"]["effective"], [])
+        self.assertIn("no-store", owner["Cache-Control"])
+
+
+@override_settings(
+    RECORDING_OPTIONAL_PURPOSES=["research", "training", "synthesis", "commercial"]
+)
+class PurposeTests(PurposeFixture):
     def test_owner_decisions_are_versioned_private_and_effective_only_while_published(
         self,
     ):
