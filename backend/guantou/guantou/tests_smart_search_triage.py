@@ -214,6 +214,60 @@ class SmartSearchTests(TestCase):
             self.assertEqual(self.get("吃早饭")["results"][0]["id"], self.food.pk)
             build.assert_called_once()
 
+    def test_search_cards_batch_public_reading_authors(self):
+        from django.contrib.auth.models import User
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from user.models import UserInfo
+
+        writer, hidden, missing = User.objects.bulk_create(
+            [
+                User(username=name)
+                for name in ("reader", "phone_1234_abcdef12", "no-profile")
+            ]
+        )
+        UserInfo.objects.create(
+            user=writer, nickname="方言作者", avatar="https://example.org/a.png"
+        )
+        UserInfo.objects.create(user=hidden, nickname="乡友1234")
+        authors = (writer, writer, hidden, missing, None)
+        entries = [
+            self.add(f"合成署名{i}", "合成署名", "di1") for i in range(len(authors))
+        ]
+        for entry, author in zip(entries, authors):
+            entry.pronunciation_variants.update(created_by=author)
+        with CaptureQueriesContext(connection) as queries:
+            rows = self.get("合成署名", ordering="id")["results"]
+        self.assertEqual([row["id"] for row in rows], [e.pk for e in entries])
+        people = [row["pronunciation_variants"][0]["created_by"] for row in rows]
+        self.assertEqual(
+            people[0],
+            dict(
+                id=writer.pk,
+                username="reader",
+                nickname="方言作者",
+                avatar="https://example.org/a.png",
+            ),
+        )
+        self.assertEqual(people[0], people[1])
+        self.assertEqual(
+            people[2],
+            dict(id=hidden.pk, username="", nickname=f"乡友 {hidden.pk}", avatar=""),
+        )
+        self.assertEqual(people[3]["nickname"], "no-profile")
+        self.assertIsNone(people[4])
+        profiles = [
+            row["sql"] for row in queries if UserInfo._meta.db_table in row["sql"]
+        ]
+        self.assertEqual(len(profiles), 1)
+        for query in queries:
+            if (
+                User._meta.db_table in query["sql"]
+                or UserInfo._meta.db_table in query["sql"]
+            ):
+                for field in ("password", "email", "telephone", "wechat", "birthday"):
+                    self.assertNotIn(field, query["sql"])
+
     def test_page_projection_matches_full_relations_without_per_card_queries(self):
         from .v2_views import entry_api_queryset, bind_card_dialects
         from .v2_serializers import EntryCardSerializer, page_register_annotations
