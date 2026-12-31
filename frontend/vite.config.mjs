@@ -1,3 +1,4 @@
+import { miniSass } from './build/miniSass.mjs';
 import { publicStationPlugin } from './build/publicStations.mjs';
 import { defineConfig } from 'vite';
 import uniModule from '@dcloudio/vite-plugin-uni';
@@ -75,17 +76,12 @@ export default defineConfig({
     preprocessorOptions: {
       scss: {
         api: 'modern-compiler',
-        // UniApp 5.24 and the aligned 5.26 batch still enter Sass through
-        // legacy Vue SFC adapters on H5 and mp-weixin. Keep this upstream-only
-        // deprecation scoped until a stable compiler release removes those
-        // calls; dropping it makes both checked builds fail again.
-        silenceDeprecations: ['legacy-js-api'],
       },
     },
   },
   plugins: [
     publicStationPlugin(projectRootDir),
-    ...(['mp-weixin', 'mp-xhs'].includes(process.env.UNI_PLATFORM) ? [miniIconStyles(projectRootDir)] : []),
+    ...(['mp-weixin', 'mp-xhs'].includes(process.env.UNI_PLATFORM) ? [miniIconStyles(projectRootDir), miniSass()] : []),
     ...(process.env.UNI_PLATFORM === 'mp-weixin' ? [miniChallenge()] : []),
     uni(),
     ...(process.env.UNI_PLATFORM === 'h5' ? [localH5Styles, localH5Login] : []),
