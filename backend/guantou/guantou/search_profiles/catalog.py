@@ -168,8 +168,8 @@ class Sounds:
             for spelling in {
                 key or flat_spelling(plan),
                 ipa.casefold(),
-                flat_spelling(base),
-                flat_spelling(surface),
+                flat_spelling(base) if base else "",
+                flat_spelling(surface) if surface else "",
             } - {""}:
                 self.keys.append(spelling.encode() + b"\0" + pos.to_bytes(4, "little"))
             if plan:
@@ -248,9 +248,10 @@ class Sounds:
                     if region in allowed:
                         yield pk, plan
 
-    def search(self, query, scope, *, han=False, whole_keys=None):
+    def search(self, query, scope, *, han=False, whole_keys=None, options=None):
         raw = query.sound_core
         matches = {}
+        capped = False
         for profile, allowed in self.active(scope):
 
             def local(char):
@@ -293,13 +294,23 @@ class Sounds:
                         if not plan:
                             continue
                         kind, weight = "untoned_fallback", 0.94
+                    if options is not None:
+                        options.collect(profile, item, kind, pk, region, plan)
+                        # Continue reading whole keys for facets, but never
+                        # expand the original bounded ranking or its fallback.
+                        if capped:
+                            continue
                     if pk not in matches or weight > matches[pk][0]:
                         if whole_keys is not None:
                             whole_keys.add(pk)
                         matches[pk] = (weight, kind)
                         direct += 1
                     if len(matches) >= LIMIT:
-                        return matches
+                        if options is None:
+                            return matches
+                        capped = True
+            if capped:
+                continue
             if not han and direct < 3 and not checked and not query.glued:
                 seen = set()
                 for bucket in profile.bucket_keys(raw):

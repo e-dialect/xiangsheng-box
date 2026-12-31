@@ -319,6 +319,86 @@ class SmartSearchTests(TestCase):
             search("di", self.city)[self.pig.pk]["match_info"]["kind"], "cross_accent"
         )
 
+    def test_sound_filter_keeps_direct_matches_past_expansion_cap(self):
+        self.add("第二调", "测试", "di2")
+        scope = dict(dialect_id=self.city.pk, dialect_scope="subtree", page_size=1)
+        with patch("guantou.search_profiles.catalog.LIMIT", 1):
+            ordinary = self.get("di", **scope)
+            options = self.get("di", include_sound_options=1, **scope)
+            self.assertEqual(ordinary["results"], options["results"])
+            self.assertEqual(ordinary["count"], options["count"])
+            forms = [row["form"] for row in options["search_meta"]["sound_options"]]
+            self.assertCountEqual(forms, ["di1", "di2"])
+            result = self.get(
+                "di",
+                include_sound_options=1,
+                sound_region=self.city.pk,
+                sound_tone=":2",
+                **scope,
+            )
+            self.assertEqual(result["count"], 1)
+            self.assertEqual(result["results"][0]["display_writing"], "第二调")
+            foreign = self.get(
+                "di", include_sound_options=1, sound_region=self.other.pk, **scope
+            )
+            self.assertEqual(foreign["count"], 0)
+
+    def test_scoped_sound_options(self):
+        self.add("片段", "测试", "di1 ba1")
+
+        def options(q, **params):
+            data = self.get(q, dialect_id=self.city.pk, page_size=1, **params)
+            return [
+                (r["form"], r) for r in data["search_meta"].get("sound_options", [])
+            ]
+
+        self.assertFalse(options("di"))
+        self.assertFalse(options("郎爸", include_sound_options=1))
+        self.assertFalse(options("lorngba", include_sound_options=1))
+        result = options("di", include_sound_options=1)
+        self.assertEqual(sorted(k for k, _ in result), ["di1", "dy1"])
+        self.assertEqual(dict(result)["dy1"]["kind"], "cross_accent")
+        self.assertEqual(dict(result)["dy1"]["final"], "y")
+        self.assertEqual(dict(result)["di1"]["tone"], "1")
+        for q in ("di6", "dih", "diʔ", "di7"):
+            checked = options(q, include_sound_options=1)
+            self.assertEqual([k for k, _ in checked], ["dih6"])
+            self.assertEqual(checked[0][1]["final"], "ih")
+            self.assertEqual(checked[0][1]["tone"], "6")
+        filters = dict(
+            include_sound_options=1,
+            sound_region=self.city.pk,
+            sound_initial=":d",
+            sound_final=":y",
+            sound_tone=":1",
+            page_size=1,
+        )
+        other = self.add("同音", "例", "dy1")
+        PronunciationVariant.objects.create(
+            entry=other,
+            status="reviewed",
+            dialect=self.city,
+            plan_romanization="di2",
+            plan_search="di",
+            base_romanization="di2",
+        )
+        self.assertEqual(self.get("di", **dict(filters, sound_tone=":2"))["count"], 0)
+        self.assertEqual(
+            self.get("di", **dict(filters, sound_region=999999))["count"], 0
+        )
+        ids = []
+        for page in (1, 2):
+            data = self.get("di", **filters, page=page)
+            self.assertEqual(data["count"], 2)
+            row = data["results"][0]
+            self.assertEqual(
+                [r["plan_romanization"] for r in row["pronunciation_variants"]], ["dy1"]
+            )
+            ids.append(row["id"])
+        self.assertCountEqual(ids, [self.pig.pk, other.pk])
+        Entry.objects.filter(pk__in=ids).update(visibility=False)
+        self.assertNotIn("dy1", dict(options("di", include_sound_options=1)))
+
     def test_whole_sound_before_fragments(self):
         # One whole local reading, then a labelled cross-accent suggestion.
         # The more recent partials must remain reachable across page boundaries.
@@ -354,6 +434,12 @@ class SmartSearchTests(TestCase):
         self.assertEqual([r["id"] for r in top[:2]], [whole.pk, self.pig.pk])
         self.assertEqual(top[1]["match_info"]["kind"], "cross_accent")
         self.assertNotIn("reading_match", top[1])
+        with_options = page(include_sound_options=1)
+        self.assertEqual(with_options["results"], top)
+        self.assertEqual(
+            [r["form"] for r in with_options["search_meta"]["sound_options"]],
+            ["di1", "dy1"],
+        )
         rows = list(top)
         for number in range(2, (first["count"] + 4) // 5 + 1):
             rows.extend(page(number)["results"])

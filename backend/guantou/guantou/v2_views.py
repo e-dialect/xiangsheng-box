@@ -1,5 +1,6 @@
 from audit.purposes import change_purposes, receipt, record_decision
 from siteconfig.stations import scoped, check_submission, require_action
+from array import array
 from datetime import timedelta
 
 from django.db import transaction
@@ -929,6 +930,14 @@ class EntryViewSet(viewsets.ModelViewSet):
                 matched = self.search.smart.expand(
                     self.search, matched, visible, self.search_recording_filter
                 )
+            if self.search.smart and self.search.smart.options:
+                matched = self.search.smart.options.intersect(matched)
+            elif request.query_params.get("sound_region"):
+                matched = []
+            # The DRF paginator retains its complete object_list throughout
+            # serialization. Avoid pinning thousands of boxed IDs per page.
+            if len(matched) > 512:
+                matched = array("q", matched)
             page = self.paginate_queryset(matched)
             selected = page if page is not None else matched
             by_id = (

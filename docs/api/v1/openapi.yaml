@@ -1024,6 +1024,11 @@ paths:
         - { name: writing, in: query, description: 精确匹配有效写法，与 writing_type 作用于同一条关系, schema: { type: string } }
         - { name: writing_type, in: query, description: 按核验性质筛选，uncertain 兼容未定性写法, schema: { type: string, enum: [unclassified, uncertain, missing_glyph, orthographic, semantic_loan, proposed, popular, loan, phonetic, romanization] } }
         - { name: mode, in: query, schema: { type: string, enum: [all, literal, concept, sound, example], default: all } }
+        - { name: include_sound_options, in: query, description: 首页可附带当前检索范围内有已审核本调记录的音节。选中后每页保持传 1。, schema: { type: integer, enum: [0, 1], default: 0 } }
+        - { name: sound_region, in: query, description: 传回候选的 dialect.id，将声韵调限制到同一条读音，在分页前筛选。无有效候选时返回空列表。, schema: { type: integer } }
+        - { name: sound_initial, in: query, description: 与 sound_region 同用。值为冒号加候选声母，单独的冒号表示零声母，省略表示不限。, schema: { type: string } }
+        - { name: sound_final, in: query, description: 与 sound_region 同用。冒号加候选韵母，保留入声韵尾。, schema: { type: string } }
+        - { name: sound_tone, in: query, description: 与 sound_region 同用。冒号加候选本调，省略表示不限。, schema: { type: string } }
         - { name: sound_scope, in: query, schema: { type: string, enum: [all, cross_accent], default: all } }
         - { name: for_collection, in: query, description: 仅列可收纳词条并带上发布状态, schema: { type: boolean } }
         - { name: include_concepts, in: query, description: 同时返回相关的公开概念, schema: { type: integer, enum: [0, 1] } }
@@ -2573,6 +2578,26 @@ components:
             id: { type: integer }
             name: { type: string }
         dialect_candidates: { type: array, items: { $ref: "#/components/schemas/SearchDialect" } }
+        sound_options:
+          type: array
+          description: 按当前方言和音系规则匹配的已审核完整音节。近音只表示检索关系。非读音检索或没有候选时省略。
+          items:
+            type: object
+            required: [profile, dialect, form, initial, final, tone, kind, label]
+            properties:
+              profile: { type: string }
+              dialect:
+                type: object
+                properties:
+                  id: { type: integer }
+                  name: { type: string }
+                  qualified_code: { type: string }
+              form: { type: string }
+              initial: { type: string }
+              final: { type: string }
+              tone: { type: string }
+              kind: { type: string }
+              label: { type: string }
         match_tier: { type: string, description: 本页首条命中类型、direct 或 none。 }
         fallback_used: { type: boolean, description: 本页首条是否带有扩展匹配提示。 }
         answer_summary:

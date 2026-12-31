@@ -1,9 +1,38 @@
 <template>
   <view class="sound-lookup">
-    <text>
+    <view v-if="searchResults">
+      <text class="sound-lookup__count">
+        按读音筛选
+      </text>
+      <scroll-view
+        scroll-x
+        class="sound-lookup__strip"
+      >
+        <view class="sound-lookup__chips">
+          <BaseButton
+            size="small"
+            :variant="hasSelection ? 'light' : 'primary'"
+            text="全部结果"
+            @click="select({})"
+          />
+          <BaseButton
+            v-for="row in choices"
+            :key="row.key"
+            size="small"
+            :variant="row.selected ? 'primary' : 'light'"
+            :text="row.form + ' · ' + row.label"
+            @click="select(row.selection)"
+          />
+        </view>
+      </scroll-view>
+    </view>
+    <text v-else>
       从这份资料的例字里按本调找字。请选择至少一项。
     </text>
-    <view class="sound-lookup__controls">
+    <view
+      v-if="!searchResults || hasSelection"
+      class="sound-lookup__controls"
+    >
       <BaseButton
         v-for="field in fields"
         :key="field.key"
@@ -14,11 +43,11 @@
         @click="openPicker(field)"
       />
       <BaseButton
-        v-if="hasSelection"
+        v-if="hasSelection && (!searchResults || dialect)"
         size="small"
         variant="ghost"
-        text="清空条件"
-        @click="selection = {}"
+        :text="searchResults ? '按声韵调找字' : '清空条件'"
+        @click="searchResults ? $emit('lookup', selection) : select({})"
       />
     </view>
 
@@ -33,7 +62,7 @@
     </t-picker>
 
     <view
-      v-if="hasSelection"
+      v-if="!searchResults && hasSelection"
       aria-live="polite"
     >
       <EmptyState
@@ -41,7 +70,7 @@
         title="这份资料里没有符合条件的例字"
         description="可以放宽一项条件，或清空后重新选择。"
         action-text="清空条件"
-        @action="selection = {}"
+        @action="select({})"
       />
       <view v-else>
         <text class="sound-lookup__count">
@@ -98,11 +127,7 @@ import {
   goEntryDetail, openPage, ROUTES,
 } from '@/services/navigation';
 
-const FIELDS = [
-  { key: 'initial', label: '声母' },
-  { key: 'final', label: '韵母' },
-  { key: 'tone', label: '声调' },
-];
+import { matchesSound, soundFields } from '@/services/localTools';
 
 export default {
   components: {
@@ -114,16 +139,42 @@ export default {
     TPickerItem,
   },
   props: {
+    searchResults: Boolean,
+    initialSelection: { type: Object, default: () => ({}) },
     rows: { type: Array, required: true },
     dialect: { type: String, required: true },
   },
+  emits: ['filter', 'lookup'],
   data() {
-    return { activeField: null, pickerVisible: false, selection: {} };
+    return { activeField: null, pickerVisible: false, selection: { ...this.initialSelection } };
   },
   computed: {
+    choices() {
+      const forms = new Map();
+      this.rows.forEach((row) => {
+        const region = row.dialect.id;
+        const key = [row.profile, region, row.form].join('|');
+        if (forms.has(key)) return;
+        const selection = { region };
+        soundFields.forEach(({ key: field }) => { selection[field] = `:${row[field]}`; });
+        const selected = Object.keys(selection).every((field) => (
+          selection[field] === this.selection[field]
+        ));
+        forms.set(key, {
+          key,
+          form: row.form,
+          label: `${row.kind === 'plan' ? '精确匹配' : row.label} · ${row.dialect.name}`,
+          selected,
+          selection,
+        });
+      });
+      return [...forms.values()];
+    },
     fields() {
-      return FIELDS.map((field) => {
-        const values = [...new Set(this.rows.map((row) => row[field.key]))].sort();
+      const rows = this.searchResults
+        ? this.rows.filter((row) => row.dialect.id === this.selection.region) : this.rows;
+      return soundFields.map((field) => {
+        const values = [...new Set(rows.map((row) => row[field.key]))].sort();
         return {
           ...field,
           options: [
@@ -134,12 +185,10 @@ export default {
       });
     },
     hasSelection() {
-      return FIELDS.some(({ key }) => this.selection[key]);
+      return soundFields.some(({ key }) => this.selection[key]);
     },
     results() {
-      return this.rows.filter((row) => FIELDS.every(({ key }) => (
-        !this.selection[key] || this.selection[key] === `:${row[key]}`
-      )));
+      return this.rows.filter((row) => matchesSound(row, this.selection));
     },
   },
   methods: {
@@ -152,12 +201,19 @@ export default {
       this.pickerVisible = true;
     },
     selectedLabel(field) {
-      return field.options.find(({ value }) => value === this.selection[field.key])?.label || '不限';
+      const chosen = this.selection[field.key];
+      if (!chosen) return '不限';
+      return chosen.slice(1) || '零声母';
+    },
+    select(selection) {
+      this.selection = soundFields.some(({ key }) => selection[key]) ? { ...selection } : {};
+      this.$emit('filter', this.hasSelection ? this.selection : null);
     },
     choose({ value }) {
       if (!this.activeField) return;
       const [chosen] = value;
-      this.selection[this.activeField.key] = chosen;
+      this.select({ ...this.selection, [this.activeField.key]: chosen });
+      this.pickerVisible = false;
     },
     searchByCharacter(character) {
       openPage(ROUTES.search, {
@@ -169,8 +225,20 @@ export default {
 </script>
 
 <style scoped>
+.sound-lookup__strip {
+  width: 100%;
+  margin-top: var(--space-1);
+}
+
+.sound-lookup__chips {
+  display: inline-flex;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
 .sound-lookup {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   margin-top: var(--space-3);
 }
