@@ -570,17 +570,28 @@ def page_has_written_claims(page_ids):
     )
 
 
-def entry_api_queryset(user, *, direct_scope=False, page_ids=None, snapshot=None):
+def entry_api_queryset(
+    user, *, direct_scope=False, page_ids=None, snapshot=None, need_senses=True
+):
     from lexicon.atlas import public_audio
+    from lexicon.models import SourceRecord
     from .orthography import public_books, recording_prefetch
 
-    citations = snapshot.book_sources.all() if snapshot is not None else public_books()
+    # Probe only relation existence for this page. A positive answer always
+    # runs the same publication, station, credit and recording checks.
+    books = ()
+    if page_ids is None or SourceRecord.objects.filter(entry_id__in=page_ids).exists():
+        citations = (
+            snapshot.book_sources.all() if snapshot is not None else public_books()
+        )
+        books = (
+            Prefetch(
+                "dictionary_records", queryset=citations, to_attr="public_book_sources"
+            ),
+        )
     links = available_recording_links_for_user(user).select_related(
         "recording", "sense"
     )
-    # Votes require a current accepted public clip, a subset of these links.
-    # A positive probe says nothing about visibility. Keep the original scoped
-    # queries (and the evidence subqueries below) for all linked pages.
     with_audio = page_ids is None or links.filter(entry_id__in=page_ids).exists()
     if with_audio:
         votes = recording_prefetch()
@@ -642,9 +653,7 @@ def entry_api_queryset(user, *, direct_scope=False, page_ids=None, snapshot=None
         variants = variants.select_related("dialect__parent__parent__parent")
     return entries.prefetch_related(
         *audio,
-        Prefetch(
-            "dictionary_records", queryset=citations, to_attr="public_book_sources"
-        ),
+        *books,
         Prefetch(
             "entry_writings",
             queryset=EntryWriting.objects.filter(is_current=True)
@@ -654,12 +663,16 @@ def entry_api_queryset(user, *, direct_scope=False, page_ids=None, snapshot=None
         ),
         Prefetch(
             "senses",
-            queryset=senses.prefetch_related(
-                Prefetch(
-                    "concept_links",
-                    queryset=public_concept_links(),
-                    to_attr="card_concepts" if cards else None,
+            queryset=(
+                senses.prefetch_related(
+                    Prefetch(
+                        "concept_links",
+                        queryset=public_concept_links(),
+                        to_attr="card_concepts" if cards else None,
+                    )
                 )
+                if need_senses or not cards
+                else senses.none()
             ),
             to_attr="card_senses" if cards else None,
         ),
@@ -979,6 +992,11 @@ class EntryViewSet(viewsets.ModelViewSet):
                         direct_scope=picker,
                         page_ids=selected,
                         snapshot=snapshot,
+                        need_senses=self.search.has_concept_links
+                        or (
+                            self.search.smart is not None
+                            and self.search.smart.needs_answers
+                        ),
                     )
                 }
                 if selected

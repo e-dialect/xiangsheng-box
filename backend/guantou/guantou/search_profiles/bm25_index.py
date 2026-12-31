@@ -77,7 +77,8 @@ class Postings:
         key = ord(term[0]) + 1
         if len(term) == 2:
             key |= (ord(term[1]) + 1) << 21
-        bucket = hash(term) & 65535
+        # Mix both code points without Python's process-specific string hash.
+        bucket = ((key * 11400714819323198485) >> 48) & 65535
         slot = self.bins[bucket]
         while slot:
             found, nxt, head, count = TERM.unpack_from(self.terms, slot)
@@ -138,12 +139,15 @@ class BM25Index:
         self.related = defaultdict(set)
         self.same = defaultdict(set)
 
-    def add(self, pk, region, fields):
-        doc = len(self.ids)
+    def _project(self, pk, region, fields):
         self.forms.extend(normalize(fields[0]).encode())
         self.offsets.append(len(self.forms))
         self.ids.append(pk)
         self.regions.append(region)
+
+    def add(self, pk, region, fields):
+        doc = len(self.ids)
+        self._project(pk, region, fields)
         for field, text in enumerate(fields):
             if not text:
                 continue
@@ -251,7 +255,7 @@ class BM25Index:
         return index
 
     @classmethod
-    def build(cls, scope, *, graph=None):
+    def build(cls, scope, *, graph=None, fingerprint=None, replay=False):
         extra = defaultdict(list)
         if graph is None:
             index = cls.graph(scope, extra)
@@ -343,16 +347,18 @@ class BM25Index:
                     glosses.add(public_note(gloss))
                     if note:
                         more.append(public_note(note))
-            index.add(
-                pk,
-                region,
-                (
-                    "\0".join(writings),
-                    " ".join(extra.pop(pk, ())),
-                    " ".join(glosses),
-                    " ".join(more),
-                ),
+            fields = (
+                "\0".join(sorted(writings)),
+                " ".join(extra.pop(pk, ())),
+                " ".join(sorted(glosses)),
+                " ".join(more),
             )
+            if fingerprint is not None:
+                fingerprint.update(repr((pk, region, fields)).encode())
+            if replay:
+                index._project(pk, region, fields)
+            else:
+                index.add(pk, region, fields)
         index.postings._recent.clear()
         return index
 

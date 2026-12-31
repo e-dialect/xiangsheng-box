@@ -250,6 +250,10 @@ class SmartSearch:
             )
         return direct + extras
 
+    @property
+    def needs_answers(self):
+        return self.query.intent != "GENERAL_LOOKUP" and not self.query.mimic_mode
+
     def decorate(self, data, objects, scope):
         rows = data["results"]
         q = self.query
@@ -262,8 +266,7 @@ class SmartSearch:
                 self.options.annotate(row, q.core)
                 continue
             if (
-                q.intent == "GENERAL_LOOKUP"
-                or q.mimic_mode
+                not self.needs_answers
                 or len(answers) >= 4
                 or kind
                 or row.get("reading_match", {}).get("kind") == "cross_accent"
@@ -319,7 +322,9 @@ def evidenced_answer(row, obj, scope):
     glosses = [
         public_note(
             public_evidenced_gloss(
-                s.gloss, obj.public_book_sources, sense_number=s.sense_number
+                s.gloss,
+                getattr(obj, "public_book_sources", ()),
+                sense_number=s.sense_number,
             )
         )
         for s in obj.card_senses
