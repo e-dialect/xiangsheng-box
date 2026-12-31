@@ -23,3 +23,26 @@ The [zone index](../src/utils/puxianTaxonomy.js) provides the broad Puxian divis
 Set `VITE_PINYIN_AUDIO_BASE_URL` to a public HTTPS directory of authorized samples for the Puxian city spelling guide. Supply the variable to the **web container at startup** for a shared H5 image, or at **build time** for standalone exports and mini programs. The web container accepts a DNS host, an optional port and simple path segments such as `https://media.example.invalid/guide/city/`. This URL is visible to users. Keep credentials, signed parameters and private recordings out of the directory. Allow the host in the mini program's media configuration.
 
 The player appends the URL-encoded symbol and `.mp3`. Check a consonant and a tone on the published page after replacing the image. If a sample is missing, the player can offer an exact public recording or a separately identified synthetic reading. Without an explicit directory it only uses those alternatives.
+
+## Listening challenge
+
+The optional `challengePack` belongs to the material file's `accentRoot`. Set
+`challengePack.root` to that same qualified code and provide at least three
+unique entries in `challengePack.mishearings`. A supplied pack replaces the
+built-in questions, including when the supplied list is empty. For each
+question use a short stable string `id`, original `scene`, `speaker` and
+`misheard` text, three distinct short `options` and their exact `answer`
+string. Check `headword`, `spelling`, `ipa` and `explanation` against the
+station's authorized material before publishing. An optional positive integer
+`recordingId` must identify a public reading of that word by the indicated
+speaker or locality in this station. Never substitute a random town sample.
+When no matching recording is provided, supported IPA receives a labelled
+synthetic illustration.
+
+To supply a verified reference for a survey contrast, set
+`challengePack.demos[qualifiedPointCode][questionKey][observedOption]` to
+the exact IPA. Only observed point-to-point differences produce cards.
+The default empty materials file has no point evidence. Browsing a Puxian
+scope can still load the six city questions in
+[the seed file](../src/utils/puxianChallengeSeed.js). Fixed non-Puxian builds
+exclude this file. A shared build checks the current station and scope before use.

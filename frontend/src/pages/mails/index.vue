@@ -131,9 +131,17 @@
 
             <view class="notification-body">
               <view class="notification-meta">
-                <text class="actor">
-                  {{ box === 'sent' ? '发给 ' : '' }}{{ correspondent(item)?.nickname || '乡声集盒' }}
-                </text>
+                <view class="notification-heading">
+                  <text class="actor">
+                    {{ box === 'sent' ? '发给 ' : '' }}{{ correspondent(item)?.nickname || '乡声集盒' }}
+                  </text>
+                  <text
+                    v-if="box === 'inbox' && reviewBadge(item)"
+                    :class="['review-badge', `review-badge--${reviewBadge(item).tone}`]"
+                  >
+                    {{ reviewBadge(item).label }}
+                  </text>
+                </view>
                 <text class="time">
                   {{ item.time }}
                 </text>
@@ -142,13 +150,39 @@
                 {{ item.title }}
               </view>
               <view
-                v-if="item.content"
-                class="description"
+                v-if="summaryText(item)"
+                :class="['description', { 'description--expanded': isExpanded(item.id) }]"
               >
-                {{ item.content }}
+                {{ summaryText(item) }}
+              </view>
+              <view
+                v-if="reviewReason(item)"
+                :class="['review-reason', { 'review-reason--expanded': isExpanded(item.id) }]"
+              >
+                <text class="review-reason-label">
+                  {{ reasonLabel(item) }}：
+                </text>
+                <text>{{ reviewReason(item) }}</text>
+              </view>
+              <view
+                v-if="canExpand(item)"
+                class="expand-actions"
+                @tap.stop
+                @click.stop
+                @keydown.enter.space.stop
+              >
+                <BaseButton
+                  variant="text"
+                  size="extra-small"
+                  class="expand-button"
+                  :expanded="isExpanded(item.id)"
+                  :text="isExpanded(item.id) ? '收起' : '展开全文'"
+                  :aria-label="isExpanded(item.id) ? '收起全文' : '展开全文'"
+                  @click="toggleExpanded(item.id)"
+                />
               </view>
               <view class="notification-next">
-                <text>{{ box === 'inbox' && item.target?.url ? '查看相关内容' : '阅读消息' }}</text>
+                <text>{{ actionText(item) }}</text>
                 <text aria-hidden="true">
                   ›
                 </text>
@@ -195,18 +229,31 @@ import PageShell from '@/components/PageShell.vue';
 import { requireAuth } from '@/services/authGuard';
 import { goMailDetail, openPage, ROUTES } from '@/services/navigation';
 import { listNotifications, markNotificationsRead } from '@/services/mail';
-import { opensMail, startMailSequence } from './services/mailSequence';
+import {
+  canExpandNotification,
+  extractNotificationReview,
+  notificationActionCopy,
+  notificationSummaryContent,
+  opensMail,
+  resolveNotificationTarget,
+  reviewReasonLabel,
+  reviewStatusMeta,
+  startMailSequence,
+} from './services/mailSequence';
 import mailboxSession from './services/mailboxSession';
 
 const FILTER_OPTIONS = Object.freeze([
   { key: 'all', label: '全部' },
   { key: 'unread', label: '未读' },
+  { key: 'curation.review', label: '审核' },
   { key: 'reply', label: '回复' },
   { key: 'like', label: '点赞' },
   { key: 'bookmark', label: '收藏' },
 ]);
 
 const VERB_FILTERS = Object.freeze({
+  'curation.review': ['curation.review'],
+  review: ['curation.review'],
   reply: ['entry.comment', 'entry.reply', 'recording.comment', 'recording.reply'],
   like: ['recording.like', 'entry.comment_like', 'recording.comment_like'],
   bookmark: ['entry.bookmark'],
@@ -222,7 +269,9 @@ export default {
       boxes: [{ key: 'inbox', label: '收件箱' }, { key: 'sent', label: '已发送' }],
       box: 'inbox',
       error: '',
+      expandedIds: {},
       filter: 'all',
+      globalUnreadCount: null,
       loadStatus: 'more',
       loading: false,
       markingAll: false,
@@ -234,10 +283,18 @@ export default {
   },
   computed: {
     activeFilterLabel() {
-      return (this.filterOptions.find((option) => option.key === this.filter) || {}).label || '全部';
+      const found = this.filterOptions.find((option) => option.key === this.filter);
+      return found?.label || '全部';
+    },
+    loadedUnreadCount() {
+      return this.box === 'inbox' ? this.notifications.filter((item) => item.unread).length : 0;
     },
     unreadCount() {
-      return this.box === 'inbox' ? this.notifications.filter((item) => item.unread).length : 0;
+      if (this.box !== 'inbox') return 0;
+      if (Number.isInteger(this.globalUnreadCount)) {
+        return Math.max(this.globalUnreadCount, this.loadedUnreadCount);
+      }
+      return this.loadedUnreadCount;
     },
     headerActionText() {
       if (!this.unreadCount) return '';
@@ -246,13 +303,23 @@ export default {
     introTitle() {
       if (this.box === 'sent') return '';
       if (this.filter !== 'all') {
+        if (this.filter !== 'unread' && this.unreadCount > 0 && !this.loadedUnreadCount) {
+          return `已加载 ${this.notifications.length} 条${this.activeFilterLabel}消息 · 另有 ${this.unreadCount} 条未读`;
+        }
         return `已加载 ${this.notifications.length} 条${this.activeFilterLabel}消息`;
       }
-      return this.unreadCount ? `已加载 ${this.unreadCount} 条未读消息` : '';
+      if (!this.unreadCount) return '';
+      return this.unreadCount === this.loadedUnreadCount
+        ? `已加载 ${this.unreadCount} 条未读消息`
+        : `共有 ${this.unreadCount} 条未读消息`;
     },
   },
   onLoad(options = {}) {
     if (options.box === 'sent') this.box = 'sent';
+    const initialFilter = options.filter === 'review' ? 'curation.review' : options.filter;
+    if (FILTER_OPTIONS.some((option) => option.key === initialFilter)) {
+      this.filter = initialFilter;
+    }
   },
   onShow() { this.showMailbox(); },
   onHide() { this.hideMailbox(); },
@@ -269,6 +336,34 @@ export default {
     senderInitial(item) {
       return String(this.correspondent(item)?.nickname || '乡').trim().slice(0, 1) || '乡';
     },
+    reviewBadge(item) {
+      return reviewStatusMeta(item);
+    },
+    reviewReason(item) {
+      return extractNotificationReview(item).reason;
+    },
+    reasonLabel(item) {
+      return reviewReasonLabel(item);
+    },
+    summaryText(item) {
+      return notificationSummaryContent(item);
+    },
+    canExpand(item) {
+      return canExpandNotification(item);
+    },
+    isExpanded(id) {
+      return Boolean(this.expandedIds[id]);
+    },
+    toggleExpanded(id) {
+      this.expandedIds = {
+        ...this.expandedIds,
+        [id]: !this.expandedIds[id],
+      };
+    },
+    actionText(item) {
+      const hasTarget = Boolean(resolveNotificationTarget(item?.target, ROUTES));
+      return notificationActionCopy(item, this.box, hasTarget);
+    },
     selectBox(box) {
       if (this.box === box || !this.currentMailRequest()) return;
       this.box = box;
@@ -278,6 +373,8 @@ export default {
     },
     clearMail() {
       this.notifications = [];
+      this.expandedIds = {};
+      this.globalUnreadCount = null;
       this.loading = false;
       this.refreshing = false;
       this.markingAll = false;
@@ -286,9 +383,10 @@ export default {
       this.page = 0;
     },
     loadMail() { return this.refresh(); },
-    setFilter(filter) {
-      if (this.filter === filter || this.loading) return;
-      this.filter = filter;
+    setFilter(nextFilter) {
+      const normalized = nextFilter === 'review' ? 'curation.review' : nextFilter;
+      if (this.filter === normalized || this.loading) return;
+      this.filter = normalized;
       this.refresh();
     },
     async refresh() {
@@ -298,6 +396,7 @@ export default {
       this.markingAll = false;
       this.page = 0;
       this.notifications = [];
+      this.expandedIds = {};
       this.error = '';
       this.loadStatus = 'more';
       this.refreshing = true;
@@ -321,6 +420,11 @@ export default {
           }),
         }, this.requestOptions(version));
         if (!this.currentMailRequest(version)) return;
+        if (Number.isInteger(response.unread_count) && response.unread_count >= 0) {
+          this.globalUnreadCount = response.unread_count;
+        } else if (page === 1) {
+          this.globalUnreadCount = null;
+        }
         const mine = (response.notifications || []).filter((item) => (
           String((this.box === 'sent' ? item.from : item.to)?.id) === this.mailOwner
         ));
@@ -347,6 +451,7 @@ export default {
         if (!this.currentMailRequest(version)) return;
         this.notifications = this.notifications.map((item) => ({ ...item, unread: false }));
         if (this.filter === 'unread') this.notifications = [];
+        this.globalUnreadCount = 0;
         uni.showToast({ title: '消息已全部读过', icon: 'success' });
       } catch {
         // The request layer owns the visible failure feedback. Keep local state unchanged.
@@ -379,27 +484,16 @@ export default {
           this.notifications = this.notifications.map((existing) => (existing.id === item.id
             ? { ...existing, unread: false }
             : existing));
+          if (Number.isInteger(this.globalUnreadCount)) {
+            this.globalUnreadCount = Math.max(0, this.globalUnreadCount - 1);
+          }
         } catch {
           // Reading the message is still useful when the read-state request fails.
         }
       }
       if (!this.currentMailRequest(version)) return;
-      const target = item.target || {};
-      if (
-        target.comment_id
-        && (target.type === 'entry' || target.type === 'recording')
-      ) {
-        openPage(
-          target.type === 'entry' ? ROUTES.entryDetail : ROUTES.recordingDetail,
-          {
-            id: target.id,
-            comment: target.comment_id,
-            root: target.parent_comment_id || target.comment_id,
-          },
-        );
-        return;
-      }
-      if (target.url) openPage(target.url);
+      const destination = resolveNotificationTarget(item.target, ROUTES);
+      if (destination) openPage(destination.path, destination.params);
     },
   },
 };
@@ -516,9 +610,17 @@ export default {
 
 .notification-meta {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
+}
+
+.notification-heading {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-1);
 }
 
 .actor {
@@ -529,6 +631,32 @@ export default {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.review-badge {
+  flex: 0 0 auto;
+  padding: 2rpx var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle-color);
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.review-badge--positive {
+  background: var(--topic-tone-earth-bg);
+  color: var(--topic-tone-earth-ink);
+}
+
+.review-badge--caution {
+  background: var(--topic-tone-food-bg);
+  color: var(--topic-tone-food-ink);
+}
+
+.review-badge--danger {
+  background: var(--danger-subtle-color);
+  color: var(--danger-color);
 }
 
 .time {
@@ -554,6 +682,47 @@ export default {
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+
+.description--expanded {
+  display: block;
+  overflow: visible;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: unset;
+}
+
+.review-reason {
+  display: -webkit-box;
+  margin-top: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle-color);
+  color: var(--text-color);
+  font-size: var(--font-size-sm);
+  line-height: 1.55;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.review-reason--expanded {
+  display: block;
+  overflow: visible;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: unset;
+}
+
+.review-reason-label {
+  color: var(--text-secondary-color);
+  font-weight: 700;
+}
+
+.expand-actions {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 4rpx;
 }
 
 .notification-next {

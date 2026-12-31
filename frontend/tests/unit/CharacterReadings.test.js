@@ -289,8 +289,26 @@ describe('逐字查音', () => {
     expect(lookupCharacterReadings).toHaveBeenLastCalledWith('字');
     expect(wrapper.vm.error).toBe(false);
     expect(wrapper.text()).toContain('尚无这个字的公开词条');
+    const missingRecordBtn = wrapper.findAllComponents({ name: 'BaseButton' })
+      .find((btn) => btn.attributes('text') === '去录这个字的乡音' || btn.props?.('text') === '去录这个字的乡音');
+    expect(missingRecordBtn).toBeDefined();
+    goRecord.mockClear();
+    missingRecordBtn.vm.$emit('click');
+    expect(goRecord).toHaveBeenCalledWith();
+
+    await wrapper.setData({
+      rows: [
+        { character: '，', kind: 'separator', entries: [] },
+        { character: '9', kind: 'other', entries: [] },
+      ],
+    });
+    const nonHanRecordBtn = wrapper.findAllComponents({ name: 'BaseButton' })
+      .find((btn) => btn.attributes('text') === '去录这个字的乡音' || btn.props?.('text') === '去录这个字的乡音');
+    expect(nonHanRecordBtn).toBeUndefined();
+
     wrapper.vm.openSources(42);
     expect(openPage).toHaveBeenCalledWith(ROUTES.entryReview, { entry_id: 42 });
+    wrapper.unmount();
   });
 });
 

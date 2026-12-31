@@ -41,6 +41,7 @@ from .services import (
     record_event,
     remove_collect,
     rename_mix,
+    request_peer_ip,
     save_config,
 )
 
@@ -280,6 +281,7 @@ class ThemeEventView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def post(self, request):
+        data = request.data if isinstance(request.data, dict) else {}
         user = request.user if request.user.is_authenticated else None
         visitor = getattr(request, "_visitor_id", None) or request.headers.get(
             "X-Visitor-ID", ""
@@ -287,8 +289,11 @@ class ThemeEventView(APIView):
         record_event(
             user,
             visitor,
-            request.data.get("event") or request.data.get("event_name"),
-            request.data.get("item_id") or "",
+            data.get("event") or data.get("event_name"),
+            data.get("item_id") or "",
+            item_type=data.get("item_type") or "",
+            client_ip=request_peer_ip(request),
+            verified_visit=bool(getattr(request, "verified_visit", None)),
         )
         return Response({"ok": True}, status=202)
 

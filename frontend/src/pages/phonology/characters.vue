@@ -98,6 +98,17 @@
         >
           {{ missingLabel(row.kind) }}
         </text>
+        <view
+          v-if="canRecordMissingCharacter(row)"
+          class="links"
+        >
+          <BaseButton
+            size="small"
+            variant="ghost"
+            text="去录这个字的乡音"
+            @click="recordMissingCharacter"
+          />
+        </view>
         <text
           v-if="missingCitation(row)"
           class="note"
@@ -501,6 +512,18 @@ export default {
   methods: {
     goRecordingDetail,
     recordCharacter(entryId) { goRecord({ entry_id: entryId }); },
+    canRecordMissingCharacter(row) {
+      return !row.outsideLanguage
+        && !row.entries.length
+        && !row.character_readings?.length
+        && row.kind !== 'separator'
+        && row.kind !== 'other'
+        && hanCharacters(row.character).length > 0;
+    },
+    recordMissingCharacter() {
+      this.stopReadingPlayback();
+      goRecord();
+    },
     entryHeading(entry) {
       const writing = entry.exactWriting && entry.groups.length ? '' : entry.writings.join('、');
       return [writing, entry.summary].filter(Boolean).join(' · ');

@@ -1,6 +1,7 @@
 """Search independent entry relations without joining their Cartesian product."""
 
 import re
+from functools import cached_property
 
 from django.db import connection
 from django.db.models import (
@@ -27,6 +28,7 @@ from .models import (
     Concept,
     Entry,
     EntrySense,
+    EntrySenseConcept,
     EntryWriting,
     EvidenceLink,
     EvidenceRecord,
@@ -39,6 +41,7 @@ MODES = {"all", "literal", "concept", "sound", "example"}
 CROSS_ACCENT = "cross_accent"
 ORIGINAL_SPELLINGS = ("base_romanization", "surface_romanization")
 OTHER_KEYWORD = 50
+PARTIAL_READING = 100
 ORDERINGS = {"updated_at", "-updated_at", "created_at", "-created_at", "id", "-id"}
 SMALL_EVIDENCE_MATCH_LIMIT = 128
 
@@ -84,7 +87,7 @@ class ReadingMatch:
         from .search_profiles.buc import reading_query_plan
 
         plan = reading_query_plan(term) if allow_plan else None
-        explicit = bool(plan and plan["explicit_buc"])
+        explicit = self.explicit_buc = bool(plan and plan["explicit_buc"])
         # variants() already filters every matching reading to reading_scope.
         # Only elide the repeated language predicate when this implies Puxian.
         language = (
@@ -175,6 +178,20 @@ class ReadingMatch:
                 if include_alternates or kind != CROSS_ACCENT
             ),
             _connector=Q.OR,
+        )
+
+    def whole_first(self):
+        # Keep original priority for a whole key or an uncurated record
+        # where we cannot establish that the original is only a fragment.
+        # MIN ignores unrelated variants via NULL.
+        exact, partial, *plans = self.rules
+        return Case(
+            When(exact[2], then=Value(exact[0])),
+            When(
+                partial[2] & Q(plan_search__in=("", self.flat)), then=Value(partial[0])
+            ),
+            *(When(condition, then=Value(rank)) for rank, _, condition in plans),
+            When(partial[2], then=Value(PARTIAL_READING)),
         )
 
     def order(self):
@@ -473,6 +490,11 @@ class EntrySearch:
                 sources = sources.filter(pk__in=candidates)
         return sources
 
+    @cached_property
+    def has_concept_links(self):
+        # Request-local emptiness check only. Never probe private labels.
+        return EntrySenseConcept.objects.exists()
+
     def concept_entries(self, *, exact=False):
         lookup = "iexact" if exact else "icontains"
         aliases = ConceptAlias.objects.filter(public=True).filter(
@@ -503,7 +525,7 @@ class EntrySearch:
                     )
                 )
             )
-        if self.mode in {"all", "concept"}:
+        if self.mode == "concept" or (self.mode == "all" and self.has_concept_links):
             branches.append(self.concept_entries())
         if self.mode in {"all", "example"}:
             branches.append(ids(example_matches(self.term, self.station_scope)))
@@ -628,7 +650,27 @@ class EntrySearch:
             matches(("writing__text", "writing__normalized_text"), self.term, "iexact")
         )
 
-    def ordered(self, queryset):
+    def ordered_ids(self, queryset):
+        q = self.smart.query if self.smart else None
+        if (
+            not q
+            or q.route != "ROUTE_PHONETIC"
+            or not self.keyword_reading
+            or not self.keyword_reading.flat
+            or self.keyword_reading.explicit_buc
+            or self.params.get("ordering")
+            or any(c.isdigit() for c in self.term)
+        ):
+            return list(self.ordered(queryset).values_list("pk", flat=True))
+        ranked = self.ordered(queryset, whole_first=True)
+        result = []
+        for pk, rank in ranked.values_list("pk", "search_match_rank").iterator():
+            if rank == PARTIAL_READING and self.smart.first_partial is None:
+                self.smart.first_partial = len(result)
+            result.append(pk)
+        return result
+
+    def ordered(self, queryset, *, whole_first=False):
         ordering = (self.ordering, "-id")
         if self.params.get("ordering") or self.only_cross_accent:
             return queryset.order_by(*ordering)
@@ -636,7 +678,11 @@ class EntrySearch:
             # A word for the requested concept belongs before examples merely
             # mentioning it. Use the *same scoped public links* as retrieval,
             # before pagination, and retain exact writings and reading ranks.
-            direct = Q(pk__in=self.concept_entries(exact=True))
+            direct = (
+                Q(pk__in=self.concept_entries(exact=True))
+                if self.has_concept_links
+                else Q(pk__in=[])
+            )
             if self.mode == "all":
                 direct |= Q(summary__iexact=self.term) | Q(
                     summary__istartswith=self.term + "。"
@@ -645,12 +691,18 @@ class EntrySearch:
                 direct_meaning=Case(When(direct, then=Value(0)), default=Value(1))
             )
             ordering = ("direct_meaning", *ordering)
-        rank = Value(OTHER_KEYWORD)
+        rank = Value(PARTIAL_READING + 1 if whole_first else OTHER_KEYWORD)
         rule = self.ranked_reading()
         if rule is not None:
+            variants = (
+                self.variants(active_conditions=True).annotate(
+                    reading_rank=rule.whole_first()
+                )
+                if whole_first
+                else self.ranked_variants(rule)
+            )
             best = (
-                self.ranked_variants(rule)
-                .filter(entry_id=OuterRef("pk"))
+                variants.filter(entry_id=OuterRef("pk"))
                 .order_by()
                 .values("entry_id")
                 .annotate(best_rank=Min("reading_rank"))
@@ -661,9 +713,11 @@ class EntrySearch:
             rank = Case(When(Exists(precise_writing), then=Value(0)), default=rank)
         elif rule is None:
             return queryset.order_by(*ordering)
-        return queryset.alias(search_match_rank=rank).order_by(
-            "search_match_rank", *ordering
-        )
+        if whole_first:
+            queryset = queryset.annotate(search_match_rank=rank)
+        else:
+            queryset = queryset.alias(search_match_rank=rank)
+        return queryset.order_by("search_match_rank", *ordering)
 
     def published_reading_matches(self, results):
         rule = self.ranked_reading()

@@ -1,5 +1,6 @@
 from django.urls import path
 
+from ..v2_signal_review import UsageSignalReviewView
 from ..v2_views import (
     CurationActionViewSet,
     CurationTaskView,
@@ -10,6 +11,9 @@ from ..v2_views import (
 )
 
 urlpatterns = [
+    path(
+        "usage-signals/", UsageSignalReviewView.as_view(), name="curation-usage-signals"
+    ),
     path("", CurationView.as_view(), name="curation"),
     path("tasks/", CurationTaskView.as_view(), name="curation-tasks"),
 ]

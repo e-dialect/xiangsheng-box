@@ -4,8 +4,10 @@ import { isWechatMiniProgram } from '@/services/platform';
 import { trackThemeFault } from '@/services/themeAnalytics';
 import { themeRuntime } from '@/services/themeRuntime';
 
+export const THEME_CATALOG_REFRESHED = 'theme:catalog-refreshed';
 export const THEME_CATALOG_CACHE_KEY = 'ui_theme_catalog_cache';
 export const THEME_CATALOG_VERSION_KEY = 'ui_theme_catalog_version';
+export const THEME_ACTIVE_STYLE_CACHE_KEY = 'ui_theme_active_style';
 export const THEME_ACCOUNT_KEY = 'ui_theme_account';
 export const THEME_GUEST_SNAP_KEY = 'ui_theme_guest_snap';
 export const THEME_MIN_MP_SDK = '2.10.0';
@@ -62,6 +64,7 @@ export const THEME_STORAGE_KEYS = [
 export const THEME_EPHEMERAL_STORAGE_KEYS = [
   THEME_CATALOG_CACHE_KEY,
   THEME_CATALOG_VERSION_KEY,
+  THEME_ACTIVE_STYLE_CACHE_KEY,
   'theme_cache',
   'decoration_cache',
   'ui_theme_query',
@@ -70,6 +73,8 @@ export const THEME_EPHEMERAL_STORAGE_KEYS = [
 ];
 
 const APPLY_GAP_MS = 800;
+const MAX_ACTIVE_THEME_STYLES = 2;
+const MAX_ACTIVE_DRESS_STYLES = 24;
 let lastApplyAt = 0;
 let lastApplyKey = '';
 let previewEpoch = 0;
@@ -80,6 +85,7 @@ let flushTimer = 0;
 let memberSyncing = false;
 let networkBound = false;
 let onThemeLocalCleared = null;
+const previewHydrateListeners = new Set();
 
 export function isQuotaError(error) {
   const message = String(error?.errMsg || error?.message || error || '');
@@ -163,6 +169,7 @@ export function resetThemeFaultAdapters() {
   previewEpoch = 0;
   memberSyncing = false;
   networkBound = false;
+  previewHydrateListeners.clear();
   if (flushTimer) clearTimeout(flushTimer);
   flushTimer = 0;
 }
@@ -178,6 +185,135 @@ export function parseThemeStyle(style) {
   } catch {
     return { ok: false, reason: 'style', kind: THEME_FAULT_KIND.DATA };
   }
+}
+
+// A partial refresh advances only the endpoint that returned fresh metadata.
+// Older installations have a single version for both sides.
+export function catalogVersions() {
+  const version = Number(readThemeStorage(THEME_CATALOG_VERSION_KEY)) || 0;
+  const versions = readThemeStorage(THEME_CATALOG_CACHE_KEY)?.versions;
+  return {
+    theme: Number(versions?.theme) || version,
+    dress: Number(versions?.dress) || version,
+  };
+}
+
+function styleVersion(saved, kind) {
+  return Number(saved?.versions?.[kind] ?? saved?.version) || 0;
+}
+
+function currentStyleItems(saved, versions) {
+  return Object.fromEntries(Object.entries(saved?.items || {}).filter(([key]) => {
+    const kind = key.split(':')[0];
+    return versions[kind] === styleVersion(saved, kind);
+  }));
+}
+
+function saveStyleItems(items, versions) {
+  const version = Number(readThemeStorage(THEME_CATALOG_VERSION_KEY)) || 0;
+  return writeThemeStorage(THEME_ACTIVE_STYLE_CACHE_KEY, {
+    version,
+    ...(versions.theme !== version || versions.dress !== version ? { versions } : {}),
+    items,
+  });
+}
+
+export function readCachedRemoteStyle(kind, itemId, version = catalogVersions()[kind]) {
+  const id = String(itemId || '').trim();
+  if (!id || (kind !== 'theme' && kind !== 'dress')) return null;
+  const saved = readThemeStorage(THEME_ACTIVE_STYLE_CACHE_KEY);
+  if (!saved || typeof saved !== 'object') return null;
+  if (version !== styleVersion(saved, kind)) return null;
+  const raw = saved.items && typeof saved.items === 'object'
+    ? saved.items[`${kind}:${id}`]
+    : null;
+  if (!raw) return null;
+  const parsed = parseThemeStyle(raw);
+  if (!parsed.ok || !parsed.style || !Object.keys(parsed.style).length) {
+    return null;
+  }
+  return { ...parsed.style };
+}
+
+function activeDressIdSet() {
+  const raw = readThemeStorage('ui_local_dress');
+  if (!raw) return new Set();
+  let map = raw;
+  if (typeof raw === 'string') {
+    try {
+      map = JSON.parse(raw);
+    } catch {
+      return new Set();
+    }
+  }
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return new Set();
+  return new Set(
+    Object.values(map)
+      .map((value) => String(value || '').trim())
+      .filter(Boolean),
+  );
+}
+
+export function writeCachedRemoteStyle(kind, itemId, styleJson) {
+  const id = String(itemId || '').trim();
+  if (!id || (kind !== 'theme' && kind !== 'dress')) {
+    return { ok: false, reason: 'invalid' };
+  }
+  const parsed = parseThemeStyle(styleJson);
+  if (!parsed.ok || !parsed.style || !Object.keys(parsed.style).length) {
+    return { ok: false, reason: 'style' };
+  }
+  const versions = catalogVersions();
+  const prevItems = currentStyleItems(readThemeStorage(THEME_ACTIVE_STYLE_CACHE_KEY), versions);
+  const targetKey = `${kind}:${id}`;
+  const activeThemeId = String(readThemeStorage('ui_theme_pack') || '').trim();
+  const activeThemeKey = activeThemeId ? `theme:${activeThemeId}` : '';
+  const selectedDressIds = activeDressIdSet();
+
+  const prevThemeKeys = Object.keys(prevItems).filter(
+    (entryKey) => entryKey.startsWith('theme:') && entryKey !== targetKey,
+  );
+  const prevDressKeys = Object.keys(prevItems).filter(
+    (entryKey) => entryKey.startsWith('dress:') && entryKey !== targetKey,
+  );
+
+  const nextItems = {};
+  const themeQuota = kind === 'theme'
+    ? MAX_ACTIVE_THEME_STYLES - 1
+    : MAX_ACTIVE_THEME_STYLES;
+  const keptThemeKeys = [];
+  if (activeThemeKey && prevThemeKeys.includes(activeThemeKey) && themeQuota > 0) {
+    keptThemeKeys.push(activeThemeKey);
+  }
+  prevThemeKeys
+    .filter((entryKey) => entryKey !== activeThemeKey)
+    .slice(-Math.max(0, themeQuota - keptThemeKeys.length))
+    .forEach((entryKey) => {
+      if (keptThemeKeys.length < themeQuota) keptThemeKeys.push(entryKey);
+    });
+  keptThemeKeys.forEach((entryKey) => {
+    nextItems[entryKey] = prevItems[entryKey];
+  });
+
+  const dressQuota = kind === 'dress'
+    ? MAX_ACTIVE_DRESS_STYLES - 1
+    : MAX_ACTIVE_DRESS_STYLES;
+  const protectedDressKeys = prevDressKeys.filter(
+    (entryKey) => selectedDressIds.has(entryKey.slice('dress:'.length)),
+  );
+  const evictableDressKeys = prevDressKeys.filter(
+    (entryKey) => !selectedDressIds.has(entryKey.slice('dress:'.length)),
+  );
+  const keptDressKeys = [
+    ...evictableDressKeys.slice(-Math.max(0, dressQuota - protectedDressKeys.length)),
+    ...protectedDressKeys.slice(-dressQuota),
+  ];
+  keptDressKeys.forEach((entryKey) => {
+    nextItems[entryKey] = prevItems[entryKey];
+  });
+
+  nextItems[targetKey] = { ...parsed.style };
+  return saveStyleItems(nextItems, versions);
 }
 
 export function themeResourceHealth(item) {
@@ -219,6 +355,24 @@ export function isThemePreviewActive(epoch) {
   return epoch === previewEpoch;
 }
 
+export function onThemePreviewStyleHydrated(listener) {
+  if (typeof listener !== 'function') return () => {};
+  previewHydrateListeners.add(listener);
+  return () => {
+    previewHydrateListeners.delete(listener);
+  };
+}
+
+export function notifyThemePreviewStyleHydrated(payload = {}) {
+  [...previewHydrateListeners].forEach((listener) => {
+    try {
+      listener(payload);
+    } catch {
+      // Preview refresh callbacks must not break hydration flows.
+    }
+  });
+}
+
 function compareVersion(left, right) {
   const a = String(left || '0').split('.').map((part) => Number(part) || 0);
   const b = String(right || '0').split('.').map((part) => Number(part) || 0);
@@ -250,56 +404,174 @@ function catalogMetaList(items) {
     if (!item || typeof item !== 'object') return item;
     const copy = { ...item };
     delete copy.style_json;
+    delete copy.remoteStyle;
+    delete copy.remoteStyleVersion;
+    delete copy.needsStyleHydration;
     return copy;
   });
 }
 
-function rememberCatalogVersion(version) {
-  const next = Number(version) || 0;
-  if (!next) return;
-  const previous = Number(readThemeStorage(THEME_CATALOG_VERSION_KEY) || 0);
-  if (previous && next !== previous) {
-    ['theme_cache', 'decoration_cache', THEME_CATALOG_CACHE_KEY].forEach((key) => {
-      try {
-        uni.removeStorageSync(key);
-      } catch {
-        // ignore
+export function upsertCatalogCacheItem(kind, item) {
+  if (!item || typeof item !== 'object') {
+    return { ok: false, reason: 'invalid' };
+  }
+  const isDress = kind === 'dress' || kind === 'decoration';
+  const id = String(
+    item.id || (isDress ? item.decoration_id : item.theme_id) || '',
+  ).trim();
+  if (!id) return { ok: false, reason: 'invalid' };
+  const storageKey = isDress ? 'decoration_cache' : 'theme_cache';
+  const existing = readThemeStorage(storageKey);
+  const list = Array.isArray(existing) ? [...existing] : [];
+  const clean = catalogMetaList([{ ...item, id }])[0];
+  const index = list.findIndex((row) => (
+    String(row?.id || row?.theme_id || row?.decoration_id || '') === id
+  ));
+  if (index >= 0) {
+    const merged = { ...list[index], ...clean, id };
+    delete merged.style_json;
+    delete merged.remoteStyle;
+    delete merged.remoteStyleVersion;
+    delete merged.needsStyleHydration;
+    list[index] = merged;
+  } else {
+    list.push(clean);
+  }
+  return writeThemeStorage(storageKey, list);
+}
+
+function rememberCatalogVersion(next, partial, previous) {
+  const versions = {
+    theme: partial?.themes ? previous.theme : next,
+    dress: partial?.dresses ? previous.dress : next,
+  };
+  if (!partial?.themes && !partial?.dresses) {
+    writeThemeStorage(THEME_CATALOG_VERSION_KEY, next);
+  }
+  if (versions.theme !== previous.theme || versions.dress !== previous.dress) {
+    const saved = readThemeStorage(THEME_ACTIVE_STYLE_CACHE_KEY);
+    if (saved) {
+      const items = currentStyleItems(saved, versions);
+      if (Object.keys(items).length) saveStyleItems(items, versions);
+      else {
+        try {
+          uni.removeStorageSync(THEME_ACTIVE_STYLE_CACHE_KEY);
+        } catch {
+          // Reads also validate the version if storage removal fails.
+        }
       }
-    });
+    }
     try {
       themeRuntime().clearThemeStyleCache();
     } catch {
       // A stale style cache must not block catalog refresh.
     }
   }
-  writeThemeStorage(THEME_CATALOG_VERSION_KEY, next);
+  return versions;
+}
+
+function mergeCatalogFallbackLists(baseList = [], cachedList = []) {
+  if (!Array.isArray(cachedList) || !cachedList.length) return baseList;
+  const byId = new Map((baseList || []).map((item) => [item.id, { ...item }]));
+  cachedList.forEach((cached) => {
+    if (!cached || typeof cached !== 'object') return;
+    const id = cached.id || cached.theme_id || cached.decoration_id;
+    if (!id) return;
+    const existing = byId.get(id);
+    if (existing) {
+      const merged = { ...existing, ...cached, id };
+      if (!cached.style_json || !Object.keys(cached.style_json).length) {
+        merged.style_json = existing.style_json;
+      }
+      byId.set(id, merged);
+      return;
+    }
+    byId.set(id, { ...cached, id });
+  });
+  return [...byId.values()];
 }
 
 export async function loadThemeCatalog() {
   const fetcher = catalogFetcher || defaultCatalog;
   try {
     const data = await fetcher();
-    rememberCatalogVersion(data.catalog_version);
+    const previous = catalogVersions();
+    const next = Number(data.catalog_version) || 0;
+    if (next && ((!data.partial?.themes && next < previous.theme)
+        || (!data.partial?.dresses && next < previous.dress))) {
+      return {
+        ok: false, stale: true, source: 'cache', data: null,
+      };
+    }
+    const partialThemes = Boolean(data?.partial?.themes);
+    const partialDresses = Boolean(data?.partial?.dresses);
+    const isPartial = partialThemes || partialDresses;
+    const versions = next ? rememberCatalogVersion(next, data.partial, previous) : previous;
+    const cachedMeta = readThemeStorage(THEME_CATALOG_CACHE_KEY);
+    const prevMeta = cachedMeta && typeof cachedMeta === 'object' ? cachedMeta : {};
+    const themeIds = partialThemes && Array.isArray(prevMeta.themes) && !data.themes?.length
+      ? prevMeta.themes
+      : (data.themes || []).map((item) => item.id);
+    const dressIds = partialDresses && Array.isArray(prevMeta.dresses) && !data.dresses?.length
+      ? prevMeta.dresses
+      : (data.dresses || []).map((item) => item.id);
     writeThemeStorage(THEME_CATALOG_CACHE_KEY, {
       at: Date.now(),
-      version: Number(data.catalog_version) || 0,
-      themes: (data.themes || []).map((item) => item.id),
-      dresses: (data.dresses || []).map((item) => item.id),
+      version: isPartial
+        ? (Number(prevMeta.version || data.catalog_version) || 0)
+        : (Number(data.catalog_version) || 0),
+      ...(isPartial || !next ? { versions } : {}),
+      themes: themeIds,
+      dresses: dressIds,
     });
-    writeThemeStorage('theme_cache', catalogMetaList(data.themes || []));
-    writeThemeStorage('decoration_cache', catalogMetaList(data.dresses || []));
+    if (!partialThemes) {
+      writeThemeStorage('theme_cache', catalogMetaList(data.themes || []));
+    }
+    if (!partialDresses) {
+      writeThemeStorage('decoration_cache', catalogMetaList(data.dresses || []));
+    }
     return {
       ok: true,
-      source: 'remote',
-      stale: false,
-      kind: null,
+      source: isPartial ? 'cache' : 'remote',
+      stale: isPartial,
+      kind: isPartial ? THEME_FAULT_KIND.NETWORK : null,
       data,
     };
   } catch {
-    const cached = readThemeStorage(THEME_CATALOG_CACHE_KEY)
-      || readThemeStorage('theme_cache');
-    if (cached && typeof cached === 'object' && (cached.themes || cached.dresses)) {
-      const fallback = await defaultCatalog();
+    const cachedMeta = readThemeStorage(THEME_CATALOG_CACHE_KEY);
+    const cachedThemes = readThemeStorage('theme_cache');
+    const cachedDresses = readThemeStorage('decoration_cache');
+    const hasMetaIds = Boolean(
+      cachedMeta && typeof cachedMeta === 'object' && (cachedMeta.themes || cachedMeta.dresses),
+    );
+    const hasThemeMeta = Array.isArray(cachedThemes) && cachedThemes.length > 0;
+    const hasDressMeta = Array.isArray(cachedDresses) && cachedDresses.length > 0;
+    if (hasMetaIds || hasThemeMeta || hasDressMeta) {
+      let mergeResult = { reason: 'unbound' };
+      if (hasThemeMeta || hasDressMeta) {
+        try {
+          mergeResult = themeRuntime().mergeRemoteCatalog({
+            themes: hasThemeMeta ? cachedThemes : [],
+            dresses: hasDressMeta ? cachedDresses : [],
+          });
+        } catch {
+          mergeResult = { reason: 'unbound' };
+        }
+      }
+      const base = await defaultCatalog();
+      const needsListFallback = (hasThemeMeta || hasDressMeta)
+        && mergeResult?.reason === 'unbound';
+      const fallback = needsListFallback
+        ? {
+          ...base,
+          themes: hasThemeMeta
+            ? mergeCatalogFallbackLists(base?.themes || [], cachedThemes)
+            : (base?.themes || []),
+          dresses: hasDressMeta
+            ? mergeCatalogFallbackLists(base?.dresses || [], cachedDresses)
+            : (base?.dresses || []),
+        }
+        : base;
       return {
         ok: false,
         source: 'cache',
@@ -415,9 +687,11 @@ export function bindThemeNetworkFlush() {
     if (!status?.isConnected) return;
     flushThemeCloudQueue();
     if (!catalogFetcher) return;
-    loadThemeCatalog().then((result) => {
+    loadThemeCatalog().then(async (result) => {
       if (!result?.ok || !result.data) return;
       themeRuntime().mergeRemoteCatalog(result.data);
+      uni.$emit?.(THEME_CATALOG_REFRESHED, result.stale);
+      await themeRuntime().rehydrateActiveRemoteStyles(result.data.partial);
     }).catch(() => {
       // Keep the current catalog; the next page show can retry.
     });
@@ -470,6 +744,7 @@ export function clearThemeLocalState() {
     THEME_GUEST_SNAP_KEY,
     THEME_CATALOG_CACHE_KEY,
     THEME_CATALOG_VERSION_KEY,
+    THEME_ACTIVE_STYLE_CACHE_KEY,
     'ui_theme_analytics_queue',
   ]
     .forEach((key) => {

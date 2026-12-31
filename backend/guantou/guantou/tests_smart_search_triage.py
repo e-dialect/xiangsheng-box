@@ -306,6 +306,77 @@ class SmartSearchTests(TestCase):
             search("di", self.city)[self.pig.pk]["match_info"]["kind"], "cross_accent"
         )
 
+    def test_whole_sound_before_fragments(self):
+        # One whole local reading, then a labelled cross-accent suggestion.
+        # The more recent partials must remain reachable across page boundaries.
+        whole = Entry.objects.get(
+            summary="测试",
+            pronunciation_variants__plan_romanization="di1",
+            usage_dialect=self.city,
+        )
+        fragments = [self.add(f"片段{i}", "合成", "di1 ba1") for i in range(24)]
+        withdrawn = self.add("已撤回", "合成", "dy1")
+        Entry.objects.filter(pk=withdrawn.pk).update(visibility=False)
+
+        def page(number=1, **options):
+            response = self.client.get(
+                "/entries/",
+                dict(
+                    search="di",
+                    dialect_id=self.city.pk,
+                    dialect_scope="subtree",
+                    page=number,
+                    page_size=5,
+                    include_concepts=1,
+                    include_writing_index=1,
+                    **options,
+                ),
+                HTTP_X_BOX_STATION="pxm",
+            )
+            self.assertEqual(response.status_code, 200)
+            return response.json()
+
+        first = page()
+        top = first["results"]
+        self.assertEqual([r["id"] for r in top[:2]], [whole.pk, self.pig.pk])
+        self.assertEqual(top[1]["match_info"]["kind"], "cross_accent")
+        self.assertNotIn("reading_match", top[1])
+        rows = list(top)
+        for number in range(2, (first["count"] + 4) // 5 + 1):
+            rows.extend(page(number)["results"])
+        ids = [r["id"] for r in rows]
+        self.assertEqual(len(set(ids)), first["count"])
+        self.assertEqual(len(ids), first["count"])
+        self.assertNotIn(withdrawn.pk, ids)
+        self.assertTrue(all(f.pk in ids for f in fragments))
+        self.assertEqual(
+            [r["id"] for r in page(ordering="-id")["results"]],
+            sorted(ids, reverse=True)[:5],
+        )
+        self.assertFalse(any(r["display_writing"] == "乙" for r in rows))
+        self.assertFalse(
+            any(
+                r["display_writing"].startswith(tuple(d.code for d in self.languages))
+                for r in rows
+            )
+        )
+        literal = self.add("di", "合成")
+        self.assertEqual(page()["results"][0]["id"], literal.pk)
+
+    def test_whole_unplanned_and_bounded_near_sounds(self):
+        native = self.add("原录本音", "合成", "fu1")
+        native.pronunciation_variants.update(plan_search="", plan_romanization="")
+        nearby = {self.add(f"近音{i}", "合成", "hu1").pk for i in range(5)}
+        fragment = self.add("局部", "合成", "fu1 ba1")
+        rows = self.get("fu", dialect_id=self.city.pk)["results"]
+        selected = [r for r in rows if r["id"] in nearby | {native.pk, fragment.pk}]
+        self.assertEqual(len(selected), 7)
+        self.assertEqual(selected[0]["id"], native.pk)
+        self.assertEqual(selected[4]["id"], fragment.pk)
+        for r in selected:
+            if r["id"] in nearby:
+                self.assertEqual(r["match_info"]["kind"], "fuzzy_sound")
+
     def test_lexical_overlap_requires_one_contiguous_spelling(self):
         from .search_profiles.bm25_index import BM25Index
 
@@ -433,7 +504,7 @@ class SmartSearchTests(TestCase):
         self.assertEqual(
             self.get("骂人话 diao")["results"][0]["display_writing"], "命中"
         )
-        for q in ("di6", "dih", "diʔ", "di?"):
+        for q in ("di6", "dih", "diʔ", "di?", "di7"):
             with self.subTest(q=q):
                 names = [r["display_writing"] for r in self.get(q)["results"]]
                 self.assertIn("例八", names)

@@ -57,6 +57,7 @@ class SmartSearch:
             self.inferred = self.cache.router.describe(node.pk)
         self.kinds = {}
         self.extra_ids = set()
+        self.first_partial = None
 
     def expand(self, search, direct, visible, recording):
         try:
@@ -84,8 +85,11 @@ class SmartSearch:
                     self.kinds[pk] = "related_concept"
         imitate = q.mimic_mode or (not direct and not semantic)
         han = not q.sound_core and imitate and re.fullmatch(HAN + "{1,4}", q.text_core)
+        whole_keys = set() if self.first_partial is not None else None
         if q.sound_core or han:
-            sounds = self.cache.pronunciations.search(q, scope, han=bool(han))
+            sounds = self.cache.pronunciations.search(
+                q, scope, han=bool(han), whole_keys=whole_keys
+            )
             for pk, (weight, kind) in sounds.items():
                 scores[pk] = (
                     1
@@ -131,6 +135,28 @@ class SmartSearch:
             return direct + extras
         if q.route == "ROUTE_MIXED" or (han and q.mimic_mode):
             return sorted(direct + extras, key=lambda pk: -scores.get(pk, 0))
+        if whole_keys and extras:
+            # Only explicit profile keys qualify, never bucket similarity.
+            # Reorder after access checks, before pagination. Leave room for
+            # literal fragments and keep the original labelled fallback tail.
+            promoted = [pk for pk in extras if pk in whole_keys][:3]
+            if not promoted:
+                return direct + extras
+            # A complete original may lack a curated plan_search. Keep its
+            # indexed untoned base/surface key ahead of approximate hits.
+            native = direct_set.intersection(
+                self.cache.pronunciations.whole_entries(
+                    search.keyword_reading.flat, scope
+                )
+            )
+            at = self.first_partial
+            return (
+                direct[:at]
+                + [pk for pk in direct[at:] if pk in native]
+                + promoted
+                + [pk for pk in direct[at:] if pk not in native]
+                + [pk for pk in extras if pk not in promoted]
+            )
         return direct + extras
 
     def decorate(self, data, objects, scope):

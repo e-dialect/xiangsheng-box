@@ -1,9 +1,14 @@
 import uuid
+from datetime import timedelta
 
 from django.contrib.auth.models import User
+from django.test import Client
+from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APITestCase
 from files.recording_media import media_url
-from guantou.models import CuratorGrant, Dialect, Recording, RecordingMedia
+from guantou.models import CuratorGrant, Dialect, Entry, Recording, RecordingMedia
+from siteconfig.models import RegionalGrant
 from siteconfig.stations import root_for
 from user.models import UserInfo
 from .models import Article, Order, Product, PointEvent, Correction, Reading
@@ -57,6 +62,31 @@ class CommunityTests(APITestCase):
             201,
         )
         self.assertEqual(Correction.objects.get().author, self.user)
+
+    def test_feedback_status_does_not_apply_the_suggested_text(self):
+        entry = Entry.objects.create(
+            usage_dialect=self.root, status="reviewed", summary="原义"
+        )
+        item = Correction.objects.create(
+            entry=entry, dialect=self.root, author=self.user, body="建议新义"
+        )
+        editor = User.objects.create_user("local-editor", is_staff=True)
+        RegionalGrant.objects.create(
+            user=editor,
+            dialect=self.root,
+            role="editor",
+            valid_until=timezone.now() + timedelta(days=1),
+        )
+        admin = Client()
+        admin.force_login(editor)
+        url = reverse("admin:heritage_correction_change", args=[item.pk])
+        self.assertContains(admin.get(url), "不会自动新增或修改公开词条")
+        self.assertEqual(admin.post(url, {"status": "accepted"}).status_code, 302)
+        receipt = self.client.get("/heritage/corrections/").json()["results"][0]
+        self.assertEqual(receipt["status"], "采纳")
+        self.assertEqual(receipt["body"], "建议新义")
+        entry.refresh_from_db()
+        self.assertEqual(entry.summary, "原义")
 
     def test_atomic_points(self):
         product = Product.objects.create(

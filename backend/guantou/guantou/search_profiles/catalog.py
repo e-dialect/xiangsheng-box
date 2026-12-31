@@ -189,6 +189,11 @@ class Sounds:
             if allowed:
                 yield profile, allowed
 
+    def whole_entries(self, key, scope):
+        for pos in self.positions(key):
+            if scope is None or self.dialects[pos] in scope:
+                yield self.entry_ids[pos]
+
     def prefix(self, term, scope):
         for profile, allowed in self.active(scope):
             for key in profile.prefix_keys(term):
@@ -199,7 +204,7 @@ class Sounds:
                     if region in allowed:
                         yield pk, plan
 
-    def search(self, query, scope, *, han=False):
+    def search(self, query, scope, *, han=False, whole_keys=None):
         raw = query.sound_core
         matches = {}
         for profile, allowed in self.active(scope):
@@ -245,6 +250,8 @@ class Sounds:
                             continue
                         kind, weight = "untoned_fallback", 0.94
                     if pk not in matches or weight > matches[pk][0]:
+                        if whole_keys is not None:
+                            whole_keys.add(pk)
                         matches[pk] = (weight, kind)
                         direct += 1
                     if len(matches) >= LIMIT:
