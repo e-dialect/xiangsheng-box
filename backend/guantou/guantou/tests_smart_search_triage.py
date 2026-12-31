@@ -135,6 +135,52 @@ class SmartSearchTests(TestCase):
         self.assertEqual(data["search_meta"]["match_tier"], "none")
         load.assert_not_called()
 
+    def test_reviewed_only_index_and_legacy_examples_recheck_owned_sources(self):
+        from lexicon.written_forms import indexed_search_entries
+
+        self.record.owns_entry = True
+        self.record.save(update_fields=["owns_entry"])
+        cards = [{"id": self.father.pk, "display_writing": "郎罢"}]
+        scope = [self.root.pk, self.city.pk]
+        self.assertEqual(indexed_search_entries(scope, cards), {self.father.pk})
+        self.assertFalse(indexed_search_entries([self.city.pk], cards))
+        self.assertEqual(self.get("合成例句", mode="example")["count"], 0)
+        self.father.senses.update(examples=[{"text": "合成例句"}])
+        self.assertEqual(self.get("合成例句", mode="example")["count"], 1)
+        self.edition.public = False
+        self.edition.save(update_fields=["public"])
+        self.assertFalse(indexed_search_entries(scope, cards))
+        self.assertEqual(self.get("合成例句", mode="example")["count"], 0)
+
+    def test_ranked_page_checks_all_written_claim_paths_without_audio(self):
+        from . import v2_views
+        from .models import EvidenceLink
+
+        source = self.record.evidence
+        EvidenceLink.objects.create(evidence=source, entry=self.pig)
+
+        def count():
+            data = self.get("郎罢", include_writing_index=1, include_concepts=1)
+            row = data["results"][0]
+            self.assertEqual(row["id"], self.father.pk)
+            self.assertTrue(row["in_writing_index"])
+            return row["evidence_count"]
+
+        with patch.object(
+            v2_views, "evidence_for_entry", wraps=v2_views.evidence_for_entry
+        ) as check:
+            self.assertEqual(count(), 0)
+            check.assert_not_called()
+        for target in (
+            {"entry": self.father},
+            {"sense": self.father.senses.get()},
+            {"pronunciation_variant": self.father.pronunciation_variants.get()},
+        ):
+            link = EvidenceLink.objects.create(evidence=source, **target)
+            self.assertEqual(count(), 1)
+            link.delete()
+            self.assertEqual(count(), 0)
+
     def test_audio_prefetch_only_for_linked_pages_and_rechecks_visibility(self):
         from . import orthography
         from .models import Recording, RecordingEntryLink

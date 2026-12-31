@@ -554,6 +554,21 @@ def public_concept_links():
     )
 
 
+def page_has_written_claims(page_ids):
+    # Only used when the page has no accessible audio links. Match the three
+    # remaining evidence paths with indexed probes, without reading any text.
+    claims = EvidenceLink.objects.order_by().values("pk")
+    return (
+        claims.filter(entry_id__in=page_ids)
+        .union(
+            claims.filter(sense__entry_id__in=page_ids),
+            claims.filter(pronunciation_variant__entry_id__in=page_ids),
+            all=True,
+        )
+        .exists()
+    )
+
+
 def entry_api_queryset(user, *, direct_scope=False, page_ids=None):
     from lexicon.atlas import public_audio
     from .orthography import public_books, recording_prefetch
@@ -565,7 +580,8 @@ def entry_api_queryset(user, *, direct_scope=False, page_ids=None):
     # Votes require a current accepted public clip, a subset of these links.
     # A positive probe says nothing about visibility. Keep the original scoped
     # queries (and the evidence subqueries below) for all linked pages.
-    if page_ids is None or links.filter(entry_id__in=page_ids).exists():
+    with_audio = page_ids is None or links.filter(entry_id__in=page_ids).exists()
+    if with_audio:
         votes = recording_prefetch()
         clips = links.annotate(
             public_clip=Exists(public_audio(None).filter(pk=OuterRef("recording_id")))
@@ -574,15 +590,18 @@ def entry_api_queryset(user, *, direct_scope=False, page_ids=None):
         # Preserve both attributes for direct answer cards without issuing SQL.
         clips = links.none()
         votes = Prefetch("recording_links", queryset=clips, to_attr="writing_votes")
-    # The evidence-ID subqueries refer past the evidence row to this entry.
-    evidence_counts = (
-        evidence_for_entry(OuterRef(OuterRef("pk")), links)
-        .order_by()
-        .annotate(group=Value(1))
-        .values("group")
-        .annotate(total=Count("pk"))
-        .values("total")
-    )
+    evidence_count = Value(0)
+    if with_audio or page_has_written_claims(page_ids):
+        # The evidence-ID subqueries refer past the evidence row to this entry.
+        evidence_counts = (
+            evidence_for_entry(OuterRef(OuterRef("pk")), links)
+            .order_by()
+            .annotate(group=Value(1))
+            .values("group")
+            .annotate(total=Count("pk"))
+            .values("total")
+        )
+        evidence_count = Subquery(evidence_counts)
     attestation_counts = (
         scoped(
             UsageAttestation.objects.filter(entry_id=OuterRef("pk"), active=True),
@@ -633,7 +652,7 @@ def entry_api_queryset(user, *, direct_scope=False, page_ids=None):
             ),
         )
         .annotate(
-            evidence_count=Subquery(evidence_counts),
+            evidence_count=evidence_count,
             attestation_count=Coalesce(Subquery(attestation_counts), Value(0)),
             is_bookmarked=(
                 Exists(EntryBookmark.objects.filter(entry_id=OuterRef("pk"), user=user))
