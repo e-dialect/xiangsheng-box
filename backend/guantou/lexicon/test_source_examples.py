@@ -209,6 +209,19 @@ class SourceExampleTests(TestCase):
         rows.filter(position=1).update(review_flags=["punctuation"])
         self.assertEqual(self.search("跟合乙丙")["count"], 0)
         self.assertEqual(self.search("蜀合乙乙")["count"], 1)
+        # The semantic index must respect the same boundaries as literal search.
+        from guantou.search_profiles.bm25_index import BM25Index
+
+        notes = {}
+        with patch.object(
+            BM25Index,
+            "add",
+            lambda _, pk, region, fields: notes.update({pk: fields[3]}),
+        ):
+            BM25Index.build(None)
+        self.assertIn("蜀合乙乙", notes[record.entry_id])
+        self.assertNotIn("蜀合乙甲丨蜀合乙乙", notes[record.entry_id])
+        self.assertNotIn("跟合乙丙", notes[record.entry_id])
         rows.filter(position=0).update(input_digest="0" * 64)
         self.assertEqual(self.search("蜀合乙乙")["count"], 0)
 

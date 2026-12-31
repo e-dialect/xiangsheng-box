@@ -1,7 +1,7 @@
 import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { loadLocalMaterials, readSoundSelection } from '@/services/localTools';
 import { hasVoiceLookup, queryVoiceLookup } from '@/services/translation';
 import { upload } from '@/utils/httpClient';
@@ -129,6 +129,35 @@ describe('dictionary sound filters', () => {
     expect(page.entries.map((entry) => entry.id)).toEqual([9]);
     expect(page.searchMeta).toBeNull();
     expect(page.appliedFilters.soundFilter).toBeUndefined();
+  });
+
+  it('prefetches page two once on scroll when sounds are available', async () => {
+    request.get.mockClear();
+    const page = pageContext();
+    const response = {
+      results: [{ id: 1 }],
+      next: '/entries/?page=2',
+      search_meta: { sound_options: [row] },
+    };
+    request.get.mockResolvedValueOnce(response).mockResolvedValueOnce({ results: [{ id: 2 }] });
+    await page.search({ filters: { keyword: 'di' } });
+    await flushPromises();
+    expect(request.get).toHaveBeenCalledTimes(1);
+    page.scrollResults({ scrollTop: 90 });
+    page.scrollResults({ scrollTop: 120 });
+    await flushPromises();
+    expect(request.get).toHaveBeenCalledTimes(2);
+    expect(page.entries).toEqual([{ id: 1 }]);
+    await page.loadMore();
+    expect(page.entries).toEqual([{ id: 1 }, { id: 2 }]);
+    expect(request.get).toHaveBeenCalledTimes(2);
+    request.get.mockResolvedValueOnce(response).mockResolvedValueOnce({ results: [{ id: 3 }] });
+    await page.search({ filters: { keyword: 'di' } });
+    await page.search({ filters: { keyword: 'di', soundFilter } });
+    page.scrollResults({ scrollTop: 200 });
+    await flushPromises();
+    expect(request.get).toHaveBeenCalledTimes(4);
+    expect(page.entries).toEqual([{ id: 3 }]);
   });
 
   it('checks coverage only on jump, guards stale responses and preserves zero onset', async () => {

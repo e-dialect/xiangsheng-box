@@ -587,10 +587,14 @@ def entry_api_queryset(user, *, direct_scope=False, page_ids=None, snapshot=None
         clips = links.annotate(
             public_clip=Exists(public_audio(None).filter(pk=OuterRef("recording_id")))
         )
+        audio = (
+            votes,
+            Prefetch(
+                "recording_links", queryset=clips, to_attr="available_recording_links"
+            ),
+        )
     else:
-        # Preserve both attributes for direct answer cards without issuing SQL.
-        clips = links.none()
-        votes = Prefetch("recording_links", queryset=clips, to_attr="writing_votes")
+        audio = ()
     evidence_count = Value(0)
     if with_audio or page_has_written_claims(page_ids):
         # The evidence-ID subqueries refer past the evidence row to this entry.
@@ -618,50 +622,77 @@ def entry_api_queryset(user, *, direct_scope=False, page_ids=None, snapshot=None
         entries = entries.filter(pk__in=page_ids)
     if direct_scope:
         entries = with_collection_state(entries)
-    return (
-        entries.select_related("usage_dialect__parent__parent__parent", "created_by")
-        .prefetch_related(
-            votes,
-            Prefetch(
-                "recording_links", queryset=clips, to_attr="available_recording_links"
-            ),
-            Prefetch(
-                "dictionary_records", queryset=citations, to_attr="public_book_sources"
-            ),
-            Prefetch(
-                "entry_writings",
-                queryset=EntryWriting.objects.filter(is_current=True)
-                .exclude(status=EntryWriting.Status.REJECTED)
-                .select_related("writing"),
-            ),
-            Prefetch(
-                "senses",
-                queryset=EntrySense.objects.select_related(
-                    "created_by"
-                ).prefetch_related(
-                    Prefetch(
-                        "concept_links",
-                        queryset=public_concept_links(),
-                    )
-                ),
-            ),
-            Prefetch(
-                "pronunciation_variants",
-                queryset=scoped(PronunciationVariant.objects.all(), "dialect_id")
-                .exclude(status=PronunciationVariant.Status.REJECTED)
-                .select_related("dialect__parent__parent__parent", "created_by"),
-            ),
-        )
-        .annotate(
-            evidence_count=evidence_count,
-            attestation_count=Coalesce(Subquery(attestation_counts), Value(0)),
-            is_bookmarked=(
-                Exists(EntryBookmark.objects.filter(entry_id=OuterRef("pk"), user=user))
-                if user and user.is_authenticated
-                else Value(False, output_field=BooleanField())
-            ),
-        )
+    cards = page_ids is not None
+    senses = EntrySense.objects.all()
+    variants = (
+        scoped(PronunciationVariant.objects.all(), "dialect_id")
+        .exclude(status=PronunciationVariant.Status.REJECTED)
+        .select_related("created_by")
     )
+    if cards:
+        # List cards need neither the creator nor the complete example JSON.
+        senses = senses.only(
+            "entry_id", "status", "sense_number", "gloss", "bound_pronunciation_id"
+        )
+    else:
+        entries = entries.select_related(
+            "usage_dialect__parent__parent__parent", "created_by"
+        )
+        senses = senses.select_related("created_by")
+        variants = variants.select_related("dialect__parent__parent__parent")
+    return entries.prefetch_related(
+        *audio,
+        Prefetch(
+            "dictionary_records", queryset=citations, to_attr="public_book_sources"
+        ),
+        Prefetch(
+            "entry_writings",
+            queryset=EntryWriting.objects.filter(is_current=True)
+            .exclude(status=EntryWriting.Status.REJECTED)
+            .select_related("writing"),
+            to_attr="card_writings" if cards else None,
+        ),
+        Prefetch(
+            "senses",
+            queryset=senses.prefetch_related(
+                Prefetch(
+                    "concept_links",
+                    queryset=public_concept_links(),
+                    to_attr="card_concepts" if cards else None,
+                )
+            ),
+            to_attr="card_senses" if cards else None,
+        ),
+        Prefetch(
+            "pronunciation_variants",
+            queryset=variants,
+            to_attr="card_variants" if cards else None,
+        ),
+    ).annotate(
+        evidence_count=evidence_count,
+        attestation_count=Coalesce(Subquery(attestation_counts), Value(0)),
+        is_bookmarked=(
+            Exists(EntryBookmark.objects.filter(entry_id=OuterRef("pk"), user=user))
+            if user and user.is_authenticated
+            else Value(False, output_field=BooleanField())
+        ),
+    )
+
+
+def bind_card_dialects(entries):
+    """Share each district path only within this already scoped result page."""
+    ids = {entry.usage_dialect_id for entry in entries}
+    ids.update(v.dialect_id for entry in entries for v in entry.card_variants)
+    ids.discard(None)
+    if not ids:
+        return
+    dialects = Dialect.objects.select_related("parent__parent__parent").in_bulk(ids)
+    for entry in entries:
+        if entry.usage_dialect_id in dialects:
+            entry.usage_dialect = dialects[entry.usage_dialect_id]
+        for variant in entry.card_variants:
+            if variant.dialect_id in dialects:
+                variant.dialect = dialects[variant.dialect_id]
 
 
 class EntryViewSet(viewsets.ModelViewSet):
@@ -954,6 +985,7 @@ class EntryViewSet(viewsets.ModelViewSet):
                 else {}
             )
             entries = [by_id[pk] for pk in selected if pk in by_id]
+            bind_card_dialects(entries)
             context = self.get_serializer_context()
             context["page_register_annotations"] = page_register_annotations(entries)
             serializer = self.get_serializer(entries, many=True, context=context)

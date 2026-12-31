@@ -624,21 +624,12 @@ class EntrySearch:
             results = [row for row in results if row["id"] not in self.smart.extra_ids]
         if not results or rule is None:
             return {}
-        best = (
-            self.ranked_variants(rule)
-            .filter(entry_id=OuterRef("pk"))
-            .order_by("reading_rank", "pk")
-        )
-        selected = (
-            Entry.objects.filter(pk__in=[result["id"] for result in results])
-            .order_by()
-            .annotate(best=Subquery(best.values("pk")[:1]))
-            .values("best")
-        )
+        # Project the scoped matches for this page once. Ordering by the
+        # annotated rank avoids a second CASE and a correlated best-ID query.
         ranked = (
-            PronunciationVariant.objects.filter(pk__in=selected)
-            .order_by()
-            .annotate(reading_rank=rule.order())
+            self.ranked_variants(rule)
+            .filter(entry_id__in=[result["id"] for result in results])
+            .order_by("entry_id", "reading_rank", "pk")
             .values(
                 "entry_id",
                 "pk",
@@ -656,7 +647,10 @@ class EntrySearch:
             )
         )
         kinds = rule.kinds()
-        ranked = list(ranked)
+        best = {}
+        for row in ranked.iterator(chunk_size=128):
+            best.setdefault(row["entry_id"], row)
+        ranked = best.values()
         cross = [
             row["entry_id"]
             for row in ranked

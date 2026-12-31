@@ -6,7 +6,7 @@
     :product-switch-params="productSwitchParams"
     :restore-scroll-top="restoreScrollTop"
     @scope="openDialectPicker(true)"
-    @scroll="searchScrollTop = $event.scrollTop"
+    @scroll="scrollResults"
     @scrolltolower="loadMore"
   >
     <view
@@ -915,6 +915,7 @@ export default {
       page: 1,
       next: null,
       smoothPages: useSmoothList(),
+      prefetchOnScroll: false,
       pageFailed: false,
       searchSession: null,
       searched: false,
@@ -1975,7 +1976,25 @@ export default {
       this.requestedFilters = null;
       rememberSearchQuery();
     },
+    scrollResults({ scrollTop }) {
+      const downward = scrollTop > this.searchScrollTop;
+      this.searchScrollTop = scrollTop;
+      if (downward && this.prefetchOnScroll) this.prefetchSecondPage();
+    },
+    prefetchSecondPage() {
+      this.prefetchOnScroll = false;
+      const filters = this.appliedFilters;
+      const requestId = this.searchRequestId;
+      if (!filters || !this.next || this.page !== 1 || this.loadingMore) return;
+      this.smoothPages.prefetch(
+        2,
+        () => listEntries(this.requestParams(2, filters)),
+        () => requestId === this.searchRequestId && this.searchSession()
+          && writingTypeAvailable(filters.writingType),
+      );
+    },
     resetSearchPaging() {
+      this.prefetchOnScroll = false;
       this.smoothPages.invalidate();
       this.next = null;
       this.loadingMore = false;
@@ -2105,12 +2124,11 @@ export default {
         this.page = 1;
         this.appliedFilters = filters;
         if (this.next) {
-          this.smoothPages.prefetch(
-            2,
-            () => listEntries(this.requestParams(2, filters)),
-            () => requestId === this.searchRequestId && this.searchSession()
-              && writingTypeAvailable(filters.writingType),
-          );
+          // A syllable choice immediately replaces the unfiltered page.
+          // Wait for downward movement before spending a request on page two.
+          if (this.searchMeta?.sound_options?.length && !filters.soundFilter) {
+            this.prefetchOnScroll = true;
+          } else this.prefetchSecondPage();
         }
         this.revisedWritings = revisionLinks(response?.revised_writings, filters);
         this.characterPreview = null;
@@ -2156,6 +2174,7 @@ export default {
     },
     async loadMore() {
       if (!this.next || this.loading || this.loadingMore || !this.appliedFilters) return;
+      this.prefetchOnScroll = false;
       const requestId = this.searchRequestId;
       if (!this.isCurrentSearch(requestId)) return;
       const page = this.page + 1;

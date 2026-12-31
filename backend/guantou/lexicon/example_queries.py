@@ -82,8 +82,10 @@ def published_examples(scope):
     )
 
 
-def _search_projections(row):
+def search_projections(row):
     """Use a v1 witness as a candidate, never as a combined search result."""
+    if row.input_digest != source_digest(row.record) or not intact(row.example):
+        return
     if row.parser_version == VERSION:
         yield row.example
         return
@@ -138,11 +140,9 @@ def matching_examples(query, scope):
     return {
         row.sense_id
         for row in candidates.iterator(chunk_size=500)
-        if row.input_digest == source_digest(row.record)
-        and intact(row.example)
-        and any(
+        if any(
             term in public_note(value).casefold()
-            for projected in _search_projections(row)
+            for projected in search_projections(row)
             for value in (projected.text, projected.translation)
         )
     }
