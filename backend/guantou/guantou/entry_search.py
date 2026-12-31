@@ -220,6 +220,10 @@ def example_matches(query, scope=None):
     from lexicon.example_queries import matching_examples
     from lexicon.queries import public_records
 
+    found = matching_examples(query, scope)
+    legacy_rows = EntrySense.objects.exclude(examples=[])
+    if not legacy_rows.exists():
+        return EntrySense.objects.filter(pk__in=found)
     # Published citations and the old editable JSON can coexist. Never search
     # hidden references, phonetic metadata, field names or recording IDs.
     owned = SourceRecord.objects.filter(entry_id=OuterRef("entry_id"), owns_entry=True)
@@ -233,12 +237,7 @@ def example_matches(query, scope=None):
         else Q(examples__icontains=query)
     )
     # Avoid invoking json_each for the common empty array.
-    legacy = (
-        EntrySense.objects.exclude(examples=[])
-        .filter(literal & permit)
-        .values_list("pk", "examples")
-    )
-    found = matching_examples(query, scope)
+    legacy = legacy_rows.filter(literal & permit).values_list("pk", "examples")
     term = query.casefold()
     for pk, examples in legacy.iterator(chunk_size=500):
         if pk in found or not isinstance(examples, list):

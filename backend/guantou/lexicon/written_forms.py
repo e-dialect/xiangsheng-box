@@ -51,7 +51,12 @@ class FormReader(ReaderPage):
         return len(self.senses), self.senses
 
 
-def public_form_senses(scope, writing):
+def public_form_senses(scope, writing, *, include_archived=True):
+    senses = EntrySense.objects.filter(
+        Exists(reader_entries(scope).filter(pk=OuterRef("entry_id")))
+    )
+    if not include_archived:
+        return senses.filter(status=EntrySense.Status.REVIEWED)
     # The archived site's original, publicly displayed text can be read as-is.
     # Do not widen that exception to other drafts, edits or rejected forms.
     archived = public_records(scope).filter(
@@ -62,9 +67,7 @@ def public_form_senses(scope, writing):
         headword=writing,
         evidence__original_gloss=OuterRef("gloss"),
     )
-    return EntrySense.objects.filter(
-        Exists(reader_entries(scope).filter(pk=OuterRef("entry_id")))
-    ).filter(
+    return senses.filter(
         Q(status=EntrySense.Status.REVIEWED)
         | (
             Q(
@@ -103,11 +106,18 @@ def indexed_search_entries(scope, rows):
         for row in rows
         if valid_writing(row["display_writing"].strip())
     }
+    if not requested:
+        return set()
+    # An archived draft is the only exception to the reviewed-sense rule.
+    has_drafts = EntrySense.objects.filter(
+        entry_id__in=requested, status=EntrySense.Status.DRAFT
+    ).exists()
     # Search serializes only the current primary writing. Compare the exact text
     # and reuse the same sense and scope checks as the public writing endpoint.
     senses = public_form_senses(
         scope,
         OuterRef(OuterRef("writing__text")),
+        include_archived=has_drafts,
     ).filter(entry_id=OuterRef("entry_id"))
     indexed = current_writings().filter(
         Exists(senses),
