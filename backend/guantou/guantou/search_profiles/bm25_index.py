@@ -69,6 +69,7 @@ class Postings:
         self.bins = array("I", [0]) * 65536
         self.terms = bytearray(TERM.size)
         self.rows = bytearray(POST.size)
+        self._recent = {}
 
     def __len__(self):
         return len(self.terms) // TERM.size - 1
@@ -92,13 +93,30 @@ class Postings:
         return slot, 0, 0
 
     def append(self, term, doc, field, tf, length):
-        slot, head, count = self.find(term, True)
-        if not head or POST.unpack_from(self.rows, head)[1] != doc:
+        # Common characters recur across documents and fields. Keep a small
+        # write-through table while building, never a dict for the full corpus.
+        previous = self._recent.get(term)
+        if previous is None:
+            slot, head, count = self.find(term, True)
+            last = POST.unpack_from(self.rows, head)[1] if head else None
+            if len(self._recent) >= 512:
+                self._recent.clear()
+        else:
+            slot, head, count, last = previous
+        if last != doc:
             count += 1
-        self.rows.extend(POST.pack(head, doc, field, min(255, tf), min(65535, length)))
-        HEAD.pack_into(
-            self.terms, slot + TERM.size - HEAD.size, len(self.rows) - POST.size, count
+        offset = len(self.rows)
+        self.rows.extend(
+            POST.pack(
+                head,
+                doc,
+                field,
+                tf if tf < 256 else 255,
+                length if length < 65536 else 65535,
+            )
         )
+        HEAD.pack_into(self.terms, slot + TERM.size - HEAD.size, offset, count)
+        self._recent[term] = slot, offset, count, doc
 
     def read(self, head):
         while head:
@@ -114,7 +132,7 @@ class BM25Index:
         # alone cannot distinguish a whole spelling from a Cartesian product.
         self.forms = bytearray()
         self.offsets = array("I", [0])
-        self.ids = []
+        self.ids = array("q")
         self.regions = []
         self.concepts = defaultdict(set)
         self.members = defaultdict(set)
@@ -337,6 +355,7 @@ class BM25Index:
                     " ".join(more),
                 ),
             )
+        index.postings._recent.clear()
         return index
 
 

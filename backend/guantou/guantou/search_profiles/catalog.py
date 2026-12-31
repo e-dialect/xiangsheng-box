@@ -89,7 +89,11 @@ class Catalog:
 class Sounds:
     def __init__(self, cache):
         self.router = cache.router
-        self.rows = []
+        # Positions stay aligned with the sorted spelling keys and buckets.
+        # Store full BigAutoField values without a tuple per pronunciation.
+        self.entry_ids = array("q")
+        self.dialects = array("q")
+        self.plans = []
         self.buckets = defaultdict(lambda: array("I"))
         self.keys = []
         entries = reviewed(cache.scope)
@@ -113,8 +117,10 @@ class Sounds:
             if region not in profiles:
                 continue
             profile = profiles[region]
-            pos = len(self.rows)
-            self.rows.append((pk, region, plan))
+            pos = len(self.plans)
+            self.entry_ids.append(pk)
+            self.dialects.append(region)
+            self.plans.append(plan)
             for spelling in {
                 key or flat_spelling(plan),
                 ipa.casefold(),
@@ -126,6 +132,9 @@ class Sounds:
                 for bucket in profile.bucket_keys(plan):
                     self.buckets[bucket].append(pos)
         self.keys.sort()
+
+    def _row(self, pos):
+        return self.entry_ids[pos], self.dialects[pos], self.plans[pos]
 
     def positions(self, key, prefix=False):
         needle = key.encode() + (b"" if prefix else b"\0")
@@ -152,7 +161,9 @@ class Sounds:
         chars = defaultdict(list)
         for pk, char in forms.iterator():
             chars[pk].append(char)
-        for pk, region, plan in self.rows:
+        for pk, region, plan in zip(
+            self.entry_ids, self.dialects, self.plans, strict=True
+        ):
             if plan and len(plan.split()) == 1:
                 for char in chars.get(pk, ()):
                     lookup[char].append((region, flat_spelling(plan)))
@@ -184,7 +195,7 @@ class Sounds:
                 if not key:
                     continue
                 for pos in self.positions(key, prefix=True):
-                    pk, region, plan = self.rows[pos]
+                    pk, region, plan = self._row(pos)
                     if region in allowed:
                         yield pk, plan
 
@@ -218,7 +229,7 @@ class Sounds:
             direct = 0
             for item in candidates:
                 for pos in self.positions(item.key):
-                    pk, region, plan = self.rows[pos]
+                    pk, region, plan = self._row(pos)
                     if region not in allowed:
                         continue
                     if checked and plan and not profile.checked_match(raw, plan):
@@ -242,7 +253,7 @@ class Sounds:
                 seen = set()
                 for bucket in profile.bucket_keys(raw):
                     for pos in self.buckets.get(bucket, ()):
-                        pk, region, plan = self.rows[pos]
+                        pk, region, plan = self._row(pos)
                         if region not in allowed or pk in matches or pos in seen:
                             continue
                         if len(seen) >= LIMIT:
