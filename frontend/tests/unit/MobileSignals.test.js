@@ -40,7 +40,9 @@ const card = {
   decision: 'open',
   summary: '吃饭',
   area: { id: 2, name: '福州' },
-  accents: [{ id: 4, name: '鼓楼', agree: 5, dissent: 2 }],
+  accents: [{
+    id: 4, name: '鼓楼', agree: 5, dissent: 2,
+  }],
   recording_ids: [33],
   revision,
 };
@@ -184,4 +186,45 @@ it('makes no privileged requests when signed out or disabled', async () => {
   await page.vm.$nextTick();
   MobileSignals.onShow.call(page.vm);
   expect(request).not.toHaveBeenCalled();
+});
+
+it('keeps the selected entry on both reads and decisions until explicitly broadened', async () => {
+  await show();
+  MobileSignals.onLoad.call(page.vm, { entry_id: '42' });
+  await page.vm.load(1, 0);
+  expect(request).toHaveBeenLastCalledWith('GET', endpoint, { page: 1, closed: 0, entry_id: 42 }, expect.any(Object));
+  request.mockResolvedValueOnce({ group_id: 91, decision: 'audio' });
+  await page.vm.decide(page.vm.rows[0], 'audio');
+  expect(posts()[0][1]).toBe(`${endpoint}?entry_id=42`);
+  page.vm.showAll();
+  await flushPromises();
+  expect(request).toHaveBeenLastCalledWith('GET', endpoint, { page: 1, closed: 0 }, expect.any(Object));
+});
+
+it('cancels the write if the workbench is disabled during confirmation', async () => {
+  await show();
+  confirm.mockImplementationOnce(async () => {
+    ensureCapability.mockReturnValue(false);
+    return true;
+  });
+  await page.vm.decide(page.vm.rows[0], 'audio');
+  expect(posts()).toEqual([]);
+  expect(page.vm.rows).toEqual([]);
+});
+
+it.each([0, 1])('broadens the current tab %s without retaining the entry filter', async (closed) => {
+  await show();
+  MobileSignals.onLoad.call(page.vm, { entry_id: '42' });
+  const row = closed ? { ...card, decision: 'audio' } : card;
+  request.mockResolvedValueOnce(listing(row, { count: 13, page: 2 }));
+  await page.vm.load(2, closed);
+  request.mockResolvedValueOnce(listing(row));
+  await button('当前词条 #42 · 查看全部词条').trigger('click');
+  await flushPromises();
+  expect(request).toHaveBeenLastCalledWith('GET', endpoint, { page: 1, closed }, expect.any(Object));
+  request.mockResolvedValueOnce({ group_id: 91, decision: closed ? 'open' : 'audio' });
+  await button(closed ? '撤销处理' : '待补真人录音').trigger('click');
+  await flushPromises();
+  expect(posts()[0][1]).toBe(endpoint);
+  expect(request).toHaveBeenLastCalledWith('GET', endpoint, { page: 1, closed }, expect.any(Object));
 });

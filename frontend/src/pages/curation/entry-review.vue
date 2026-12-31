@@ -238,6 +238,7 @@ import {
 import { listAllDialects } from '@/services/guantou';
 import { dialectBreadcrumb } from '@/utils/dialectTree';
 import { confirm, cancelConfirmation } from '@/services/feedback';
+import { checkSignalsAccess } from '@/services/usageSignalNotes';
 import { openPage, ROUTES } from '@/services/navigation';
 import {
   listEntryEvidence, listEntryActions, strictDescendants, canNarrow, narrowPayload, getReviewStaff,
@@ -256,6 +257,7 @@ function initialState() {
     evidenceLoading: false,
     evidenceError: '',
     authenticated: false,
+    canReviewSignals: false,
     history: [],
     historyPage: 1,
     historyRetryPage: 1,
@@ -318,11 +320,6 @@ export default {
       return this.scopeToolsVisible && !this.busy && !this.evidenceLoading && !this.unknownResult
         && Boolean(this.target) && this.selectedEvidence.length > 0;
     },
-    canReviewSignals() {
-      return this.summary?.is_staff || this.summary?.grants?.some(
-        (grant) => grant.is_active && grant.role === 'regional_curator',
-      );
-    },
     scopeToolsVisible() { return this.scopeToolsOpen && !this.disabledReason; },
     descendants() { return strictDescendants(this.dialects, this.entry?.usage_dialect?.id); },
     target() { return this.descendants.find((item) => item.id === this.form.dialectId); },
@@ -352,7 +349,9 @@ export default {
     openEntry() { openPage(ROUTES.entryDetail, { id: this.id }); },
     openAction(id) { openPage(ROUTES.curationActionDetail, { id, entry_id: this.id }); },
     selectDialect({ value }) { if (!this.busy) this.form.dialectId = value; },
-    openSignals() { openPage(ROUTES.signalReview); },
+    openSignals() {
+      if (this.canReviewSignals) openPage(ROUTES.signalReview, { entry_id: this.id });
+    },
     toggleScopeTools(event) {
       if (this.disabledReason || this.busy || event?.repeat) return;
       this.scopeToolsOpen = !this.scopeToolsOpen;
@@ -386,6 +385,10 @@ export default {
       const valid = this.reviewGuard();
       this.contextLoading = true; this.contextError = ''; this.summary = null;
       this.contextRetryable = false;
+      this.canReviewSignals = false;
+      checkSignalsAccess().then((allowed) => {
+        if (valid()) this.canReviewSignals = allowed;
+      });
       const results = await Promise.allSettled([
         listAllDialects(), getCurationSummary(), getReviewStaff(),
       ]);
