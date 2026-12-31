@@ -242,6 +242,10 @@
           "style": {}
         },
         {
+          "path": "suggestions",
+          "style": {}
+        },
+        {
           "path": "entry-review",
           "style": {}
         },
