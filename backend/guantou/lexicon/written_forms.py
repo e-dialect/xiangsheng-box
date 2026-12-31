@@ -3,10 +3,12 @@
 import re
 from collections import defaultdict
 
+from django.db import connection
 from django.db.models import Case, Exists, F, OuterRef, Q, Value, When
 from django.http import JsonResponse
 from django.views.decorators.http import require_safe
 
+from siteconfig.stations import _scope
 from guantou.reading_scope import reading_subtree
 from guantou.models import Dialect, EntrySense, EntryWriting, PronunciationVariant
 from guantou.pronunciation_register import reading_register_annotations
@@ -122,11 +124,32 @@ def indexed_search_entries(scope, rows, *, snapshot=None):
     }
     if not requested:
         return set()
+    if snapshot is not None and not (snapshot.scope == scope == _scope.get()):
+        snapshot = None
+    if (
+        scope
+        and snapshot is not None
+        and snapshot.version is not None
+        and connection.vendor == "sqlite"
+        and connection.get_autocommit()
+        and not connection.in_atomic_block
+    ):
+        # Let the same live public-form query decide the archived exception.
+        # SQLite pushes this page filter down to the entry_id index.
+        sql, params = snapshot.writing_index_sql
+        if len(params) + len(requested) <= connection.features.max_query_params:
+            placeholders = ", ".join(["%s"] * len(requested))
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT box_entry, box_text FROM ({sql}) WHERE box_entry IN ({placeholders})",
+                    (*params, *requested),
+                )
+                return {pk for pk, text in cursor if text == requested[pk]}
     # An archived draft is the only exception to the reviewed-sense rule.
     has_drafts = EntrySense.objects.filter(
         entry_id__in=requested, status=EntrySense.Status.DRAFT
     ).exists()
-    if not has_drafts and snapshot is not None and snapshot.scope == scope:
+    if not has_drafts and snapshot is not None:
         primary = snapshot.reviewed_writings
     else:
         primary = indexed_writings(scope, include_archived=has_drafts)
