@@ -15,8 +15,12 @@ import {
 vi.mock('@/utils/rawRequest', () => ({ default: { get: vi.fn() } }));
 
 const row = {
-  id: 34, visibility: true, status: 'published', media_id: 'private-media',
-  original_writing: '落雨', original_gloss: '下雨',
+  id: 34,
+  visibility: true,
+  status: 'published',
+  media_id: 'private-media',
+  original_writing: '落雨',
+  original_gloss: '下雨',
   pronunciation: { pinyin: 'lo ho', source: 'legacy_recording' },
   usage_dialect: { name: '示例口音' },
   recorder: { username: 'private-user' },
@@ -34,8 +38,8 @@ describe('public voice cards', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
   it('builds a fresh link under the current mount with only the public id and marker', () => {
-    const card = posterFields(row, origin + '/private/path?token=private', '/sub/');
-    expect(card.url).toBe(origin + '/sub/pages/recordings/details?id=34&share_kind=recording');
+    const card = posterFields(row, `${origin}/private/path?token=private`, '/sub/');
+    expect(card.url).toBe(`${origin}/sub/pages/recordings/details?id=34&share_kind=recording`);
     expect(JSON.stringify(card)).not.toContain('private');
     expect(card.units.map(({ char, syllable }) => [char, syllable])).toEqual([['落', 'lo'], ['雨', 'ho']]);
     expect(posterFields({ ...row, original_writing: '下大雨' }, origin).units).toEqual([]);
@@ -55,14 +59,21 @@ describe('public voice cards', () => {
   });
 
   it('builds a mini-program QR from the configured HTTPS station and public route only', () => {
-    const fields = miniPosterFields(row, origin + '/%E4%B9%A1%E9%9F%B3/');
-    expect(fields.url).toBe(origin + '/%E4%B9%A1%E9%9F%B3/pages/recordings/details?id=34&share_kind=recording');
+    const fields = miniPosterFields(row, `${origin}/%E4%B9%A1%E9%9F%B3/`);
+    expect(fields.url).toBe(`${origin}/%E4%B9%A1%E9%9F%B3/pages/recordings/details?id=34&share_kind=recording`);
     expect(JSON.stringify(fields)).not.toContain('private');
     expect(miniPosterFields({ ...row, status: 'withdrawn' }, origin)).toBeNull();
-    for (const invalid of [
-      '', 'http://test.example.invalid', 'https://account@test.example.invalid', origin + '?query=1',
-      origin + '/#fragment', origin + '/other/..', origin + '/%2e%2e', origin + '/%2f', origin + '/%xx',
-    ]) expect(miniPosterBase(invalid)).toBe('');
+    [
+      '',
+      'http://test.example.invalid',
+      'https://account@test.example.invalid',
+      `${origin}?query=1`,
+      `${origin}/#fragment`,
+      `${origin}/other/..`,
+      `${origin}/%2e%2e`,
+      `${origin}/%2f`,
+      `${origin}/%xx`,
+    ].forEach((invalid) => expect(miniPosterBase(invalid)).toBe(''));
   });
 
   it.each([
@@ -84,9 +95,13 @@ describe('public voice cards', () => {
 
   it('does not reuse the current owner or any cached result for a different visit', async () => {
     const calls = rawRequest.get;
-    calls.mockResolvedValueOnce(row).mockResolvedValueOnce({ ids: [34] })
-      .mockResolvedValueOnce(row).mockResolvedValueOnce({ ids: [] })
-      .mockResolvedValueOnce({ ...row, id: 35 }).mockResolvedValueOnce({ ids: [34] });
+    calls
+      .mockResolvedValueOnce(row)
+      .mockResolvedValueOnce({ ids: [34] })
+      .mockResolvedValueOnce(row)
+      .mockResolvedValueOnce({ ids: [] })
+      .mockResolvedValueOnce({ ...row, id: 35 })
+      .mockResolvedValueOnce({ ids: [34] });
     expect(await sharedRecording(34)).toEqual(row);
     expect(await sharedRecording(34)).toBeNull();
     expect(await sharedRecording(34)).toBeNull();
@@ -102,28 +117,37 @@ describe('public voice cards', () => {
       id: 34, recording: row, ...extra,
     });
     expect(message({}).path).toBe(recordingShareMessage(row).path);
-    for (const stale of [{ loading: true }, { error: 'offline' }, { id: 35 }, { recording: { ...row, id: 35 } }]) {
+    [
+      { loading: true },
+      { error: 'offline' },
+      { id: 35 },
+      { recording: { ...row, id: 35 } },
+    ].forEach((stale) => {
       expect(message(stale).path).toBe(ROUTES.home);
-    }
+    });
   });
 
   it('keeps only a valid recording marker across a timeline or split-pane roundtrip', () => {
     resizeLayout(840);
-    for (const value of ['recording', 'untrusted']) {
+    ['recording', 'untrusted'].forEach((value) => {
       window.history.replaceState({}, '', '/');
       const frame = registerPaneFrame('listen', {
-        detail: 'recording', detail_id: '34', detail_share_kind: value, detail_token: 'secret',
+        detail: 'recording',
+        detail_id: '34',
+        detail_share_kind: value,
+        detail_token: 'secret',
       });
       try {
         expect(detailQuery(frame.detailTarget)).toEqual({
-          detail: 'recording', detail_id: '34',
+          detail: 'recording',
+          detail_id: '34',
           ...(value === 'recording' ? { detail_share_kind: value } : {}),
         });
       } finally {
         removePaneFrame(frame);
         window.history.replaceState({}, '', '/');
       }
-    }
+    });
   });
 });
 
@@ -160,7 +184,7 @@ describe('WeChat poster canvas and save', () => {
     expect(paint).toHaveBeenCalledOnce();
     expect(paint).toHaveBeenCalledWith(canvas, expect.objectContaining({
       region: '示例口音',
-      url: origin + '/pages/recordings/details?id=34&share_kind=recording',
+      url: `${origin}/pages/recordings/details?id=34&share_kind=recording`,
     }));
     expect(canvasToTempFilePath).toHaveBeenCalledWith(expect.objectContaining({
       canvas, fileType: 'png', width: 1080, height: 1350, destWidth: 1080, destHeight: 1350,
@@ -179,5 +203,50 @@ describe('WeChat poster canvas and save', () => {
     expect(canMakeMiniPoster()).toBe(false);
     expect(await saveMiniPoster('wxfile://card.png')).toBe(false);
     expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports Xiaohongshu xhs.canvasToTempFilePath and uni fallback when wx global is absent', async () => {
+    const canvas = {};
+    const paint = vi.spyOn(canvasPainter, 'paintPoster').mockImplementation(() => {});
+    const scope = {};
+    const query = {
+      in: vi.fn(() => query),
+      select: vi.fn(() => query),
+      fields: vi.fn((options, done) => {
+        done({ node: canvas });
+        return query;
+      }),
+      exec: vi.fn(),
+    };
+    vi.stubGlobal('wx', undefined);
+    const xhsHost = {
+      marker: 'xhs-host',
+      canvasToTempFilePath: vi.fn(function exportXhs({ success }) {
+        expect(this).toBe(xhsHost);
+        success({ tempFilePath: 'xhsfile://card.png' });
+      }),
+    };
+    vi.stubGlobal('xhs', xhsHost);
+    vi.stubGlobal('uni', { createSelectorQuery: () => query });
+
+    expect(canMakeMiniPoster()).toBe(true);
+    expect(await buildMiniPoster(row, scope)).toBe('xhsfile://card.png');
+    expect(xhsHost.canvasToTempFilePath).toHaveBeenCalledTimes(1);
+
+    // Also verify uni.canvasToTempFilePath fallback when both wx and xhs are absent
+    vi.stubGlobal('xhs', undefined);
+    const uniHost = {
+      createSelectorQuery: () => query,
+      canvasToTempFilePath: vi.fn(function exportUni({ success }) {
+        expect(this).toBe(uniHost);
+        success({ tempFilePath: 'unifile://card.png' });
+      }),
+    };
+    vi.stubGlobal('uni', uniHost);
+
+    expect(canMakeMiniPoster()).toBe(true);
+    expect(await buildMiniPoster(row, scope)).toBe('unifile://card.png');
+    expect(uniHost.canvasToTempFilePath).toHaveBeenCalledTimes(1);
+    paint.mockRestore();
   });
 });

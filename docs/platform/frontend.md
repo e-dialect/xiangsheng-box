@@ -6,6 +6,10 @@
 
 按问题进入模块说明，从[页面跳转](../../frontend/src/pages/README.md)、[服务与登录](../../frontend/src/services/README.md)、[读音归组](../../frontend/src/components/lexicon/README.md)、[录音草稿](../../frontend/src/pages/recordings/README.md)或[构建插件](../../frontend/build/README.md)开始。
 
+[小程序分享与站点导出（PR #871）](https://github.com/e-dialect/xiangsheng-box/pull/871)使用各平台编译后的页面回调。QQ 通过启动参数恢复公开页面，自测成绩仅传用户主动开放的报告 ID，撤回后分享回到自测入口。小红书分站需要[独立的 API 域名](../stations/build.md#小红书分站)。
+
+[小红书手机号授权](sms.md#小红书手机号授权)是 [#871](https://github.com/e-dialect/xiangsheng-box/pull/871) 的独立后续。仅 MP-XHS 在单独启用时显示，拒绝授权不触发快捷注册。
+
 ## 目录跟随 URL
 
 以 `/pages/recordings/details?id=<id>` 为例，移除部署前缀、查询和片段后，页面在 [pages/recordings/details.vue](../../frontend/src/pages/recordings/details.vue)。录音详情和切换条由[共享详情组件](../../frontend/src/components/details/README.md)渲染。投稿编辑器属于[录制页面](../../frontend/src/pages/recordings/components/)，录音处理在 [services](../../frontend/src/pages/recordings/services/)。这些组件和服务都不注册为页面。
@@ -81,7 +85,7 @@
 
 网页版在[共享详情](../../frontend/src/components/details/DetailAdminLink.vue)和整理工作台显示服务端授权的后台入口。详情只接受当前对象对应的相对路径，拼接运行时后端地址。换账号、打开分享链接或切换对象时不能复用上一份入口。小程序不包含后台跳转。分歧裁决和多表核对统一在 [Django 管理后台](admin.md#signals)完成。
 
-- [整理工作台](../../frontend/src/pages/curation/index.vue)沿用 [#787 的后台入口](https://github.com/e-dialect/xiangsheng-box/pull/787)。首屏渲染后预取一页，距底 300 px 时追加。仅带版本和受保护媒体编号的录音草稿支持快审，点击通过或预设退回原因后有 3 秒可取消，提交后不可撤销。切后台或换账号会取消尚未发送的决定。其他审核员已处理同一版本时，工作台重新读取授权队列；网络失败则保留决定和依据供手动重试。网页版在主动试听后预热后两条音频，再次校验版本和访问权限才播放。小程序仅按需下载试听。参见[合成验收用例](../../frontend/tests/e2e/curation-queue.spec.js)。
+- [整理工作台](../../frontend/src/pages/curation/index.vue)沿用 [#787 的后台入口](https://github.com/e-dialect/xiangsheng-box/pull/787)。首屏渲染后预取一页，距底 300 px 时追加。仅带版本和受保护媒体编号的录音草稿支持快审，点击通过或预设退回原因后有 3 秒可取消，提交后不可撤销。切后台或换账号会取消尚未发送的决定。其他审核员已处理同一版本时，工作台重新读取授权队列；网络失败则保留决定和依据供手动重试。网页版在主动试听后预热后两条音频，再次校验版本和访问权限才播放。小程序仅按需下载试听。[手机审核 #872](https://github.com/e-dialect/xiangsheng-box/pull/872) 的快捷细分仅沿用事务回执确认的同一媒体。复查不一致时清空播放器、刷新队列并要求重新试听。录音详情保留竞争解释时，整理员须为所选词条手填听辨依据。参见[合成验收用例](../../frontend/tests/e2e/curation-queue.spec.js)。
 - 布局按当前可用宽度决定，自动分栏和用户选择双栏使用[同一个判定函数](../../frontend/src/services/layoutState.js)，手动单栏始终优先。宽屏保留主导航，列表和详情并列。折回窄屏后先读当前详情，返回时仍能看到原列表。网页版从工具入口打开副栏，独立地图和工作台沿用同一侧栏。已打开的自测、听音和合成工具保留原实例。小程序中无法内嵌的分包页仍按独立路由打开。
 - [拼音方案](../../frontend/src/pages/phonology/filter.vue)优先使用已发布的本地点资料。上级共享资料的适用点移动后，由后端核对原限定码与当前点位，返回命中的 `reference_for`。前端不根据同名地点或上级分区扩大示范音范围。参见[地方拼音方案](https://github.com/e-dialect/xiangsheng-box/issues/700)。
 - [查词](../../frontend/src/pages/search.vue)在未输入内容时按站点可用能力展示快捷入口，亲属称谓计算器可直接进入官方集盒。声韵调工具与高级筛选收到「专业音系」，见[音系检索](https://github.com/e-dialect/xiangsheng-box/issues/597)。播放按钮只管发音，卡片主体打开内容，释义可以用整行。用户可以留在结果列表旁看详情，切换读音不需要关掉整页。

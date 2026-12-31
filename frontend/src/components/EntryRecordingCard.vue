@@ -68,7 +68,7 @@
           :stratum="feedStratum"
         />
       </view>
-      <!-- #ifdef H5 || MP-WEIXIN -->
+      <!-- #ifdef H5 || MP-WEIXIN || MP-XHS -->
       <view
         v-if="showPosterAction"
         class="recording-card__share"
@@ -402,7 +402,7 @@ import RecordingTimeline from '@/components/RecordingTimeline.vue';
 import { publicRecordingAvailable } from '@/services/audioPlayer';
 import { recordingShareClosed } from '@/services/sharedRecording';
 import { requestRecordingPoster } from '@/services/recordingTabs';
-// #ifdef MP-WEIXIN
+// #ifdef MP-WEIXIN || MP-XHS
 import { canMakeMiniPoster } from '@/utils/miniRecordingPoster';
 // #endif
 import { setClipboard } from '@/utils/clipboard';
@@ -487,7 +487,7 @@ export default {
         || this.feedStratum || this.showPosterAction;
     },
     showPosterAction() {
-      // #ifdef MP-WEIXIN
+      // #ifdef MP-WEIXIN || MP-XHS
       if (!canMakeMiniPoster()) return false;
       // #endif
       return this.listenFeed && this.detailLink && !this.recording.is_test

@@ -399,6 +399,24 @@ class LegacyImportTests(TestCase):
             points_sum=3,
         )
 
+    def test_verified_phone_does_not_inherit_source_account(self):
+        from django.utils import timezone
+
+        UserInfo.objects.filter(user=self.target).update(
+            phone_verified_at=timezone.now()
+        )
+        for apply in (False, True):
+            with open_legacy_database(self.source_path) as connection:
+                report = HinghwaImporter(connection, apply=apply).run()
+            self.assertIn(
+                "verified_phone_requires_review",
+                [x["reason"] for x in report["conflicts"]],
+            )
+            self.assertEqual(report["normalized"]["target_phone_merges"], 0)
+            self.target.refresh_from_db()
+            self.assertEqual(self.target.username, "target")
+            self.assertEqual(self.target.user_info.points_sum, 3)
+
     def test_dry_run_is_read_only_and_apply_is_idempotent(self):
         with open_legacy_database(self.source_path) as connection:
             dry_report = HinghwaImporter(connection, apply=False).run()

@@ -43,6 +43,7 @@ ALLOWED_HOSTS = list(
             *BOX_SHARED_HOSTS,
             *BOX_STATION_HOSTS,
             *BOX_MINI_API_HOSTS,
+            *BOX_XHS_API_HOSTS,
         ]
     )
 )

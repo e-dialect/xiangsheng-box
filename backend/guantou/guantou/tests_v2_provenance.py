@@ -5,6 +5,7 @@ from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.utils import timezone
+from rest_framework import serializers
 from rest_framework.test import APIClient
 
 from .models import (
@@ -426,8 +427,12 @@ class CurationProvenanceTests(TestCase):
                 "target_type": "recording",
                 "target_id": recording.id,
                 "reason": "Keep alternative",
-                "evidence_ids": [self.evidence.id],
-                "changes": {"entry_id": self.entry.id},
+                "changes": {
+                    "entry_id": self.entry.id,
+                    "revision": serializers.DateTimeField().to_representation(
+                        recording.updated_at
+                    ),
+                },
             },
             format="json",
         )
@@ -458,8 +463,12 @@ class CurationProvenanceTests(TestCase):
                 "target_type": "recording",
                 "target_id": recording.id,
                 "reason": "Preserve lexical alternative",
-                "evidence_ids": [self.evidence.id],
-                "changes": {"entry_id": self.entry.id},
+                "changes": {
+                    "entry_id": self.entry.id,
+                    "revision": serializers.DateTimeField().to_representation(
+                        recording.updated_at
+                    ),
+                },
             },
             format="json",
         )

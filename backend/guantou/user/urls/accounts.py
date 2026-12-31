@@ -1,8 +1,8 @@
 from django.urls import path
 from django.views.decorators.csrf import csrf_exempt
 
-from .. import verification, views
-from ..view import wechat
+from .. import phone_identity, verification, views
+from ..view import wechat, xhs
 from ..view.follow import FollowManage, FollowRecommendations
 from ..view.forget import Forget
 from ..view.manage import Manage, ManageEmail, ManagePassword
@@ -11,7 +11,8 @@ app_name = "users"
 
 urlpatterns = [
     path("app", views.app),
-    path("phone", views.phone_login),
+    path("phone", phone_identity.phone_login),
+    path("xhs/phone", phone_identity.phone_login, {"xhs": True}),
     path("email-code", verification.email_code),
     path("phone-code", verification.phone_code),
     path("forget", csrf_exempt(Forget.as_view())),
@@ -27,4 +28,7 @@ urlpatterns = [
     path("wechat/web", csrf_exempt(wechat.WechatWebLogin.as_view())),
     path("wechat/web/register", csrf_exempt(wechat.WechatWebRegister.as_view())),
     path("<int:id>/wechat/web", csrf_exempt(wechat.BindWechatWeb.as_view())),
+    path("xhs", csrf_exempt(xhs.XhsLogin.as_view())),
+    path("xhs/register", csrf_exempt(xhs.XhsRegister.as_view())),
+    path("<int:id>/xhs", csrf_exempt(xhs.BindXhs.as_view())),
 ]

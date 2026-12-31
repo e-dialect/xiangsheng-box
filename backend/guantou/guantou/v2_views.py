@@ -1263,8 +1263,13 @@ class RecordingViewSet(viewsets.ModelViewSet):
             data["publication_consent_version"] = recording.publication_consent or None
             if recording.media_id:
                 data["purpose_receipt"] = receipt(recording)
+        reviewer = is_regional_curator(request.user, recording.usage_dialect)
+        data["can_review"] = (
+            reviewer
+            and not recording.visibility
+            and recording.status == Recording.Status.DRAFT
+        )
         if recording.media_id:
-            reviewer = is_regional_curator(request.user, recording.usage_dialect)
             data["can_withdraw"] = (
                 owner and recording.status != Recording.Status.WITHDRAWN
             )
@@ -1277,7 +1282,7 @@ class RecordingViewSet(viewsets.ModelViewSet):
                 data["speaker_consent_source"] = recording.speaker_consent_source
                 data["speaker_label"] = recording.speaker_label
         response = add_review_link(request, recording, Response(data))
-        if owner:
+        if owner or reviewer:
             response["Cache-Control"] = "private, no-store"
         return response
 
@@ -1806,6 +1811,7 @@ class CurationView(APIView):
         return Response(
             {
                 "admin_links": admin_links(request, count_disputes=True),
+                "can_review_all_regions": bool(request.user.is_superuser),
                 "grants": CuratorGrantSerializer(grants, many=True).data,
                 "pending": {
                     "legacy_candidates": queues["legacy_candidate"].count(),
@@ -1964,7 +1970,10 @@ class CurationActionViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         action_record = perform_curation_action(request.user, serializer.validated_data)
         output = CurationActionSerializer(action_record, context={"request": request})
-        return Response(output.data, status=status.HTTP_201_CREATED)
+        data = output.data
+        if action_record.recording_receipt:
+            data["recording_receipt"] = action_record.recording_receipt
+        return Response(data, status=status.HTTP_201_CREATED)
 
 
 def _task_dialect(dialect):

@@ -1,6 +1,6 @@
 <template>
   <!-- eslint-disable vue/no-multiple-template-root -->
-  <!-- #ifdef MP-WEIXIN -->
+  <!-- #ifdef MP-WEIXIN || MP-XHS -->
   <canvas
     v-if="canMakePoster"
     id="recording-poster-canvas"
@@ -37,6 +37,32 @@
       <RecordingSubmissionStamp
         v-if="submissionStamp"
         :stamp="submissionStamp"
+      />
+      <view
+        v-if="showGuardianReceipt"
+        class="box-panel guardian-receipt"
+        role="status"
+      >
+        <view class="guardian-receipt__title">
+          乡音守护回执
+        </view>
+        <view class="guardian-receipt__copy">
+          地区整理员在手机端审核通过后，你将收到站内信通知并解锁可扫码听真声的有声卡片
+        </view>
+        <BaseButton
+          v-if="guardianPrimaryEntry"
+          size="small"
+          variant="primary"
+          text="先去词条生成种草词卡"
+          @click="goEntryDetail(guardianPrimaryEntry.id)"
+        />
+      </view>
+      <RecordingCuratorBar
+        v-if="canShowCuratorBar"
+        :key="`curator-${recording.id}-${sessionUserId}`"
+        :recording="recording"
+        :disabled="busy"
+        @updated="load"
       />
       <view class="box-panel">
         <EntryRecordingCard
@@ -98,7 +124,7 @@
             :disabled="posterBusy"
             @click="share"
           />
-          <!-- #ifdef H5 || MP-WEIXIN -->
+          <!-- #ifdef H5 || MP-WEIXIN || MP-XHS -->
           <BaseButton
             v-if="canMakePoster"
             variant="ghost"
@@ -112,7 +138,7 @@
           <!-- #endif -->
           <RecordingContributorButton :recording="recording" />
         </view>
-        <!-- #ifdef H5 || MP-WEIXIN -->
+        <!-- #ifdef H5 || MP-WEIXIN || MP-XHS -->
         <view
           v-if="poster && canMakePoster"
           id="recording-voice-poster"
@@ -126,7 +152,7 @@
             alt="有声卡片，扫码听这段乡音"
           >
           <!-- #endif -->
-          <!-- #ifdef MP-WEIXIN -->
+          <!-- #ifdef MP-WEIXIN || MP-XHS -->
           <image
             class="voice-poster__image"
             :src="poster"
@@ -214,12 +240,52 @@
             v-model="revision.reading_type"
             :disabled="busy"
           />
-          <BaseButton
-            variant="ghost"
-            :disabled="busy"
-            :text="replacement ? replacement.name : '更换录音（可选）'"
-            @click="chooseReplacement"
-          />
+          <view class="resubmit-audio">
+            <BaseButton
+              v-if="!resubmitCaptureOpen && !replacement"
+              variant="ghost"
+              :disabled="busy"
+              text="麦克风重录或更换音频（可选）"
+              @click="openResubmitCapture"
+            />
+            <template v-else>
+              <AudioCapture
+                :ref="setResubmitCaptureRef"
+                :key="resubmitCaptureKey"
+                compact
+                :audio="replacement || {}"
+                :disabled="busy"
+                @change="applyReplacementAudio"
+                @clear="onResubmitCaptureClear"
+                @error="onReplacementAudioError"
+              />
+              <text
+                v-if="replacement && replacement.path"
+                class="resubmit-audio__note"
+                role="status"
+              >
+                已准备新录音 · {{ replacement.name || '刚录好的乡音' }}（提交前可点上方按钮试听）
+              </text>
+              <view class="box-actions">
+                <BaseButton
+                  v-if="replacement"
+                  size="small"
+                  variant="ghost"
+                  :disabled="busy || isResubmitCaptureBusy()"
+                  text="取消更换录音，仅修改文字"
+                  @click="clearReplacementAudio"
+                />
+                <BaseButton
+                  v-else
+                  size="small"
+                  variant="ghost"
+                  :disabled="busy"
+                  text="收起录音面板"
+                  @click="closeResubmitCapture"
+                />
+              </view>
+            </template>
+          </view>
           <BaseField name="speaker_consent_source">
             <RecordingSpeakerDeclaration
               :source="revision.speaker_consent_source"
@@ -230,7 +296,12 @@
             />
           </BaseField>
           <BaseButton
-            :disabled="busy || !revision.original_gloss.trim() || !revision.speaker_consent_source"
+            :disabled="
+              busy
+                || isResubmitCaptureBusy()
+                || !revision.original_gloss.trim()
+                || !revision.speaker_consent_source
+            "
             text="同意并重新提交审核"
             @click="resubmit"
           />
@@ -302,10 +373,11 @@ import { publicRecordingAvailable, sharedRecording, validRecordingId } from '@/s
 // #ifdef H5
 import recordingPoster from '@/utils/recordingPoster';
 // #endif
-// #ifdef MP-WEIXIN
+// #ifdef MP-WEIXIN || MP-XHS
 import { buildMiniPoster, canMakeMiniPoster, saveMiniPoster } from '@/utils/miniRecordingPoster';
 // #endif
 import { observeSharedOpen } from '@/services/shareObservation';
+import AudioCapture from '@/components/AudioCapture.vue';
 import DiscussionThread from '@/components/DiscussionThread.vue';
 import PageShell from '@/components/PageShell.vue';
 import RecordingSpeakerDeclaration from '@/components/RecordingSpeakerDeclaration.vue';
@@ -325,7 +397,7 @@ import RecordingPurposes from '@/components/details/RecordingPurposes.vue';
 import RecordingPrivateLocation from '@/components/RecordingPrivateLocation.vue';
 import CollectionPicker from '@/components/CollectionPicker.vue';
 import {
-  getRecording, entryTitle,
+  getRecording, entryTitle, primaryEntryLink,
   withdrawRecording, resubmitRecording, createCurationAction,
 } from '@/services/entryRecording';
 import {
@@ -340,6 +412,7 @@ import { recordingPlaceLabel } from '@/services/recordingLocation';
 import { readAppSession, resolveSessionUserId } from '@/services/session';
 import { recordingSubmissionStamp, takeRecordingSubmission } from '@/services/recordingSubmissionFeedback';
 import { chooseAudioFile, uploadFile } from '@/services/file';
+import { releaseDraftAudioUrl } from '@/services/recordingDraftAudio';
 import { confirm, notify } from '@/services/feedback';
 import { stopAudio } from '@/utils/audio';
 import {
@@ -359,8 +432,45 @@ import { detailBody } from './detailLifecycle';
 // #ifdef H5
 import DetailAdminLink, { detailAdminViewer, watchDetailLogin } from './DetailAdminLink.vue';
 // #endif
+import RecordingCuratorBar from './RecordingCuratorBar.vue';
 import RecordingSubmissionStamp from './RecordingSubmissionStamp.vue';
 import RecordingTabs from './RecordingTabs.vue';
+
+function safeReleaseAudioUrl(audio) {
+  if (
+    audio?.path?.startsWith('blob:')
+    && typeof URL !== 'undefined'
+    && typeof URL.revokeObjectURL === 'function'
+  ) {
+    releaseDraftAudioUrl(audio);
+  }
+}
+
+function activeResubmitCaptureOf(vm) {
+  return vm?.resubmitCaptureInstance || vm?.$refs?.resubmitCapture || null;
+}
+
+function isResubmitCaptureBusyOn(vm) {
+  const capture = activeResubmitCaptureOf(vm);
+  return Boolean(
+    capture?.starting
+    || capture?.recording
+    || capture?.selectingFile
+    || capture?.nativeBusy,
+  );
+}
+
+function stopResubmitCaptureOn(vm, { clear = false } = {}) {
+  if (!vm) return;
+  activeResubmitCaptureOf(vm)?.stopActiveSession?.();
+  if (clear) {
+    safeReleaseAudioUrl(vm.replacement);
+    // eslint-disable-next-line no-param-reassign
+    vm.replacement = null;
+    // eslint-disable-next-line no-param-reassign
+    vm.resubmitCaptureOpen = false;
+  }
+}
 
 export default {
   name: 'RecordingDetailBody',
@@ -368,6 +478,8 @@ export default {
     // #ifdef H5
     DetailAdminLink,
     // #endif
+    AudioCapture,
+    RecordingCuratorBar,
     UsageSignalPicker,
     RecordingSubmissionStamp,
     RecordingTabs,
@@ -424,6 +536,8 @@ export default {
       speaker_consent_source: [{ required: true, message: '请选择发声人及其同意方式' }],
     },
     replacement: null,
+    resubmitCaptureOpen: false,
+    resubmitCaptureInstance: null,
     takedown: { reason: '' },
     takedownRules: {
       reason: [{ validator: (value) => (value?.trim().length || 0) >= 4, message: '请写下至少 4 个字的下架理由' }],
@@ -438,6 +552,41 @@ export default {
     submissionStamp() {
       if (!this.justSubmitted || !this.discussionActive) return null;
       return recordingSubmissionStamp(this.recording, readAppSession().id);
+    },
+    isOwnDraftRecording() {
+      const row = this.recording;
+      return Boolean(
+        !this.fromShare
+        && this.discussionActive
+        && row
+        && row.status === 'draft'
+        && !row.visibility
+        && this.sessionUserId
+        && row.recorder?.id
+        && String(row.recorder.id) === String(this.sessionUserId),
+      );
+    },
+    showGuardianReceipt() {
+      return Boolean(
+        this.isOwnDraftRecording || (this.submissionStamp && this.recording?.status === 'draft'),
+      );
+    },
+    guardianPrimaryEntry() {
+      const link = primaryEntryLink(this.recording || {});
+      const entry = link?.entry || this.recording?.primary_entry || null;
+      if (!entry?.id || entry.visibility === false || entry.status === 'redirected') return null;
+      if (entry.visibility === true || entry.status === 'reviewed') return entry;
+      return null;
+    },
+    canShowCuratorBar() {
+      const row = this.recording;
+      if (!this.discussionActive || this.fromShare || !this.sessionToken || !this.sessionUserId) {
+        return false;
+      }
+      if (!row || row.visibility || row.status !== 'draft') return false;
+      if (typeof row.can_review === 'boolean') return row.can_review;
+      const isOwn = row.recorder?.id && String(row.recorder.id) === String(this.sessionUserId);
+      return !isOwn || Boolean(row.admin_url);
     },
     showPrivateLocation() {
       return Boolean(!this.fromShare && this.discussionActive && this.sessionUserId
@@ -469,7 +618,7 @@ export default {
         || r.review_reason || r.speaker_consent_source || this.consentReceipt);
     },
     canMakePoster() {
-      // #ifdef MP-WEIXIN
+      // #ifdef MP-WEIXIN || MP-XHS
       if (!canMakeMiniPoster()) return false;
       // #endif
       return Boolean(this.shareMessage && publicRecordingAvailable(this.recording, this.id));
@@ -508,8 +657,20 @@ export default {
         || String(this.recording?.id) !== String(this.id)) return null;
       return recordingShareMessage(this.recording);
     },
+    resubmitCaptureKey() {
+      return `resubmit-${this.id || ''}-${this.sessionToken || ''}`;
+    },
   },
   watch: {
+    id(nextId, prevId) {
+      if (String(nextId) !== String(prevId)) stopResubmitCaptureOn(this, { clear: true });
+    },
+    sessionToken(nextToken, prevToken) {
+      if (nextToken !== prevToken) stopResubmitCaptureOn(this, { clear: true });
+    },
+    sessionUserId(nextUser, prevUser) {
+      if (String(nextUser) !== String(prevUser)) stopResubmitCaptureOn(this, { clear: true });
+    },
     // Navigation keeps the existing detail instance when the selected card is unchanged.
     incomingPoster(request) {
       if (!this.discussionActive || this.fromShare || !this.paneTarget
@@ -524,7 +685,9 @@ export default {
   },
   methods: {
     loadDetail(options = {}) {
-      this.id = validRecordingId(options.id) ? options.id : '';
+      const nextId = validRecordingId(options.id) ? options.id : '';
+      if (String(nextId) !== String(this.id)) stopResubmitCaptureOn(this, { clear: true });
+      this.id = nextId;
       this.fromShare = options.share_kind === 'recording';
       const request = takeRecordingPosterRequest(this.id);
       this.requestedPoster = this.fromShare ? null : request;
@@ -550,20 +713,22 @@ export default {
       this.requestedPoster = null;
       this.closePoster();
       this.recordedPlaceLabel = '';
-      this.$refs.player?.stopPlayback?.();
+      stopResubmitCaptureOn(this, { clear: true });
+      this.$refs?.player?.stopPlayback?.();
       stopAudio();
     },
     disposeDetail() {
+      stopResubmitCaptureOn(this, { clear: true });
       stopAudio();
     },
-    // #ifdef MP-WEIXIN || MP-QQ
+    // #ifdef MP-WEIXIN || MP-QQ || MP-XHS
     shareAppMessage() {
       if (isQQMiniProgram()) return qqContentShareMessage(this.shareMessage, 'recording');
       const { title, path } = this.shareMessage || defaultContentShareMessage();
       return { title, path, imageUrl: WECHAT_SHARE_IMAGE };
     },
     // #endif
-    // #ifdef MP-WEIXIN
+    // #ifdef MP-WEIXIN || MP-XHS
     shareTimeline() {
       const { title, query = 'id=' } = this.shareMessage || defaultContentShareMessage();
       return { title, query, imageUrl: WECHAT_SHARE_IMAGE };
@@ -583,7 +748,8 @@ export default {
       if (draft?.body && !draft.parentId && Number(draft.recordingId) === Number(this.id)) {
         this.tabState.drafts.set(Number(this.id), draft);
       } else this.tabState.drafts.delete(Number(this.id));
-      this.$refs.player?.stopPlayback?.();
+      stopResubmitCaptureOn(this, { clear: true });
+      this.$refs?.player?.stopPlayback?.();
       stopAudio();
       carryRecordingTabs(id, this.tabState);
       goRecordingDetail(id, { replace: true, sibling: true });
@@ -656,7 +822,7 @@ export default {
       this.posterBusy = false;
       this.poster = '';
     },
-    // #ifdef H5 || APP-PLUS || MP-WEIXIN
+    // #ifdef H5 || APP-PLUS || MP-WEIXIN || MP-XHS
     async verifiedShare(action) {
       if (this.posterBusy || !this.shareMessage || !this.discussionActive) return;
       const { posterVersion, id, sessionToken } = this;
@@ -681,19 +847,19 @@ export default {
       }
     },
     // #endif
-    // #ifdef H5 || MP-WEIXIN
+    // #ifdef H5 || MP-WEIXIN || MP-XHS
     makePoster(save, request = null) {
       if (!this.canMakePoster) return;
       this.verifiedShare(async (row, isCurrent) => {
         const current = () => isCurrent() && (!request || isCurrentPosterRequest(request, this.id));
         if (!current()) return;
-        // #ifdef MP-WEIXIN
+        // #ifdef MP-WEIXIN || MP-XHS
         const filePath = await buildMiniPoster(row, this);
         if (!current()) return;
         this.poster = filePath;
         if (save) {
           const saved = await saveMiniPoster(filePath);
-          if (current()) notify({ title: saved ? '图片已保存' : '未保存，请检查微信相册权限后重试' });
+          if (current()) notify({ title: saved ? '图片已保存' : '未保存，请检查系统相册权限后重试' });
         }
         // #endif
         // #ifdef H5
@@ -716,6 +882,7 @@ export default {
       this.error = '这段乡音已停止分享或暂时无法收听';
     },
     async load() {
+      stopResubmitCaptureOn(this, { clear: true });
       this.closePoster();
       this.recordedPlaceLabel = '';
       this.placeBusy = false;
@@ -753,6 +920,7 @@ export default {
         this.adminViewer = recording.admin_url ? viewer : null;
         // #endif
         this.replacement = null;
+        this.resubmitCaptureOpen = false;
         this.takedown.reason = '';
         observeSharedOpen(recordingShareMessage(recording)?.path);
       } catch (error) {
@@ -768,7 +936,7 @@ export default {
             this.$nextTick(() => {
               if (version !== this.loadVersion) return;
               this.restoreTabDraft();
-              // #ifdef H5 || MP-WEIXIN
+              // #ifdef H5 || MP-WEIXIN || MP-XHS
               this.previewRequestedPoster();
               // #endif
             });
@@ -798,14 +966,60 @@ export default {
       this.revision.speaker_consent_source = value;
       if (!value || value === 'self') this.revision.speaker_label = '';
     },
+    setResubmitCaptureRef(instance) {
+      this.resubmitCaptureInstance = instance || null;
+    },
+    activeResubmitCapture() {
+      return activeResubmitCaptureOf(this);
+    },
+    isResubmitCaptureBusy() {
+      return isResubmitCaptureBusyOn(this);
+    },
+    stopResubmitCapture(options = {}) {
+      stopResubmitCaptureOn(this, options);
+    },
+    openResubmitCapture() {
+      if (this.busy) return;
+      this.$refs?.player?.stopPlayback?.();
+      stopAudio();
+      this.resubmitCaptureOpen = true;
+    },
+    closeResubmitCapture() {
+      if (this.busy) return;
+      stopResubmitCaptureOn(this, { clear: true });
+    },
+    applyReplacementAudio(file) {
+      if (!file?.path || this.sessionToken !== uni.getStorageSync('token')) {
+        safeReleaseAudioUrl(file);
+        return;
+      }
+      if (this.replacement && this.replacement.path !== file.path) {
+        safeReleaseAudioUrl(this.replacement);
+      }
+      this.replacement = file;
+      this.resubmitCaptureOpen = true;
+      this.revision.reading_type = 'unknown';
+      this.chooseDeclaration('');
+    },
+    onResubmitCaptureClear() {
+      if (this.busy) return;
+      safeReleaseAudioUrl(this.replacement);
+      this.replacement = null;
+      this.revision.reading_type = 'unknown';
+      this.chooseDeclaration('');
+      this.resubmitCaptureOpen = true;
+    },
+    clearReplacementAudio() {
+      if (this.busy) return;
+      stopResubmitCaptureOn(this, { clear: true });
+    },
+    onReplacementAudioError(error) {
+      notify({ title: error?.message || '录音失败，请检查麦克风权限后重试' });
+    },
     async chooseReplacement() {
       try {
         const file = await chooseAudioFile();
-        if (file && this.sessionToken === uni.getStorageSync('token')) {
-          this.replacement = file;
-          this.revision.reading_type = 'unknown';
-          this.chooseDeclaration('');
-        }
+        if (file) this.applyReplacementAudio(file);
       } catch (error) {
         notify({ title: error.message || '无法选择录音' });
       }
@@ -835,6 +1049,10 @@ export default {
       });
     },
     resubmit() {
+      if (isResubmitCaptureBusyOn(this)) {
+        notify({ title: '请先完成或停止当前录音后再提交' });
+        return Promise.resolve();
+      }
       return this.changeSubmission(async (isCurrent) => {
         const payload = {
           original_gloss: this.revision.original_gloss.trim(),
@@ -846,7 +1064,8 @@ export default {
           && (this.revision.reading_type !== 'unknown' || recordingReadingType(this.recording.reading_type) !== 'unknown')) {
           payload.reading_type = this.revision.reading_type;
         }
-        if (this.replacement) {
+        if (this.replacement?.path) {
+          activeResubmitCaptureOf(this)?.stopActiveSession?.();
           const uploaded = await uploadFile(this.replacement.path, { formData: { purpose: 'recording' } });
           payload.audio_url = uploaded.url;
         }
@@ -906,5 +1125,31 @@ export default {
   height: auto;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-color);
+}
+.guardian-receipt {
+  display: grid;
+  gap: var(--space-2);
+  border: 1px solid var(--accent-color);
+  background: linear-gradient(155deg, var(--accent-subtle-color), var(--surface-color) 75%);
+}
+.guardian-receipt__title {
+  color: var(--accent-color);
+  font-size: var(--font-size-base);
+  font-weight: 800;
+}
+.guardian-receipt__copy {
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-sm);
+  line-height: 1.65;
+}
+.resubmit-audio {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+.resubmit-audio__note {
+  color: var(--text-secondary-color);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
 }
 </style>

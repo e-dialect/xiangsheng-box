@@ -1,9 +1,30 @@
 import { compiledStation } from '@/const/branding';
 import { reactive } from 'vue';
 import { notify } from '@/services/feedback';
-import { isWechatMiniProgram } from '@/services/platform';
+import * as platform from '@/services/platform';
 import { PRODUCT_EVENTS, trackProductEvent } from '@/services/productAnalytics';
 import { request } from '@/utils/httpClient';
+
+function callPlatform(name) {
+  return name in platform && typeof platform[name] === 'function'
+    ? Boolean(platform[name]())
+    : false;
+}
+
+function isWechatTarget() {
+  return callPlatform('isWechatMiniProgram');
+}
+
+function isXhsTarget() {
+  return callPlatform('isXhsMiniProgram');
+}
+
+function isMiniTarget() {
+  return callPlatform('isMiniProgram')
+    || isWechatTarget()
+    || isXhsTarget()
+    || callPlatform('isQQMiniProgram');
+}
 
 export const CAPABILITIES = Object.freeze({
   LISTEN_FEED: 'listen_feed',
@@ -12,6 +33,7 @@ export const CAPABILITIES = Object.freeze({
   USAGE_ATTESTATION: 'usage_attestation',
   CURATION_WORKBENCH: 'curation_workbench',
   WECHAT_AUTH: 'wechat_auth',
+  XHS_AUTH: 'xhs_auth',
 });
 
 const CAPABILITY_KEYS = Object.values(CAPABILITIES);
@@ -45,7 +67,7 @@ export function stationActionEnabled(action, dialectId) {
   const read = WRITE_REQUIRES_READ[action];
   if (read && !stationActionEnabled(read, key)) return false;
   const snapshot = key ? target : root;
-  if (read && isWechatMiniProgram()) {
+  if (read && isMiniTarget()) {
     return snapshot?.values[action] === true && snapshot.fresh && Date.now() < snapshot.expiresAt;
   }
   return value !== false && (!stationKey || Boolean(snapshot?.loaded));
@@ -66,7 +88,8 @@ export function compiledCapabilities() {
     [CAPABILITIES.RECORDING]: true,
     [CAPABILITIES.USAGE_ATTESTATION]: true,
     [CAPABILITIES.CURATION_WORKBENCH]: true,
-    [CAPABILITIES.WECHAT_AUTH]: isWechatMiniProgram(),
+    [CAPABILITIES.WECHAT_AUTH]: isWechatTarget(),
+    [CAPABILITIES.XHS_AUTH]: isXhsTarget(),
   };
 }
 
@@ -129,7 +152,7 @@ export function pendingSiteCapabilities() {
 function saveActions(key, values, reviewedWritingTypes = false) {
   clearTimeout(expiryTimers.get(key));
   const loaded = Boolean(values);
-  const expiresAt = loaded && isWechatMiniProgram() ? Date.now() + ACTIONS_MAX_AGE_MS : 0;
+  const expiresAt = loaded && isMiniTarget() ? Date.now() + ACTIONS_MAX_AGE_MS : 0;
   snapshots.set(key, {
     values: values || snapshots.get(key)?.values || {},
     reviewedWritingTypes,
