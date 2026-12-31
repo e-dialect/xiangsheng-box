@@ -554,7 +554,7 @@ def public_concept_links():
     )
 
 
-def entry_api_queryset(user, *, direct_scope=False):
+def entry_api_queryset(user, *, direct_scope=False, page_ids=None):
     from lexicon.atlas import public_audio
     from .orthography import public_books, recording_prefetch
 
@@ -562,6 +562,18 @@ def entry_api_queryset(user, *, direct_scope=False):
     links = available_recording_links_for_user(user).select_related(
         "recording", "sense"
     )
+    # Votes require a current accepted public clip, a subset of these links.
+    # A positive probe says nothing about visibility. Keep the original scoped
+    # queries (and the evidence subqueries below) for all linked pages.
+    if page_ids is None or links.filter(entry_id__in=page_ids).exists():
+        votes = recording_prefetch()
+        clips = links.annotate(
+            public_clip=Exists(public_audio(None).filter(pk=OuterRef("recording_id")))
+        )
+    else:
+        # Preserve both attributes for direct answer cards without issuing SQL.
+        clips = links.none()
+        votes = Prefetch("recording_links", queryset=clips, to_attr="writing_votes")
     # The evidence-ID subqueries refer past the evidence row to this entry.
     evidence_counts = (
         evidence_for_entry(OuterRef(OuterRef("pk")), links)
@@ -582,12 +594,17 @@ def entry_api_queryset(user, *, direct_scope=False):
         .values("total")
     )
     entries = visible_entries_for_user(user, direct_scope=direct_scope)
+    if page_ids is not None:
+        entries = entries.filter(pk__in=page_ids)
     if direct_scope:
         entries = with_collection_state(entries)
     return (
         entries.select_related("usage_dialect__parent__parent__parent", "created_by")
         .prefetch_related(
-            recording_prefetch(),
+            votes,
+            Prefetch(
+                "recording_links", queryset=clips, to_attr="available_recording_links"
+            ),
             Prefetch(
                 "dictionary_records", queryset=citations, to_attr="public_book_sources"
             ),
@@ -613,17 +630,6 @@ def entry_api_queryset(user, *, direct_scope=False):
                 queryset=scoped(PronunciationVariant.objects.all(), "dialect_id")
                 .exclude(status=PronunciationVariant.Status.REJECTED)
                 .select_related("dialect__parent__parent__parent", "created_by"),
-            ),
-            Prefetch(
-                "recording_links",
-                # links is station-scoped. Keep private owner/reviewer links in
-                # existing counts, but mark clips safe for inline public use.
-                queryset=links.annotate(
-                    public_clip=Exists(
-                        public_audio(None).filter(pk=OuterRef("recording_id"))
-                    )
-                ),
-                to_attr="available_recording_links",
             ),
         )
         .annotate(
@@ -897,8 +903,8 @@ class EntryViewSet(viewsets.ModelViewSet):
                 {
                     item.pk: item
                     for item in entry_api_queryset(
-                        request.user, direct_scope=picker
-                    ).filter(pk__in=selected)
+                        request.user, direct_scope=picker, page_ids=selected
+                    )
                 }
                 if selected
                 else {}

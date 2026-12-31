@@ -2,6 +2,9 @@
 
 from collections import defaultdict
 from functools import lru_cache
+from heapq import nsmallest
+from itertools import islice
+from struct import Struct
 import re
 
 from django.conf import settings
@@ -38,6 +41,7 @@ from .phone_engine import LIMIT_SECONDS, NoSignal, phones, source_segments
 
 _MAX_ITEMS = 48
 _MAX_ROWS = 256
+_MEMBER = Struct("<qq")  # dialect and signed reading ID, including BigAutoField
 _WORD = re.compile(r"[\u3400-\u9fff\U00020000-\U000323af]{1,6}")
 
 
@@ -108,11 +112,11 @@ class CompiledPhoneLexicon:
     """Positive IDs are V2 variants, negative IDs are supplementary readings."""
 
     def __init__(self, ids, symbols):
-        self.buckets = defaultdict(dict)
+        self.buckets = defaultdict(lambda: defaultdict(bytearray))
         rows = _variants(ids, ids).values_list("pk", "dialect_id", "ipa")
         for pk, dialect, ipa in rows.iterator():
             if seq := phones(ipa, symbols):
-                self.buckets[seq[0]].setdefault(bytes(seq), []).append((dialect, pk))
+                self.buckets[seq[0]][bytes(seq)].extend(_MEMBER.pack(dialect, pk))
         sites = _localities(ids)
         rows = (
             Reading.objects.filter(locality__in=sites)
@@ -125,26 +129,33 @@ class CompiledPhoneLexicon:
                 and len(source_segments(ipa)) == 1
                 and (seq := phones(ipa, symbols))
             ):
-                self.buckets[seq[0]].setdefault(bytes(seq), []).append(
-                    (sites[site], -pk)
-                )
+                self.buckets[seq[0]][bytes(seq)].extend(_MEMBER.pack(sites[site], -pk))
 
     def rank(self, probs, rough, scope):
         path, accept = audio.acoustic_gate(probs)
-        groups = {}
         peaks = probs.max(axis=0)
-        for token, bucket in self.buckets.items():
-            if peaks[token] < 0.12:
-                continue
-            for key, members in bucket.items():
-                if accept(key) and any(point in scope for point, _ in members):
-                    groups[tuple(key)] = members
-        # Bound the CTC workspace for noisy recordings with many plausible paths.
-        choices = sorted(
-            groups, key=lambda seq: (seq != path, abs(len(seq) - len(path)), seq)
+
+        def candidates():
+            for token, bucket in self.buckets.items():
+                if peaks[token] < 0.12:
+                    continue
+                for key, members in bucket.items():
+                    if accept(key) and any(
+                        point in scope for point, _ in _MEMBER.iter_unpack(members)
+                    ):
+                        yield tuple(key)
+
+        # Apply scope before either cap. A noisy clip or large homophone set
+        # must not require materializing every candidate just to take 256.
+        choices = nsmallest(
+            _MAX_ROWS,
+            candidates(),
+            key=lambda seq: (seq != path, abs(len(seq) - len(path)), seq),
         )
-        for seq in audio.accepted_sequences(probs, rough, path, choices[:_MAX_ROWS]):
-            yield seq, [pk for point, pk in groups[seq] if point in scope][:_MAX_ROWS]
+        for seq in audio.accepted_sequences(probs, rough, path, choices):
+            members = self.buckets[seq[0]][bytes(seq)]
+            ids = (pk for point, pk in _MEMBER.iter_unpack(members) if point in scope)
+            yield seq, list(islice(ids, _MAX_ROWS))
 
 
 @lru_cache(maxsize=1)

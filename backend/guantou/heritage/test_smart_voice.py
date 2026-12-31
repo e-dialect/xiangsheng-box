@@ -195,6 +195,31 @@ class SmartVoiceTests(APITestCase):
             )
             self.assertEqual(response.status_code, 200 if index < 6 else 429)
 
+    def test_noisy_projection_caps_after_scope_and_preserves_big_ids(self):
+        from .smart_voice import CompiledPhoneLexicon
+
+        # 300 out-of-scope homophones precede the retained rows. A full
+        # in-scope bucket must not displace the acoustic path at the tail.
+        path = (1, 99, 99)
+        base = 2**40
+        rows = [(i, self.county.pk, path) for i in range(300)]
+        rows += [(base + i, self.city.pk, path) for i in range(300)]
+        rows += [(i, self.city.pk, (1, i // 30, i % 30)) for i in range(300)]
+        with (
+            patch("heritage.smart_voice._variants") as variants,
+            patch("heritage.smart_voice.phones", side_effect=lambda seq, _: seq),
+        ):
+            variants.return_value.values_list.return_value.iterator.return_value = rows
+            index = CompiledPhoneLexicon({self.city.pk, self.county.pk}, {})
+        with (
+            patch.object(audio, "acoustic_gate", return_value=(path, bool)),
+            patch.object(audio, "accepted_sequences", return_value=[path]) as accept,
+        ):
+            ranked = list(index.rank(np.ones((1, 100)), "", {self.city.pk}))
+        choices = accept.call_args.args[-1]
+        self.assertEqual(choices, [path] + [row[2] for row in rows[600:855]])
+        self.assertEqual(ranked, [(path, list(range(base, base + 256)))])
+
     def test_large_groups_bounded_with_precise_clip_binding_and_tone_diversity(self):
         for index in range(55):
             add_variant(self.city, chr(0x5000 + index), index % 7 + 1)

@@ -135,6 +135,29 @@ class SmartSearchTests(TestCase):
         self.assertEqual(data["search_meta"]["match_tier"], "none")
         load.assert_not_called()
 
+    def test_audio_prefetch_only_for_linked_pages_and_rechecks_visibility(self):
+        from . import orthography
+        from .models import Recording, RecordingEntryLink
+
+        clip = Recording.objects.create(usage_dialect=self.city, visibility=True)
+        RecordingEntryLink.objects.create(recording=clip, entry=self.father)
+        with patch.object(
+            orthography, "recording_votes", wraps=orthography.recording_votes
+        ) as votes:
+            food = self.get("食昼", include_writing_index=1)["results"][0]
+            self.assertEqual(food["id"], self.food.pk)
+            self.assertEqual(food["recording_count"], 0)
+            self.assertEqual(food["public_recordings"], [])
+            votes.assert_not_called()
+            linked = self.get("郎罢")["results"][0]
+            self.assertEqual(linked["recording_count"], 1)
+            votes.assert_called_once()
+            clip.visibility = False
+            clip.save()
+            hidden = self.get("郎罢")["results"][0]
+            self.assertEqual(hidden["recording_count"], 0)
+            self.assertEqual(hidden["public_recordings"], [])
+
     def test_literal_hit_does_not_build_postings(self):
         from .search_profiles.bm25_index import BM25Index
 
