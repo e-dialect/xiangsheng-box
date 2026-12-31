@@ -709,6 +709,22 @@ describe.each([['guest', false], ['signed-in user', true]])('entry recording act
 });
 
 describe('entry recordings pagination', () => {
+  it('opens the canonical word and its audio from an exact transcription deep link', async () => {
+    const wrapper = mountPage();
+    await wrapper.setData({ id: 12, entry: null, recordings: [], anchorSenseId: 100, selectedReading: 150 });
+    getEntry.mockResolvedValueOnce({
+      ...entry, transcription_alias: { entry: 12, sense: [100, 1], reading: [150, 22] },
+    }).mockResolvedValueOnce(entry);
+    listRecordings.mockResolvedValueOnce({ results: [] }).mockResolvedValueOnce({ results: [{ id: 32 }] });
+    await wrapper.vm.load();
+    expect(wrapper.vm.id).toBe(21);
+    expect(wrapper.vm.anchorSenseId).toBe(1);
+    expect(wrapper.vm.selectedReading).toBe(22);
+    expect(listRecordings).toHaveBeenLastCalledWith(expect.objectContaining({ entry_id: 21 }));
+    expect(wrapper.text()).toContain('本义项的原文例句');
+    wrapper.unmount();
+  });
+
   it('keeps the definition readable when the first recording page fails and retries just audio', async () => {
     const wrapper = mountPage();
     await wrapper.setData({ id: 21, entry: null, recordings: [] });

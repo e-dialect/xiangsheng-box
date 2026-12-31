@@ -66,7 +66,14 @@ def reader_entries(scope):
     visible = owned.filter(edition__public=True)
     if scope is not None:
         visible = visible.filter(edition__scope_id__in=scope)
-    return public_entries(scope).filter(~Exists(owned) | Exists(visible))
+    from .transcription_alias import compacted
+
+    archived = compacted().filter(record__edition__public=False)
+    return (
+        public_entries(scope)
+        .filter(~Exists(owned) | Exists(visible))
+        .exclude(pk__in=archived.values("record__entry_id"))
+    )
 
 
 def current_writings():
@@ -572,11 +579,29 @@ class ReaderPage:
         )
         if self.record:
             source_rows = source_rows.filter(pk=self.record.pk)
+        # A shared writing does not transfer ownership of either source.
+        # Keep source-specific requests isolated and use each edition's live credit.
+        aliases = {}
+        if not self.record and entry_ids:
+            from .transcription_alias import active
+
+            aliases = dict(
+                active(self.scope)
+                .filter(original__entry_id__in=entry_ids)
+                .values_list("record_id", "original__entry_id")
+            )
+            if aliases:
+                source_rows = (
+                    public_records(self.scope, with_credit=True)
+                    .filter(Q(entry_id__in=entry_ids) | Q(pk__in=aliases))
+                    .select_related("evidence")
+                    .defer("raw", "notes")
+                )
         records = list(source_rows[: MAX_SOURCES * max(1, len(entry_ids))])
         attach_examples(records)
         by_entry = defaultdict(list)
         for record in records:
-            by_entry[record.entry_id].append(record)
+            by_entry[aliases.get(record.pk, record.entry_id)].append(record)
 
         writing_rows = (
             current_writings()
