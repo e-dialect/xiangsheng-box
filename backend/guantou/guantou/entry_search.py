@@ -16,7 +16,7 @@ from django.db.models import (
     When,
 )
 from django.db.models.functions import Coalesce, Lower, Replace
-from django.db.models.lookups import Exact
+from django.db.models.lookups import In
 
 from lexicon.models import ConceptAlias, SourceRecord
 from utils.exceptions.types.bad_request import BadRequestException
@@ -85,15 +85,11 @@ class ReadingMatch:
             (20, "original", matches(fields, term)),
         ]
         if plan:
+            # Normalize the stored value once per rank, not once per BUC
+            # alternative. Keep primary and secondary precedence separate.
             compact_plan = _compact_plan_expression()
             if plan["primary_toned"]:
-                toned_q = Q(
-                    *(
-                        Exact(compact_plan, Value(candidate))
-                        for candidate in plan["primary_toned"]
-                    ),
-                    _connector=Q.OR,
-                )
+                toned_q = Q(In(compact_plan, plan["primary_toned"]))
                 self.rules.append((30, "plan", toned_q))
             untoned = (
                 Q(plan_search=plan["primary_untoned"][0])
@@ -106,13 +102,7 @@ class ReadingMatch:
                 untoned &= ~Q(plan_romanization="")
             self.rules.append((40, "untoned", untoned))
             if plan["secondary_toned"]:
-                buc_toned_q = Q(
-                    *(
-                        Exact(compact_plan, Value(candidate))
-                        for candidate in plan["secondary_toned"]
-                    ),
-                    _connector=Q.OR,
-                )
+                buc_toned_q = Q(In(compact_plan, plan["secondary_toned"]))
                 self.rules.append((41, "plan", buc_toned_q))
             if plan["secondary_untoned"]:
                 buc_untoned = (

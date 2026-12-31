@@ -555,6 +555,42 @@ class EntrySearchModesTests(TestCase):
                 self.assertEqual(match["variant_id"], variant.pk)
                 self.assertEqual(match["plan_romanization"], "bue5 lai2")
 
+    def test_buc_many_toned_alternatives_preserve_rank_and_scope(self):
+        from .reading_scheme import flat_spelling
+
+        for entry, point, spelling in (
+            (self.exact, self.putian, "dy3-o1 o1·o1.o1"),
+            (self.partial, self.putian, "dy3 ou1 ou1 ou1 ou1"),
+            (self.meaning, self.xianyou, "dy3 ou1 ou1 ou1 ou3"),
+            (self.outside, self.foreign, "dy3 ou1 ou1 ou1 ou1"),
+            (self.private_topic, self.putian, "ou1 o1 ou1 o1"),
+        ):
+            PronunciationVariant.objects.create(
+                entry=entry,
+                dialect=point,
+                base_romanization="fixture",
+                plan_romanization=spelling,
+                plan_search=flat_spelling(spelling),
+                status="reviewed",
+            )
+
+        # First and last of 16 explicit candidates outrank a wrong tone.
+        response = self.client.get(
+            "/entries/", {"search": "dṳ̂ o o o o", "mode": "sound"}
+        )
+        self.assertEqual(response.status_code, 200)
+        rows = response.json()["results"]
+        self.assertEqual(
+            {row["id"] for row in rows[:2]}, {self.exact.pk, self.partial.pk}
+        )
+        self.assertEqual(
+            [row["reading_match"]["kind"] for row in rows], ["plan", "plan", "untoned"]
+        )
+        self.assertEqual(rows[2]["id"], self.meaning.pk)
+        secondary = self.search("o o o o", mode="sound")["results"]
+        self.assertEqual(secondary[0]["id"], self.private_topic.pk)
+        self.assertEqual(secondary[0]["reading_match"]["kind"], "plan")
+
     def test_buc_projection_does_not_apply_to_sibling_readings(self):
         for entry, point in ((self.exact, self.putian), (self.outside, self.foreign)):
             PronunciationVariant.objects.create(
