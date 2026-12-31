@@ -85,7 +85,8 @@ export default defineConfig({
   },
   plugins: [
     publicStationPlugin(projectRootDir),
-    ...(process.env.UNI_PLATFORM === 'mp-weixin' ? [miniIconStyles(projectRootDir), miniChallenge()] : []),
+    ...(['mp-weixin', 'mp-xhs'].includes(process.env.UNI_PLATFORM) ? [miniIconStyles(projectRootDir)] : []),
+    ...(process.env.UNI_PLATFORM === 'mp-weixin' ? [miniChallenge()] : []),
     uni(),
     ...(process.env.UNI_PLATFORM === 'h5' ? [localH5Styles, localH5Login] : []),
     alias(),

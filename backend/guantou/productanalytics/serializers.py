@@ -33,6 +33,7 @@ METADATA_RULES = {
         "usage_attestation",
         "curation_workbench",
         "wechat_auth",
+        "xhs_auth",
     },
     "reason": {"not_compiled", "disabled_remotely", "config_unavailable"},
 }

@@ -60,7 +60,7 @@
       </view>
     </view>
     <!-- #endif -->
-    <!-- #ifdef MP-WEIXIN -->
+    <!-- #ifdef MP-WEIXIN || MP-XHS -->
     <view
       v-if="isMini"
       class="pitch-track__mini"
@@ -91,7 +91,7 @@
       </view>
     </view>
     <!-- #endif -->
-    <!-- #ifndef H5 || MP-WEIXIN -->
+    <!-- #ifndef H5 || MP-WEIXIN || MP-XHS -->
     <text
       v-if="showFallback"
       class="pitch-track__fallback"
@@ -103,7 +103,7 @@
 </template>
 
 <script>
-import { isWechatMiniProgram } from '@/services/platform';
+import * as platform from '@/services/platform';
 import {
   accentPigment, activeColors, colorPalette, resolveTheme,
 } from '@/services/theme';
@@ -117,12 +117,18 @@ const CANVAS_HEIGHT = 36;
 const GRID_LEVELS = [pitchY(5), pitchY(3), pitchY(1)];
 let nextCanvasId = 0;
 
+function callPlatform(name) {
+  return name in platform && typeof platform[name] === 'function'
+    ? Boolean(platform[name]())
+    : false;
+}
+
 function isPitchFallbackPlatform() {
   let enabled = false;
-  // #ifndef H5 || MP-WEIXIN
+  // #ifndef H5 || MP-WEIXIN || MP-XHS
   enabled = true;
   // #endif
-  // #ifdef H5 || MP-WEIXIN
+  // #ifdef H5 || MP-WEIXIN || MP-XHS
   enabled = false;
   // #endif
   return enabled;
@@ -189,7 +195,7 @@ function canvasPalette(resolved = resolveTheme()) {
   const palette = colorPalette(accentPigment(), resolved, true);
   return {
     grid: dark ? 'rgba(232, 230, 224, 0.2)' : 'rgba(24, 24, 27, 0.14)',
-    citation: dark ? '#a3a098' : '#52525b',
+    citation: dark ? 'rgb(163, 160, 152)' : 'rgb(82, 82, 91)',
     accent: activeColors()['--accent-color'] || palette['--accent-color'] || accentPigment(),
   };
 }
@@ -208,7 +214,12 @@ export default {
     };
   },
   computed: {
-    isMini() { return isWechatMiniProgram(); },
+    isMini() {
+      return callPlatform('isMiniProgram')
+        || callPlatform('isWechatMiniProgram')
+        || callPlatform('isXhsMiniProgram')
+        || callPlatform('isQQMiniProgram');
+    },
     showFallback() { return isPitchFallbackPlatform(); },
     gridLevels() { return GRID_LEVELS; },
     items() {

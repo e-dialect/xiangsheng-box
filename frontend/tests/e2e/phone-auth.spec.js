@@ -23,6 +23,10 @@ test('guest signs in with the visible demo phone code', async ({ page }) => {
   await code.fill(codeValue);
   await page.locator('.phone-login-button').click();
 
+  await expect(page.locator('.phone-password')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('token'))).toBeFalsy();
+  await page.locator('.phone-password input.uni-input-input').fill('synthetic-only');
+  await page.locator('.phone-finish').click();
   await expect(page).toHaveURL(/\/pages\/users\/onboarding\?reason=new_user/);
   await expect(page.getByText('欢迎加入乡声集盒')).toBeVisible();
   const session = await page.evaluate(() => ({

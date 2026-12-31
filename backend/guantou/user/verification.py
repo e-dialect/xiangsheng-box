@@ -226,8 +226,21 @@ def phone_code(request):
     phone = normalize_phone(body.get("phone")) if isinstance(body, dict) else ""
     if not is_valid_phone(phone):
         return JsonResponse({"message": "请输入有效的 11 位手机号"}, status=400)
+    binding = None
+    if body.get("purpose") == "bind":
+        from user.tokens import get_request_user
+        from user.preview_staff import is_managed_staff
+
+        actor = get_request_user(request)
+        if (
+            not actor.is_authenticated
+            or is_managed_staff(actor)
+            or not hasattr(actor, "user_info")
+        ):
+            return JsonResponse({"message": "请使用本人账号验证"}, status=403)
+        binding = sms.binding_scope(actor.user_info)
     try:
-        preview = sms.issue(request, phone, generate_phone_code)
+        preview = sms.issue(request, phone, generate_phone_code, binding=binding)
     except sms.RateLimited:
         return JsonResponse({"message": "验证码发送过于频繁，请稍后再试"}, status=429)
     except sms.DeliveryFailed:

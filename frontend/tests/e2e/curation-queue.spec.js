@@ -153,3 +153,55 @@ test('region filtering preserves authorized next-page tasks and supports keyboar
   await filter.getByRole('button', { name: '清除方言筛选' }).press('Space');
   await expect(page.locator('.task-card')).toHaveCount(3);
 });
+
+for (const theme of ['light', 'dark']) {
+  test(`a replacement after locality narrowing requires a fresh listen (${theme})`, async ({ page }) => {
+    await installVisualFixture(page, { persona: 'member', theme });
+    const dialects = [
+      { id: 3, name: '莆田', qualified_code: '闽.莆仙.莆田' },
+      { id: 6, name: '城里', qualified_code: '闽.莆仙.莆田.城里' },
+    ];
+    const original = { ...recording(1), dialect: dialects[0] };
+    const replacement = {
+      ...original, media_id: recording(2).media_id, dialect: dialects[1], revision: '2026-12-01T00:02:00Z',
+    };
+    const posts = [];
+    const audio = [];
+    await page.route('http://localhost:8000/**', async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const row = posts.length ? replacement : original;
+      if (pathname === '/dialects/') return route.fulfill({ json: { results: dialects } });
+      if (pathname === '/curation/tasks/') return route.fulfill({ json: { results: [row] } });
+      if (pathname === '/recordings/1/') {
+        return route.fulfill({ json: { ...row, status: 'draft', updated_at: row.revision } });
+      }
+      if (pathname.startsWith('/files/recording-media/')) {
+        audio.push(pathname);
+        return route.fulfill({ contentType: 'audio/wav', body: fixtureWav() });
+      }
+      if (pathname === '/curation/actions/' && route.request().method() === 'POST') {
+        posts.push(route.request().postDataJSON());
+        return route.fulfill({ status: 201, json: {
+          id: 51, recording_receipt: { id: 1, media_id: original.media_id, revision: '2026-12-01T00:01:00Z' },
+        } });
+      }
+      return route.fallback();
+    });
+    await openVisualRoute(page, '/pages/curation/index', { persona: 'member' });
+    const card = page.locator('.task-card').first();
+    await card.getByText('试听录音').click();
+    await expect.poll(() => audio[0]).toContain(original.media_id);
+    await card.getByText('缩小口音归属', { exact: true }).click();
+    await card.getByText('确认缩小口音归属', { exact: true }).click();
+    await expect(card).toContainText('请重新试听完整录音');
+    expect(posts[0].changes).toEqual({ dialect_id: 6, revision });
+    await expect(card.getByText('通过并发布')).toHaveCount(0);
+    await expect(card.locator('.task-actions')).toHaveCount(0);
+    await card.getByText('试听录音').click();
+    await expect.poll(() => audio[1]).toContain(replacement.media_id);
+    await expect(card.getByText('通过并发布')).toBeVisible({ timeout: 10000 });
+    await card.getByText('通过并发布').click();
+    await expect.poll(() => posts.length, { timeout: 8000 }).toBe(2);
+    expect(posts[1].changes).toEqual({ status: 'published', revision: replacement.revision });
+  });
+}

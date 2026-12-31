@@ -123,7 +123,7 @@ export default {
   border-width: 0 1.5px 1.5px 0;
   transform: rotate(45deg);
 }
-/* #ifdef MP-WEIXIN */
+/* #ifdef MP-WEIXIN || MP-XHS */
 @media (max-width: 520px) {
   .scope-choice--header { width: 34px; padding: 0; }
   .scope-choice--header .scope-name, .scope-choice--header .scope-chevron { display: none; }

@@ -189,7 +189,11 @@ class StationRule(models.Model):
     )
     platform = models.CharField(
         max_length=10,
-        choices=[("h5", "网页"), ("mp-weixin", "微信小程序")],
+        choices=[
+            ("h5", "网页"),
+            ("mp-weixin", "微信小程序"),
+            ("mp-xhs", "小红书小程序"),
+        ],
         verbose_name="客户端",
     )
     action = models.CharField(

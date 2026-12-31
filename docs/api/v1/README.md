@@ -72,6 +72,12 @@ Entry，再分别关联 WALK、RUN。接口可以返回多条记录。[读者页
 - `GET /curation/actions/` 与 `GET /curation/actions/{id}/`：登录后查看本人历史；有效整理员还可按角色、目标可见性和历史地区范围读取协作者记录。
 - `POST /curation/actions/`：仅 staff 或有效整理员可提交；新动作保存 `authority_snapshot`，用于解释当时的角色、范围和有效期，不依赖可变的当前 grant。
 
+## 手机审核的版本与依据
+
+录音快捷细分与 `preserve_competing` 通过 `POST /curation/actions/` 提交 `changes.revision`，须与录音 `updated_at` 一致。版本缺失或过期返回 400（`changes.revision`），不写入关系或依据。快捷细分成功时，`recording_receipt` 给出事务内的录音 `id`、新 `revision` 和 `media_id`，历史查询不返回此回执。
+
+竞争解释需指定 `changes.entry_id`，可指定 `changes.sense_id`。整理员在 `reason` 填写本次听辨依据，系统按整理员身份、录音版本及竞争关系独立留存，不作为公开投稿依据。可省略 `evidence_ids`。若提供，每条补充依据须对操作者可见，含直接支持本录音的 `supports` 关系，且 `source_metadata` 中的 `recording_revision`、`target_entry_id` 和可选的 `target_sense_id` 与本次判断一致。任一不符则整批拒绝。
+
 ## 地区修改与历史读取边界
 
 Entry、Recording、PronunciationVariant 仅在 `draft` 且该目标没有语义动作历史时允许普通接口修改地区。

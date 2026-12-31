@@ -9,11 +9,13 @@ from django.core.exceptions import ImproperlyConfigured
 from .product_origins import PROFILE_KEY, exact_host
 
 
-def bind_station_hosts(path, environment, roots, web_hosts, mini_hosts):
+def bind_station_hosts(path, environment, roots, web_hosts, mini_hosts, xhs_hosts=None):
     """Do not use client-provided region codes as server authorization input."""
+    if xhs_hosts is None:
+        xhs_hosts = {}
     if not isinstance(roots, dict):
         raise ImproperlyConfigured("请使用站点与方言根的对应表")
-    for mapping in (web_hosts, mini_hosts):
+    for mapping in (web_hosts, mini_hosts, xhs_hosts):
         if not isinstance(mapping, dict) or any(
             not exact_host(name)
             or not isinstance(key, str)
@@ -21,8 +23,14 @@ def bind_station_hosts(path, environment, roots, web_hosts, mini_hosts):
             for name, key in mapping.items()
         ):
             raise ImproperlyConfigured("站点绑定需要精确主机名和有效的站点标识")
-    if set(web_hosts).intersection(mini_hosts):
-        raise ImproperlyConfigured("网页和微信专用 API 的主机名冲突")
+
+    def check_hosts():
+        if set(web_hosts).intersection(mini_hosts):
+            raise ImproperlyConfigured("网页和微信专用 API 的主机名冲突")
+        if set(xhs_hosts) & (set(web_hosts) | set(mini_hosts)):
+            raise ImproperlyConfigured("小红书专用 API 需要独立主机名")
+
+    check_hosts()
     if not path:
         return ()
     if environment not in ("test", "production"):
@@ -64,6 +72,14 @@ def bind_station_hosts(path, environment, roots, web_hosts, mini_hosts):
     for key, record in catalog.items():
         if not PROFILE_KEY.fullmatch(key) or not isinstance(record, dict):
             raise ImproperlyConfigured("地区清单有无效标识或格式")
+        xhs = record.get("xhs_api", {})
+        if not isinstance(xhs, dict):
+            raise ImproperlyConfigured("小红书专用 API 需要按环境配置")
+        if environment in xhs:
+            name = hostname(record, "xhs_api")
+            if xhs[environment] not in (f"https://{name}", f"https://{name}/"):
+                raise ImproperlyConfigured("小红书专用 API 需要精确的 HTTPS 域名")
+            register(xhs_hosts, name, key)
         code = record.get("dialect")
         if key == "box" and code == "":
             # Shared gateways accept registered origins without pinning one region.
@@ -85,8 +101,7 @@ def bind_station_hosts(path, environment, roots, web_hosts, mini_hosts):
                 register(mini_hosts, mini, key)
             elif record.get("separate_mini_api"):
                 raise ImproperlyConfigured(f"地区 {key} 需要独立的小程序 API 域名")
-    if set(web_hosts).intersection(mini_hosts):
-        raise ImproperlyConfigured("网页和微信专用 API 的主机名冲突")
-    if shared.intersection(web_hosts) or shared.intersection(mini_hosts):
+    check_hosts()
+    if shared & (set(web_hosts) | set(mini_hosts) | set(xhs_hosts)):
         raise ImproperlyConfigured("综合站和地区站的主机名冲突")
     return tuple(sorted(shared))

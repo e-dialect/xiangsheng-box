@@ -24,15 +24,19 @@ class StationRegistryTests(TestCase):
                 "api": {"test": "https://api.sample.test"},
                 "mini_api": {"test": "https://mini.sample.test"},
                 "separate_mini_api": True,
+                "xhs_api": {"test": "https://xhs.sample.test"},
             },
         }
 
     def bindings(self):
         self.path.write_text(json.dumps(self.catalog))
-        roots, hosts, mini = {}, {}, {}
-        bind_station_hosts(self.path, "test", roots, hosts, mini)
+        roots, hosts, mini, xhs = {}, {}, {}, {}
+        bind_station_hosts(self.path, "test", roots, hosts, mini, xhs)
         return dict(
-            BOX_STATION_ROOTS=roots, BOX_STATION_HOSTS=hosts, BOX_MINI_API_HOSTS=mini
+            BOX_STATION_ROOTS=roots,
+            BOX_STATION_HOSTS=hosts,
+            BOX_MINI_API_HOSTS=mini,
+            BOX_XHS_API_HOSTS=xhs,
         )
 
     def test_new_station_pins_scope_and_client_from_catalog(self):
@@ -47,7 +51,12 @@ class StationRegistryTests(TestCase):
         )
         with self.settings(**self.bindings()):
             self.assertEqual(root_for("sample-region").code, "仙游")
-            for host in ["sample.test", "api.sample.test", "mini.sample.test"]:
+            for host in [
+                "sample.test",
+                "api.sample.test",
+                "mini.sample.test",
+                "xhs.sample.test",
+            ]:
                 response = self.client.get(
                     f"/entries/{outside.pk}/", HTTP_HOST=host, HTTP_X_BOX_STATION="box"
                 )
@@ -62,6 +71,22 @@ class StationRegistryTests(TestCase):
                 "/site-settings/capabilities", HTTP_HOST="api.sample.test"
             ).json()
             self.assertTrue(data["actions"]["comment_write"])
+
+    def test_mini_hosts_pin_both_station_and_platform(self):
+        with self.settings(**self.bindings()):
+            for host, expected, hint in (
+                ("xhs.sample.test", "mp-xhs", "mp-weixin"),
+                ("mini.sample.test", "mp-weixin", "mp-xhs"),
+            ):
+                response = self.client.get(
+                    "/site-settings/capabilities",
+                    HTTP_HOST=host,
+                    HTTP_X_BOX_PLATFORM=hint,
+                    HTTP_X_BOX_STATION="box",
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.wsgi_request.station_key, "sample-region")
+                self.assertEqual(response.wsgi_request.station_platform, expected)
 
     def test_production_catalog_station_and_client(self):
         self.path = Path(settings.PROJECT_ROOT, "frontend/profiles/stations.json")
@@ -122,6 +147,10 @@ class StationRegistryTests(TestCase):
             ("api", {"test": "http://x.test"}),
             ("api", {"test": "https://*.sample.test"}),
             ("mini_api", profile["api"]),
+            ("xhs_api", profile["mini_api"]),
+            ("xhs_api", profile["api"]),
+            ("xhs_api", profile["h5"]),
+            ("xhs_api", {"test": "https://xhs.example.test/path"}),
         ]:
             good = profile[field]
             profile[field] = bad
