@@ -14,7 +14,7 @@ from ..query_triage import QueryTriageRouter
 from ..reading_scheme import flat_spelling
 from .revision import revision
 from .shared_postings import shared_build
-from .bm25_index import BM25Index, LIMIT, reviewed
+from .bm25_index import BM25Index, LIMIT, ShortCoverage, reviewed
 
 _lock = RLock()
 _snapshot = None
@@ -76,6 +76,7 @@ class Catalog:
         self.router = QueryTriageRouter(scope)
         self._graph = None
         self._meanings = None
+        self._coverage = None
         self._pronunciations = None
 
     # Unevaluated, public-only templates. Callers always clone/filter before
@@ -103,12 +104,31 @@ class Catalog:
                 self._graph = BM25Index.graph(self.scope)
             return self._graph
 
+    def rank_short(self, text, scope):
+        with _lock:
+            if (
+                self._meanings is None
+                and self.version is not None
+                and not _in_transaction()
+            ):
+                coverage = self._coverage or ShortCoverage()
+                excluded = (
+                    not coverage.possible(text)
+                    if self._coverage
+                    else coverage.excludes(self.scope, self.graph, text)
+                )
+                if excluded and revision() == self.version:
+                    self._coverage = coverage
+                    return {}
+        return self.meanings.rank(text, scope)
+
     @property
     def meanings(self):
         with _lock:
             if self.version is not None and _in_transaction():
                 return BM25Index.build(self.scope)
             if self._meanings is None:
+                self._coverage = None
                 graph = self._graph
                 if self.version is None or (
                     graph is not None and revision() != self.version

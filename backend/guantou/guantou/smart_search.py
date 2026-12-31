@@ -1,6 +1,7 @@
 """Compose deterministic search hints with the existing public API, before paging."""
 
 import re
+from array import array
 from itertools import islice
 
 from django.db.models import Q
@@ -166,7 +167,15 @@ class SmartSearch:
         semantic = {}
         if search.mode == "all" and q.text_core:
             if not direct or q.sound_core or q.intent == "ASK_HOW_TO_SAY":
-                semantic = self.cache.meanings.rank(q.keywords, scope)
+                if (
+                    not direct
+                    and not q.sound_core
+                    and (q.mimic_mode or q.intent == "GENERAL_LOOKUP")
+                    and re.fullmatch(HAN + "{2,4}", q.keywords)
+                ):
+                    semantic = self.cache.rank_short(q.keywords, scope)
+                else:
+                    semantic = self.cache.meanings.rank(q.keywords, scope)
                 for pk, score in semantic.items():
                     scores[pk] = score / (score + 1)
                     self.kinds[pk] = "bm25"
@@ -194,10 +203,9 @@ class SmartSearch:
                 self.kinds[pk] = kind
         if not scores:
             return direct
-        direct_set = set(direct)
-        extras = sorted(scores.keys() - direct_set, key=lambda pk: (-scores[pk], pk))[
-            :LIMIT
-        ]
+        candidates = set(scores)
+        candidates.difference_update(direct)
+        extras = sorted(candidates, key=lambda pk: (-scores[pk], pk))[:LIMIT]
         # These bounded candidates are disjoint from direct, including when
         # custom sorting later interleaves both sets.
         self.extra_ids = set(extras)
@@ -210,7 +218,7 @@ class SmartSearch:
             if search.params.get("ordering"):
                 return list(
                     visible.filter(
-                        pk__in=direct_set.union(allowed.values_list("pk", flat=True))
+                        pk__in=set(direct).union(allowed.values_list("pk", flat=True))
                     )
                     .order_by(search.ordering, "-id")
                     .values_list("pk", flat=True)
@@ -222,6 +230,8 @@ class SmartSearch:
                 not q.text_core and self.kinds.get(pk) != "untoned_fallback"
             ):
                 self.kinds.pop(pk, None)
+        if isinstance(direct, array):
+            extras = array("q", extras)
         if search.params.get("ordering"):
             return direct + extras
         if q.route == "ROUTE_MIXED" or (han and q.mimic_mode):
@@ -235,7 +245,7 @@ class SmartSearch:
                 return direct + extras
             # A complete original may lack a curated plan_search. Keep its
             # indexed untoned base/surface key ahead of approximate hits.
-            native = direct_set.intersection(
+            native = set(direct).intersection(
                 self.cache.pronunciations.whole_entries(
                     search.keyword_reading.flat, scope
                 )
