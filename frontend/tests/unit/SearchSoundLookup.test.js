@@ -1,6 +1,8 @@
 import {
   beforeEach, describe, expect, it, vi,
 } from 'vitest';
+import { mount } from '@vue/test-utils';
+import { loadLocalMaterials, readSoundSelection } from '@/services/localTools';
 import { hasVoiceLookup, queryVoiceLookup } from '@/services/translation';
 import { upload } from '@/utils/httpClient';
 import VoiceLookup from '@/pages/search/components/VoiceLookup.vue';
@@ -8,6 +10,11 @@ import SoundLookup from '@/components/localtools/SoundLookup.vue';
 import SearchPage from '@/pages/search.vue';
 import { listAllDialects } from '@/services/guantou';
 import request from '@/utils/request';
+
+vi.mock('@/services/localTools', async (original) => ({
+  ...await original(),
+  loadLocalMaterials: vi.fn(),
+}));
 
 vi.mock('@/utils/request', () => ({
   default: {
@@ -67,13 +74,101 @@ describe('returning from sound lookup to entry search', () => {
   });
 });
 
+describe('dictionary sound filters', () => {
+  const dialect = { id: 3, qualified_code: '闽.莆仙.莆田', name: '莆田' };
+  const row = {
+    profile: '闽.莆仙', dialect, form: 'dy1', initial: 'd', final: 'y', tone: '1', label: '跨片区近音',
+  };
+  const soundFilter = {
+    region: 3, initial: ':d', final: ':y', tone: ':1',
+  };
+
+  it('selects one published sound and region, then relaxes a field or restores all', async () => {
+    const lookup = mount(SoundLookup, {
+      props: {
+        dialect: dialect.qualified_code,
+        searchResults: true,
+        rows: [row, row, { ...row, dialect: { id: 4, name: '仙游' } }],
+      },
+    });
+    const buttons = () => lookup.findAllComponents({ name: 'BaseButton' });
+    expect(buttons().map((b) => b.props('text'))).toEqual([
+      '全部结果', 'dy1 · 跨片区近音 · 莆田', 'dy1 · 跨片区近音 · 仙游',
+    ]);
+    await buttons()[1].vm.$emit('click');
+    expect(lookup.emitted('filter')[0]).toEqual([soundFilter]);
+    await buttons().find((b) => b.props('text') === '声调 · 1').vm.$emit('click');
+    lookup.vm.choose({ value: [''] });
+    expect(lookup.emitted('filter')[1]).toEqual([{ ...soundFilter, tone: '' }]);
+    await buttons()[0].vm.$emit('click');
+    expect(lookup.emitted('filter')[2]).toEqual([null]);
+    lookup.unmount();
+  });
+
+  it('sends the selection on subsequent pages and ignores late responses after clearing', async () => {
+    const page = pageContext();
+    const base = { keyword: 'di', searchMode: 'all' };
+    const params = page.requestParams(2, { ...base, soundFilter });
+    expect(params).toMatchObject({
+      page: 2,
+      search: 'di',
+      include_sound_options: 1,
+      sound_region: 3,
+      sound_initial: ':d',
+      sound_final: ':y',
+      sound_tone: ':1',
+    });
+    expect(page.requestParams(1, { keyword: '郎爸' })).not.toHaveProperty('include_sound_options');
+    let finish;
+    request.get.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const pending = page.search({ filters: { ...base, soundFilter } });
+    request.get.mockResolvedValueOnce({ results: [{ id: 9 }] });
+    await page.search({ filters: base });
+    finish({ results: [{ id: 6 }], search_meta: { sound_options: [row] } });
+    await pending;
+    expect(page.entries.map((entry) => entry.id)).toEqual([9]);
+    expect(page.searchMeta).toBeNull();
+    expect(page.appliedFilters.soundFilter).toBeUndefined();
+  });
+
+  it('checks coverage only on jump, guards stale responses and preserves zero onset', async () => {
+    const page = { ...pageContext(), soundDialect: dialect.qualified_code };
+    const navigateTo = vi.fn();
+    vi.stubGlobal('uni', { ...globalThis.uni, navigateTo, showToast: vi.fn() });
+    const packs = { pinyin: { content: { sound_rows: [row] } } };
+    try {
+      loadLocalMaterials.mockResolvedValueOnce({ dialect, packs: {} });
+      await page.lookupSelection(soundFilter);
+      let finish;
+      loadLocalMaterials.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+      const pending = page.lookupSelection(soundFilter);
+      page.searchRequestId += 1;
+      finish({ dialect, packs });
+      await pending;
+      expect(navigateTo).not.toHaveBeenCalled();
+      loadLocalMaterials.mockResolvedValueOnce({ dialect, packs });
+      await page.lookupSelection(soundFilter);
+      const url = new URL(navigateTo.mock.calls[0][0].url, 'https://example.test');
+      expect(url.pathname).toBe('/pages/phonology/filter');
+      expect(readSoundSelection(Object.fromEntries(url.searchParams))).toEqual({
+        initial: ':d', final: ':y', tone: ':1',
+      });
+      expect(readSoundSelection({ initial: '%3A', final: ':', tone: 'bad' })).toEqual({ initial: ':' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('short voice queries', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
   it('requires an advertised lookup contract in a supported language scope', async () => {
     const scope = (code) => SearchPage.computed.voiceScope.call({
-      browseScopeReady: true, filters: { dialectId: 8, dialectMatch: 'exact' },
-      catalogById: new Map([['8', { qualified_code: code }]]), dialectOwnerScope: 'guest',
+      browseScopeReady: true,
+      filters: { dialectId: 8, dialectMatch: 'exact' },
+      catalogById: new Map([['8', { qualified_code: code }]]),
+      dialectOwnerScope: 'guest',
     });
     expect(scope('闽.莆仙.示例')).toBe('guest:8:exact');
     expect(scope('闽.闽南')).toBe('');

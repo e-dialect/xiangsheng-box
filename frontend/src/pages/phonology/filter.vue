@@ -104,6 +104,7 @@
           ref="sounds"
           :key="`${dialect}:${material.version}`"
           :rows="material.content.sound_rows"
+          :initial-selection="soundSelection"
           :dialect="dialect"
         />
         <template v-else-if="tool === 'quiz'">
@@ -147,7 +148,7 @@ import { pinyinAudioBase } from '@/const/runtimeConfig';
 import { CITY_DIALECT } from '@/utils/cityReading';
 import { listAllDialects } from '@/services/guantou';
 import {
-  loadLocalMaterials, quizShareMessage, readLocalParam, resolveLocalDialect,
+  loadLocalMaterials, quizShareMessage, readLocalParam, readSoundSelection, resolveLocalDialect,
 } from '@/services/localTools';
 import {
   hasShareTarget, sharePage, showWechatShareMenu, WECHAT_SHARE_IMAGE,
@@ -178,6 +179,7 @@ export default {
   data() {
     return {
       tool: '',
+      soundSelection: {},
       routeDialect: '',
       selectedDialect: '',
       profileDialect: '',
@@ -289,6 +291,7 @@ export default {
   async onLoad(query = {}) {
     const { generation } = this;
     this.routeDialect = readLocalParam(query.dialect);
+    if (query.tool === 'sounds' && this.routeDialect) this.soundSelection = readSoundSelection(query);
     this.quizVersion = readLocalParam(query.quiz);
     if (!this.routeDialect && browsingCode.value !== 'all') this.routeDialect = browsingCode.value;
     this.tool = ['pinyin', 'sounds', 'quiz'].includes(query.tool)
@@ -391,6 +394,7 @@ export default {
     },
     selectDialect(dialect) {
       this.selectorVisible = false;
+      this.soundSelection = {};
       this.selectedDialect = dialect.qualified_code;
       this.quizVersion = '';
       this.refresh();

@@ -42,6 +42,10 @@ class BaseDialectSearchProfile:
             for token in raw_phonetic.split()[:8]
         ]
 
+    def sound_parts(self, plan):
+        """Only profiles with a citation-form parser can offer sound filters."""
+        return None
+
     def checked(self, raw):
         return False
 

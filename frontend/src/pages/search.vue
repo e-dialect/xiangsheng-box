@@ -238,6 +238,16 @@
           @click="chooseInferred(item.id)"
         />
       </view>
+      <SoundLookup
+        v-if="!loading && !errorMessage && (soundOptions.length || appliedFilters?.soundFilter)"
+        :key="searchRequestId"
+        :rows="soundOptions"
+        :dialect="soundDialect"
+        :initial-selection="appliedFilters?.soundFilter || {}"
+        search-results
+        @filter="filterSounds"
+        @lookup="lookupSelection"
+      />
       <EvidenceAnswers
         v-if="!resultPrefix && searchMeta?.answer_summary?.length"
         :answers="searchMeta.answer_summary"
@@ -333,6 +343,15 @@
           :description="errorDescription"
           :action-text="errorActionText"
           @action="handleErrorAction"
+        />
+      </view>
+      <view
+        v-else-if="searched && appliedFilters?.soundFilter && !entries.length"
+        class="entry-search__state"
+      >
+        <EmptyState
+          title="没有同时符合这些读音条件的词条"
+          description="可以放宽一项条件，或查看全部结果。"
         />
       </view>
       <view
@@ -693,7 +712,7 @@ import {
 } from '@/services/entrySearchAssist';
 import entryQuestionTerm from '@/services/entrySearchQuestion';
 import { listAllDialects } from '@/services/guantou';
-import { readSoundLookupSearch } from '@/services/localTools';
+import { loadLocalMaterials, readSoundLookupSearch } from '@/services/localTools';
 import {
   goCollections, goEntryDetail, goHome, goRecord, openPage, pageUrl, ROUTES,
 } from '@/services/navigation';
@@ -735,6 +754,7 @@ import { preferVariant, selectionPriority } from '@/utils/regionalReadings';
 import { readingFamilies } from '@/utils/readingFamilies';
 import { entryRegisterRows, inheritReadingRegisters } from '@/utils/readingRegisterEvidence';
 import { hasVoiceLookup } from '@/services/translation';
+import SoundLookup from '@/components/localtools/SoundLookup.vue';
 import DelightBentoGrid from './search/components/DelightBentoGrid.vue';
 import ProPhonologyDrawer from './search/components/ProPhonologyDrawer.vue';
 import ReadingIndex from './search/components/ReadingIndex.vue';
@@ -858,6 +878,7 @@ export default {
     OfficialShelf,
     DelightBentoGrid,
     ConceptPreview,
+    SoundLookup,
     EvidenceAnswers,
     VoiceLookup,
     ResultHeadword,
@@ -892,6 +913,7 @@ export default {
       revisedWritings: [],
       characterPreview: null,
       signalNotesVisible: true,
+      lookupPending: false,
       searchMode: 'all',
       searchModes: SEARCH_MODES,
       focusSearch: false,
@@ -960,6 +982,18 @@ export default {
       this.indexedSounds.forEach(({ dialect }) => rows.push(this.resultDialect(dialect)));
       return [...new Map(rows.filter(Boolean)
         .map((row) => [row.qualified_code, row])).values()];
+    },
+    soundOptions() {
+      const rows = this.searchMeta?.sound_options || [];
+      if (!this.appliedFilters?.soundFilter && this.appliedFilters?.searchMode === 'all'
+        && this.total === 1 && rows.length === 1 && rows[0].kind === 'fuzzy_sound') return [];
+      if (!this.resultPrefix) return rows;
+      return rows.filter(({ dialect }) => this.matchesResultDialect(dialect));
+    },
+    soundDialect() {
+      const region = this.appliedFilters?.soundFilter?.region;
+      const option = this.soundOptions.find(({ dialect }) => dialect.id === region);
+      return option?.dialect.qualified_code || '';
     },
     visibleEntries() {
       if (!this.resultPrefix) return this.entries;
@@ -1034,12 +1068,12 @@ export default {
       return this.caps.hasCharacterReadings && hanCharacters(text).length >= 2;
     },
     hasExample() {
-      return Boolean(!this.resultPrefix && this.exampleWriting
+      return Boolean(!this.appliedFilters?.soundFilter && !this.resultPrefix && this.exampleWriting
         && this.exampleWriting === this.appliedFilters?.keyword
         && !this.writingGroups.some((group) => group.label === this.exampleWriting));
     },
     extraRevisions() {
-      if (this.resultPrefix) return [];
+      if (this.resultPrefix || this.appliedFilters?.soundFilter) return [];
       return this.revisedWritings.filter((item) => (
         !this.writingGroups.some((group) => group.revision?.writing === item.writing)
       ));
@@ -1190,6 +1224,7 @@ export default {
     shareType() { return isWechatMiniProgram() ? 'share' : ''; },
     canSystemShare: canUseSystemShare,
     keywordShare() {
+      if (this.appliedFilters?.soundFilter) return null;
       const params = publicSearchShareParams(this.submittedKeyword, this.appliedFilters);
       const filtered = Boolean(params.filters);
       const hasResults = this.entries.length || this.concepts.length || this.hasExample
@@ -1638,6 +1673,10 @@ export default {
       ))?.dialect || { id: match.dialect_id };
     },
     entryDialects(entry) {
+      if (this.appliedFilters?.soundFilter) {
+        return (entry.pronunciation_variants || [])
+          .map(({ dialect }) => this.resultDialect(dialect));
+      }
       const match = this.matchedDialect(entry);
       // A sound result proves the published match's location. Other readings
       // of the same entry need independent evidence that they match the query.
@@ -1807,6 +1846,38 @@ export default {
       }
     },
     goCollections,
+    filterSounds(soundFilter) {
+      if (!this.appliedFilters || (!soundFilter && !this.appliedFilters.soundFilter)) return;
+      if (typeof uni.hideKeyboard === 'function') uni.hideKeyboard();
+      this.search({
+        filters: { ...this.appliedFilters, soundFilter },
+        resultPrefix: this.resultPrefix,
+      });
+    },
+    async lookupSelection({ initial, final, tone }) {
+      const dialect = this.soundDialect;
+      if (!dialect || this.lookupPending) return;
+      const requestId = this.searchRequestId;
+      const current = () => this.signalNotesVisible && this.isCurrentSearch(requestId)
+        && dialect === this.soundDialect;
+      this.lookupPending = true;
+      try {
+        const coverage = await loadLocalMaterials(dialect);
+        if (!current()) return;
+        if (coverage?.dialect?.qualified_code !== dialect
+          || !coverage.packs?.pinyin?.content?.sound_rows?.length) {
+          notify({ title: '当地暂无选字例表，可继续筛选词条' });
+          return;
+        }
+        openPage(ROUTES.phonologyFilter, {
+          tool: 'sounds', dialect, initial, final, tone,
+        });
+      } catch {
+        if (current()) notify({ title: '例表暂时无法加载，请稍后重试' });
+      } finally {
+        this.lookupPending = false;
+      }
+    },
     openSoundLookup() {
       const { dialect } = this.productSwitchParams;
       const params = { tool: 'sounds', dialect: dialect === 'all' ? '' : dialect };
@@ -1833,7 +1904,8 @@ export default {
       this.rememberResultPosition();
       const reading = (!this.resultPrefix && entry?.reading_match?.variant_id)
         || (entry && this.headwordVariants[id]?.id);
-      if (reading && (entry.reading_match || this.appliedFilters?.dialectId || this.resultPrefix)) {
+      if (reading && (entry.reading_match || this.appliedFilters?.dialectId || this.resultPrefix
+        || this.appliedFilters?.soundFilter)) {
         openPage(ROUTES.entryDetail, { id, reading });
       } else goEntryDetail(id);
     },
@@ -1851,6 +1923,14 @@ export default {
           ? { raw_q: filters.rawQuery } : {}),
         ...(filters.implicitStationRoot && filters.dialectId ? { implicit_station_root: 1 } : {}),
         ...(filters.inferDialect === false ? { infer_dialect: 0 } : {}),
+        ...(['all', 'sound'].includes(mode) && /^[a-zⁿʔ?0-9¹²³⁴⁵⁶⁷]+$/i.test(filters.keyword || '')
+          ? { include_sound_options: 1 } : {}),
+        ...(filters.soundFilter ? {
+          sound_region: filters.soundFilter.region,
+          sound_initial: filters.soundFilter.initial,
+          sound_final: filters.soundFilter.final,
+          sound_tone: filters.soundFilter.tone,
+        } : {}),
         include_writing_index: 1,
       };
     },
@@ -1986,6 +2066,7 @@ export default {
       this.searchRequestId = requestId;
       this.searchSession = captureSessionCheck();
       this.resetSearchPaging();
+      this.resultPrefix = options?.resultPrefix || '';
       audioPlayer.stop();
       this.showRelatedSayings = false;
       const prior = this.requestedFilters || this.filters;
@@ -1994,6 +2075,7 @@ export default {
         dialectId: this.filters.dialectId,
         dialectMatch: this.filters.dialectId ? prior.dialectMatch : 'subtree',
       } : { ...(options?.filters || this.filters) };
+      if (options?.regionOnly) delete request.soundFilter;
       request.searchMode = entrySearchMode(request.searchMode || this.searchMode);
       this.requestedFilters = request;
       if (this.siteScopeReady) await this.siteScopeReady;
@@ -2071,7 +2153,7 @@ export default {
         if (!this.isCurrentSearch(requestId)) return;
         this.searchMeta = response?.search_meta || null;
         this.entries = pageResults(response);
-        this.concepts = response?.concepts || [];
+        this.concepts = filters.soundFilter ? [] : response?.concepts || [];
         this.exampleWriting = response?.example_writing === filters.keyword
           ? response.example_writing : '';
         this.total = Number(response?.count ?? this.entries.length);

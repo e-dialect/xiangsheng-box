@@ -523,14 +523,31 @@ class PuxianSearchProfile(BaseDialectSearchProfile):
             + 0.20 * _feature(a.coda, b.coda, _CODAS)
         )
 
+    def sound_parts(self, plan):
+        if " " in plan or not _NUMBERED.fullmatch(plan):
+            return None
+        part = _syllable(plan[:-1])
+        final = part.nucleus + part.coda
+        if part.onset not in _ONSETS or final.removesuffix("ⁿ") not in _PLAN:
+            return None
+        if (plan[-1] in "67") != (part.coda == "h"):
+            return None
+        return {"initial": part.onset, "final": final, "tone": plan[-1]}
+
     def bucket_keys(self, plan):
-        syllables = _segments(plan)
-        if not syllables:
-            return ()
-        first = syllables[0]
+        # Index only the first syllable and length, not every suffix.
+        if _NUMBERED.fullmatch(plan) and not _MISSING_CODA.search(plan):
+            first = _syllable(plan.partition(" ")[0][:-1])
+            length = plan.count(" ") + 1
+        else:
+            syllables = _segments(plan)
+            if not syllables:
+                return ()
+            first = syllables[0]
+            length = len(syllables)
         return (
-            f"{len(syllables)}:i:{_PLACES.get(first.onset, first.onset)}",
-            f"{len(syllables)}:v:{_VOWELS.get(first.nucleus, first.nucleus)}",
+            f"{length}:i:{_PLACES.get(first.onset, first.onset)}",
+            f"{length}:v:{_VOWELS.get(first.nucleus, first.nucleus)}",
         )
 
     def similarity(self, raw, plan):

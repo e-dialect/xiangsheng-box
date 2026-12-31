@@ -31,6 +31,11 @@ _ALLOWED = {
     "sound_scope",
     "include_concepts",
     "include_writing_index",
+    "include_sound_options",
+    "sound_region",
+    "sound_initial",
+    "sound_final",
+    "sound_tone",
 }
 
 

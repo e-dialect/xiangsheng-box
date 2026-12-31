@@ -661,7 +661,11 @@ class EntrySearch:
             or self.params.get("ordering")
             or any(c.isdigit() for c in self.term)
         ):
-            return list(self.ordered(queryset).values_list("pk", flat=True))
+            return list(
+                self.ordered(queryset)
+                .values_list("pk", flat=True)
+                .iterator(chunk_size=512)
+            )
         ranked = self.ordered(queryset, whole_first=True)
         result = []
         for pk, rank in ranked.values_list("pk", "search_match_rank").iterator():

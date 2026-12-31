@@ -9,6 +9,7 @@ from lexicon.presentation import public_evidenced_gloss
 
 from .models import Dialect, EntrySense, EntryWriting
 from .query_triage import HAN
+from .reading_scheme import flat_spelling
 from .reading_scope import reading_subtree
 from .search_profiles.catalog import catalog
 from .search_profiles.bm25_index import LIMIT, searchable
@@ -32,6 +33,88 @@ LABELS = {
 
 def hint(kind, text):
     return {"kind": kind, "label": LABELS[kind], "matched_text": text}
+
+
+class SoundOptions:
+    """Request-only facets. Keep postings private until access checks finish."""
+
+    def __init__(self, params, router):
+        self.router = router
+        self.region = params.get("sound_region")
+        self.filters = {
+            field: params.get("sound_" + field)
+            for field in ("initial", "final", "tone")
+            if params.get("sound_" + field)
+        }
+        self.postings = {}
+        self.rows = {}
+        self.selected = set()
+
+    def collect(self, profile, item, kind, pk, dialect, plan):
+        # The index includes surface and IPA aliases. Offer citation forms only.
+        if not plan or flat_spelling(plan) != item.key:
+            return
+        key = dialect, plan
+        if key not in self.postings:
+            parts = profile.sound_parts(plan)
+            if not parts or (
+                item.tone and item.tone != parts["tone"] and kind != "untoned_fallback"
+            ):
+                return
+            self.postings[key] = (parts, kind, profile.root_code, set())
+        self.postings[key][3].add(pk)
+
+    def intersect(self, matched):
+        # Intersect after ranking and authorization, before pagination. No
+        # entry IDs from other districts or excluded results enter the facets.
+        if not self.postings:
+            return [] if self.region else matched
+        eligible = set(matched)
+        selected_ids = set()
+        for key, (parts, kind, profile, ids) in self.postings.items():
+            if eligible.isdisjoint(ids):
+                continue
+            dialect, plan = key
+            self.rows[key] = {
+                **parts,
+                "form": plan,
+                "profile": profile,
+                "dialect": {
+                    **self.router.describe(dialect),
+                    "qualified_code": self.router.paths[dialect],
+                },
+                "kind": kind,
+                "label": LABELS[kind],
+            }
+            if self.region == str(dialect) and all(
+                value == ":" + parts[field] for field, value in self.filters.items()
+            ):
+                self.selected.add(key)
+                selected_ids.update(ids)
+        self.postings.clear()
+        if not self.region:
+            return matched
+        return [pk for pk in matched if pk in selected_ids]
+
+    def annotate(self, row, core):
+        variants = [
+            r
+            for r in row["pronunciation_variants"]
+            if r["status"] == "reviewed"
+            and not r.get("inferred")
+            and (r["dialect"]["id"], r["plan_romanization"]) in self.selected
+        ]
+        row["pronunciation_variants"] = variants
+        if row.get("reading_match", {}).get("variant_id") not in {
+            r["id"] for r in variants
+        }:
+            row.pop("reading_match", None)
+        if variants:
+            first = variants[0]
+            kind = self.rows[(first["dialect"]["id"], first["plan_romanization"])][
+                "kind"
+            ]
+            row["match_info"] = hint(kind, core)
 
 
 class SmartSearch:
@@ -58,6 +141,13 @@ class SmartSearch:
         self.kinds = {}
         self.extra_ids = set()
         self.first_partial = None
+        self.options = None
+        if (
+            params.get("include_sound_options") == "1"
+            and self.query.route == "ROUTE_PHONETIC"
+            and (params.get("sound_region") or params.get("page", "1") == "1")
+        ):
+            self.options = SoundOptions(params, self.cache.router)
 
     def expand(self, search, direct, visible, recording):
         try:
@@ -66,6 +156,7 @@ class SmartSearch:
             # Missing or damaged optional language material cannot remove the
             # ordinary search results. Do not log the question or the audio.
             self.kinds.clear()
+            self.options = None
             return direct
 
     def _expand(self, search, direct, visible, recording):
@@ -88,7 +179,7 @@ class SmartSearch:
         whole_keys = set() if self.first_partial is not None else None
         if q.sound_core or han:
             sounds = self.cache.pronunciations.search(
-                q, scope, han=bool(han), whole_keys=whole_keys
+                q, scope, han=bool(han), whole_keys=whole_keys, options=self.options
             )
             for pk, (weight, kind) in sounds.items():
                 scores[pk] = (
@@ -167,6 +258,9 @@ class SmartSearch:
             kind = self.kinds.get(row["id"])
             if kind:
                 row["match_info"] = hint(kind, q.core)
+            if self.options and self.options.selected:
+                self.options.annotate(row, q.core)
+                continue
             if (
                 q.intent == "GENERAL_LOOKUP"
                 or q.mimic_mode
@@ -196,6 +290,8 @@ class SmartSearch:
             "fallback_used": bool(top),
             "answer_summary": answers,
         }
+        if self.options and self.options.rows:
+            data["search_meta"]["sound_options"] = list(self.options.rows.values())
 
 
 def evidenced_answer(row, obj, scope):
