@@ -80,12 +80,18 @@ def _whole_alternate_match(keys):
 
 
 class ReadingMatch:
-    def __init__(self, term, fields, *, allow_plan, puxian_ids=()):
+    def __init__(self, term, fields, *, allow_plan, puxian_ids=(), reading_scope=None):
         from .search_profiles.buc import reading_query_plan
 
         plan = reading_query_plan(term) if allow_plan else None
         explicit = bool(plan and plan["explicit_buc"])
-        language = Q(dialect_id__in=puxian_ids)
+        # variants() already filters every matching reading to reading_scope.
+        # Only elide the repeated language predicate when this implies Puxian.
+        language = (
+            Q()
+            if reading_scope and set(reading_scope).issubset(puxian_ids)
+            else Q(dialect_id__in=puxian_ids)
+        )
         self.flat = plan["flat"] if plan else ""
         self.alternate = None
         self.rules = [
@@ -98,6 +104,19 @@ class ReadingMatch:
             compact_plan = _compact_plan_expression()
             if plan["primary_toned"]:
                 toned_q = Q(In(compact_plan, plan["primary_toned"]))
+                if connection.vendor == "sqlite" and not any(
+                    re.search("[0-9]", key) for key in plan["primary_toned"]
+                ):
+                    # Removing separators never removes digits. Plain input
+                    # cannot equal a numbered citation form, but plan_search
+                    # and cross-accent fallback must still be evaluated.
+                    numbered = Func(
+                        Value("*[0-9]*"),
+                        "plan_romanization",
+                        function="GLOB",
+                        output_field=BooleanField(),
+                    )
+                    toned_q = ~Q(numbered) & toned_q
                 self.rules.append((30, "plan", toned_q))
             untoned = (
                 Q(plan_search=plan["primary_untoned"][0])
@@ -329,6 +348,7 @@ class EntrySearch:
                 ("ipa", *ORIGINAL_SPELLINGS),
                 allow_plan=True,
                 puxian_ids=puxian_ids,
+                reading_scope=self.reading_scope,
             )
             if self.term and self.mode in {"all", "sound"}
             else None
@@ -355,6 +375,7 @@ class EntrySearch:
                 ORIGINAL_SPELLINGS,
                 allow_plan=True,
                 puxian_ids=puxian_ids,
+                reading_scope=self.reading_scope,
             )
             if self.romanization
             else None

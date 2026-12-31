@@ -555,6 +555,33 @@ class EntrySearchModesTests(TestCase):
                 self.assertEqual(match["variant_id"], variant.pk)
                 self.assertEqual(match["plan_romanization"], "bue5 lai2")
 
+    def test_plain_plan_still_matches_unnumbered_and_tone_fallback(self):
+        for entry, point, plan, flat in (
+            (self.exact, self.putian, "LORNG·BA", ""),
+            (self.partial, self.putian, "lorng2 ba5", "lorngba"),
+            (self.outside, self.foreign, "lorng2 ba5", "lorngba"),
+        ):
+            PronunciationVariant.objects.create(
+                entry=entry,
+                dialect=point,
+                base_romanization="fixture",
+                plan_romanization=plan,
+                plan_search=flat,
+                status="reviewed",
+            )
+        for value in ("lorngba", "lorng ba", "LORNG-BA"):
+            with self.subTest(value=value):
+                rows = self.search(value, mode="sound")["results"]
+                self.assertEqual(
+                    [(row["id"], row["reading_match"]["kind"]) for row in rows],
+                    [(self.exact.pk, "plan"), (self.partial.pk, "untoned")],
+                )
+        rows = self.search("lorng2 ba5", mode="sound")["results"]
+        self.assertEqual([row["id"] for row in rows], [self.partial.pk, self.exact.pk])
+        self.assertEqual(rows[0]["reading_match"]["kind"], "plan")
+        self.assertNotIn("reading_match", rows[1])
+        self.assertEqual(rows[1]["match_info"]["kind"], "untoned_fallback")
+
     def test_buc_alternates_match_only_whole_puxian_keys(self):
         for entry, point, keys in (
             (self.exact, self.putian, "dyoooo"),
