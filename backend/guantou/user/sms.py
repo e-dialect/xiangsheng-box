@@ -138,8 +138,17 @@ def _reserve(request, phone_key, reservation):
         )
 
 
+def binding_scope(profile):
+    # A code requested before the binding changed cannot overwrite a later edit.
+    return f"{profile.pk}:{profile.updated_at.isoformat()}"
+
+
+def _code_digest(key, code, binding):
+    return _key(f"bind:{binding}:{key}" if binding else key, code)
+
+
 @sensitive_variables()
-def issue(request, phone, generate):
+def issue(request, phone, generate, *, binding=None):
     reservation = uuid.uuid4()
     key = _key("login", phone)
     try:
@@ -158,7 +167,9 @@ def issue(request, phone, generate):
             logger.error("sms_delivery_failed event=%s", reservation)
             raise DeliveryFailed
     if not PhoneChallenge.objects.filter(pk=key, reservation=reservation).update(
-        digest=_key(key, code),
+        digest=_code_digest(key, code, binding),
+        decision_digest="",
+        decision_snapshot="",
         expires_at=timezone.now() + timedelta(seconds=settings.PHONE_CODE_TTL_SECONDS),
         attempts=0,
     ):
@@ -169,11 +180,11 @@ def issue(request, phone, generate):
 
 
 @sensitive_variables()
-def consume(phone, code):
+def consume(phone, code, *, binding=None):
     if not configured():
         return False
     key = _key("login", phone)
-    digest = _key(key, str(code or "").strip())
+    digest = _code_digest(key, str(code or "").strip(), binding)
     valid = PhoneChallenge.objects.filter(
         pk=key, expires_at__gt=timezone.now(), attempts__lt=5
     ).exclude(digest="")

@@ -88,6 +88,9 @@ class AuthoritySnapshotMigrationTests(TransactionTestCase):
         finally:
             if backup is not None:
                 backup.close()
-            self.migrate(self.after)
+            # Rolling back guantou also unapplies dependent user and audit
+            # migrations. Restore the full schema for subsequent transaction tests.
+            executor = MigrationExecutor(connection)
+            executor.migrate(executor.loader.graph.leaf_nodes())
             if backup_path.exists():
                 backup_path.unlink()

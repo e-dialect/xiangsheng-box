@@ -352,6 +352,7 @@ WEB_APP_ID = env.str("WEB_APP_ID", "")
 WEB_APP_SECRET = env.str("WEB_APP_SECRET", "")
 
 # parameter of xiaohongshu mini-program login (optional; closed when unconfigured)
+XHS_PHONE_ENABLED = env.bool("XHS_PHONE_ENABLED", False)
 XHS_MINI_APP_ID = env.str("XHS_MINI_APP_ID", "")
 XHS_MINI_APP_SECRET = env.str("XHS_MINI_APP_SECRET", "")
 

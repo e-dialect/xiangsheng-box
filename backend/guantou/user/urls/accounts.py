@@ -1,7 +1,7 @@
 from django.urls import path
 from django.views.decorators.csrf import csrf_exempt
 
-from .. import verification, views
+from .. import phone_identity, verification, views
 from ..view import wechat, xhs
 from ..view.follow import FollowManage, FollowRecommendations
 from ..view.forget import Forget
@@ -11,7 +11,8 @@ app_name = "users"
 
 urlpatterns = [
     path("app", views.app),
-    path("phone", views.phone_login),
+    path("phone", phone_identity.phone_login),
+    path("xhs/phone", phone_identity.phone_login, {"xhs": True}),
     path("email-code", verification.email_code),
     path("phone-code", verification.phone_code),
     path("forget", csrf_exempt(Forget.as_view())),

@@ -5,7 +5,7 @@ import { afterLogin, getXhsCode } from '@/services/login';
 import * as platform from '@/services/platform';
 import { endGuestDraftSession } from '@/services/recordingDrafts';
 import { afterThemeLogout } from '@/services/themeApi';
-import { hydrateAppSessionFromStorage, readAppSession } from '@/services/session';
+import { captureSessionCheck, hydrateAppSessionFromStorage, readAppSession } from '@/services/session';
 
 function canUseWechatAuth() {
   if ('default' in platform && typeof platform.default === 'function' && platform.default()) {
@@ -130,10 +130,14 @@ export async function searchUsers(query, limit = 8) {
  * @returns {Promise<unknown>}
  */
 export async function changeUserInfo(id, userInfo) {
+  const sameSession = userInfo.phone_code ? captureSessionCheck() : null;
   const sessionOwner = readAppSession().id;
   const res = await request.put(`/users/${id}`, { user: userInfo }, true);
-  if (sessionOwner !== readAppSession().id) throw new Error('账号已切换，请重新打开资料页');
+  if (sessionOwner !== readAppSession().id || (sameSession && !sameSession())) {
+    throw new Error('账号已切换，请重新打开资料页');
+  }
   if (res.token) uni.setStorageSync('token', res.token);
+  if (!res.user && userInfo.phone_code) throw new Error('请重新获取账号资料');
   getApp().globalData.userInfo = res.user || userInfo;
   hydrateAppSessionFromStorage();
   return res;

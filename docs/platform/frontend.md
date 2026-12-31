@@ -8,6 +8,8 @@
 
 [小程序分享与站点导出（PR #871）](https://github.com/e-dialect/xiangsheng-box/pull/871)使用各平台编译后的页面回调。QQ 通过启动参数恢复公开页面，自测成绩仅传用户主动开放的报告 ID，撤回后分享回到自测入口。小红书分站需要[独立的 API 域名](../stations/build.md#小红书分站)。
 
+[小红书手机号授权](sms.md#小红书手机号授权)是 [#871](https://github.com/e-dialect/xiangsheng-box/pull/871) 的独立后续。仅 MP-XHS 在单独启用时显示，拒绝授权不触发快捷注册。
+
 ## 目录跟随 URL
 
 以 `/pages/recordings/details?id=<id>` 为例，移除部署前缀、查询和片段后，页面在 [pages/recordings/details.vue](../../frontend/src/pages/recordings/details.vue)。录音详情和切换条由[共享详情组件](../../frontend/src/components/details/README.md)渲染。投稿编辑器属于[录制页面](../../frontend/src/pages/recordings/components/)，录音处理在 [services](../../frontend/src/pages/recordings/services/)。这些组件和服务都不注册为页面。

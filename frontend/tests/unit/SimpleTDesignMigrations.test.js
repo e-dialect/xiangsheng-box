@@ -105,17 +105,22 @@ describe('simple TDesign page migrations', () => {
     }));
   });
 
-  it('keeps the telephone read-modify-write payload', async () => {
+  it('requires a code and only sends verified binding fields', async () => {
     const wrapper = mountPage(TelephonePage);
     makeFormValid(wrapper);
     wrapper.vm.form.telephone = '13900000000';
 
     await wrapper.vm.savePhone();
 
-    expect(mocks.getUserInfo).toHaveBeenCalledWith(7, true);
-    expect(mocks.changeUserInfo).toHaveBeenCalledWith(7, expect.objectContaining({
+    expect(mocks.changeUserInfo).not.toHaveBeenCalled();
+    wrapper.vm.form.code = '123456';
+    await wrapper.vm.savePhone();
+    expect(mocks.getUserInfo).not.toHaveBeenCalled();
+    expect(mocks.changeUserInfo).toHaveBeenCalledWith(7, {
       telephone: '13900000000',
-    }));
+      phone_code: '123456',
+    });
+    expect(wrapper.vm.form.code).toBe('');
   });
 
   it('submits the existing notification payload', async () => {

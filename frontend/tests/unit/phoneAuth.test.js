@@ -1,4 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  beforeEach, describe, expect, it, vi,
+} from 'vitest';
+
+import { afterLogin } from '@/services/login';
+import {
+  finishPhoneLogin,
+  isValidPhone,
+  loginWithPhone,
+  normalizePhone,
+  requestPhoneCode,
+} from '@/services/phoneAuth';
+import rawRequest from '@/utils/rawRequest';
 
 vi.mock('@/utils/rawRequest', () => ({
   default: {
@@ -9,15 +21,6 @@ vi.mock('@/utils/rawRequest', () => ({
 vi.mock('@/services/login', () => ({
   afterLogin: vi.fn(),
 }));
-
-import { afterLogin } from '@/services/login';
-import {
-  isValidPhone,
-  loginWithPhone,
-  normalizePhone,
-  requestPhoneCode,
-} from '@/services/phoneAuth';
-import rawRequest from '@/utils/rawRequest';
 
 describe('phone authentication', () => {
   beforeEach(() => {
@@ -48,7 +51,10 @@ describe('phone authentication', () => {
       is_new: true,
     });
 
+    rawRequest.post.mockResolvedValueOnce({ step: 'create', ticket: 'proof' });
     await loginWithPhone('13800000000', '123456');
+    expect(afterLogin).not.toHaveBeenCalled();
+    await finishPhoneLogin('13800000000', { ticket: 'proof', action: 'create', password: 'synthetic' });
 
     expect(rawRequest.post).toHaveBeenCalledWith('/login/phone', {
       phone: '13800000000',
@@ -57,6 +63,17 @@ describe('phone authentication', () => {
     expect(afterLogin).toHaveBeenCalledWith(expect.objectContaining({ id: 7 }), {
       isNew: true,
     });
+  });
+
+  it('does not accept old single-step clients or a response after leaving', async () => {
+    rawRequest.post.mockResolvedValue({ id: 7, token: 'token' });
+    await expect(loginWithPhone('13800000000', '123456')).rejects.toThrow();
+    await finishPhoneLogin('13800000000', { action: 'login' }, { isCurrent: () => false });
+    expect(afterLogin).not.toHaveBeenCalled();
+    await requestPhoneCode('13800000000', { bind: true });
+    expect(rawRequest.post).toHaveBeenLastCalledWith('/users/phone-code', {
+      phone: '13800000000', purpose: 'bind',
+    }, { auth: true });
   });
 
   it('does not call the API for invalid input', async () => {

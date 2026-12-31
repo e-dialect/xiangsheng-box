@@ -10,7 +10,7 @@ import {
 } from '@/services/login';
 import { cancelLogin } from '@/services/authJourney';
 import { clearInterceptIntent, peekInterceptIntent } from '@/services/authGuard';
-import { loginWithPhone, requestPhoneCode } from '@/services/phoneAuth';
+import { finishPhoneLogin, loginWithPhone, requestPhoneCode } from '@/services/phoneAuth';
 import { goLoginForget, goLoginRegister } from '@/services/navigation';
 
 vi.mock('@/services/authGuard', () => ({
@@ -35,6 +35,7 @@ vi.mock('@/services/login', () => ({
 
 vi.mock('@/services/phoneAuth', () => ({
   loginWithPhone: vi.fn(),
+  finishPhoneLogin: vi.fn(),
   requestPhoneCode: vi.fn(),
 }));
 
@@ -170,7 +171,7 @@ describe('login page intent', () => {
     const wrapper = mountLogin({ mode: 'phone', loginMode: 'phone' });
 
     wrapper.vm.changeMode({ detail: { value: 'phone' } });
-    wrapper.vm.phone = '13' + '1'.repeat(9);
+    wrapper.vm.phone = `13${'1'.repeat(9)}`;
     wrapper.vm.code = '123456';
     await wrapper.vm.sendPhoneCode();
     await wrapper.vm.phoneLogin();
@@ -184,7 +185,7 @@ describe('login page intent', () => {
 
   it.skipIf(!phoneCodeLoginEnabled)('shows a code only for explicit demo delivery', async () => {
     const wrapper = mountLogin();
-    wrapper.vm.phone = '13' + '1'.repeat(9);
+    wrapper.vm.phone = `13${'1'.repeat(9)}`;
     requestPhoneCode.mockResolvedValueOnce({ delivery: 'sms', demo_code: '123456', retry_after: 45 });
     await wrapper.vm.sendPhoneCode();
     expect(wrapper.vm.demoCode).toBe('');
@@ -201,18 +202,67 @@ describe('login page intent', () => {
     expect(wrapper.vm.errors.username).toBe('请输入用户名');
 
     wrapper.vm.changeMode({ detail: { value: 'phone' } });
-    wrapper.vm.phone = '13' + '1'.repeat(9);
+    wrapper.vm.phone = `13${'1'.repeat(9)}`;
     wrapper.vm.code = '123456';
     await wrapper.vm.phoneLogin();
 
     expect(wrapper.vm.errors.username).toBe('');
-    expect(loginWithPhone).toHaveBeenCalledWith('13' + '1'.repeat(9), '123456');
+    expect(loginWithPhone).toHaveBeenCalledWith(`13${'1'.repeat(9)}`, '123456');
+  });
+
+  it.skipIf(!phoneCodeLoginEnabled)('separates old passwords and asks before replacing a phone binding', async () => {
+    peekInterceptIntent.mockReturnValue(null);
+    const wrapper = mountLogin();
+    const phone = `13${'1'.repeat(9)}`;
+    await wrapper.setData({ phone, code: '654321' });
+    loginWithPhone.mockResolvedValueOnce({ step: 'choose', ticket: 'one-use' });
+    await wrapper.vm.phoneLogin();
+    expect(wrapper.text()).toContain('不是我的账号，创建新账号');
+    wrapper.vm.phonePassword = 'old-secret';
+    wrapper.vm.chooseRenewal();
+    expect(wrapper.vm.phonePassword).toBe('');
+    wrapper.vm.phonePassword = 'new-secret';
+    uni.showModal.mockImplementationOnce(({ success }) => success({ confirm: false }));
+    await wrapper.vm.finishPhone();
+    expect(finishPhoneLogin).not.toHaveBeenCalled();
+    uni.showModal.mockImplementationOnce(({ success }) => success({ confirm: true }));
+    await wrapper.vm.finishPhone();
+    expect(finishPhoneLogin).toHaveBeenCalledWith(phone, {
+      ticket: 'one-use', action: 'renew', confirmed: true, password: 'new-secret',
+    }, expect.any(Object), 'sms');
+    expect(wrapper.vm.phoneTicket).toBe('');
+  });
+
+  it.skipIf(!phoneCodeLoginEnabled)('discards a late decision after leaving the page', async () => {
+    const wrapper = mountLogin();
+    await wrapper.setData({ phone: `13${'1'.repeat(9)}`, code: '654321' });
+    loginWithPhone.mockResolvedValueOnce({ step: 'choose', ticket: 'late' });
+    const pending = wrapper.vm.phoneLogin();
+    wrapper.vm.$options.onHide.call(wrapper.vm);
+    await pending;
+    expect(wrapper.vm.phoneTicket).toBe('');
+    expect(wrapper.vm.code).toBe('');
+  });
+
+  it.skipIf(!phoneCodeLoginEnabled)('invalidates SMS renewal on another session', async () => {
+    const wrapper = mountLogin();
+    await wrapper.setData({ phone: '13800000000', code: '654321' });
+    loginWithPhone.mockResolvedValueOnce({ step: 'choose', ticket: 'one-use' });
+    await wrapper.vm.phoneLogin();
+    wrapper.vm.chooseRenewal();
+    wrapper.vm.phonePassword = 'new-secret';
+    uni.getStorageSync.mockReturnValue('other-account');
+    await wrapper.vm.finishPhone();
+    expect(finishPhoneLogin).not.toHaveBeenCalled();
+    expect(uni.showModal).not.toHaveBeenCalled();
+    expect(wrapper.vm.phoneTicket).toBe('');
+    expect(wrapper.vm.phonePassword).toBe('');
   });
 
   it.skipIf(!phoneCodeLoginEnabled)('maps server field errors onto the matching field without a toast', async () => {
     peekInterceptIntent.mockReturnValue(null);
     const wrapper = mountLogin();
-    wrapper.vm.phone = '13' + '1'.repeat(9);
+    wrapper.vm.phone = `13${'1'.repeat(9)}`;
     wrapper.vm.code = '000000';
     loginWithPhone.mockRejectedValue({
       statusCode: 400,
@@ -230,7 +280,7 @@ describe('login page intent', () => {
   it.skipIf(!phoneCodeLoginEnabled)('falls back to a single toast when the server error has no field', async () => {
     peekInterceptIntent.mockReturnValue(null);
     const wrapper = mountLogin();
-    wrapper.vm.phone = '13' + '1'.repeat(9);
+    wrapper.vm.phone = `13${'1'.repeat(9)}`;
     wrapper.vm.code = '000000';
     loginWithPhone.mockRejectedValue({ statusCode: 401, message: '手机号或验证码错误' });
 
