@@ -13,95 +13,106 @@
     <view
       v-for="row in visible"
       :key="row.key"
-      class="reading-index__row"
-      :class="{
-        'reading-index__row--selected': row.key === activeKey,
-        'reading-index__row--plain': !row.region && !row.mandarin && !row.others,
-      }"
-      role="button"
-      tabindex="0"
-      :aria-pressed="row.key === activeKey"
-      @tap="$emit('choose', row.sound)"
-      @keydown.enter.space.prevent="$emit('choose', row.sound)"
+      class="reading-index__item"
     >
-      <view class="reading-index__sound">
-        <ReadingHeadword
-          v-if="row.compound"
-          :entry="row.sound.entry"
-          :writing="row.writing"
-          :variant="row.sound.variant"
-          :projection="row.selection"
-          :context-dialect="contextDialect"
-          :stratum-conflict="row.sound.stratumConflict"
-          compact
-          hide-source
-          hide-attribution
-        />
-        <text
-          v-else
-          class="reading-index__phonetic"
-        >
-          {{ row.soundLabel }}
-        </text>
-        <text
-          v-if="row.writing && !row.compound"
-          class="reading-index__writing"
-        >
-          {{ row.writing }}
-        </text>
-        <WritingHint :entry="row.sound.entry" />
-        <ReadingStratumBadge
-          v-if="!row.compound"
-          :stratum="row.stratum"
-          :inferred="row.selection.inferred"
-        />
-        <text
-          v-if="row.ipa"
-          class="reading-index__ipa"
-        >
-          {{ row.ipa }}
-        </text>
-      </view>
       <view
-        v-if="row.region || row.others || row.mandarin"
-        class="reading-index__location"
+        class="reading-index__row"
+        :class="{
+          'reading-index__row--selected': row.key === activeKey,
+          'reading-index__row--plain': !row.region && !row.mandarin && !row.others,
+        }"
+        role="button"
+        tabindex="0"
+        :aria-pressed="row.key === activeKey"
+        @tap="$emit('choose', row.sound)"
+        @keydown.enter.space.prevent="$emit('choose', row.sound)"
       >
-        {{ row.region }}
-        <text
-          v-if="row.others"
-          class="reading-index__others"
-          :aria-label="'另有 ' + row.others + ' 个口音'"
+        <view class="reading-index__sound">
+          <ReadingHeadword
+            v-if="row.compound"
+            :entry="row.sound.entry"
+            :writing="row.writing"
+            :variant="row.sound.variant"
+            :projection="row.selection"
+            :context-dialect="contextDialect"
+            :stratum-conflict="row.sound.stratumConflict"
+            compact
+            hide-source
+            hide-attribution
+          />
+          <text
+            v-else
+            class="reading-index__phonetic"
+          >
+            {{ row.soundLabel }}
+          </text>
+          <text
+            v-if="row.writing && !row.compound"
+            class="reading-index__writing"
+          >
+            {{ row.writing }}
+          </text>
+          <WritingHint :entry="row.sound.entry" />
+          <ReadingStratumBadge
+            v-if="!row.compound"
+            :stratum="row.stratum"
+            :inferred="row.selection.inferred"
+          />
+          <text
+            v-if="row.ipa"
+            class="reading-index__ipa"
+          >
+            {{ row.ipa }}
+          </text>
+        </view>
+        <view
+          v-if="row.region || row.others || row.mandarin"
+          class="reading-index__location"
         >
-          +{{ row.others }}
-        </text>
+          {{ row.region }}
+          <text
+            v-if="row.others"
+            class="reading-index__others"
+            :aria-label="'另有 ' + row.others + ' 个口音'"
+          >
+            +{{ row.others }}
+          </text>
+          <text
+            v-if="row.mandarin"
+            class="reading-index__standard"
+          >
+            普通话 {{ row.mandarin }}
+          </text>
+        </view>
+        <view class="reading-index__meaning">
+          <ReadingDoubt v-if="row.uncertainHint" />
+          <text
+            v-if="row.hint"
+            class="reading-index__hint"
+          >
+            {{ row.hint }}
+          </text>
+          <text
+            v-if="row.note"
+            class="reading-index__note"
+          >
+            {{ row.note }}
+          </text>
+        </view>
         <text
-          v-if="row.mandarin"
-          class="reading-index__standard"
+          class="reading-index__marker"
+          aria-hidden="true"
         >
-          普通话 {{ row.mandarin }}
+          {{ row.key === activeKey ? '✓' : '›' }}
         </text>
       </view>
-      <view class="reading-index__meaning">
-        <ReadingDoubt v-if="row.uncertainHint" />
-        <text
-          v-if="row.hint"
-          class="reading-index__hint"
-        >
-          {{ row.hint }}
-        </text>
-        <text
-          v-if="row.note"
-          class="reading-index__note"
-        >
-          {{ row.note }}
-        </text>
-      </view>
-      <text
-        class="reading-index__marker"
-        aria-hidden="true"
-      >
-        {{ row.key === activeKey ? '✓' : '›' }}
-      </text>
+      <SearchAudition
+        :writing="row.writing"
+        :variant="row.sound.variant"
+        :projection="row.selection"
+        :group="auditionGroup(row)"
+        :allow-speech="allowSpeech"
+      />
     </view>
     <view
       v-if="rows.length > limit"
@@ -128,9 +139,12 @@ import { alternateSpelling } from '@/services/puxianSpelling';
 import { correctedSpelling } from '@/components/lexicon/wordPresentation';
 import ReadingHeadword from '@/components/lexicon/ReadingHeadword.vue';
 import ReadingStratumBadge from '@/components/lexicon/ReadingStratumBadge.vue';
-import { readingStratumOf } from '@/utils/entryPhoneticGrouper';
+import {
+  groupEntryPhonetics, readingStratumOf, sameRecordingDialect,
+} from '@/utils/entryPhoneticGrouper';
 import { formatIpa, schemeSpelling } from '@/utils/pronunciationAlignment';
 import { readingMarks } from '@/utils/wordRegister';
+import SearchAudition from './SearchAudition.vue';
 
 function meaningHint(sound, uncertain = false) {
   const writing = sound.entry?.display_writing;
@@ -210,10 +224,18 @@ function describeSound(family, activeKey, language) {
 export default {
   name: 'ReadingIndex',
   components: {
-    WritingHint, ReadingDoubt, ReadingStratumBadge, ReadingHeadword, ReadingLanguages,
+    SearchAudition,
+    WritingHint,
+    ReadingDoubt,
+    ReadingStratumBadge,
+    ReadingHeadword,
+    ReadingLanguages,
   },
   props: {
     sounds: { type: Array, required: true },
+    entries: { type: Array, default: () => [] },
+    expressions: { type: Array, default: () => [] },
+    allowSpeech: Boolean,
     local: { type: Object, default: null },
     activeKey: { type: String, default: '' },
   },
@@ -258,6 +280,22 @@ export default {
     activeKey() { this.chosen = ''; },
   },
   methods: {
+    auditionGroup({ sound, selection, writing }) {
+      if (selection.inferred || !sound.variant?.id || sound.disputed
+        || sound.questionable || sound.stratumConflict) return null;
+      // Compact forms omit audio. Match the exact source variant against
+      // the complete entry, never just a lookalike reading or neighbour.
+      const entry = this.entries.find((item) => String(item.id) === String(sound.entry?.id)
+        && item.display_writing === writing);
+      if (!entry) return null;
+      const senses = this.expressions.filter((row) => row.entry_id === entry.id
+        && row.writing === writing && sound.senseIds.includes(row.id));
+      const groups = groupEntryPhonetics({ ...entry, senses }, {
+        recordings: entry.public_recordings,
+      });
+      return groups.find(({ variant }) => variant?.id === sound.variant.id
+        && sameRecordingDialect(variant.dialect, sound.dialect));
+    },
     selectLanguage(sound) {
       this.chosen = sound.key;
       this.expanded = false;
@@ -270,6 +308,12 @@ export default {
 
 <style scoped>
 .reading-index { container-type: inline-size; min-width: 0; color: var(--text-color); }
+.reading-index__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border-top: 1px solid var(--border-color);
+}
 .reading-index__row {
   display: grid;
   grid-template-columns: minmax(62px, 24%) minmax(0, 1fr) auto;
@@ -278,7 +322,6 @@ export default {
   gap: 3px var(--space-2);
   min-height: 44px;
   padding: 9px var(--space-2);
-  border-top: 1px solid var(--border-color);
   cursor: pointer;
   overflow-wrap: anywhere;
 }

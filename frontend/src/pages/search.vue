@@ -226,6 +226,9 @@
         <ReadingIndex
           :key="searchRequestId"
           :sounds="characterSounds"
+          :entries="visibleEntries"
+          :expressions="characterPreview.results"
+          :allow-speech="caps.hasCityTts"
           :local="previewAccent"
           :active-key="activeSoundKey"
           @switch-language="characterPreview.scopeKey = $event.key"

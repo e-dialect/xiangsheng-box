@@ -36,22 +36,14 @@
       {{ location }}
     </text>
     <template #actions>
-      <view
-        v-if="!projection?.inferred && (clip || speech)"
+      <SearchAudition
         class="result-word__play"
-        @click.stop
-        @tap.stop
-        @keydown.stop
-      >
-        <InlinePhonetic
-          :label="writing + ' ' + (variant?.plan_romanization || '')"
-          :recording-id="clip?.id"
-          :recording-count="clips.length"
-          :tts-payload="speech"
-          icon-only
-          size="sm"
-        />
-      </view>
+        :writing="writing"
+        :variant="variant"
+        :projection="projection"
+        :group="group"
+        :allow-speech="allowSpeech"
+      />
     </template>
   </UniversalLexiconRow>
 </template>
@@ -60,14 +52,13 @@
 import WritingHint from '@/components/lexicon/WritingHint.vue';
 import UniversalLexiconRow from '@/components/lexicon/UniversalLexiconRow.vue';
 import { formatIpa } from '@/utils/phoneticFormat';
-import InlinePhonetic from '@/components/lexicon/InlinePhonetic.vue';
 import ReadingHeadword from '@/components/lexicon/ReadingHeadword.vue';
-import { citationSpeechPayload, groupEntryPhonetics } from '@/utils/entryPhoneticGrouper';
-import { CITY_DIALECT } from '@/services/citySpeech';
+import { groupEntryPhonetics } from '@/utils/entryPhoneticGrouper';
+import SearchAudition from './SearchAudition.vue';
 
 export default {
   components: {
-    UniversalLexiconRow, InlinePhonetic, ReadingHeadword, WritingHint,
+    UniversalLexiconRow, SearchAudition, ReadingHeadword, WritingHint,
   },
   props: {
     entry: { type: Object, required: true },
@@ -102,13 +93,6 @@ export default {
       }
       return groupEntryPhonetics(this.presentation, { recordings: this.entry.public_recordings })
         .find((row) => row.variant?.id != null && String(row.variant.id) === String(id));
-    },
-    clips() { return this.group?.recordings || []; },
-    clip() { return this.clips[0]; },
-    speech() {
-      if (this.clip || !this.allowSpeech
-        || this.variant?.dialect?.qualified_code !== CITY_DIALECT) return null;
-      return citationSpeechPayload(this.variant, this.writing, CITY_DIALECT);
     },
   },
   methods: {
