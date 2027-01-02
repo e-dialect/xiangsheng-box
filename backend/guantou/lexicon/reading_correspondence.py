@@ -19,10 +19,13 @@ from guantou.models import (
     PronunciationVariant,
 )
 from guantou.pronunciation_register import READING_FIELDS
-from guantou.reading_scheme import VERSION, literary_plan
+from guantou.reading_scheme import FINALS, INITIALS, VERSION, literary_plan
+from guantou.reading_scope import reading_zone
 
+from .jmch_audit import CITY_TONES, SEGMENT
 from .literary_revision import revision_labels
 from .reading_examples import HAN, public_reading_records
+from .reading_plans import LITERARY_NOTE
 from .sources import source_key
 
 KEY = "reading_correspondence_v1"
@@ -118,6 +121,65 @@ def _candidate(item, writing, scope):
     return variant
 
 
+# Rimes with more than one IPA spelling in the joint city / Xianyou plan.
+# Accept only the city inventory's form when verifying a derived citation.
+_CITY_RIMES = {
+    "ieng": "iɛŋ",
+    "ue": "ue",
+    "eh": "ɛʔ",
+    "ieo": "ieu",
+    "ou": "ɔu",
+    "oh": "ɔʔ",
+    "ong": "ɔŋ",
+    "oe": "ø",
+    "ieh": "iɛʔ",
+}
+
+
+def _book_location(item, variant, record):
+    root = record.edition.scope_id
+    if root != item.entry.usage_dialect_id:
+        return False
+    if variant.dialect_id == root:
+        return not variant.ipa and variant.ipa_context == "original"
+    # The book still owns the original spelling, not the site's IPA. Explicit
+    # curation remains bound to the full fingerprint including scope and IPA.
+    if (
+        variant.ipa_context != "citation"
+        or variant.usage_note != LITERARY_NOTE
+        or variant.plan_note != "文读字汇原拼写转写 · 荔城本调 IPA 据城里方案转换"
+        or not isinstance(record.raw.get("校对状态"), str)
+        or "待复核" in record.raw["校对状态"]
+        or not re.fullmatch(r"[a-z]+[1-7]", variant.plan_romanization)
+    ):
+        return False
+    point = variant.dialect
+    if (
+        reading_zone(point) != ("micro", "I-1a")
+        or point.parent.parent.parent_id != root
+    ):
+        return False
+    spelling = variant.plan_romanization
+    tone = CITY_TONES[spelling[-1]]
+    if not variant.ipa.endswith(tone):
+        return False
+    body = variant.ipa[: -len(tone)]
+    if (spelling[-1] in "67") != body.endswith("ʔ"):
+        return False
+    segment = SEGMENT.fullmatch(body)
+    if not segment:
+        return False
+    onset, rime = segment.groups()
+    final = FINALS.get(rime)
+    initial = INITIALS.get(onset) if onset else ""
+    return bool(
+        initial is not None
+        and final
+        and _CITY_RIMES.get(final, rime) == rime
+        and initial + final == spelling[:-1]
+    )
+
+
 def _book(item, variant, record, writing):
     revision = record.literary_revision
     raw = record.raw
@@ -167,16 +229,13 @@ def _book(item, variant, record, writing):
         or proof.original_gloss != raw.get("释义")
         or item.sense_number != 1
         or item.gloss != proof.original_gloss.strip()
-        or variant.dialect_id != record.edition.scope_id
-        or variant.dialect_id != item.entry.usage_dialect_id
         or variant.reading_type != register
-        or variant.ipa
-        or variant.ipa_context != PronunciationVariant.IPAContext.ORIGINAL
         or variant.base_romanization
         or variant.surface_romanization != spelling.strip()
         or variant.plan_version != VERSION
         or not variant.plan_romanization
         or variant.plan_romanization != literary_plan(spelling)
+        or not _book_location(item, variant, record)
     ):
         return None
     result = {"variant_id": variant.pk, "approved": False}

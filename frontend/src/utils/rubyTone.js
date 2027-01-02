@@ -2,7 +2,7 @@ import {
   alignedSyllables, formatIpa, hanCharacters, readingText,
 } from './pronunciationAlignment';
 import { alignRuby } from './rubyAligner';
-import { readingMarks } from './wordRegister';
+import wordRegister, { readingMarks } from './wordRegister';
 
 // Plan suffixes (1–7) name tone categories. Never convert them into pitch.
 function contour(value, ipa) {
@@ -48,6 +48,7 @@ export function rubyColumns({
     unit.stratumMark || (aligned && strata.get(syllables[i].stratum)) || ''
   ));
   const mixed = new Set(registers.filter(Boolean)).size > 1;
+  const annotation = wordRegister(writing, reading, characters);
   if (!aligned && !fallback.aligned && !ipa.length) return [];
   return characters.map((char, i) => {
     const row = aligned ? syllables[i] : {};
@@ -63,7 +64,11 @@ export function rubyColumns({
     // Explicit aligned marks are distinct from an unverified legacy syllable stratum.
     const loan = fallback.units[i]?.stratumMark === '训读'
       || (semanticLoan && characters.length === 1);
-    const seal = mixed || alternatives.some((other) => (
+    // The selected, reviewed reading can carry its own register even when
+    // it is the only variant. Never infer one from an unrelated syllable.
+    const explicit = reading.status === 'reviewed' && fallback.units[i]?.stratumMark === mark
+      && (strata.get(reading.reading_type) === mark || annotation?.marks[i] === mark);
+    const seal = explicit || mixed || alternatives.some((other) => (
       ['白', '文'].includes(other[i]) && other[i] !== mark
     ));
     const registerSeal = seal && ['白', '文'].includes(mark) ? mark : '';
