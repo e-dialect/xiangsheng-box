@@ -339,3 +339,54 @@ def parse_source_definition(source, text, note=""):
     if source in (LITERARY, UNKNOWN):
         return ParsedDefinition(senses=[ParsedSense(1, text.strip(), usage_note=note)])
     return parse_definition(text, source=source)
+
+
+def reviewed_sections(text, senses):
+    """Validate existing editorial splits of a numbered transcription.
+
+    This is a read-time check, not a new import grammar. Never reinterpret a
+    section by itself: every heading, gloss and example must line up in order.
+    """
+    if not 2 <= len(senses) <= len(CIRCLED) or "②" not in text:
+        return {}
+    prefix, *parts = re.split(rf"[{CIRCLED}]", text.strip())
+    if (
+        prefix not in ("", "量词。", "副词，")
+        or len(parts) != len(senses)
+        or "".join(re.findall(rf"[{CIRCLED}]", text)) != CIRCLED[: len(parts)]
+    ):
+        return {}
+    result = {}
+    seen = set()
+    for i, part in enumerate(parts, 1):
+        sense = senses.get(i)
+        if not sense or sense.status != "reviewed":
+            return {}
+        gloss, *tail = re.split("[：△]", part, maxsplit=1)
+        # This fallback certifies the printed full-width heading separator
+        # only. An ASCII colon in a potential gloss must not be accepted as
+        # prose and expose the following example as the source excerpt.
+        if ":" in gloss:
+            return {}
+        original = prefix + CIRCLED[0] + gloss if prefix and i == 1 else gloss
+        if i == 1:
+            gloss = prefix + gloss
+        # Retain the original excerpt separately, allowing only doubled
+        # stops or separator punctuation at a printed heading.
+        gloss = gloss.strip()
+        if gloss.startswith(("。", "，")):
+            gloss = gloss[1:]
+        if gloss.endswith("。。"):
+            gloss = gloss[:-1]
+        examples = [s.strip() for s in tail[0].split("|")] if tail else []
+        if (
+            not gloss
+            or gloss != sense.gloss
+            or gloss in seen
+            or examples != sense.examples
+            or any("～" not in s for s in examples)
+        ):
+            return {}
+        seen.add(gloss)
+        result[i] = original.strip()
+    return result
