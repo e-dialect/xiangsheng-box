@@ -735,6 +735,12 @@ export default {
         item.members.some((row) => row.key === found?.key)
       ));
       if (hasSourceSense(found, sense)) return found;
+      // A result card names an entry, not an accent. Keep that meaning
+      // and let its family choose a local rendering before other homographs.
+      const { entry } = this.preferred;
+      if (entry && !sense && found?.originals.some((row) => Number(row.id) === entry)) {
+        return family?.lead || found;
+      }
       return preferredFamily?.lead || family?.lead || found;
     },
     canCompareAccents() {

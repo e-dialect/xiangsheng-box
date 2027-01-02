@@ -218,3 +218,19 @@ it('opens a single attached character witness and returns to the gloss and its o
     page.unmount();
   }
 });
+
+it('opens the tapped entry before ranking other meanings by accent', () => {
+  const sounds = project([
+    row(1, '垂直', east, 'da2', 301),
+    row(2, '刚才', west, 'da2', 302),
+  ]);
+  const context = {
+    preferred: { entry: 12 },
+    sounds,
+    families: readingFamilies(sounds, east),
+    readingAccent: east,
+  };
+  expect(WordPage.computed.active.call(context).originals[0].id).toBe('12');
+  context.preferred.entry = 99;
+  expect(WordPage.computed.active.call(context).originals[0].id).toBe('11');
+});
