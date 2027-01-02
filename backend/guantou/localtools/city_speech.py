@@ -326,6 +326,7 @@ def _city_preview(request, *, check_only):
                 CITY_DIALECT,
                 ("莆田 城里",),
                 payload["style"],
+                scope=getattr(request, "station_scope_ids", None),
                 native_word=native_word_plan,
                 connected_word=lambda word: dictionary_options(word, city_point=True),
             )
@@ -373,7 +374,9 @@ def _city_preview(request, *, check_only):
             ipa = normalize_ipa(ipa)
         strategy = (
             {
-                "reading_strategy": "dictionary_fallback",
+                "reading_strategy": (
+                    "whole_word" if automatic.whole_word else "dictionary_fallback"
+                ),
                 "literary_fallback": automatic.literary,
                 "connected_rule": automatic.connected_rule,
             }

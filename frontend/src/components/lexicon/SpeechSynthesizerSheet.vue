@@ -63,7 +63,13 @@
           />
         </view>
         <text
-          v-if="mode.plan?.literaryFallback"
+          v-if="mode.plan?.wholeWord"
+          class="speech-sheet__hint"
+        >
+          按本点整词连读记音合成 /{{ mode.plan.checkedIpa }}/
+        </text>
+        <text
+          v-else-if="mode.plan?.literaryFallback"
           class="speech-sheet__hint"
         >
           {{ mode.plan.ruleConnected ? '文读推演 · 连读' : '文读回退 · 按本调连缀' }}

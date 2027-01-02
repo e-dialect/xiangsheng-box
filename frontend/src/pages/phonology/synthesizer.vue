@@ -372,6 +372,7 @@ export default {
   computed: {
     demonstration() { return !!this.example && this.notation === 'pinyin'; },
     resultIpaLabel() {
+      if (this.result?.reading_strategy === 'whole_word') return '整词连读音标（IPA）';
       if (this.result?.reading_strategy === 'dictionary_fallback') return '分段试音音标（IPA）';
       if (this.isCity) return '音库合成音标（IPA）';
       return this.style === 'connected' ? '连读音标（IPA）' : '试音音标（IPA）';
@@ -390,6 +391,7 @@ export default {
       return spelling.text;
     },
     fallbackNote() {
+      if (this.result?.reading_strategy === 'whole_word') return '按本点整词连读记音合成。';
       if (this.result?.reading_strategy !== 'dictionary_fallback') return '';
       const letters = this.result.literary_fallback || [];
       return letters.length
@@ -397,7 +399,7 @@ export default {
         : '未收词片段按本点已核实的字音试读。';
     },
     spellingCaption() {
-      if (this.result?.reading_strategy === 'dictionary_fallback') return '';
+      if (['whole_word', 'dictionary_fallback'].includes(this.result?.reading_strategy)) return '';
       if (!this.regionalSpelling) {
         return this.style === 'connected' ? '仅有连读记音，逐字本调待核。' : '本点拼音待核。';
       }

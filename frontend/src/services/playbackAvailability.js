@@ -80,6 +80,7 @@ async function verifiedSpeech(payload) {
     return {
       checkedIpa: data.ipa,
       checkedCityIpa: site ? '' : data.city_ipa || '',
+      ...(!site && data.reading_strategy === 'whole_word' ? { wholeWord: true } : {}),
       ...(!site && data.literary_fallback?.length
         ? { literaryFallback: true, ruleConnected: Boolean(data.connected_rule) } : {}),
     };

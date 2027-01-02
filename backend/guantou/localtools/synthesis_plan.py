@@ -4,7 +4,8 @@ from collections import defaultdict
 from dataclasses import dataclass
 import re
 
-from django.db.models import F, Q
+from django.db.models import Exists, F, OuterRef, Q
+from django.db.models.functions import Trim
 
 from guantou.character_register import reading_register_fields
 from guantou.dialect_codes import resolve_dialect
@@ -13,7 +14,7 @@ from heritage.models import Reading
 from lexicon.queries import public_records
 from lexicon.reader import reader_entries
 from lexicon.reading_plans import JMCH_NOTE
-from lexicon.sources import LITERARY
+from lexicon.reading_examples import public_reading_records
 
 from .accent_formants import normalize
 from .connected_speech import jmch_voices
@@ -30,6 +31,7 @@ class AutomaticReading:
     ipa: str
     literary: tuple = ()
     connected_rule: str = ""
+    whole_word: bool = False
 
 
 class ReadingPlanError(ValueError):
@@ -58,8 +60,8 @@ def checked_ipa(value, length):
     )
 
 
-def _headwords(text, dialect):
-    if dialect is None:
+def _headwords(text, dialect, scope=None):
+    if dialect is None or (scope is not None and dialect.pk not in scope):
         return {}
     spellings = {text}
     for phrase in re.findall(HAN.pattern + "+", text):
@@ -71,7 +73,7 @@ def _headwords(text, dialect):
     words = defaultdict(set)
     # Small IN chunks keep the same query portable to the SQLite test/staging database.
     ordered = sorted(spellings)
-    visible = reader_entries(None).values("pk")
+    visible = reader_entries(scope).values("pk")
     local = PronunciationVariant.objects.filter(
         dialect=dialect, status=PronunciationVariant.Status.REVIEWED
     ).values("entry_id")
@@ -90,7 +92,7 @@ def _headwords(text, dialect):
         ):
             words[writing].add(entry_id)
         for writing, entry_id in (
-            public_records(None)
+            public_records(scope)
             .filter(entry_id__in=local, headword__in=names)
             .values_list("headword", "entry_id")
         ):
@@ -116,16 +118,25 @@ CITY = "闽.莆仙.莆田.城里"
 LICHENG = "闽.莆仙.洋面.城里.荔城"
 
 
-def _city_book_letters(letters, point):
+def _city_book_letters(letters, point, scope=None):
     # A regional book citation is usable only at its own micro-area. Never
     # propagate a root-level or neighbouring point's register across the tree.
     rows = defaultdict(list)
     if not point or point.qualified_code != LICHENG + ".城里":
         return rows
-    records = public_records(None).filter(
-        edition__source=LITERARY,
-        kind="reading",
+    if scope is not None and (point.pk not in scope or point.parent_id not in scope):
+        return rows
+    disputes = EvidenceLink.objects.filter(
+        evidence_id=OuterRef("evidence_id"),
+        relation_type=EvidenceLink.RelationType.DISPUTES,
+    )
+    records = public_reading_records(scope).filter(
+        ~Exists(disputes),
         headword__in=letters,
+        owns_entry=True,
+        evidence__source_type="book",
+        evidence__original_writing=F("headword"),
+        raw__文白读="文",
     )
     links = EvidenceLink.objects.filter(
         evidence__sourcerecord__in=records,
@@ -134,13 +145,41 @@ def _city_book_letters(letters, point):
         pronunciation_variant__status="reviewed",
         pronunciation_variant__ipa_context="citation",
         pronunciation_variant__reading_type="literary",
-    ).exclude(relation_type=EvidenceLink.RelationType.DISPUTES)
+        pronunciation_variant__surface_romanization=Trim(
+            F("evidence__original_pronunciation")
+        ),
+    ).exclude(evidence__original_pronunciation="")
     for letter, raw in links.values_list(
         "evidence__sourcerecord__headword", "pronunciation_variant__ipa"
     ):
         if ipa := checked_ipa(raw, 1):
             rows[letter].append((ipa, True))
     return rows
+
+
+def _reviewed_word_ipa(word, point, entries):
+    # Independently reviewed words may have no book record. Never use this
+    # path to substitute for the dictionary's own column and licence checks.
+    variants = (
+        PronunciationVariant.objects.filter(
+            entry_id__in=entries,
+            entry__status="reviewed",
+            entry__entry_writings__is_current=True,
+            entry__entry_writings__status="reviewed",
+            entry__entry_writings__relation_type="primary",
+            entry__entry_writings__writing__text=word,
+            entry__dictionary_records__isnull=True,
+            dialect=point,
+            status="reviewed",
+            ipa_context="connected",
+        )
+        .exclude(usage_note=JMCH_NOTE)
+        .exclude(evidence_links__relation_type=EvidenceLink.RelationType.DISPUTES)
+        .exclude(evidence_links__evidence__sourcerecord__isnull=False)
+    )
+    for raw in variants.values_list("ipa", flat=True):
+        if ipa := checked_ipa(raw, len(word)):
+            yield ipa
 
 
 def _city_connected_pair(text, chunks, registers):
@@ -214,7 +253,14 @@ def city_inventory_word(word, style):
 
 
 def automatic_reading(
-    text, dialect_code, localities, style, *, native_word=None, connected_word=None
+    text,
+    dialect_code,
+    localities,
+    style,
+    *,
+    native_word=None,
+    connected_word=None,
+    scope=None,
 ):
     """Protect exact public words and select a unique literary reading only for unmatched units.
 
@@ -230,7 +276,7 @@ def automatic_reading(
         return None
     if moved and len(HAN.findall(text)) == 1:
         return None
-    words = _headwords(text, dialect)
+    words = _headwords(text, dialect, scope)
     exact_word = text in words or re.sub(r"\W", "", text) in words
     if exact_word and (native_word or (connected_word and len(text) > 1)):
         # On the reclassified city tree, a public attested whole-word
@@ -241,15 +287,16 @@ def automatic_reading(
                 for row in connected_word(text)
                 if (ipa := checked_ipa(row["ipa"], len(text)))
             }
+            options.update(_reviewed_word_ipa(text, dialect, words[text]))
             if len(options) == 1:
-                return AutomaticReading(options.pop())
-            # Multiple legitimate word readings do not authorize choosing
-            # the first source. Keep the native whole-word route as before.
+                return AutomaticReading(options.pop(), whole_word=True)
+            if options:
+                raise ReadingPlanError("ambiguous", text)
         return None
     letters = set(HAN.findall(text))
     single = _letter_rows(letters, localities)
     if city and len(HAN.findall(text)) > 1:
-        for letter, evidence in _city_book_letters(letters, dialect).items():
+        for letter, evidence in _city_book_letters(letters, dialect, scope).items():
             single[letter].extend(evidence)
     if moved and not any(lit for rows in single.values() for _, lit in rows):
         return None

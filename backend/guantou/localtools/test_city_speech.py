@@ -9,6 +9,7 @@ from rest_framework.test import APIClient
 from guantou.models import (
     Dialect,
     Entry,
+    EntrySense,
     EntryWriting,
     EvidenceLink,
     EvidenceRecord,
@@ -68,7 +69,7 @@ class CitySpeechTests(TestCase):
 
     def _micro_book(self):
         point = Dialect.objects.get(code="城里", parent__code="莆田")
-        parent = point.parent.parent
+        root = parent = point.parent.parent
         for code in ["洋面", "城里", "荔城"]:
             parent = Dialect.objects.create(code=code, name=code, parent=parent)
         point.parent = parent
@@ -78,7 +79,7 @@ class CitySpeechTests(TestCase):
             edition="register",
             source=LITERARY,
             public=True,
-            scope=parent,
+            scope=root,
         )
         for i, (char, sound, plain) in enumerate(
             [("大", "tai11", "tua11"), ("学", "haʔ4", "o13")]
@@ -90,8 +91,19 @@ class CitySpeechTests(TestCase):
                 reading_type="白",
                 locality="莆田 城里",
             )
-            entry = Entry.objects.create(summary=char, usage_dialect=parent)
+            entry = Entry.objects.create(
+                summary=char, usage_dialect=root, status="reviewed"
+            )
+            EntryWriting.objects.create(
+                entry=entry,
+                writing=WritingForm.objects.create(text=char),
+                relation_type="primary",
+                status="reviewed",
+            )
+            EntrySense.objects.create(entry=entry, gloss=char, status="reviewed")
+            spelling = ("dai5", "ha7")[i]
             variant = PronunciationVariant.objects.create(
+                surface_romanization=spelling,
                 entry=entry,
                 dialect=parent,
                 ipa=sound,
@@ -99,13 +111,18 @@ class CitySpeechTests(TestCase):
                 status="reviewed",
                 reading_type="literary",
             )
-            evidence = EvidenceRecord.objects.create(source_type="book")
+            evidence = EvidenceRecord.objects.create(
+                source_type="book",
+                original_gloss=char,
+                original_writing=char,
+                original_pronunciation=spelling,
+            )
             SourceRecord.objects.create(
                 edition=edition,
                 entry=entry,
                 evidence=evidence,
                 source_key=f"fixture-{i}",
-                raw={},
+                raw={"文白读": "文", "方言拼音": spelling},
                 headword=char,
                 kind="reading",
             )
@@ -138,28 +155,99 @@ class CitySpeechTests(TestCase):
     def test_moved_point_protects_whole_words_single_and_private_book(self):
         from .synthesis_plan import automatic_reading
 
-        point, edition = self._micro_book()
+        _, edition = self._micro_book()
 
-        def plan(text, code="闽.莆仙.莆田.城里", connected=None):
+        def plan(text, code="闽.莆仙.莆田.城里"):
             return automatic_reading(
                 text,
                 code,
                 ("莆田 城里",),
                 "connected",
                 native_word=lambda *_: "",
-                connected_word=connected,
             )
 
         self.assertIsNone(plan("大"))
         self.assertEqual(plan("大学", "闽.莆仙.仙游.城关").ipa, "tua11 o13")
         self.assertFalse(plan("大，学").connected_rule)
-        entry = Entry.objects.create(usage_dialect=point, summary="口语")
+        edition.public = False
+        edition.save()
+        self.assertIsNone(plan("学大"))
+
+    def test_city_book_readings_require_current_public_evidence(self):
+        from .synthesis_plan import _city_book_letters
+
+        point, edition = self._micro_book()
+        source = edition.records.get(headword="大")
+        link = source.evidence.claim_links.get()
+
+        def rows():
+            return _city_book_letters({"大"}, point)
+
+        self.assertEqual(rows()["大"], [("tai11", True)])
+        scope = {point.pk, point.parent_id, edition.scope_id}
+        self.assertTrue(_city_book_letters({"大"}, point, scope))
+        for pk in scope:
+            self.assertFalse(_city_book_letters({"大"}, point, scope - {pk}))
+        link.pronunciation_variant.surface_romanization = "other"
+        link.pronunciation_variant.save()
+        self.assertFalse(rows())
+        link.pronunciation_variant.surface_romanization = "dai5"
+        link.pronunciation_variant.save()
+        self.assertTrue(rows())
+        source.entry.senses.update(gloss="其他释义")
+        self.assertFalse(rows())
+        source.entry.senses.update(gloss="大")
+        source.entry.entry_writings.update(is_current=False)
+        self.assertFalse(rows())
+        source.entry.entry_writings.update(is_current=True)
+        self.assertTrue(rows())
+        EvidenceLink.objects.create(
+            evidence=source.evidence,
+            pronunciation_variant=link.pronunciation_variant,
+            relation_type="disputes",
+        )
+        self.assertFalse(rows())
+
+    @patch("localtools.city_speech.requests.post")
+    def test_moved_point_prefers_real_reviewed_word_query(self, post):
+        point, _ = self._micro_book()
+        entry = Entry.objects.create(
+            usage_dialect=point, summary="口语", status="reviewed"
+        )
         EntryWriting.objects.create(
             entry=entry,
             writing=WritingForm.objects.create(text="大学"),
             relation_type="primary",
             status="reviewed",
         )
+        variant = PronunciationVariant.objects.create(
+            entry=entry,
+            dialect=point,
+            status="reviewed",
+            ipa_context="connected",
+            reading_type="colloquial",
+            ipa="tua11 o13",
+        )
+        for register, sound in [("colloquial", "tua11 o13"), ("general", "tua11 aʔ4")]:
+            variant.reading_type = register
+            variant.ipa = sound
+            variant.save()
+            post.reset_mock()
+            plan = provider({"version": VERSION, "ipa": sound, "count": 2})
+            post.side_effect = [plan, plan, spoken()]
+            args = dict(text="大学", notation="text", style="connected")
+            check = self.client.post(
+                CHECK_URL, {**args, "include_plan": True}, format="json"
+            )
+            self.assertEqual(
+                post.call_args.kwargs["json"],
+                dict(text=sound, notation="ipa", style="connected"),
+            )
+            self.assertEqual(check.json()["reading_strategy"], "whole_word")
+            result = self.post(**args)
+            self.assertEqual(result.status_code, 200, result.content)
+            self.assertEqual(result.json()["reading_strategy"], "whole_word")
+            self.assertEqual(post.call_args.kwargs["json"]["text"], sound)
         PronunciationVariant.objects.create(
             entry=entry,
             dialect=point,
@@ -168,13 +256,18 @@ class CitySpeechTests(TestCase):
             reading_type="colloquial",
             ipa="tua11 o13",
         )
-        for sound in ["tua11 o13", "tua11 aʔ4"]:
-            self.assertEqual(
-                plan("大学", connected=lambda _: [{"ipa": sound}]).ipa, sound
-            )
-        edition.public = False
-        edition.save()
-        self.assertIsNone(plan("学大"))
+        post.reset_mock()
+        response = self.post(**args)
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["reason"], "ambiguous")
+        post.assert_not_called()
+        entry.visibility = False
+        entry.save()
+        post.side_effect = [
+            provider({"version": VERSION, "ipa": "tai11 aʔ4", "count": 2}),
+            spoken(),
+        ]
+        self.assertEqual(self.post(**args).json()["ipa"], "tai11 aʔ4")
 
     @patch("localtools.city_speech.requests.post")
     def test_uses_literary_fallback_only_after_the_attested_word(self, post):
