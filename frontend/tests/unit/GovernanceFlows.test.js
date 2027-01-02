@@ -288,27 +288,39 @@ describe('curation queue', () => {
     expect(wrapper.find('[aria-label="筛选待办类型"]').exists()).toBe(false);
   });
 
-  it('filters only authorized loaded rows while preserving a next page that can match', async () => {
+  it('filters by region and status before fetching the next cursor, independent of the directory', async () => {
     const firstRegion = { id: 11, qualified_code: 'a.b', name: '甲片' };
     const otherRegion = { id: 12, qualified_code: 'a.ba', name: '乙片' };
     const recording = (id, dialect) => ({ ...pendingRecording(id), dialect });
-    governance.listCurationTasks.mockResolvedValueOnce({
-      results: [recording(1, firstRegion), recording(2, otherRegion)],
-      next_cursor: 'p2',
-    }).mockResolvedValueOnce({
-      results: [recording(3, { qualified_code: 'a.b.x', name: '甲地点' })],
-      next_cursor: null,
-    });
+    let resolveDirectory;
+    listAllDialects.mockReturnValueOnce(new Promise((resolve) => { resolveDirectory = resolve; }));
+    listAllDialects.mockResolvedValue([firstRegion, otherRegion]);
+    governance.listCurationTasks.mockResolvedValueOnce({ results: [recording(2, otherRegion)] })
+      .mockResolvedValueOnce({ results: [recording(1, firstRegion)], next_cursor: 'filtered' })
+      .mockResolvedValueOnce({ results: [recording(3, firstRegion)] })
+      .mockResolvedValueOnce({ results: [recording(4, firstRegion)] });
     await vm.load();
+    expect(vm.loading).toBe(false);
+    expect(vm.visibleTasks.map(({ id }) => id)).toEqual([2]);
+    resolveDirectory([firstRegion, otherRegion]);
     await flushPromises();
-
     await wrapper.get('[aria-label="a · 甲片"]').trigger('tap');
+    await flushPromises();
+    expect(governance.listCurationTasks).toHaveBeenLastCalledWith({
+      limit: 12, dialect_prefix: 'a.b', cursor: 'filtered',
+    });
     expect(vm.visibleTasks.map(({ id }) => id)).toEqual([1]);
-    expect(vm.nextCursor).toBe('p2');
     await vm.appendPage();
     expect(vm.visibleTasks.map(({ id }) => id)).toEqual([1, 3]);
+    await vm.selectState('disputed');
+    expect(governance.listCurationTasks).toHaveBeenLastCalledWith({
+      limit: 12, dialect_prefix: 'a.b', status: 'disputed',
+    });
+    expect(vm.visibleTasks.map(({ id }) => id)).toEqual([4]);
     await wrapper.get('[aria-label="清除方言筛选"]').trigger('tap');
-    expect(vm.visibleTasks.map(({ id }) => id)).toEqual([1, 2, 3]);
+    await flushPromises();
+    expect(governance.listCurationTasks).toHaveBeenLastCalledWith({ limit: 12, status: 'disputed' });
+    expect(vm.visibleTasks.map(({ id }) => id)).toEqual([1]);
   });
 
   it('preserves an in-progress decision and prevents filter changes until it is resolved', async () => {

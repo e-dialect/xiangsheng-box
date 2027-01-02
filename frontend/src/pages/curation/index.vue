@@ -63,7 +63,7 @@
       <!-- #endif -->
     </view>
 
-    <template v-if="summary">
+    <template v-if="summary || (loading && dialects.length)">
       <view
         class="workbench-filters"
         role="group"
@@ -80,10 +80,33 @@
           @click="selectKind(item.kind)"
         />
       </view>
+      <view
+        class="workbench-filters"
+        role="group"
+        aria-label="筛选待办状态"
+      >
+        <BaseButton
+          v-for="item in stateOptions"
+          :key="item.value"
+          size="small"
+          :variant="queueState === item.value ? 'primary' : 'light'"
+          :disabled="loading || busy"
+          :text="item.label"
+          :aria-pressed="String(queueState === item.value)"
+          @click="selectState(item.value)"
+        />
+        <BaseButton
+          size="small"
+          variant="ghost"
+          text="刷新待办"
+          :disabled="loading || busy"
+          @click="refreshTasks"
+        />
+      </view>
       <DialectTreeFilterBar
         :dialects="taskDialects"
         :model-value="activePrefix"
-        label="按已加载待办的方言筛选"
+        label="按方言筛选待办"
         @update:model-value="selectPrefix"
       />
     </template>
@@ -502,6 +525,12 @@ export default {
       ],
       taskKind: '',
       activePrefix: '',
+      queueState: '',
+      stateOptions: [
+        { value: '', label: '全部状态' },
+        { value: 'draft', label: '待初审' },
+        { value: 'disputed', label: '有分歧' },
+      ],
       loading: true,
       error: '',
       selectedKey: '',
@@ -527,7 +556,10 @@ export default {
         kind === this.taskKind || this.summary?.pending?.[count] > 0
       ))];
     },
-    taskDialects() { return this.tasks.map((task) => task.dialect).filter(Boolean); },
+    taskDialects() {
+      if (this.dialects.length) return this.dialects;
+      return this.tasks.map((task) => task.dialect).filter(Boolean);
+    },
     visibleTasks() {
       return this.tasks.filter((task) => matchesDialect(task.dialect, this.activePrefix));
     },
@@ -634,6 +666,7 @@ export default {
       this.replayRequired = [];
       this.taskKind = '';
       this.activePrefix = '';
+      this.queueState = '';
       this.error = '账号已变更，请重新加载';
       this.loading = false;
     },
@@ -692,9 +725,17 @@ export default {
       return this.load();
     },
     selectPrefix(code) {
-      if (!this.canChangeFilter()) return;
-      this.player?.clear();
+      if (code === this.activePrefix || !this.canChangeFilter()) return null;
       this.activePrefix = code;
+      return this.load(true);
+    },
+    selectState(state) {
+      if (state === this.queueState || !this.canChangeFilter()) return null;
+      this.queueState = state;
+      return this.load();
+    },
+    refreshTasks() {
+      return this.canChangeFilter() ? this.load() : null;
     },
     openMaterial(task) {
       if (task.target_type === 'entry') {
@@ -878,11 +919,16 @@ export default {
       return {
         limit: 12,
         ...(this.taskKind ? { kind: this.taskKind } : {}),
+        ...(this.activePrefix ? { dialect_prefix: this.activePrefix } : {}),
+        ...(this.queueState ? { status: this.queueState } : {}),
         ...(cursor ? { cursor } : {}),
       };
     },
-    async load() {
+    async load(keepDirectory = false) {
+      // Preserve keyboard focus on the public tree, never the old tasks or grants.
+      const directory = keepDirectory === true && this.queueValid?.() ? this.dialects : [];
       this.clearReview();
+      this.dialects = directory;
       if (!ensureCapability(CAPABILITIES.CURATION_WORKBENCH, 'curation')) {
         this.loading = false;
         this.error = '整理工作台正在维护，请稍后再试';
@@ -900,10 +946,11 @@ export default {
         this.summary = summary;
         this.tasks = [...entryRecordingApi.pageResults(tasks)];
         this.nextCursor = tasks.next_cursor || null;
-        if (typeof listAllDialects === 'function') {
-          const dialects = await Promise.resolve(listAllDialects()).catch(() => []);
-          if (!valid()) return;
-          if (Array.isArray(dialects)) this.dialects = dialects;
+        if (!directory.length && typeof listAllDialects === 'function') {
+          // The public directory is optional for displaying authorized task cards.
+          Promise.resolve(listAllDialects(valid, { silent: true })).then((dialects) => {
+            if (valid() && Array.isArray(dialects)) this.dialects = dialects;
+          }).catch(() => {});
         }
       } catch (error) {
         if (valid()) this.error = error?.message || '请检查网络和整理权限后重试';
@@ -1184,6 +1231,7 @@ export default {
 }
 
 .task-summary {
+  overflow-wrap: anywhere;
   margin-top: var(--space-2);
 }
 
