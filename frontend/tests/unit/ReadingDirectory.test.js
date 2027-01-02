@@ -99,3 +99,25 @@ it('selects an inactive reading even when its inferred badge is tapped', async (
   await before.trigger('click');
   expect(tabs.emitted('choose')).toEqual([['b'], ['a']]);
 });
+
+it('does not use a related meaning alone to label a member as a homophone', () => {
+  const primary = book(1, '向前');
+  const parent = book(2, '', '甲.东');
+  const west = book(3, '向前', '甲.西').lead;
+  primary.members.push(parent.lead, west);
+  const directory = (source) => readingDirectory(pinSource([primary], (r) => r === source))[0];
+  expect(directory(primary.lead).references.map((ref) => ref.lead)).toEqual([parent.lead]);
+  expect(directory(west).references).toEqual([]);
+  expect(directory(west).meanings[0].family.lead).toBe(west);
+
+  [
+    { ipa: 'li44' }, { ipa: '' }, { ipa_context: 'connected' },
+    { reading_type: 'literary' }, { plan_note: '待核' }, { status: 'draft' },
+  ].forEach((patch) => {
+    const witness = book(4, '', '甲.东', patch).lead;
+    const family = { ...primary, members: [primary.lead, witness] };
+    expect(readingDirectory([family])[0].references).toEqual([]);
+    const [pinned] = readingDirectory(pinSource([family], (r) => r === witness));
+    expect(pinned.meanings).toEqual([]);
+  });
+});
