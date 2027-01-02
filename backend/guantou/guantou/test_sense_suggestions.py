@@ -251,6 +251,54 @@ class SenseSuggestionTests(APITestCase):
         self.assertEqual(self.decide(version).status_code, 403)
         self.assertFalse(CurationAction.objects.exists())
 
+    def test_local_filter_keeps_authorized_located_proposals_only(self):
+        local = Dialect.objects.create(parent=self.root, name="甲地", code="a")
+        sibling = Dialect.objects.create(parent=self.root, name="乙地", code="b")
+        self.entry.usage_dialect = local
+        self.entry.save(update_fields=["usage_dialect"])
+        ambiguous = LegacyReviewCandidate.objects.create(
+            source_system="fixture",
+            candidate_type="sense_segmentation",
+            candidate_key="unlocated",
+        )
+        other_entry = Entry.objects.create(usage_dialect=sibling)
+        other = LegacyReviewCandidate.objects.create(
+            source_system="fixture",
+            candidate_type="sense_segmentation",
+            candidate_key="other",
+            primary_entry=other_entry,
+        )
+        other.entries.add(other_entry)
+        self.assertEqual(
+            [
+                t["id"]
+                for t in self.tasks(dialect_prefix=local.qualified_code)["results"]
+            ],
+            [self.candidate.pk],
+        )
+        self.assertEqual(
+            [
+                t["id"]
+                for t in self.tasks(dialect_prefix=sibling.qualified_code)["results"]
+            ],
+            [other.pk],
+        )
+        # The same site-wide authorization still excludes unlocated
+        # candidates; the general site can show them under all regions.
+        self.assertNotIn(ambiguous.pk, [t["id"] for t in self.tasks()["results"]])
+        general = self.client.get("/curation/tasks/", {"kind": "legacy_candidate"})
+        self.assertIn(ambiguous.pk, [t["id"] for t in general.data["results"]])
+        general_local = self.client.get(
+            "/curation/tasks/",
+            {"kind": "legacy_candidate", "dialect_prefix": local.qualified_code},
+        )
+        self.assertEqual(
+            [t["id"] for t in general_local.data["results"]], [self.candidate.pk]
+        )
+        outsider = Entry.objects.create(usage_dialect=self.outside)
+        self.candidate.entries.add(outsider)
+        self.assertEqual(self.tasks(dialect_prefix=local.qualified_code)["results"], [])
+
     def test_page_bounded_before_hydration(self):
         ids = [self.candidate.pk] + [self.propose(n).pk for n in range(2, 15)]
         with CaptureQueriesContext(connection) as one:

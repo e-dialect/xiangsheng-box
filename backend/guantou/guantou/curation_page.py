@@ -153,6 +153,10 @@ def task_labels(rows):
 
 
 def pronunciation_sources(request, rows):
+    return _pronunciation_sources(getattr(request, "station_scope_ids", None), rows)
+
+
+def _pronunciation_sources(scope, rows):
     """Only public, station-scoped attributions with direct evidence for this reading."""
     from django.db.models import Exists, F, OuterRef
     from lexicon.reading_examples import public_reading_records
@@ -166,7 +170,6 @@ def pronunciation_sources(request, rows):
         return {}
     sources = {}
     proof = "evidence__claim_links__pronunciation_variant"
-    scope = getattr(request, "station_scope_ids", None)
     literary = public_reading_records(scope).filter(pk=OuterRef("pk"))
     records = (
         public_records(scope, with_credit=True)
@@ -174,6 +177,8 @@ def pronunciation_sources(request, rows):
         .filter(**{proof + "_id__in": ids, proof + "__entry_id": F("entry_id")})
         .annotate(
             reading_id=F(proof + "_id"),
+            link_id=F("evidence__claim_links__pk"),
+            link_relation=F("evidence__claim_links__relation_type"),
             revision_flags=F("literary_revision__flags"),
             questionable=F("literary_revision__questionable"),
         )
@@ -183,14 +188,32 @@ def pronunciation_sources(request, rows):
     )
     for record in records:
         title = public_record(record)["title"]
-        titles, reasons = sources.setdefault(record.reading_id, (set(), set()))
-        titles.add(title)
+        titles, reasons, proofs = sources.setdefault(
+            record.reading_id, (set(), set(), set())
+        )
+        labels = ()
         if record.edition.source == LITERARY and record.questionable:
-            reasons.update(
-                LABELS[key]
-                for key in record.revision_flags
-                if key in LABELS and key != "乙2"
+            labels = tuple(
+                sorted(
+                    LABELS[key]
+                    for key in record.revision_flags
+                    if key in LABELS and key != "乙2"
+                )
             )
+        titles.add(title)
+        reasons.update(labels)
+        # Keep source/edition/link identity in the opaque revision even when
+        # two direct proofs share the same byline or display anonymously.
+        proofs.add(
+            (
+                record.pk,
+                record.edition_id,
+                record.link_id,
+                record.link_relation,
+                title,
+                labels,
+            )
+        )
     return sources
 
 
@@ -201,7 +224,7 @@ def reading_task(variant, label, sources, station_root_id):
     if plan:
         title += f" · 方案转写 {plan}"
     details = []
-    titles, reasons = sources or ((), ())
+    titles, reasons, _ = sources or ((), (), ())
     if titles:
         details.append("来源：" + "、".join(sorted(titles)))
     if original:
@@ -300,7 +323,7 @@ def _reading_evidence(readings, scope, *, lock=False):
     return variants, clips
 
 
-def _reading_revision(item, peers, clip):
+def _reading_revision(item, peers, clip, sources):
     """Opaque token: no reference URLs, hidden metadata or peer IDs in the response."""
     from django.utils.crypto import salted_hmac
 
@@ -313,16 +336,46 @@ def _reading_revision(item, peers, clip):
         stamp(item),
         tuple(stamp(peer) for peer in peers),
         clip,
+        tuple(sorted(sources[2])) if sources else (),
     )
     return salted_hmac(
-        "curation.reading.v1", repr(snapshot), algorithm="sha256"
+        "curation.reading.v2", repr(snapshot), algorithm="sha256"
     ).hexdigest()
 
 
 def locked_reading_revision(item, scope):
+    from lexicon.models import DictionaryEdition, SourceRecord
+    from .models import EvidenceLink
+
+    # The action already holds the entry and target locks. Match the
+    # suggestion decision's source-record then edition order. In particular
+    # a simultaneous edition withdrawal must finish before re-projection or
+    # wait for this decision, not silently change the card mid-decision.
+    edition_ids = list(
+        SourceRecord.objects.select_for_update()
+        .filter(entry_id=item.entry_id)
+        .order_by("pk")
+        .values_list("edition_id", flat=True)
+    )
+    list(
+        DictionaryEdition.objects.select_for_update()
+        .filter(pk__in=edition_ids)
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    )
+    list(
+        EvidenceLink.objects.select_for_update()
+        .filter(pronunciation_variant_id=item.pk)
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    )
     variants, clips = _reading_evidence([item], scope, lock=True)
+    sources = _pronunciation_sources(scope, [("pronunciation", item)])
     return _reading_revision(
-        item, variants[item.entry_id, item.dialect_id], clips.get(item.pk)
+        item,
+        variants[item.entry_id, item.dialect_id],
+        clips.get(item.pk),
+        sources.get(item.pk),
     )
 
 
@@ -360,7 +413,7 @@ def _reading_details(rows, scope, root_id, sources):
                 alternatives.append(label)
             if len(alternatives) >= 5:
                 break
-        titles, reasons = sources.get(item.pk, ((), ()))
+        titles, reasons, _ = sources.get(item.pk, ((), (), ()))
         results[item.pk] = {
             "plan": signature[0],
             "original": signature[1],
@@ -372,7 +425,9 @@ def _reading_details(rows, scope, root_id, sources):
             "sources": sorted(titles),
             "reasons": sorted(reasons),
             "recording_id": clips[item.pk][0] if item.pk in clips else None,
-            "revision": _reading_revision(item, variants[key], clips.get(item.pk)),
+            "revision": _reading_revision(
+                item, variants[key], clips.get(item.pk), sources.get(item.pk)
+            ),
         }
     return results
 

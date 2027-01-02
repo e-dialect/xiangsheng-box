@@ -198,6 +198,26 @@ class CurationQueueTests(APITestCase):
         ):
             self.assertIn(label, result["summary"])
         self.assertNotIn("未公开", str(result))
+        LiteraryRevision.objects.filter(record=record).update(flags=[])
+        revised = task()
+        self.assertNotIn("原书注音待核", revised["review"]["reasons"])
+        self.assertNotEqual(result["revision"], revised["revision"])
+        outdated = self.client.post(
+            "/curation/actions/",
+            {
+                "target_type": "pronunciation",
+                "target_id": variant.pk,
+                "action_type": "review",
+                "reason": "合成书证核对",
+                "changes": {"status": "reviewed", "revision": result["revision"]},
+            },
+            format="json",
+            HTTP_HOST="api.pxm.example.invalid",
+        )
+        self.assertEqual(outdated.status_code, 409)
+        variant.refresh_from_db()
+        self.assertEqual(variant.status, "disputed")
+        self.assertFalse(CurationAction.objects.exists())
         BookDisplay.objects.create(scope=self.root, source=LITERARY, anonymous=True)
         self.assertNotIn("合成样书", str(task()))
         DictionaryEdition.objects.filter(pk=edition.pk).update(public=False)
@@ -436,6 +456,88 @@ class CurationQueueTests(APITestCase):
         )
         self.assertEqual(card()["revision"], unlinked["revision"])
         self.assertEqual(decide(unlinked).status_code, 201)
+        self.assertEqual(CurationAction.objects.count(), 1)
+
+    def test_direct_source_withdrawals_are_part_of_revision(self):
+        target = self.reading_fixture()
+
+        def card():
+            return self.tasks(kind="pronunciation").data["results"][0]
+
+        def decide(row):
+            return self.client.post(
+                "/curation/actions/",
+                {
+                    "target_type": "pronunciation",
+                    "target_id": target.pk,
+                    "action_type": "review",
+                    "reason": "合成书证核对",
+                    "changes": {"status": "reviewed", "revision": row["revision"]},
+                },
+                format="json",
+                HTTP_HOST="api.pxm.example.invalid",
+            )
+
+        # Two different editions show the same title. Losing one particular
+        # source is evidence loss even if the visible byline is unchanged.
+        editions = []
+        for number in range(2):
+            edition = DictionaryEdition.objects.create(
+                source="fixture",
+                edition=str(number),
+                scope=self.root,
+                title="同名合成书",
+                public=True,
+            )
+            evidence = EvidenceRecord.objects.create(source_type="fieldwork")
+            SourceRecord.objects.create(
+                edition=edition,
+                entry=target.entry,
+                evidence=evidence,
+                kind="reading",
+                headword="央",
+                raw={},
+            )
+            EvidenceLink.objects.create(evidence=evidence, pronunciation_variant=target)
+            editions.append(edition)
+
+        # An entry-only source is not the direct reading proof.
+        unrelated = DictionaryEdition.objects.create(
+            source="fixture",
+            edition="entry-only",
+            scope=self.root,
+            title="词条资料",
+            public=True,
+        )
+        SourceRecord.objects.create(
+            edition=unrelated,
+            entry=target.entry,
+            evidence=EvidenceRecord.objects.create(source_type="fieldwork"),
+            kind="entry",
+            headword="央",
+            raw={},
+        )
+        first = card()
+        self.assertEqual(first["review"]["sources"], ["同名合成书"])
+        DictionaryEdition.objects.filter(pk=unrelated.pk).update(public=False)
+        self.assertEqual(first["revision"], card()["revision"])
+
+        def stale(previous):
+            self.assertEqual(decide(previous).status_code, 409)
+            target.refresh_from_db()
+            self.assertEqual(target.status, "draft")
+            self.assertFalse(CurationAction.objects.exists())
+            current = card()
+            self.assertNotEqual(current["revision"], previous["revision"])
+            return current
+
+        DictionaryEdition.objects.filter(pk=editions[0].pk).update(public=False)
+        second = stale(first)
+        self.assertEqual(second["review"]["sources"], first["review"]["sources"])
+        DictionaryEdition.objects.filter(pk=editions[1].pk).update(public=False)
+        third = stale(second)
+        self.assertEqual(third["review"]["sources"], [])
+        self.assertEqual(decide(third).status_code, 201)
         self.assertEqual(CurationAction.objects.count(), 1)
 
     def test_revision_includes_unshown_peers_without_per_row_queries(self):
