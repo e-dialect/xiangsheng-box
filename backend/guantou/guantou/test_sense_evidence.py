@@ -158,6 +158,21 @@ class SenseDetailTests(APITestCase):
             0,
         )
 
+    def test_legacy_claim_cannot_reprint_the_next_reviewed_meaning(self):
+        self.sense.gloss = "行走"
+        self.sense.examples = ["慢～（慢慢走）"]
+        self.sense.save()
+        second = EntrySense.objects.create(
+            entry=self.entry, sense_number=2, gloss="跑。", status="reviewed"
+        )
+        self.claim(source_type="legacy", original_gloss="①行走：慢～（慢慢走）②跑。")
+        by_id = {row["id"]: row["evidence_summary"] for row in self.details()}
+        self.assertEqual(by_id[self.sense.pk]["supports"][0]["original_text"], "行走")
+        self.assertEqual(by_id[second.pk]["support_count"], 0)
+        second.gloss = "后来的解释。"
+        second.save()
+        self.assertEqual(self.details()[0]["evidence_summary"]["support_count"], 0)
+
     def test_skip_hidden_claims_even_for_owner(self):
         hidden = Entry.objects.create(visibility=False, created_by=self.owner)
         recording = Recording.objects.create(

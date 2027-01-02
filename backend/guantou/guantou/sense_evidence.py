@@ -7,8 +7,8 @@ from django.core.validators import URLValidator
 from django.db.models import Exists, F, OuterRef, Q
 
 from lexicon.credits import public_note, public_record, with_evidence_credit
-from lexicon.parsing import parse_definition
-from lexicon.sources import public_evidence_citation
+from lexicon.parsing import parse_definition, reviewed_sections
+from lexicon.sources import LEGACY, public_evidence_citation
 
 from .models import (
     Entry,
@@ -48,12 +48,21 @@ def _claims(entry, sense_ids, reading_ids, books):
     return with_evidence_credit(rows)
 
 
-def _excerpt(proof, sense, book):
+def _excerpt(proof, sense, book, numbered):
     metadata = proof.source_metadata or {}
     if not isinstance(metadata, dict) or metadata.get("table") == "word_pronunciation":
         return None
     text = proof.original_gloss or proof.original_text
-    if book or text.lstrip().startswith("①"):
+    if (
+        proof.source_type == EvidenceRecord.SourceType.LEGACY
+        and len(numbered) > 1
+        and "②" in text
+        and len(parse_definition(text, source=LEGACY).senses) == 1
+    ):
+        text = reviewed_sections(text, numbered).get(sense.sense_number, "")
+        if not text:
+            return None
+    elif book or text.lstrip().startswith("①"):
         # Imported dictionaries can link one complete, numbered definition to
         # every sense. Never attach another sense's wording to this one.
         parsed = parse_definition(text)
@@ -152,6 +161,7 @@ def _public_examples(entry):
 
 def add_sense_details(entry, data):
     senses = {sense.pk: sense for sense in entry.senses.all()}
+    numbered = {s.sense_number: s for s in senses.values()}
     eligible = {
         pk
         for pk, sense in senses.items()
@@ -176,7 +186,9 @@ def add_sense_details(entry, data):
                 and proof.relation != EvidenceLink.RelationType.DISPUTES
             ):
                 continue
-            excerpt = _excerpt(proof, senses[proof.target_id], books.get(proof.pk))
+            excerpt = _excerpt(
+                proof, senses[proof.target_id], books.get(proof.pk), numbered
+            )
             if excerpt:
                 rows[proof.pk] = (proof.relation, excerpt)
 

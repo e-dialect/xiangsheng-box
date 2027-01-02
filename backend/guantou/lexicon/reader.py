@@ -19,7 +19,7 @@ from .models import ConceptAlias, LegacyBookCredit, SourceRecord, SourceSenseAnc
 from .example_index import SUPPORTED
 from .literary_example_lists import examples_before_note
 from .example_queries import attach_examples
-from .parsing import parse_source_definition
+from .parsing import parse_source_definition, reviewed_sections
 from .example_parsing import (
     covered_projections,
     documented_examples,
@@ -41,7 +41,7 @@ from .queries import (
     public_expression_links,
     public_records,
 )
-from .sources import LITERARY, SOURCES
+from .sources import LEGACY, LITERARY, SOURCES
 from .views import citation, public_object, station_scope
 
 SENSES_PER_PAGE = 20
@@ -584,6 +584,28 @@ class ReaderPage:
             source_rows = source_rows.filter(pk=self.record.pk)
         records = list(source_rows[: MAX_SOURCES * max(1, len(entry_ids))])
         attach_examples(records)
+        # Page filters can select only one sense. Check the full numbered
+        # run at once, including any other sense that is still a draft.
+        split_records = [
+            row
+            for row in records
+            if row.edition.source == LEGACY
+            and not row.owns_entry
+            and row.entry_id in entry_ids
+            and row.evidence.original_gloss == row.entry.summary
+            and "②" in row.entry.summary
+            and len(parse_source_definition(LEGACY, row.entry.summary).senses) == 1
+        ]
+        if split_records:
+            grouped = defaultdict(dict)
+            for item in EntrySense.objects.filter(
+                entry_id__in=[r.entry_id for r in split_records]
+            ):
+                grouped[item.entry_id][item.sense_number] = item
+            for row in split_records:
+                parts = grouped[row.entry_id]
+                if len(parts) > 1:
+                    row.checked_split = reviewed_sections(row.entry.summary, parts)
         by_entry = defaultdict(list)
         for record in records:
             by_entry[record.entry_id].append(record)
@@ -805,6 +827,19 @@ class ReaderPage:
                             for sample in fragments:
                                 remaining = remaining.replace(sample.fragment, "", 1)
                             adapted_gloss = remaining.strip(" ，,。；;、：:")
+                continue
+            if hasattr(record, "checked_split"):
+                # The old index can span multiple numbered sections. Never
+                # copy the whole fragment onto the first reviewed meaning.
+                if (
+                    sense.entry_id == record.entry_id
+                    and sense.sense_number in record.checked_split
+                ):
+                    source_rows.append(
+                        {"source_sense_number": sense.sense_number, **citation(record)}
+                    )
+                    for example in sense.examples:
+                        add_example(example, record, sense.sense_number)
                 continue
             parsed = parse_source_definition(record.edition.source, original)
             source_examples = None

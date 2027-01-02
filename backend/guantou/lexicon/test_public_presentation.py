@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 from django.test import SimpleTestCase, TestCase
 
 from guantou.models import (
@@ -18,11 +20,31 @@ from .models import (
     SenseRelation,
     SourceRecord,
 )
+from .parsing import reviewed_sections
 from .presentation import public_book_gloss, public_regional_note
 from .sources import DICTIONARY, LEGACY
 
 
 class BookDisplayTests(SimpleTestCase):
+    def test_full_numbered_proof_requires_exact_glosses_examples_and_order(self):
+        rows = {
+            1: SimpleNamespace(status="reviewed", gloss="量词。用于笔。", examples=[]),
+            2: SimpleNamespace(status="reviewed", gloss="集体", examples=["一～人。"]),
+        }
+        text = "量词。①用于笔。。②集体△一～人。"
+        self.assertEqual(
+            reviewed_sections(text, rows), {1: "量词。①用于笔。。", 2: "集体"}
+        )
+        for stale in (
+            text.replace("一～人", "一～车"),
+            text.replace("②", "③"),
+            text.replace("②", "①②"),
+            "长约①0米宽约②米。",
+            "量词。①用于笔。。②集体△",
+        ):
+            self.assertEqual(reviewed_sections(stale, rows), {})
+        self.assertEqual(reviewed_sections(text, {1: rows[1]}), {})
+
     def test_presentation_preserves_prose_and_plain_numbers(self):
         ordinary = "《玉篇》成书于543年。第246页有两说；表格 A4 保留3个例字。"
         self.assertEqual(public_book_gloss(ordinary, archived=True), ordinary)
@@ -162,6 +184,43 @@ class PublicBookPresentationTests(TestCase):
         response = self.client.get(path, params or {}, HTTP_X_BOX_STATION="pxm")
         self.assertEqual(response.status_code, 200)
         return response.json()
+
+    def test_archived_examples_stop_at_the_next_reviewed_heading(self):
+        text = "①玩具：纸～（手工做的玩具）②车架。"
+        first, record = self.make_sense("样件", "玩具", self.archive, text)
+        first.entry.summary = text
+        first.entry.save()
+        first.examples = ["纸～（手工做的玩具）"]
+        first.save()
+        second = EntrySense.objects.create(
+            entry=first.entry, sense_number=2, gloss="车架。", status="reviewed"
+        )
+
+        def reader(**params):
+            return self.get("/lexicon/reader/", {"entry_id": first.entry_id, **params})
+
+        page = reader()
+        self.assertEqual(page["definition"]["text"], text)
+        self.assertEqual(len(page["senses"]), 2)
+        one, two = page["senses"]
+        self.assertEqual(len(one["examples"]), 1)
+        self.assertEqual(one["examples"][0]["text"], "纸样件")
+        self.assertEqual(one["examples"][0]["translation"], "手工做的玩具")
+        self.assertEqual(two["examples"], [])
+        self.assertEqual(two["sources"][0]["source_sense_number"], 2)
+        self.assertEqual(reader(sense_ids=str(first.pk))["senses"], [one])
+        second.status = "draft"
+        second.save()
+        self.assertEqual(reader(sense_ids=str(first.pk))["senses"][0]["sources"], [])
+        second.status = "reviewed"
+        second.examples = ["未见于原文"]
+        second.save()
+        self.assertEqual(reader()["senses"][0]["sources"], [])
+        self.archive.public = False
+        self.archive.save()
+        self.assertEqual(reader()["senses"][0]["sources"], [])
+        record.refresh_from_db()
+        self.assertEqual(record.evidence.original_gloss, text)
 
     def test_expressions_relations_recommendations_and_default_citation_metadata(self):
         source = self.get(f"/concepts/{self.concept.pk}/expressions/")["results"][0][
