@@ -157,6 +157,91 @@ class EntrySearchModesTests(TestCase):
             "in_writing_index", self.search("忽", mode="literal")["results"][0]
         )
 
+    def test_unit_suggestion_preserves_hits_scope_and_public_aliases(self):
+        unit = Concept.objects.create(
+            code="duration", label="天（时长）", external_refs={"quantity_unit": "天"}
+        )
+        ConceptProfile.objects.create(concept=unit, scope=self.pxm, public=True)
+        alias = ConceptAlias.objects.create(concept=unit, label="天", public=True)
+        EntrySenseConcept.objects.create(concept=unit, sense=self.exact.senses.get())
+        ConceptAlias.objects.create(concept=self.label, label="天", public=True)
+
+        # A general search may already have fuzzy matches. Unit suggestions
+        # must not change that set or its order, even for ambiguous numbers.
+        def hints(text, *, expected=None, **filters):
+            baseline = self.search(text, **filters)
+            data = self.search(text, include_concepts=1, **filters)
+            self.assertEqual(data["count"], baseline["count"])
+            self.assertEqual(
+                [row["id"] for row in data["results"]],
+                [row["id"] for row in baseline["results"]],
+            )
+            if expected is not None:
+                self.assertEqual(data["count"], expected)
+            return [row["id"] for row in data["concepts"]]
+
+        for term in ("四天", "五天", "六天", "七天"):
+            self.assertEqual(hints(term, expected=0), [unit.id])
+        for term in ("7 天", "二十一天"):
+            self.assertEqual(hints(term), [unit.id])
+        for term in ("一两天", "星期天", "第七天", "半天", "七月七日", "七天内"):
+            self.assertEqual(hints(term), [])
+        self.assertEqual(hints("六天", dialect_id=self.xianyou.pk), [])
+        self.assertEqual(hints("六天", has_recording="true"), [])
+        ConceptAlias.objects.create(concept=self.label, label="七天", public=True)
+        self.assertEqual(hints("七天", expected=2), [self.label.pk, unit.pk])
+        alias.public = False
+        alias.save(update_fields=["public"])
+        self.assertEqual(hints("六天"), [])
+
+    def test_quantity_unit_respects_full_page_and_deduplicates_dual_matches(self):
+        def candidate(code, label, **fields):
+            concept = Concept.objects.create(code=code, label=label, **fields)
+            ConceptProfile.objects.create(concept=concept, scope=self.pxm, public=True)
+            EntrySenseConcept.objects.create(
+                concept=concept, sense=self.exact.senses.get()
+            )
+            return concept
+
+        unit = candidate("early-unit", "A单位", external_refs={"quantity_unit": "天"})
+        ConceptAlias.objects.create(concept=unit, label="天", public=True)
+        # All six full-query hits sort after the unit by label. Without the
+        # complete-phrase priority, the six-result hint list loses the last.
+        full = []
+        for i in range(6):
+            concept = candidate(f"full-duration-{i}", f"B时长{i}")
+            ConceptAlias.objects.create(concept=concept, label="七天", public=True)
+            full.append(concept.pk)
+
+        def page(number):
+            result = self.client.get(
+                "/lexicon/concepts/",
+                {"q": "七天", "page_size": 6, "page": number},
+                HTTP_X_BOX_STATION="pxm",
+            )
+            self.assertEqual(result.status_code, 200)
+            return result.json()
+
+        def first_hints():
+            return [
+                row["id"] for row in self.search("七天", include_concepts=1)["concepts"]
+            ]
+
+        first, second = page(1), page(2)
+        self.assertEqual(first["count"], 7)
+        self.assertEqual([row["id"] for row in first["results"]], full)
+        self.assertEqual([row["id"] for row in second["results"]], [unit.pk])
+        self.assertEqual(first_hints(), full)
+
+        # One candidate now matches both the full phrase and the unit alias.
+        # It occupies its full-match rank exactly once across both pages.
+        ConceptAlias.objects.create(concept=unit, label="七天", public=True)
+        first, second = page(1), page(2)
+        self.assertEqual(first["count"], 7)
+        combined = [row["id"] for row in first["results"] + second["results"]]
+        self.assertEqual(combined, [unit.pk] + full)
+        self.assertEqual(first_hints(), combined[:6])
+
     def test_concepts_match_public_aliases_and_follow_requested_dialect(self):
         data = self.search(
             "刹那", mode="concept", include_concepts=1, dialect_id=self.putian.pk

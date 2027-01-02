@@ -1,3 +1,5 @@
+import re
+
 from django.core.paginator import EmptyPage, Paginator
 from django.db.models import (
     Case,
@@ -325,11 +327,19 @@ def sense_edge(item, entry_id):
     }
 
 
+# A quantity may suggest an attested unit in related concepts. It never
+# creates a phrase, promotes a recording or changes exact entry counts.
+_QUANTITY = re.compile(
+    r"(?:[1-9][0-9]{0,5}|[一二两三四五六七八九]|[二三四五六七八九]?十[一二三四五六七八九]?)"
+    r" *(?P<unit>[^一二三四五六七八九十百千万零〇两0-9\s]{1,4})"
+)
+
+
 def search_concepts(queryset, query, scope):
     if not query:
         return queryset.order_by("label", "id")
     aliases = ConceptAlias.objects.filter(
-        public=True, label__icontains=query
+        label__icontains=query, public=True
     ).order_by()
     writings = (
         EntryWriting.objects.filter(is_current=True, writing__text=query)
@@ -349,12 +359,24 @@ def search_concepts(queryset, query, scope):
         .order_by()
         .values("pk")
     )
+    matches = Q(pk__in=matching)
+    ranks = [When(label__iexact=query, then=Value(0))]
+    quantity = _QUANTITY.fullmatch(query)
+    if quantity:
+        # Preserve every full-query hit ahead of opt-in unit suggestions,
+        # including public aliases and expressions, before pagination.
+        unit = quantity["unit"]
+        suggestions = ConceptAlias.objects.filter(
+            label=unit, concept__external_refs__quantity_unit=unit, public=True
+        ).order_by()
+        ranks.append(When(matches, then=Value(1)))
+        matches |= Q(pk__in=suggestions.values("concept_id"))
     return (
-        queryset.filter(pk__in=matching)
+        queryset.filter(matches)
         .annotate(
             exact_rank=Case(
-                When(label__iexact=query, then=Value(0)),
-                default=Value(1),
+                *ranks,
+                default=Value(len(ranks)),
                 output_field=IntegerField(),
             )
         )
