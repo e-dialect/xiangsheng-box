@@ -50,6 +50,7 @@ vi.mock('@/services/capabilities', () => ({
     WECHAT_AUTH: 'wechat_auth',
   },
   ensureCapability: vi.fn(() => true),
+  stationActionEnabled: vi.fn(() => true),
   isCapabilityEnabled: vi.fn(() => true),
 }));
 vi.mock('@/services/productAnalytics', () => ({
@@ -225,6 +226,67 @@ describe('mobile curator quick actions & submission receipt loop', () => {
     });
   });
 
+  describe('审核对象详情', () => {
+    const task = {
+      id: 51, kind: 'pronunciation', target_type: 'pronunciation',
+      dialect: DIALECTS[4], actions: ['reviewed', 'disputed'], revision: 'version-a',
+      review: {
+        entry_id: 81, writing: '示例', gloss: '合成释义', status: 'draft', original: 'a1',
+        ipa: 'a55', alternatives: ['初稿 · a1 · IPA a33'], entry_sources: ['合成辞书'],
+      },
+    };
+
+    async function mounted(item) {
+      entryRecording.getCurationSummary.mockResolvedValue({ pending: { pronunciations: 1 } });
+      entryRecording.listCurationTasks.mockResolvedValue({ results: [item] });
+      const wrapper = mount(WorkbenchPage, { global: { stubs: commonStubs } });
+      await wrapper.vm.load();
+      wrapper.vm.choose(item, 'reviewed');
+      expect(wrapper.vm.selectedKey).toBe('');
+      expect(wrapper.text()).not.toContain('IPA');
+      wrapper.vm.toggleDetails(item);
+      await wrapper.vm.$nextTick();
+      return wrapper;
+    }
+
+    it('keeps same-spelling comparisons separate from disputes and checks the shown version', async () => {
+      const wrapper = await mounted(task);
+      expect(wrapper.text()).toContain('IPA a55');
+      expect(wrapper.text()).toContain('IPA a33');
+      expect(wrapper.text()).toContain('初稿');
+      expect(wrapper.text()).toContain('词条出处 · 合成辞书');
+      expect(wrapper.text()).toContain('暂无可公开的直接书证');
+      expect(wrapper.text()).not.toContain('试听真人录音');
+      wrapper.vm.choose(task, 'reviewed');
+      wrapper.vm.reason = '合成材料核实';
+      entryRecording.createCurationAction.mockRejectedValueOnce({ statusCode: 409 });
+      entryRecording.listCurationTasks.mockResolvedValueOnce({ results: [] });
+      await wrapper.vm.submit(task);
+      expect(entryRecording.createCurationAction.mock.calls[0][0].changes)
+        .toEqual({ status: 'reviewed', revision: 'version-a' });
+      expect(wrapper.vm.selectedKey).toBe('');
+      expect(wrapper.vm.expandedKeys).toEqual([]);
+      expect(wrapper.vm.visibleTasks).toEqual([]);
+      wrapper.unmount();
+    });
+
+    it('keeps decisions unavailable if the original material is missing', async () => {
+      const wrapper = await mounted({ ...task, review: { ...task.review, gloss: '' } });
+      expect(wrapper.text()).toContain('材料待补全');
+      expect(wrapper.find('.task-actions').exists()).toBe(false);
+      wrapper.unmount();
+    });
+
+    it('links a sense correction to the original entry and the precise sense', async () => {
+      const item = { ...task, kind: 'sense', target_type: 'sense', title: '义项 2' };
+      const wrapper = await mounted(item);
+      await wrapper.findAll('button').find((b) => b.text() === '补证或建议修改').trigger('click');
+      expect(navigation.openPage).toHaveBeenCalledWith(navigation.ROUTES.record,
+        { entry_id: 81, tab: 'correct', sense_id: 51 });
+      wrapper.unmount();
+    });
+  });
+
   describe('词条整理建议', () => {
     const plan = {
       entry_id: 21, writing: '开', readings: ['示例读音'], original_gloss: '①打开。②开始。',
@@ -241,6 +303,10 @@ describe('mobile curator quick actions & submission receipt loop', () => {
       entryRecording.listCurationTasks.mockResolvedValue({ results: [task] });
       const wrapper = mount(WorkbenchPage, { global: { stubs: commonStubs } });
       await wrapper.vm.load();
+      expect(wrapper.find('.entry-proposal').exists()).toBe(false);
+      expect(wrapper.find('.task-actions').exists()).toBe(false);
+      wrapper.vm.toggleDetails(task);
+      await wrapper.vm.$nextTick();
       return wrapper;
     }
 
@@ -320,11 +386,13 @@ describe('mobile curator quick actions & submission receipt loop', () => {
     ])('keeps the %s filter and pending count when deferring a dispute', async (kind, count) => {
       const task = {
         id: 13, kind, target_type: kind, title: '合成待办', actions: ['disputed'],
+        review: { entry_id: 8, writing: '走', gloss: '步行', status: 'draft', original: 'a1' },
       };
       entryRecording.getCurationSummary.mockResolvedValue({ pending: { [count]: 1 } });
       entryRecording.listCurationTasks.mockResolvedValue({ results: [task] });
       const wrapper = mount(WorkbenchPage, { global: { stubs: commonStubs } });
       await wrapper.vm.load();
+      wrapper.vm.toggleDetails(task);
       wrapper.vm.choose(task, 'disputed');
       wrapper.vm.reason = '仍需田野核实';
       await wrapper.vm.submit(task);
@@ -339,6 +407,7 @@ describe('mobile curator quick actions & submission receipt loop', () => {
         kind: 'pronunciation',
         target_type: 'pronunciation',
         id: 31,
+        review: { entry_id: 8, writing: '雨', gloss: '下雨', status: 'draft', original: 'a1' },
         title: 'loʔ˥ tua˨˩ · 莆田',
         summary: '核对 IPA、罗马字和地区范围',
         dialect: DIALECTS[2],
@@ -372,6 +441,7 @@ describe('mobile curator quick actions & submission receipt loop', () => {
         kind: 'pronunciation',
       });
 
+      wrapper.vm.toggleDetails(pronunciationTask);
       wrapper.vm.choose(pronunciationTask, 'reviewed');
       await wrapper.vm.$nextTick();
 

@@ -93,6 +93,7 @@
         :refreshable="refreshable"
         :refreshing="refreshing"
         :scroll-into-view="scrollIntoView"
+        :restore-scroll-top="restoreScrollTop"
         :container-class="contentClass"
         @refresh="$emit('refresh')"
         @scroll="onScroll"
@@ -159,6 +160,7 @@ export default {
     refreshable: { type: Boolean, default: false },
     refreshing: { type: Boolean, default: false },
     scrollIntoView: { type: String, default: '' },
+    restoreScrollTop: { type: Number, default: 0 },
     title: {
       type: String,
       required: true,

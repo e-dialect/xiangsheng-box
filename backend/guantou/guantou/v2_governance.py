@@ -181,6 +181,17 @@ def _review_link(link, status, actor, reason):
     return before, after, f"录音关联 {link.id}"
 
 
+def _check_task_revision(obj, changes):
+    # Older integrations omit revision; versioned workbench decisions are
+    # checked on the locked target before applying any status transition.
+    if "revision" in changes and changes[
+        "revision"
+    ] != serializers.DateTimeField().to_representation(obj.updated_at):
+        from utils.exceptions.types.conflict import ConflictException
+
+        raise ConflictException("待办已更新，请重新核对。")
+
+
 def _review(actor, target_type, target_id, changes, reason):
     status = changes.get("status")
     if target_type == CurationAction.TargetType.ENTRY:
@@ -190,6 +201,7 @@ def _review(actor, target_type, target_id, changes, reason):
             .get(pk=target_id)
         )
         grant = _require_lexical(actor)
+        _check_task_revision(obj, changes)
         _choice(
             status,
             [(Entry.Status.REVIEWED, ""), (Entry.Status.DISPUTED, "")],
@@ -202,6 +214,7 @@ def _review(actor, target_type, target_id, changes, reason):
     if target_type == CurationAction.TargetType.SENSE:
         obj = lock_scope_child(EntrySense, target_id, Entry, "entry")
         grant = _require_lexical(actor)
+        _check_task_revision(obj, changes)
         _choice(
             status,
             [(EntrySense.Status.REVIEWED, ""), (EntrySense.Status.DISPUTED, "")],
@@ -241,6 +254,7 @@ def _review(actor, target_type, target_id, changes, reason):
             if is_lexical_curator(actor)
             else _require_regional(actor, obj.dialect)
         )
+        _check_task_revision(obj, changes)
         _choice(status, PronunciationVariant.Status.choices, "changes.status")
         before = {
             "id": obj.id,

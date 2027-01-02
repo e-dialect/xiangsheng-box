@@ -108,7 +108,7 @@ def task_labels(rows):
             continue
         if kind == "entry":
             entries[obj.pk] = obj
-        elif kind in ("pronunciation", "recording_link"):
+        elif kind in ("pronunciation", "recording_link", "sense"):
             entries[obj.entry_id] = obj.entry
         if kind == "pronunciation":
             dialect = obj.dialect
@@ -134,16 +134,22 @@ def task_labels(rows):
         dialects = list(parents.values())
 
     titles = {}
-    primary = EntryWriting.objects.filter(
-        entry_id__in=entries,
-        relation_type=EntryWriting.RelationType.PRIMARY,
-        is_current=True,
-    ).values_list("entry_id", "writing__text")
+    primary = (
+        EntryWriting.objects.filter(
+            entry_id__in=entries,
+            relation_type=EntryWriting.RelationType.PRIMARY,
+            is_current=True,
+        )
+        .exclude(status="rejected")
+        .order_by("pk")
+        .values_list("entry_id", "writing__text")
+    )
     for pk, text in primary:
         titles.setdefault(pk, text)
+    writings = titles.copy()
     for pk, entry in entries.items():
         titles.setdefault(pk, entry.summary or f"词条 {pk}")
-    return titles
+    return titles, writings
 
 
 def pronunciation_sources(request, rows):
@@ -191,7 +197,7 @@ def pronunciation_sources(request, rows):
 def reading_task(variant, label, sources, station_root_id):
     plan = variant.plan_romanization.strip()
     original = variant.surface_romanization or variant.base_romanization
-    title = f"{label} · {variant.get_reading_type_display()}"
+    title = label + (f" · {_register(variant)}" if _register(variant) else "")
     if plan:
         title += f" · 方案转写 {plan}"
     details = []
@@ -211,3 +217,180 @@ def reading_task(variant, label, sources, station_root_id):
     else:
         details.append("待核对标音和适用范围")
     return title, " · ".join(details)
+
+
+def _reading_signature(item):
+    return (
+        item.plan_romanization.strip(),
+        (item.surface_romanization or item.base_romanization).strip(),
+        item.ipa.strip(),
+        item.reading_type,
+        item.ipa_context,
+    )
+
+
+def _register(item):
+    return item.get_reading_type_display() if item.reading_type != "general" else ""
+
+
+def _reading_details(rows, scope, root_id, sources):
+    """Compare only authorized (entry, dialect) pairs; never infer a dispute from a difference."""
+    from collections import defaultdict
+    from django.db.models import Exists, OuterRef
+    from lexicon.queries import public_entries
+    from .models import PronunciationVariant
+    from .orthography import recording_votes
+
+    readings = [item for kind, item in rows if kind == "pronunciation"]
+    pairs = {(item.entry_id, item.dialect_id) for item in readings}
+    if not pairs:
+        return {}
+    entries, regions = zip(*pairs)
+    variants = defaultdict(list)
+    for item in PronunciationVariant.objects.filter(
+        entry_id__in=entries,
+        dialect_id__in=regions,
+        status__in=["draft", "reviewed", "disputed"],
+    ).order_by("pk"):
+        key = (item.entry_id, item.dialect_id)
+        if key in pairs:
+            variants[key].append(item)
+
+    # Accepted primary word links prove word and place, not which competing
+    # pronunciation the speaker used. Never attach a clip to competing readings.
+    clips = {}
+    for entry_id, dialect_id, recording_id, register in (
+        recording_votes()
+        .filter(
+            Exists(public_entries(scope).filter(pk=OuterRef("entry_id"))),
+            entry_id__in=entries,
+            recording__usage_dialect_id__in=regions,
+        )
+        .order_by("recording_id")
+        .values_list(
+            "entry_id",
+            "recording__usage_dialect_id",
+            "recording_id",
+            "recording__metadata__submitted_reading_type",
+        )
+    ):
+        candidates = variants.get((entry_id, dialect_id), ())
+        if len(candidates) == 1 and (
+            not register
+            or register == "unknown"
+            or register == candidates[0].reading_type
+        ):
+            clips.setdefault(candidates[0].pk, recording_id)
+
+    results = {}
+    for item in readings:
+        key = (item.entry_id, item.dialect_id)
+        signature = _reading_signature(item)
+        alternatives = []
+        for other in variants[key]:
+            other_signature = _reading_signature(other)
+            if signature == other_signature:
+                continue
+            plan, raw, ipa = other_signature[:3]
+            if not any((plan, raw, ipa)):
+                continue
+            label = " · ".join(
+                filter(
+                    None,
+                    [
+                        other.get_status_display(),
+                        _register(other),
+                        plan or raw,
+                        f"IPA {ipa}" if ipa else "",
+                        other.get_ipa_context_display(),
+                    ],
+                )
+            )
+            if label not in alternatives:
+                alternatives.append(label)
+            if len(alternatives) >= 5:
+                break
+        titles, reasons = sources.get(item.pk, ((), ()))
+        results[item.pk] = {
+            "plan": signature[0],
+            "original": signature[1],
+            "ipa": signature[2],
+            "context": item.get_ipa_context_display(),
+            "register": _register(item),
+            "unspecified": item.dialect_id == root_id or not item.dialect.parent_id,
+            "alternatives": alternatives,
+            "sources": sorted(titles),
+            "reasons": sorted(reasons),
+            "recording_id": clips.get(item.pk),
+        }
+    return results
+
+
+def task_reviews(request, rows, writings, sources):
+    """Page-local objects for status review, distinct from proposed content changes."""
+    from collections import defaultdict
+    from lexicon.credits import public_note, public_record
+    from lexicon.queries import public_records, public_senses
+
+    scope = getattr(request, "station_scope_ids", None)
+    tasks = [
+        (kind, item, item if kind == "entry" else item.entry)
+        for kind, item in rows
+        if kind in ("pronunciation", "entry", "sense")
+    ]
+    if not tasks:
+        return {}
+    entries = {entry.pk for _, _, entry in tasks}
+    credits = defaultdict(set)
+    for record in (
+        public_records(scope, with_credit=True)
+        .filter(entry_id__in=entries)
+        .select_related(None)
+        .select_related("edition")
+        .only("edition", "locator", "entry_id")
+    ):
+        credits[record.entry_id].add(public_record(record)["title"])
+
+    senses = defaultdict(list)
+    for sense in (
+        public_senses(scope).filter(entry_id__in=entries).order_by("sense_number", "pk")
+    ):
+        senses[sense.entry_id].append(sense)
+
+    readings = _reading_details(
+        rows, scope, getattr(request, "station_root_id", None), sources
+    )
+    reviews = {}
+    for kind, item, entry in tasks:
+        selected = (
+            [item]
+            if kind == "sense"
+            else [
+                sense
+                for sense in senses[entry.pk]
+                if not sense.bound_pronunciation_id
+                or (kind == "pronunciation" and sense.bound_pronunciation_id == item.pk)
+            ]
+        )
+        gloss = item.gloss if kind == "sense" else entry.summary
+        if not gloss and selected:
+            gloss = selected[0].gloss
+        examples = [
+            public_note(text)
+            for sense in selected
+            if isinstance(sense.examples, list)
+            for text in sense.examples
+            if isinstance(text, str) and text.strip()
+        ]
+        review = {
+            "entry_id": entry.pk,
+            "writing": writings.get(entry.pk, ""),
+            "gloss": public_note(gloss),
+            "status": item.status,
+            "examples": examples[:3],
+            "entry_sources": sorted(credits[entry.pk]),
+        }
+        if kind == "pronunciation":
+            review.update(readings[item.pk])
+        reviews[kind, item.pk] = review
+    return reviews

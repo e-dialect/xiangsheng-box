@@ -229,6 +229,11 @@ test('curation shows reading evidence and starts fresh pages on status changes',
       id: id + 1, kind: 'pronunciation', target_type: 'pronunciation',
       actions: ['reviewed', 'disputed', 'rejected'],
       title: '于 · 文读 · 方案转写 y5',
+      review: {
+        entry_id: 10, writing: '于', gloss: '示例释义', status: filtered ? 'disputed' : 'draft',
+        plan: 'y5', original: 'yü5', register: '文读', sources: ['合成样书'],
+        reasons: ['原书注音待核'], unspecified: true,
+      },
       summary: '来源：合成样书 · 原标音 yü5 · 未标 IPA · 适用范围 闽.莆仙 · 未细分口音 · 原书注音待核',
       dialect: { id: 2, name: '莆仙', qualified_code: '闽.莆仙' },
     }));
@@ -237,6 +242,8 @@ test('curation shows reading evidence and starts fresh pages on status changes',
   await openVisualRoute(page, '/pages/curation/index?queue=pronunciation', { persona: 'member' });
   const cards = page.locator('.task-card');
   await expect(cards).toHaveCount(12);
+  await expect(cards.first()).not.toContainText('原标音 yü5');
+  await cards.first().getByText('查看详情', { exact: true }).click();
   await expect(cards.first()).toContainText('原标音 yü5');
   await expect(cards.first()).toContainText('原书注音待核');
   await page.getByText('有分歧', { exact: true }).click();
@@ -247,4 +254,45 @@ test('curation shows reading evidence and starts fresh pages on status changes',
   await expect(cards).toHaveCount(1);
   expect(await horizontalOverflow(page)).toBe(0);
   await page.screenshot({ path: testInfo.outputPath('curation-reading.png') });
+});
+
+test('reading reference rechecks anonymous eligibility before playing a fixture WAV', async ({ page }) => {
+  await installVisualFixture(page, { persona: 'member' });
+  const checks = [];
+  const reads = [];
+  let published = true;
+  await page.route('http://localhost:8000/**', (route) => {
+    const request = route.request();
+    const { pathname, searchParams } = new URL(request.url());
+    if (pathname === '/login') return route.fulfill({ json: { token: 'visual-review-token', id: '7' } });
+    if (pathname === '/curation/tasks/') return route.fulfill({ json: { results: [{
+      id: 18, kind: 'pronunciation', target_type: 'pronunciation',
+      dialect: { id: 3, name: '城里' }, actions: ['reviewed'], revision,
+      review: { entry_id: 5, writing: '央', status: 'draft', gloss: '示例解释', original: 'oeng1', ipa: 'œŋ533', recording_id: 71933 },
+    }] } });
+    const playable = pathname === '/recordings/playable/' && searchParams.get('ids') === '71933';
+    if (pathname === '/recordings/71933/' || playable) checks.push(request.headers().authorization);
+    if (pathname === '/recordings/71933/') return route.fulfill({ json: {
+      id: 71933, media_id: recording(71933).media_id, status: 'published', visibility: true,
+    } });
+    if (playable) return route.fulfill({ json: { ids: published ? [71933] : [] } });
+    if (pathname.endsWith('/' + recording(71933).media_id + '/')) {
+      reads.push(request.headers().authorization);
+      return route.fulfill({ contentType: 'audio/wav', body: fixtureWav() });
+    }
+    return route.fallback();
+  });
+  await openVisualRoute(page, '/pages/curation/index?queue=pronunciation', { persona: 'member' });
+  const card = page.locator('.task-card').first();
+  await expect(card).toContainText('请确认城里人是否这样读');
+  await card.getByText('查看详情', { exact: true }).click();
+  expect(checks).toEqual([]);
+  await card.getByText('试听真人录音').click();
+  await expect.poll(() => reads).toEqual([undefined]);
+  await card.getByText('停止试听').click();
+  published = false;
+  await card.getByText('试听真人录音').click();
+  await expect.poll(() => checks).toEqual([undefined, undefined, undefined, undefined]);
+  await expect(card.getByText('试听真人录音')).toBeVisible();
+  expect(reads).toEqual([undefined]);
 });

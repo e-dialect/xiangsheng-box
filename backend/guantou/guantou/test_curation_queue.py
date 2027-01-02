@@ -198,8 +198,164 @@ class CurationQueueTests(APITestCase):
             self.assertIn(label, result["summary"])
         self.assertNotIn("未公开", str(result))
         BookDisplay.objects.create(scope=self.root, source=LITERARY, anonymous=True)
-        self.assertNotIn("合成样书", task()["summary"])
+        self.assertNotIn("合成样书", str(task()))
         DictionaryEdition.objects.filter(pk=edition.pk).update(public=False)
         hidden = task()["summary"]
         self.assertNotIn("来源", hidden)
         self.assertNotIn("原书注音待核", hidden)
+
+    def reading_fixture(self):
+        entry = Entry.objects.create(
+            usage_dialect=self.local, status="reviewed", summary="帮忙"
+        )
+        EntryWriting.objects.create(
+            entry=entry,
+            writing=WritingForm.objects.create(text="央"),
+            relation_type="primary",
+            status="reviewed",
+        )
+        return PronunciationVariant.objects.create(
+            entry=entry,
+            dialect=self.child,
+            base_romanization="oeng1",
+            ipa="œŋ533",
+            ipa_context="connected",
+        )
+
+    def test_direct_credit_is_distinct_from_entry_credit_and_same_spelling_different_tone(
+        self,
+    ):
+        item = self.reading_fixture()
+        entry = item.entry
+        edition = DictionaryEdition.objects.create(
+            source="fixture",
+            scope=self.root,
+            public=True,
+            title="合成词条辞书",
+            edition="fixture",
+        )
+        SourceRecord.objects.create(
+            edition=edition,
+            entry=entry,
+            kind="reading",
+            headword="央",
+            raw={"private": "不应显示"},
+            evidence=EvidenceRecord.objects.create(source_type="fieldwork"),
+        )
+        EntrySense.objects.create(
+            entry=entry,
+            gloss="示例",
+            status="reviewed",
+            examples=["合成用例", {"raw": "不应显示"}],
+        )
+        PronunciationVariant.objects.create(
+            entry=entry, dialect=self.child, base_romanization="oeng1", ipa="œŋ13"
+        )
+        PronunciationVariant.objects.create(
+            entry=entry, dialect=self.local, ipa="别处读音"
+        )
+        PronunciationVariant.objects.create(
+            entry=entry, dialect=self.child, ipa="退回标音", status="rejected"
+        )
+        task = next(
+            row
+            for row in self.tasks(kind="pronunciation").data["results"]
+            if row["id"] == item.pk
+        )
+        self.assertNotIn("通用", task["title"])
+        review = task["review"]
+        self.assertNotIn("不应显示", str(task))
+        self.assertEqual(review["writing"], "央")
+        self.assertEqual(review["gloss"], "帮忙")
+        self.assertEqual(review["status"], "draft")
+        self.assertEqual(review["plan"], "")
+        self.assertEqual(review["original"], "oeng1")
+        self.assertEqual(review["ipa"], "œŋ533")
+        self.assertEqual(review["examples"], ["合成用例"])
+        self.assertEqual(review["sources"], [])
+        self.assertEqual(review["entry_sources"], ["合成词条辞书"])
+        self.assertEqual(len(review["alternatives"]), 1)
+        self.assertIn("IPA œŋ13", review["alternatives"][0])
+        edition.public = False
+        edition.save()
+        self.assertNotIn("合成词条辞书", str(self.tasks(kind="pronunciation").data))
+
+    def test_public_reference_needs_a_single_reading_and_current_word_link(self):
+        item = self.reading_fixture()
+
+        def clip(place, **kwargs):
+            audio = Recording.objects.create(
+                usage_dialect=place,
+                status="published",
+                visibility=True,
+                audio_url="https://example.invalid/fixture.wav",
+                **kwargs
+            )
+            RecordingEntryLink.objects.create(
+                entry=item.entry, recording=audio, status="accepted"
+            )
+            return audio
+
+        def audio_id():
+            rows = self.tasks(kind="pronunciation").data["results"]
+            self.assertNotIn("fixture.wav", str(rows))
+            return next(t["review"]["recording_id"] for t in rows if t["id"] == item.pk)
+
+        consent = {"publication_consent": "public-display-v1"}
+        clip(self.local, **consent)
+        clip(self.child)
+        clip(self.child, recording_type="example", **consent)
+        self.assertIsNone(audio_id())
+        audio = clip(self.child, **consent)
+        self.assertEqual(audio_id(), audio.pk)
+        Recording.objects.filter(pk=audio.pk).update(visibility=False)
+        self.assertIsNone(audio_id())
+        Recording.objects.filter(pk=audio.pk).update(
+            visibility=True, status="withdrawn"
+        )
+        self.assertIsNone(audio_id())
+        Recording.objects.filter(pk=audio.pk).update(status="published")
+        PronunciationVariant.objects.create(
+            entry=item.entry, dialect=self.child, ipa="œŋ13"
+        )
+        self.assertIsNone(audio_id())
+
+    def test_reading_decision_rejects_changed_target_and_retains_original_fields(self):
+        item = self.reading_fixture()
+
+        def decide(task):
+            return self.client.post(
+                "/curation/actions/",
+                {
+                    "target_type": "pronunciation",
+                    "target_id": item.pk,
+                    "action_type": "review",
+                    "reason": "合成资料核对",
+                    "changes": {"status": "reviewed", "revision": task["revision"]},
+                },
+                format="json",
+                HTTP_HOST="api.pxm.example.invalid",
+            )
+
+        stale = self.tasks(kind="pronunciation").data["results"][0]
+        item.status = "disputed"
+        item.save()
+        self.assertEqual(decide(stale).status_code, 409)
+        item.refresh_from_db()
+        self.assertEqual(item.status, "disputed")
+        fresh = self.tasks(kind="pronunciation").data["results"][0]
+        result = decide(fresh)
+        self.assertEqual(result.status_code, 201, result.data)
+        item.refresh_from_db()
+        self.assertEqual(
+            (item.status, item.base_romanization, item.ipa),
+            ("reviewed", "oeng1", "œŋ533"),
+        )
+        self.assertEqual(self.tasks(kind="pronunciation").data["results"], [])
+
+    def test_incomplete_readings_carry_no_decisions(self):
+        entry = Entry.objects.create(usage_dialect=self.local)
+        PronunciationVariant.objects.create(entry=entry, dialect=self.local, ipa="a")
+        self.assertEqual(
+            self.tasks(kind="pronunciation").data["results"][0]["actions"], []
+        )

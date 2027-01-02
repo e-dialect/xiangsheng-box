@@ -55,7 +55,13 @@ from .models import (
     UsageAttestation,
     WritingForm,
 )
-from .curation_page import pronunciation_sources, reading_task, task_labels, task_page
+from .curation_page import (
+    pronunciation_sources,
+    reading_task,
+    task_labels,
+    task_page,
+    task_reviews,
+)
 from .entry_search import EntrySearch
 from .circle_scope import CircleDirectory, recording_filter
 from .reading_scope import reading_subtree
@@ -2047,8 +2053,9 @@ class CurationTaskView(APIView):
         rows, next_cursor = task_page(
             request, queues, lexical, regions, kind_filter, limit
         )
-        titles = task_labels(rows)
+        titles, writings = task_labels(rows)
         sources = pronunciation_sources(request, rows)
+        reviews = task_reviews(request, rows, writings, sources)
         proposals = cards(
             [obj for kind, obj in rows if kind == "legacy_candidate"],
             getattr(request, "station_scope_ids", None),
@@ -2142,6 +2149,22 @@ class CurationTaskView(APIView):
                     link.recording.usage_dialect,
                     ["accepted", "disputed", "rejected"],
                 )
+            review = reviews.get((kind, item.pk))
+            if review is not None:
+                task = tasks[-1]
+                task["review"] = review
+                task["revision"] = serializers.DateTimeField().to_representation(
+                    item.updated_at
+                )
+                if (
+                    not review["writing"].strip()
+                    or not review["gloss"].strip()
+                    or (
+                        kind == "pronunciation"
+                        and not any(review[k] for k in ("plan", "original", "ipa"))
+                    )
+                ):
+                    task["actions"] = []
         return Response(
             {"count": len(tasks), "results": tasks, "next_cursor": next_cursor},
             headers={"Cache-Control": "private, no-store"},
