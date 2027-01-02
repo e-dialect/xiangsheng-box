@@ -393,9 +393,10 @@
         <LexiconPoster
           v-if="canMakePoster"
           :id="posterEntryId"
-          :key="[posterEntryId, posterReadingId].join('-')"
+          :key="[posterEntryId, posterReadingId, posterSenseId].join('-')"
           kind="entry"
           :reading="posterReadingId"
+          :sense="posterSenseId"
         />
         <!-- #endif -->
         <BaseButton
@@ -472,7 +473,7 @@ import {
 } from '@/services/lexicon';
 import { primaryAccent, refreshReadingAccent } from '@/utils/readingPreference';
 import { readingPlace } from '@/utils/readingContext';
-import { writtenFormSense, writtenFormShare } from '@/services/contentShare';
+import { writtenFormSense, writtenFormShare, writtenFormSource } from '@/services/contentShare';
 import { showWechatShareMenu } from '@/services/pageShare';
 import { isWechatMiniProgram } from '@/services/platform';
 // #ifdef MP-WEIXIN || MP-XHS
@@ -691,18 +692,18 @@ export default {
       const id = Number(this.primaryRecord?.reading);
       return Number.isSafeInteger(id) && id > 0 ? id : 0;
     },
+    posterSenseId() {
+      const id = Number(writtenFormSense(this));
+      return Number.isSafeInteger(id) && id > 0 ? id : 0;
+    },
     // #ifdef MP-WEIXIN || MP-XHS
     canMakePoster() {
       if (!canUseMiniPosterCanvas() || !this.posterEntryId) return false;
       if (this.active?.disputed || this.active?.questionable
         || this.activeFamily?.selection.inferred) return false;
-      const source = this.rows?.find((item) => (
-        item.writing === this.writing
-        && Number(item.entry_id) === this.posterEntryId
-        && (!this.posterReadingId || item.pronunciations?.some(
-          (variant) => Number(variant.id) === this.posterReadingId,
-        ))
-      ));
+      // Match the same exact public witness as the share link. The poster
+      // service rechecks review/publication status on the anonymous entry.
+      const source = writtenFormSource(this);
       if (!source || source.revision?.questionable) return false;
       const variants = (source.pronunciations || []).map((variant) => ({
         ...variant,

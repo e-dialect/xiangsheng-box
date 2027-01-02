@@ -160,6 +160,10 @@ export function writtenFormSense(vm) {
   return writtenSource(vm).sense;
 }
 
+export function writtenFormSource(vm) {
+  return writtenSource(vm).source;
+}
+
 export function writtenFormShare(vm) {
   const { active, primaryRecord, writing } = vm;
   // Share only a loaded public selection. Never echo an incoming query or audio URL.
