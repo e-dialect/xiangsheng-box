@@ -10,9 +10,14 @@ from functools import partial
 
 from tools.materials.puxian.kinship_revision import POLICIES
 from tools.materials.common.kinship_revision import (
-    GRAND, OLDER, SISTER, SPOUSE, YOUNGER, prepare, revise,
+    GRAND,
+    OLDER,
+    SISTER,
+    SPOUSE,
+    YOUNGER,
+    prepare,
+    revise,
 )
-
 
 revise_pxm = partial(revise, policies=POLICIES)
 prepare_pxm = partial(prepare, policies=POLICIES)
@@ -22,11 +27,19 @@ def fixture():
     nodes = []
 
     def add(role, sex="female", terms=(), **links):
-        nodes.append(dict(id=role, label=role, sex=sex, relations=links, terms=list(terms)))
+        nodes.append(
+            dict(id=role, label=role, sex=sex, relations=links, terms=list(terms))
+        )
 
     add("self", "unknown", fa="father", qi="wife")
     add("father", "male", mu=GRAND)
-    add(GRAND, xiong=GRAND + "-brother", jie=GRAND + "-sister")
+    add(
+        GRAND,
+        xiong=GRAND + "-brother",
+        di=GRAND + "-brother",
+        jie=GRAND + "-sister",
+        mei=GRAND + "-sister",
+    )
     for relative, sex in (("brother", "male"), ("sister", "female")):
         add(GRAND + "-" + relative, sex, fa=GRAND + "-father", mu=GRAND + "-mother")
     add(GRAND + "-father", "male", nv=GRAND)
@@ -40,8 +53,11 @@ def fixture():
     add(
         SISTER,
         terms=[dict(text="阿姨囝", status="bound", entry_id=101, usage="unknown")],
-        fa="wife-father", mu="wife-mother", fu=SPOUSE,
-        jie=[SISTER, "wife"], mei=[SISTER, "wife"],
+        fa="wife-father",
+        mu="wife-mother",
+        fu=SPOUSE,
+        jie=[SISTER, "wife"],
+        mei=[SISTER, "wife"],
         xiong=["wife-younger-brother", "wife-older-brother"],
         di=["wife-younger-brother", "wife-older-brother"],
     )
@@ -49,11 +65,24 @@ def fixture():
         add(key, terms=[dict(text="阿姆", status="missingWord")])
     add("wife-younger-brother-wife", terms=[dict(text="阿妗囝", status="missingWord")])
     for age in ("older", "younger"):
-        add(f"husband-{age}-brother-wife", terms=[dict(text="占位", status="rolePending")])
-    add("son", "male", [dict(text=t, usage="unknown") for t in ("囝", "大囝", "细囝", "长子", "尾囝")])
+        add(
+            f"husband-{age}-brother-wife",
+            terms=[dict(text="占位", status="rolePending")],
+        )
+    add(
+        "son",
+        "male",
+        [dict(text=t, usage="unknown") for t in ("囝", "大囝", "细囝", "长子", "尾囝")],
+    )
     return dict(
-        dialect="闽.莆仙", kind="kinship", version="v1", title="test", rights="test",
-        accent="test", source="test", source_url="",
+        dialect="闽.莆仙",
+        kind="kinship",
+        version="v1",
+        title="test",
+        rights="test",
+        accent="test",
+        source="test",
+        source_url="",
         payload=dict(schema=1, selfId="self", nodes=nodes),
     )
 
@@ -70,14 +99,18 @@ class RevisionTests(unittest.TestCase):
         for field, suffix in (("fa", "-father"), ("mu", "-mother")):
             self.assertEqual(roles[GRAND]["relations"][field], GRAND + suffix)
             for sibling in ("-brother", "-sister"):
-                self.assertEqual(roles[GRAND + sibling]["relations"][field], GRAND + suffix)
+                self.assertEqual(
+                    roles[GRAND + sibling]["relations"][field], GRAND + suffix
+                )
         self.assertEqual(roles["wife"]["relations"], dict(jie=OLDER, mei=YOUNGER))
         self.assertEqual(roles[OLDER]["terms"], [])
         self.assertEqual(roles[SISTER]["terms"], [])
         self.assertEqual(roles[YOUNGER]["terms"], index(source)[SISTER]["terms"])
         self.assertEqual(roles[OLDER]["relations"]["jie"], OLDER)
         self.assertEqual(roles[YOUNGER]["relations"]["mei"], YOUNGER)
-        self.assertEqual(roles["wife-mother"]["relations"]["nv"], ["wife", OLDER, YOUNGER])
+        self.assertEqual(
+            roles["wife-mother"]["relations"]["nv"], ["wife", OLDER, YOUNGER]
+        )
 
     def test_conditions(self):
         roles = index(revise_pxm(fixture(), "v1", "v2"))
@@ -86,13 +119,18 @@ class RevisionTests(unittest.TestCase):
         self.assertIn("长子", older["displayDefinition"])
         self.assertIn("幼子", younger["displayDefinition"])
         self.assertEqual(older["usage"], "unknown")
-        self.assertEqual(sum(t["text"] == "阿姆" for n in roles.values() for t in n["terms"]), 2)
+        self.assertEqual(
+            sum(t["text"] == "阿姆" for n in roles.values() for t in n["terms"]), 2
+        )
 
     def test_conflicts(self):
         for role, patch in (
             (GRAND, {"relations": {}}),
             (SISTER, {"terms": [{"text": "阿姨囝", "sense_id": 7}]}),
-            ("wife-younger-brother-wife", {"terms": [{"text": "阿妗囝", "entry_id": 17}]}),
+            (
+                "wife-younger-brother-wife",
+                {"terms": [{"text": "阿妗囝", "entry_id": 17}]},
+            ),
             ("husband-older-brother-wife", {"terms": [{"text": "伯叔婶"}]}),
             ("wife", {"relations": {"jie": SISTER, "mei": "wife"}}),
         ):
@@ -108,7 +146,11 @@ class RevisionTests(unittest.TestCase):
             digest = hashlib.sha256(src.read_bytes()).hexdigest()
             expected = prepare_pxm(src, dst, "v1", "v2", digest)
             self.assertEqual(expected, prepare_pxm(src, dst, "v1", "v2", digest))
-            for base, version, sha in (("stale", "v2", digest), ("v1", "v1", digest), ("v1", "v2", "bad")):
+            for base, version, sha in (
+                ("stale", "v2", digest),
+                ("v1", "v1", digest),
+                ("v1", "v2", "bad"),
+            ):
                 with self.assertRaises(ValueError):
                     prepare_pxm(src, dst, base, version, sha)
             dst.write_bytes(b"other")
@@ -145,8 +187,41 @@ class RevisionTests(unittest.TestCase):
             revise(pack, "v1", "v2", policies)
         policies["B.area.west"] = {
             "evidence": "local",
-            "sisters": [{"text": "示例乙", "roles": [OLDER, YOUNGER], "evidence": "both"}],
+            "sisters": [
+                {"text": "示例乙", "roles": [OLDER, YOUNGER], "evidence": "both"}
+            ],
         }
         west = index(revise(pack, "v1", "v2", policies))
         self.assertEqual(west[OLDER]["terms"], west[YOUNGER]["terms"])
         self.assertIsNot(west[OLDER]["terms"][0], west[YOUNGER]["terms"][0])
+
+    def test_scoped_different_forms_preserve_local_record(self):
+        pack = fixture()
+        pack["dialect"] = "C.group.west"
+        term = index(pack)[SISTER]["terms"][0]
+        term.update(text="乙", entry_id=82, recording_id=38, usage="本点面称")
+        pair = {
+            "role": SISTER,
+            "from": "甲",
+            "to": "乙",
+            "evidence": "paired fieldwork",
+        }
+        policies = {
+            "C.group.east": {
+                "evidence": "source",
+                "also_for": ["C.group.west"],
+                "sisters": [{"text": "甲", "roles": [OLDER], "evidence": "east"}],
+            },
+            "C.group.west": {
+                "reference": "C.group.east",
+                "evidence": "target",
+                "forms": [pair],
+            },
+        }
+        result = index(revise(pack, "v1", "v2", policies))
+        self.assertEqual(result[OLDER]["terms"], [term])
+        self.assertEqual(result[YOUNGER]["terms"], [])
+        for conflict in (dict(role="mother"), dict(evidence=""), dict(to="丙")):
+            policies["C.group.west"]["forms"] = [{**pair, **conflict}]
+            with self.subTest(conflict=conflict), self.assertRaises(ValueError):
+                revise(pack, "v1", "v2", policies)

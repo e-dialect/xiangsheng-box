@@ -87,3 +87,25 @@ python -m tools.materials.puxian.kinship_revision original.json candidate.json \
 目标点也须指定 `reference` 和本地核准依据 `evidence`。仅复用已核规则，
 实际词形、编号、录音和用法始终取目标点自己的包。参考不传递。
 这与读者端上级包的整体参考展示是两项独立操作。
+
+其他方言直接运行通用入口 `python -m tools.materials.common.kinship_revision`，
+沿用上例参数并提供 `--policies policies.json`。例如在两个已核小片之间复用一条
+语义判定，用目标点的 `forms` 明确登记同一角色的不同词形。下面是合成测试数据。
+
+```json
+{
+  "C.group.east": {
+    "evidence": "来源点核对记录",
+    "also_for": ["C.group.west"],
+    "sisters": [{"text": "甲", "roles": ["wife-older-sister"], "evidence": "东片义项核对"}]
+  },
+  "C.group.west": {
+    "reference": "C.group.east",
+    "evidence": "西片独立核定同一语用条件",
+    "forms": [{"role": "wife-sister", "from": "甲", "to": "乙", "evidence": "两点逐义核对记录"}]
+  }
+}
+```
+
+这条规则只用于西片已有的“乙”。不会生成新读音或复制东片的录音。
+条件不同时请在目标点独立配置。遇到来源不清、同形歧义、跨角色借用或链式引用就停下核对。

@@ -1,9 +1,11 @@
 """Prepare a scoped offline MaterialRevision. Never write a database or resolve IDs."""
 
+import argparse
 import hashlib
 import json
 import re
 from copy import deepcopy
+from pathlib import Path
 
 GRAND = "paternal-grandmother"
 SISTER = "wife-sister"
@@ -32,7 +34,12 @@ def patch_parents(roles):
     for field, sex in (("fa", "male"), ("mu", "female")):
         target = GRAND + ("-father" if field == "fa" else "-mother")
         require(roles[target]["sex"] == sex, target)
-        for sibling, branch in (("brother", "xiong"), ("sister", "jie")):
+        for sibling, branch in (
+            ("brother", "xiong"),
+            ("brother", "di"),
+            ("sister", "jie"),
+            ("sister", "mei"),
+        ):
             check_edge(roles, GRAND, branch, f"{GRAND}-{sibling}")
             check_edge(roles, f"{GRAND}-{sibling}", field, target)
         require(GRAND in values(roles[target]["relations"].get("nv")), target)
@@ -77,7 +84,6 @@ def split_sisters(roles, decisions):
         check_edge(roles, role, key, old)
         roles[role]["relations"][key] = new
 
-
     allocated = {OLDER: [], YOUNGER: []}
     terms = aggregate["terms"]
     require(not aggregate.get("concept_code"), "resolve concept scope before splitting")
@@ -92,7 +98,10 @@ def split_sisters(roles, decisions):
         rule = matches[0]
         require(rule.get("evidence", "").strip(), "evidence")
         targets = rule["roles"]
-        require(isinstance(targets, list) and targets and len(set(targets)) == len(targets), SISTER)
+        require(
+            isinstance(targets, list) and targets and len(set(targets)) == len(targets),
+            SISTER,
+        )
         for target in targets:
             require(target in allocated, target)
             allocated[target].append(deepcopy(term))
@@ -120,7 +129,6 @@ def split_sisters(roles, decisions):
         }
 
 
-
 def policy_at(policies, code):
     # A reference requires bilateral opt-in, even for child points. Only
     # semantic decisions may be reused; site records always come from the
@@ -130,10 +138,56 @@ def policy_at(policies, code):
     shared = local.get("reference")
     if shared is None:
         return local
-    require(set(local) == {"reference", "evidence"} and local["evidence"].strip(), code)
+    require(
+        set(local) <= {"reference", "evidence", "forms"}
+        and local.get("evidence", "").strip(),
+        code,
+    )
     source = policies.get(shared, {})
-    require("reference" not in source and code in source.get("also_for", []), code)
-    return source
+    allowed = source.get("also_for", [])
+    require(
+        "reference" not in source and isinstance(allowed, list) and code in allowed,
+        code,
+    )
+    require(source.get("evidence", "").strip(), shared)
+    # A form correspondence is a reviewed, directed pair within a specific
+    # role. A code on one side never licenses a homograph in a different role.
+    result = deepcopy(source)
+    seen = set()
+    for item in local.get("forms", []):
+        role, original, target = item["role"], item["from"], item["to"]
+        require(
+            item.get("evidence", "").strip() and original.strip() and target.strip(),
+            code,
+        )
+        require((role, original) not in seen, "ambiguous correspondence")
+        seen.add((role, original))
+
+    def translated(role, text):
+        used.add((role, text))
+        return next(
+            (
+                f["to"]
+                for f in local.get("forms", [])
+                if (f["role"], f["from"]) == (role, text)
+            ),
+            text,
+        )
+
+    used = set()
+    for decision in result.get("sisters", []):
+        decision["text"] = translated(SISTER, decision["text"])
+    for category in ("required", "unbound"):
+        for role, texts in result.get(category, {}).items():
+            result[category][role] = [translated(role, text) for text in texts]
+            require(len(set(result[category][role])) == len(texts), role)
+    for role, cues in result.get("conditions", {}).items():
+        result["conditions"][role] = {
+            translated(role, text): hint for text, hint in cues.items()
+        }
+        require(len(result["conditions"][role]) == len(cues), role)
+    require(seen <= used, "unused correspondence")
+    return result
 
 
 def apply_conditions(roles, policy):
@@ -142,12 +196,24 @@ def apply_conditions(roles, policy):
     for role in policy.get("placeholders_only", []):
         for t in roles[role]["terms"]:
             require(t.get("status") == "rolePending", role)
-            require(not any(t.get(k) for k in ("entry_id", "sense_id", "sense_entry_id", "recording_id")), role)
+            require(
+                not any(
+                    t.get(k)
+                    for k in ("entry_id", "sense_id", "sense_entry_id", "recording_id")
+                ),
+                role,
+            )
     for role, texts in policy.get("unbound", {}).items():
         for text in texts:
             found = [t for t in roles[role]["terms"] if t["text"] == text]
             require(len(found) == 1 and found[0].get("status") == "missingWord", role)
-            require(not any(found[0].get(k) for k in ("entry_id", "sense_id", "sense_entry_id", "recording_id")), role)
+            require(
+                not any(
+                    found[0].get(k)
+                    for k in ("entry_id", "sense_id", "sense_entry_id", "recording_id")
+                ),
+                role,
+            )
     for role, cues in policy.get("conditions", {}).items():
         for text, hint in cues.items():
             found = [t for t in roles[role]["terms"] if t["text"] == text]
@@ -173,12 +239,14 @@ def revise(original, base, version, policies):
     require(payload["schema"] == 1 and payload["selfId"] == "self", "schema")
     roles = {n["id"]: n for n in payload["nodes"]}
     require(len(roles) == len(payload["nodes"]), "duplicate role")
+    require(type(policy.get("grandparents", False)) is bool, "grandparents")
     if policy.get("grandparents"):
         patch_parents(roles)
     if "sisters" in policy:
         split_sisters(roles, policy["sisters"])
     apply_conditions(roles, policy)
     require(draft != original or len(roles) > len(payload["nodes"]), "empty change")
+    require("_mapping_base" not in payload, "reviewed revision requires revalidation")
     payload["nodes"] = list(roles.values())
     require(len(roles) <= 150, "node limit")
     for node in roles.values():
@@ -193,7 +261,9 @@ def prepare(source, output, base, version, sha256, policies):
     raw = source.read_bytes()
     require(hashlib.sha256(raw).hexdigest() == sha256, "sha256")
     draft = revise(json.loads(raw), base, version, policies)
-    result = (json.dumps(draft, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+    result = (
+        json.dumps(draft, ensure_ascii=False, separators=(",", ":")) + "\n"
+    ).encode()
     require(len(result) <= 192000, "file size")
     try:
         with output.open("xb") as dest:
@@ -201,3 +271,27 @@ def prepare(source, output, base, version, sha256, policies):
     except FileExistsError:
         require(output.read_bytes() == result, "output conflict")
     return hashlib.sha256(result).hexdigest()
+
+
+def main(defaults=None):
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("source", type=Path)
+    cli.add_argument("output", type=Path)
+    cli.add_argument(
+        "--policies",
+        type=Path,
+        required=defaults is None,
+        help="Complete scoped policy JSON, replaces defaults",
+    )
+    for option in ("base", "version", "sha256"):
+        cli.add_argument("--" + option, required=True)
+    args = cli.parse_args()
+    if args.policies:
+        args.policies = json.loads(args.policies.read_text(encoding="utf-8"))
+    else:
+        args.policies = defaults
+    print(prepare(**vars(args)))
+
+
+if __name__ == "__main__":
+    main()
