@@ -231,6 +231,12 @@
         />
         <!-- #endif -->
       </view>
+      <text
+        v-if="sheet === 'regions' && selectedSense && !selectedBinding && readingTabs.length"
+        class="entry-hero__source-line"
+      >
+        以下为词条收录的各地读音，尚未区分此义的读法。
+      </text>
       <view
         v-if="sheet === 'regions' && (showReadingTree || canCompareAccents)"
         class="entry-sheet detail-section"
@@ -638,6 +644,12 @@ import DetailAdminLink, { detailAdminViewer, watchDetailLogin } from './DetailAd
 // #endif
 import { detailBody } from './detailLifecycle';
 
+// Explicit null means entry-wide. Only older payloads omit this field.
+function readingBinding(sense) {
+  if (sense?.bound_pronunciation_id !== undefined) return sense.bound_pronunciation_id;
+  return sense?.pronunciation_id || sense?.pronunciation_variant_id || sense?.pronunciation?.id;
+}
+
 function normalizedMeaning(value) {
   return typeof value === 'string'
     ? value.normalize('NFKC').toLowerCase().replace(/[\s，,。．.!！?？；;：:、·]/gu, '')
@@ -866,17 +878,16 @@ export default {
         })];
       });
     },
+    selectedBinding() { return readingBinding(this.selectedSense); },
     comparisonTabs() {
-      // An unbound, entry-wide definition is not evidence for narrowing the
-      // variants. A specific, selected definition takes precedence over sound.
-      const focus = this.selectedSense;
-      if (!focus || (!exactMeaning(focus) && !focus.bound_pronunciation_id
-        && !focus.pronunciation_id)) return this.readingTabs;
-      const meaning = exactMeaning(focus);
-      const binding = focus.bound_pronunciation_id || focus.pronunciation_id;
+      const binding = this.selectedBinding;
+      if (!binding) return this.readingTabs;
+      // Exact concepts relate meanings. Each reading still needs its own binding.
+      const meaning = exactMeaning(this.selectedSense);
       return this.readingTabs.filter(({ value }) => value.variant.id === binding
-        || value.senses.some((sense) => sense.id === focus.id
-          || (meaning && exactMeaning(sense) === meaning)));
+        || (meaning && value.senses.some((sense) => (
+          readingBinding(sense) === value.variant.id && exactMeaning(sense) === meaning
+        ))));
     },
     entryFamily() {
       return {

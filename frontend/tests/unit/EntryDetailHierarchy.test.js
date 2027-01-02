@@ -172,6 +172,51 @@ describe('entry detail information hierarchy', () => {
     wrapper.unmount();
   });
 
+  it('preserves unassigned readings and compares only explicit links for a bound sense', async () => {
+    const wrapper = mountPage();
+    const variants = [31, 32, 33].map((id) => ({
+      id,
+      status: 'reviewed',
+      dialect: { id, name: `地方${id}` },
+      base_romanization: `a${id}`,
+    }));
+    const senses = [null, 31, 32, 33].map((binding, index) => ({
+      id: 70 + index,
+      sense_number: index + 1,
+      gloss: `例义${index}`,
+      status: 'reviewed',
+      bound_pronunciation_id: binding,
+      concepts: [{ id: [7, 8, 8, 9][index], relation_type: 'exact' }],
+    }));
+    await wrapper.setData({
+      entry: {
+        ...entry,
+        visibility: true,
+        pronunciation_variants: variants,
+        senses,
+      },
+      anchorSenseId: 70,
+    });
+    await wrapper.get('[data-sheet="regions"]').trigger('click');
+    const tabs = () => wrapper.vm.comparisonTabs.map((tab) => tab.value.variant.id);
+    const mapped = () => wrapper.vm.entryFamily.members.map((member) => member.variant.id);
+    expect(tabs()).toEqual([31, 32, 33]);
+    expect(mapped()).toEqual(tabs());
+    expect(wrapper.get('.region-summary').text()).not.toContain('暂无读音资料');
+    expect(wrapper.text()).toContain('尚未区分此义的读法');
+    expect(wrapper.vm.entryFamily.members.every((member) => (
+      member.senses.every((sense) => sense.id !== 70)
+    ))).toBe(true);
+    await wrapper.setData({ anchorSenseId: 71 });
+    expect(tabs()).toEqual([31, 32]);
+    expect(wrapper.text()).not.toContain('尚未区分此义的读法');
+    expect(mapped()).toEqual(tabs());
+    await wrapper.setData({ anchorSenseId: 73 });
+    expect(tabs()).toEqual([33]);
+    expect(mapped()).toEqual(tabs());
+    wrapper.unmount();
+  });
+
   it('keeps the regions sheet useful with one or no documented readings', async () => {
     const wrapper = mountPage();
     await wrapper.setData({ sheet: 'regions', recordings: [] });
