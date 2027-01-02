@@ -20,7 +20,13 @@ from guantou.models import (
 from .importing import EditionImporter
 from .testing import use_test_literary
 from .management.commands.import_hinghwa_lexicon import dialects
-from .models import ConceptProfile, ExpressionSource, LiteraryRevision
+from .models import (
+    ConceptProfile,
+    DictionaryEdition,
+    ExpressionSource,
+    LiteraryRevision,
+    SourceRecord,
+)
 from .reading_correspondence import mandarin, position_group, review_correspondence
 from .sources import LITERARY
 
@@ -117,6 +123,63 @@ class CorrespondenceTests(TestCase):
         )
         self.assertEqual(withdrawn.status_code, 404)
         self.assertNotIn("shared", str(withdrawn.content))
+
+    def test_compact_meanings_recheck_each_exact_links_public_evidence(self):
+        # This edition supports only one exact concept, not the continued
+        # publication of the form or sense from the original edition.
+        supplemental = DictionaryEdition.objects.create(
+            source="supplemental",
+            edition="synthetic",
+            title="补充证据",
+            scope=self.edition.scope,
+            public=True,
+        )
+        extra = SourceRecord.objects.create(
+            edition=supplemental,
+            source_key="1",
+            locator="页 1",
+            kind=SourceRecord.Kind.READING,
+            headword="行",
+            raw={},
+            entry=self.sense.entry,
+            evidence=EvidenceRecord.objects.create(source_type="book"),
+            owns_entry=False,
+        )
+
+        def attach(code, record):
+            concept = Concept.objects.create(code=code, label=code)
+            ConceptProfile.objects.create(
+                concept=concept, scope=self.edition.scope, public=True
+            )
+            link = EntrySenseConcept.objects.create(
+                concept=concept,
+                sense=self.sense,
+                relation_type=EntrySenseConcept.RelationType.EXACT,
+            )
+            ExpressionSource.objects.create(link=link, record=record)
+            return concept.pk
+
+        retained = attach("retained", self.first)
+        withdrawn = attach("withdrawn", extra)
+
+        def concepts(view):
+            response = self.client.get(
+                "/lexicon/forms/",
+                {"writing": "行", "view": view},
+                HTTP_X_BOX_STATION="pxm",
+            )
+            self.assertEqual(response.status_code, 200)
+            row = next(
+                row for row in response.json()["results"] if row["id"] == self.sense.pk
+            )
+            return {concept["id"] for concept in row["concepts"]}
+
+        for view in ("readings", "character"):
+            self.assertEqual(concepts(view), {retained, withdrawn})
+        supplemental.public = False
+        supplemental.save(update_fields=["public"])
+        for view in ("readings", "character"):
+            self.assertEqual(concepts(view), {retained})
 
     def test_book_is_not_cross_dialect_approval(self):
         expected = dict(
