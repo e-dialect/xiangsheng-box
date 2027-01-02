@@ -839,7 +839,15 @@ class ReaderPage:
                         {"source_sense_number": sense.sense_number, **citation(record)}
                     )
                     for example in sense.examples:
-                        add_example(example, record, sense.sense_number)
+                        for fragment in printed_parts(example, record.edition.source):
+                            add_example(fragment, record, sense.sense_number)
+                    stored_lists.update(
+                        covered_projections(
+                            sense.examples,
+                            record.edition.source,
+                            shown_by_source.get((record.pk, sense.sense_number), set()),
+                        )
+                    )
                 continue
             parsed = parse_source_definition(record.edition.source, original)
             source_examples = None

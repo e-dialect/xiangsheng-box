@@ -222,6 +222,31 @@ class PublicBookPresentationTests(TestCase):
         record.refresh_from_db()
         self.assertEqual(record.evidence.original_gloss, text)
 
+    def test_checked_archived_list_keeps_translation_with_its_own_example(self):
+        for delimiter in ("△", "｜"):
+            with self.subTest(delimiter=delimiter):
+                word = "试件" if delimiter == "△" else "另件"
+                stored = f"纸～{delimiter}木～（木制玩具）"
+                text = f"①玩具：{stored}②支架。"
+                first, _ = self.make_sense(word, "玩具", self.archive, text)
+                first.entry.summary = text
+                first.entry.save()
+                first.examples = [stored]
+                first.save()
+                EntrySense.objects.create(
+                    entry=first.entry, sense_number=2, gloss="支架。", status="reviewed"
+                )
+                page = self.get("/lexicon/reader/", {"entry_id": first.entry_id})
+                examples = page["senses"][0]["examples"]
+                self.assertEqual(
+                    [(item["text"], item["translation"]) for item in examples],
+                    [("纸" + word, None), ("木" + word, "木制玩具")],
+                )
+                self.assertTrue(
+                    all(item["source_sense_number"] == 1 for item in examples)
+                )
+                self.assertEqual(page["senses"][1]["examples"], [])
+
     def test_expressions_relations_recommendations_and_default_citation_metadata(self):
         source = self.get(f"/concepts/{self.concept.pk}/expressions/")["results"][0][
             "sources"
