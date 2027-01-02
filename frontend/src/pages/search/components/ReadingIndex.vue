@@ -21,8 +21,8 @@
       role="button"
       tabindex="0"
       :aria-pressed="row.key === activeKey"
-      @tap="$emit('choose', row.sound)"
-      @keydown.enter.space.prevent="$emit('choose', row.sound)"
+      @tap="$emit('choose', row.target)"
+      @keydown.enter.space.prevent="$emit('choose', row.target)"
     >
       <view class="reading-index__sound">
         <ReadingHeadword
@@ -231,15 +231,19 @@ export default {
       return this.nav.choices.length > 1 ? this.nav.current.lead.dialect : this.local;
     },
     rows() {
+      const activeSound = this.nav.families.flatMap(({ members }) => members)
+        .find(({ key }) => key === this.activeKey);
       const rows = readingDirectory(this.nav.families).map(({ primary, keys, meanings }) => {
         const row = describeSound(primary, this.activeKey, this.contextDialect);
-        const selected = keys.has(this.activeKey) && this.activeKey;
+        const selected = keys.has(this.activeKey) ? activeSound : undefined;
         const hints = [...new Set(meanings.map(({ family }) => (
           meaningHint(family.lead).split(/[、，；]/u)[0]
         )).filter((hint) => hint && !hint.startsWith('（')))];
         return {
           ...row,
-          key: selected || row.key,
+          key: selected?.key || row.key,
+          // Keep the directory summary stable, but reopen the selected witness.
+          target: selected || row.sound,
           hint: meanings.length > 1 && hints.length ? hints.slice(0, 2).join('、') : row.hint,
           others: meanings.length > 1 ? 0 : row.others,
         };
