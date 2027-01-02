@@ -5,6 +5,7 @@
     active="search"
     :product-switch-params="productSwitchParams"
     :restore-scroll-top="restoreScrollTop"
+    :restore-scroll-nonce="restoreScrollNonce"
     @scope="openDialectPicker(true)"
     @scroll="scrollResults"
     @scrolltolower="loadMore"
@@ -30,7 +31,7 @@
               confirm-type="search"
               clearable
               @blur="focusSearch = false"
-              @confirm="search()"
+              @confirm="confirmKeyword"
             />
           </view>
           <BaseButton
@@ -366,11 +367,16 @@
           text="清空筛选，重新查找"
           @click="resetAdvancedFilters"
         />
+        <BaseButton
+          v-if="searchMode === 'sound' && filters.keyword.trim()"
+          block
+          variant="ghost"
+          text="改用综合搜索"
+          @click="selectMode('all')"
+        />
         <EmptyState
           title="没有找到匹配词条"
-          :description="submittedKeyword
-            ? '目前资料还不足以可靠回答这个问题。你知道怎么说吗？'
-            : '换个写法或读音试试，也可以先录下你听到的说法。'"
+          :description="emptySearchHint"
           action-text="录一段，让大家帮忙整理"
           @action="contributeClue"
         />
@@ -636,7 +642,7 @@
             shape="rectangle"
             block
             :text="item.label || item.code"
-            @click="openConcept(item.id, item.code)"
+            @click="openRelatedSaying(item)"
           >
             <view class="entry-search__related-copy">
               <text>{{ item.label || item.code }}</text>
@@ -682,6 +688,7 @@ import {
 } from '@/services/publicSearchFilters';
 import { ref } from 'vue';
 import { rememberSearchView, takeSearchViewport } from '@/services/authOrigin';
+import sanitizeInitialGloss from '@/utils/initialGloss';
 import AppShell from '@/components/AppShell.vue';
 import BaseButton from '@/components/BaseButton.vue';
 import BaseField from '@/components/BaseField.vue';
@@ -938,6 +945,7 @@ export default {
       searchSuggestions: materials.searchSuggestions || [],
       history: [],
       popular: [],
+      popularLoading: false,
       suggestions: [],
       suggestTimer: null,
       suggestSequence: 0,
@@ -948,6 +956,7 @@ export default {
       voiceProbe: 0,
       searchScrollTop: 0,
       restoreScrollTop: 0,
+      restoreScrollNonce: 0,
       returnScrollTop: null,
       audioOptions: [
         { label: '不限', value: '' },
@@ -1322,6 +1331,14 @@ export default {
       const count = this.appliedFilterChips.length;
       return count ? `专业音系与筛选（${count}）` : '专业音系与筛选';
     },
+    emptySearchHint() {
+      if (this.searchMode === 'sound' && this.submittedKeyword) {
+        return '试试去掉声调，或改用综合搜索查写法和意思。已选地区会保留。';
+      }
+      return this.submittedKeyword
+        ? '目前资料还不足以可靠回答这个问题。可以换个写法，或输入你听到的近音。'
+        : '换个写法或读音试试，也可以先录下你听到的说法。';
+    },
     errorActionText() {
       return this.searchUnavailable ? '返回听乡音' : '重新查询';
     },
@@ -1381,6 +1398,7 @@ export default {
         this.searchRequestId += 1;
         this.resetSearchPaging();
         this.clearSearchResults();
+        this.loadPopularEntries();
       }
       this.suggestSequence += 1;
       const sequence = this.suggestSequence;
@@ -1410,6 +1428,8 @@ export default {
     if (this.returnScrollTop !== null) {
       const top = this.returnScrollTop;
       this.returnScrollTop = null;
+      this.restoreScrollNonce += 1;
+      this.restoreScrollTop = -1;
       this.$nextTick(() => { this.restoreScrollTop = top; });
     }
   },
@@ -1471,13 +1491,19 @@ export default {
       if (!switchKeys.some((key) => options[key])) {
         // The popular section is only visible before a search. Deep links
         // should not have to compete with it for the first response.
-        popularEntries()
-          .then((items) => { this.popular = pageResults(items); })
-          .catch(() => { this.popular = []; });
+        this.loadPopularEntries();
         return;
       }
       await this.siteScopeReady;
-      if (!activeFilterCount(this.filters) && !this.pendingSiteScope) return;
+      const code = productProfile.default_dialect;
+      const root = code && code !== 'all' ? findDialectByCode(this.dialects, code) : null;
+      const defaultScope = root && String(root.id) === String(this.filters.dialectId)
+        && this.filters.dialectMatch === 'subtree';
+      if (activeFilterCount(this.filters) <= Number(Boolean(defaultScope))
+        && !this.pendingSiteScope) {
+        this.loadPopularEntries();
+        return;
+      }
     }
     await this.search();
     if (viewport) {
@@ -1533,10 +1559,32 @@ export default {
       this.filters.dialectMatch = 'subtree';
       return this.search({ filters: { ...this.requestedFilters, dialectId: id, dialectMatch: 'subtree' } });
     },
+    async loadPopularEntries() {
+      if (this.popularLoading || this.popular.length) return;
+      this.popularLoading = true;
+      try {
+        const items = await popularEntries();
+        this.popular = pageResults(items);
+      } catch {
+        this.popular = [];
+      } finally {
+        this.popularLoading = false;
+      }
+    },
     contributeClue() {
+      this.rememberResultPosition();
       const clue = this.searchMeta?.normalized_query || this.appliedFilters?.keyword;
       const scope = this.searchMeta?.inferred_dialect?.id || this.appliedFilters?.dialectId;
+      const intent = this.searchMeta?.intent;
+      // Advanced filters can omit search metadata. Keep ambiguous readings as clues.
+      const meaning = (this.searchMeta
+        ? ['GENERAL_LOOKUP', 'ASK_HOW_TO_SAY'].includes(intent)
+        : hanCharacters((clue || '').replace(/[\s，。！？、,.!?]/gu, '')).length > 0)
+        && !['ROUTE_PHONETIC', 'ROUTE_HOMOPHONE_HAN', 'ROUTE_MIXED'].includes(this.searchMeta?.route)
+        && !['sound', 'literal'].includes(this.appliedFilters?.searchMode);
+      const initial = meaning ? sanitizeInitialGloss(clue) : '';
       return goRecord({
+        ...(initial ? { initial_gloss: initial } : {}),
         ...(clue ? { clue } : {}),
         ...(scope ? { clue_dialect: scope } : {}),
       }, { standalone: true });
@@ -1731,6 +1779,10 @@ export default {
       };
     },
     openConcept,
+    openRelatedSaying(item) {
+      this.rememberResultPosition();
+      this.openConcept(item.id, item.code);
+    },
     openMeaning() {
       if (!this.directMeaning) return;
       this.rememberResultPosition();
@@ -1898,11 +1950,12 @@ export default {
       };
     },
     searchExample(keyword) {
-      this.selectMode('all', { submit: false });
       this.quickSearch(keyword);
     },
     quickSearch(keyword) {
       this.filters.keyword = keyword;
+      this.selectMode('all', { submit: false });
+      this.filters.soundScope = '';
       this.search();
     },
     resetAdvancedFilters() {
@@ -2032,6 +2085,12 @@ export default {
       if (!this.searchSession || this.searchSession()) return true;
       this.refreshSearchIdentity();
       return false;
+    },
+    confirmKeyword(event) {
+      // BaseField forwards either the confirmed text or TDesign's enter detail.
+      const value = typeof event === 'string' ? event : event?.value;
+      if (typeof value === 'string') this.filters.keyword = value;
+      return this.search();
     },
     async search(options) {
       this.voiceOpen = false;

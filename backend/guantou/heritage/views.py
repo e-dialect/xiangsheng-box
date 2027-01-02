@@ -15,7 +15,12 @@ from rest_framework.exceptions import ValidationError, NotAuthenticated
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
-from guantou.reading_scheme import flat_spelling, legacy_reading, spellings
+from guantou.search_profiles.buc import nasalized_reading_prefixes, parse_buc_query
+from guantou.reading_scheme import (
+    flat_spelling,
+    legacy_reading,
+    spellings,
+)
 from guantou.models import Entry
 from guantou.pagination import ApiPageNumberPagination
 from siteconfig.stations import require_action, root_for
@@ -260,12 +265,37 @@ def readings(request):
     items = Reading.objects.all()
     if q:
         sounds = Q(pinyin__istartswith=q)
-        if key := flat_spelling(q):
+        for prefix in nasalized_reading_prefixes(q):
+            sounds |= Q(pinyin__istartswith=prefix)
+        buc = parse_buc_query(q)
+        if (
+            buc
+            and (buc["explicit_diacritic"] or not buc["native_compatible"])
+            and buc["untoned_stems"]
+            and " " not in buc["untoned_stems"][0]
+        ):
+            if buc["has_mark"] and buc["toned"]:
+                sounds |= Q(pinyin__in=buc["toned"])
+            else:
+                for stem in buc["untoned_stems"]:
+                    sounds |= Q(pinyin__iexact=stem) | Q(
+                        pinyin__in=[stem + str(n) for n in range(1, 9)]
+                    )
+        search_keys = (
+            buc["untoned_flats"]
+            if buc and buc["explicit_diacritic"]
+            else tuple(filter(None, (flat_spelling(q),)))
+        )
+        for key in search_keys:
             _, options = spellings(key)
             for option in filter(None, options.split("|")):
-                sounds |= Q(pinyin__iexact=option) | Q(
-                    pinyin__in=[option + str(n) for n in range(1, 8)]
-                )
+                candidates = [option]
+                if option.endswith("n") and len(option) > 1 and option[-2] in "aeiouy":
+                    candidates.append(option[:-1] + "ⁿ")
+                for candidate in candidates:
+                    sounds |= Q(pinyin__iexact=candidate) | Q(
+                        pinyin__in=[candidate + str(n) for n in range(1, 8)]
+                    )
         items = items.filter(
             Q(character=q) | Q(traditional=q) | sounds | Q(ipa__istartswith=q)
         )

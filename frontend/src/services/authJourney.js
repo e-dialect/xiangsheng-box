@@ -1,3 +1,4 @@
+import sanitizeInitialGloss from '@/utils/initialGloss';
 import { contentFeedbackParams } from '@/services/contentFeedback';
 import {
   HISTORY_TABS, readTrail, rememberReturn, returnToTask, unavailableReturn,
@@ -120,12 +121,15 @@ export function resolveAuthDestination(intent) {
     const quick = validGuestObjectId(context.entryId)
       && (context.quick === '1' || context.quick === 1 || context.quick === true)
       ? '1' : undefined;
+    const initialGloss = !context.entryId && !context.draftId
+      ? sanitizeInitialGloss(context.initialGloss) || undefined : undefined;
     return routeDestination(ROUTES.record, {
       entry_id: context.entryId || undefined,
       pron_id: validGuestObjectId(context.pronId) ? context.pronId : undefined,
       dialect_id: context.dialectId || undefined,
       circle_id: context.circleId || undefined,
       quick,
+      initial_gloss: initialGloss,
     });
   }
 

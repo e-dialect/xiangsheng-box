@@ -19,13 +19,13 @@ from django.db.models import (
     When,
 )
 from django.db.models.functions import Coalesce, Lower, Replace
-from django.db.models.lookups import Exact
+from django.db.models.lookups import Exact, In
 
 from lexicon.models import ConceptAlias, SourceRecord
 from utils.exceptions.types.bad_request import BadRequestException
 
 from .orthography import filter_writing_type
-from .reading_scheme import has_shared_contour
+from .reading_scheme import flat_spelling, has_shared_contour
 from .models import (
     Concept,
     Entry,
@@ -42,7 +42,7 @@ from .models import (
 MODES = {"all", "literal", "concept", "sound", "example"}
 CROSS_ACCENT = "cross_accent"
 ORIGINAL_SPELLINGS = ("base_romanization", "surface_romanization")
-OTHER_KEYWORD = 5
+OTHER_KEYWORD = 50
 PARTIAL_READING = 100
 ORDERINGS = {"updated_at", "-updated_at", "created_at", "-created_at", "id", "-id"}
 SMALL_EVIDENCE_MATCH_LIMIT = 128
@@ -56,37 +56,137 @@ def matches(fields, value, lookup="icontains"):
     return Q(*(Q(**{f"{field}__{lookup}": value}) for field in fields), _connector=Q.OR)
 
 
-class ReadingMatch:
-    def __init__(self, term, fields, *, allow_plan):
-        from .reading_scheme import flat_spelling
+def _compact_plan_expression(field="plan_romanization"):
+    from .search_profiles.buc import _SYLLABLE_SEPARATORS
 
-        self.flat = flat_spelling(term) if allow_plan else ""
+    expr = Lower(field)
+    for separator in _SYLLABLE_SEPARATORS:
+        expr = Replace(expr, Value(separator), Value(""))
+    return expr
+
+
+def _whole_alternate_match(keys):
+    # Empty and single-key aliases do not need three LIKEs per candidate.
+    # Preserve exact comparisons for single keys and delimiter boundaries for
+    # multiple keys. Never compare a substring without both boundaries.
+    exact = (
+        Q(plan_alternates=keys[0]) if len(keys) == 1 else Q(plan_alternates__in=keys)
+    )
+    compound = [
+        Q(plan_alternates__startswith=key + "|")
+        | Q(plan_alternates__endswith="|" + key)
+        | Q(plan_alternates__contains="|" + key + "|")
+        for key in keys
+    ]
+    boundary = Q(*compound, _connector=Q.OR)
+    if len(keys) == 1:
+        return exact | boundary
+    return exact | (Q(plan_alternates__contains="|") & boundary)
+
+
+class ReadingMatch:
+    def __init__(self, term, fields, *, allow_plan, puxian_ids=(), reading_scope=None):
+        from .search_profiles.buc import reading_query_plan
+
+        plan = reading_query_plan(term) if allow_plan else None
+        explicit = self.explicit_buc = bool(plan and plan["explicit_buc"])
+        # variants() already filters every matching reading to reading_scope.
+        # Only elide the repeated language predicate when this implies Puxian.
+        language = (
+            Q()
+            if reading_scope and set(reading_scope).issubset(puxian_ids)
+            else Q(dialect_id__in=puxian_ids)
+        )
+        self.flat = plan["flat"] if plan else ""
         self.alternate = None
         self.rules = [
-            (1, "original", matches(fields, term, "iexact")),
-            (2, "original", matches(fields, term)),
+            (10, "original", matches(fields, term, "iexact")),
+            (20, "original", matches(fields, term)),
         ]
-        if self.flat:
-            joined = "".join(term.casefold().split())
-            compact_plan = Replace(Lower("plan_romanization"), Value(" "), Value(""))
-            untoned = Q(plan_search=self.flat)
+        if plan:
+            # Normalize the stored value once per rank, not once per BUC
+            # alternative. Keep primary and secondary precedence separate.
+            compact_plan = _compact_plan_expression()
+            if plan["primary_toned"]:
+                toned_q = Q(In(compact_plan, plan["primary_toned"]))
+                if connection.vendor == "sqlite" and not any(
+                    re.search("[0-9]", key) for key in plan["primary_toned"]
+                ):
+                    # Removing separators never removes digits. Plain input
+                    # cannot equal a numbered citation form, but plan_search
+                    # and cross-accent fallback must still be evaluated.
+                    numbered = Func(
+                        Value("*[0-9]*"),
+                        "plan_romanization",
+                        function="GLOB",
+                        output_field=BooleanField(),
+                    )
+                    toned_q = ~Q(numbered) & toned_q
+                self.rules.append((30, "plan", toned_q))
+            untoned = (
+                Q(plan_search=plan["primary_untoned"][0])
+                if len(plan["primary_untoned"]) == 1
+                else Q(plan_search__in=plan["primary_untoned"])
+            )
             # A typed tone is binding on uncurated, user-supplied transcriptions.
             # With a documented citation form we may offer a labelled fallback.
-            if any(ch.isdigit() for ch in term):
+            if plan["binding_tone"]:
                 untoned &= ~Q(plan_romanization="")
-            self.alternate = (
-                Q(plan_alternates=self.flat)
-                | Q(plan_alternates__startswith=self.flat + "|")
-                | Q(plan_alternates__endswith="|" + self.flat)
-                | Q(plan_alternates__contains="|" + self.flat + "|")
-            )
-            self.rules.extend(
-                [
-                    (3, "plan", Q(Exact(compact_plan, Value(joined)))),
-                    (4, "untoned", untoned),
-                    (6, CROSS_ACCENT, self.alternate),
-                ]
-            )
+            self.rules.append((40, "untoned", untoned))
+            if plan["secondary_toned"]:
+                buc_toned_q = Q(In(compact_plan, plan["secondary_toned"]))
+                self.rules.append((41, "plan", buc_toned_q))
+            if plan["secondary_untoned"]:
+                buc_untoned = (
+                    Q(plan_search=plan["secondary_untoned"][0])
+                    if len(plan["secondary_untoned"]) == 1
+                    else Q(plan_search__in=plan["secondary_untoned"])
+                )
+                if plan["binding_tone"]:
+                    buc_untoned &= ~Q(plan_romanization="")
+                self.rules.append((42, "untoned", buc_untoned))
+            # Only native plan spellings are shared across branches. A BUC
+            # expansion must match a reading in the Puxian subtree itself.
+            if explicit:
+                self.alternate = language & _whole_alternate_match(
+                    plan["alternate_flats"]
+                )
+            else:
+                self.alternate = _whole_alternate_match([plan["flat"]])
+                if len(plan["alternate_flats"]) > 1:
+                    self.alternate |= language & _whole_alternate_match(
+                        plan["alternate_flats"][1:]
+                    )
+            self.rules = [
+                (
+                    rank,
+                    kind,
+                    (
+                        condition & language
+                        if rank in (41, 42) or explicit and rank >= 30
+                        else condition
+                    ),
+                )
+                for rank, kind, condition in self.rules
+            ]
+            if explicit and language:
+                # A tone mark can also belong to a different language. Preserve
+                # its original lookup on that row, never the BUC projection.
+                native = flat_spelling(term)
+                if native:
+                    compact = Replace(Lower("plan_romanization"), Value(" "), Value(""))
+                    joined = "".join(term.casefold().split())
+                    untoned = Q(plan_search=native)
+                    if any(ch.isdigit() for ch in term):
+                        untoned &= ~Q(plan_romanization="")
+                    self.rules.extend(
+                        [
+                            (30, "plan", ~language & Q(Exact(compact, Value(joined)))),
+                            (40, "untoned", ~language & untoned),
+                        ]
+                    )
+                    self.alternate |= ~language & _whole_alternate_match([native])
+            self.rules.append((60, CROSS_ACCENT, self.alternate))
 
     def condition(self, *, include_alternates=True):
         # The original contains rule already admits every exact original hit.
@@ -267,8 +367,25 @@ class EntrySearch:
         )
         self.ipa = self.params.get("ipa", "").strip()
         self.romanization = self.params.get("romanization", "").strip()
+        puxian_ids = ()
+        if self.romanization or (self.term and self.mode in {"all", "sound"}):
+            from .search_profiles.catalog import catalog
+            from .search_profiles.registry import get_search_profile
+
+            router = (
+                self.smart.cache.router
+                if self.smart
+                else catalog(self.station_scope).router
+            )
+            puxian_ids = router.profiles.get(get_search_profile("闽.莆仙"), ())
         self.keyword_reading = (
-            ReadingMatch(self.term, ("ipa", *ORIGINAL_SPELLINGS), allow_plan=True)
+            ReadingMatch(
+                self.term,
+                ("ipa", *ORIGINAL_SPELLINGS),
+                allow_plan=True,
+                puxian_ids=puxian_ids,
+                reading_scope=self.reading_scope,
+            )
             if self.term and self.mode in {"all", "sound"}
             else None
         )
@@ -289,7 +406,13 @@ class EntrySearch:
                         for rank, kind, condition in self.keyword_reading.rules
                     ]
         self.romanization_reading = (
-            ReadingMatch(self.romanization, ORIGINAL_SPELLINGS, allow_plan=True)
+            ReadingMatch(
+                self.romanization,
+                ORIGINAL_SPELLINGS,
+                allow_plan=True,
+                puxian_ids=puxian_ids,
+                reading_scope=self.reading_scope,
+            )
             if self.romanization
             else None
         )
@@ -562,6 +685,7 @@ class EntrySearch:
             or q.route != "ROUTE_PHONETIC"
             or not self.keyword_reading
             or not self.keyword_reading.flat
+            or self.keyword_reading.explicit_buc
             or self.params.get("ordering")
             or any(c.isdigit() for c in self.term)
         ):

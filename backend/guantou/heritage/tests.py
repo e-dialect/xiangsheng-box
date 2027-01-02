@@ -11,7 +11,7 @@ from guantou.models import CuratorGrant, Dialect, Entry, Recording, RecordingMed
 from siteconfig.models import RegionalGrant
 from siteconfig.stations import root_for
 from user.models import UserInfo
-from .models import Article, Order, Product, PointEvent, Correction
+from .models import Article, Order, Product, PointEvent, Correction, Reading
 
 
 class CommunityTests(APITestCase):
@@ -202,3 +202,71 @@ class CommunityTests(APITestCase):
         self.assertEqual(rank(200)["title"], "语言学者")
         self.assertEqual(rank(5000)["level"], 6)
         self.assertEqual(PointEvent.objects.count(), 2)
+
+    def test_character_readings_search_matches_ascii_nasal_and_preserves_exact_keys(
+        self,
+    ):
+        nasal_3 = Reading.objects.create(
+            source_id=9001,
+            character="县",
+            pinyin="guaⁿ3",
+            ipa="kuã453",
+            initial="g",
+            final="uaⁿ",
+            tone="3",
+            locality="仙游 城关",
+        )
+        nasal_4 = Reading.objects.create(
+            source_id=9002,
+            character="汗",
+            pinyin="guaⁿ4",
+            ipa="kuã42",
+            initial="g",
+            final="uaⁿ",
+            tone="4",
+            locality="仙游 城关",
+        )
+        velar = Reading.objects.create(
+            source_id=9003,
+            character="官",
+            pinyin="guang1",
+            ipa="kuaŋ533",
+            initial="g",
+            final="uang",
+            tone="1",
+            locality="莆田 城里",
+        )
+        other = Reading.objects.create(
+            source_id=9004,
+            character="猪",
+            pinyin="dy3",
+            ipa="ty453",
+            initial="d",
+            final="y",
+            tone="3",
+            locality="莆田 城里",
+        )
+
+        untoned = self.client.get("/heritage/readings/", {"q": "guan"}).json()[
+            "results"
+        ]
+        self.assertEqual(
+            {row["id"] for row in untoned},
+            {nasal_3.pk, nasal_4.pk, velar.pk},
+        )
+
+        toned = self.client.get("/heritage/readings/", {"q": "guan3"}).json()["results"]
+        self.assertEqual([row["id"] for row in toned], [nasal_3.pk])
+
+        exact_nasal = self.client.get("/heritage/readings/", {"q": "guaⁿ4"}).json()[
+            "results"
+        ]
+        self.assertEqual([row["id"] for row in exact_nasal], [nasal_4.pk])
+
+        exact_velar = self.client.get("/heritage/readings/", {"q": "guang1"}).json()[
+            "results"
+        ]
+        self.assertEqual([row["id"] for row in exact_velar], [velar.pk])
+
+        buc_hit = self.client.get("/heritage/readings/", {"q": "dṳ̂"}).json()["results"]
+        self.assertEqual([row["id"] for row in buc_hit], [other.pk])

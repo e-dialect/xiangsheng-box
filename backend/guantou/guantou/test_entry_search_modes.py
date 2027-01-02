@@ -527,13 +527,317 @@ class EntrySearchModesTests(TestCase):
             plan_romanization="bue5 lai2",
             plan_search="buelai",
         )
-        for query in ("bue5 lai2", "BUE5LAI2"):
+        untoned_peer = self.add_entry("同音异调", "对比排序", self.putian)
+        PronunciationVariant.objects.create(
+            entry=untoned_peer,
+            dialect=self.putian,
+            base_romanization="pua1 lie2",
+            plan_romanization="bue1 lai2",
+            plan_search="buelai",
+        )
+        for query in (
+            "bue5 lai2",
+            "BUE5LAI2",
+            "bue5-lai2",
+            "BUE5-LAI2",
+            "bue5'lai2",
+            "bue5’lai2",
+            "bue5·lai2",
+            "bue5.lai2",
+        ):
             with self.subTest(query=query):
-                match = self.search(query, mode="sound")["results"][0]["reading_match"]
+                results = self.search(query, mode="sound")["results"]
                 self.assertEqual(
-                    (match["variant_id"], match["kind"]), (variant.pk, "plan")
+                    [(row["id"], row["reading_match"]["kind"]) for row in results],
+                    [(self.exact.pk, "plan"), (untoned_peer.pk, "untoned")],
                 )
+                match = results[0]["reading_match"]
+                self.assertEqual(match["variant_id"], variant.pk)
                 self.assertEqual(match["plan_romanization"], "bue5 lai2")
+
+    def test_plain_plan_still_matches_unnumbered_and_tone_fallback(self):
+        for entry, point, plan, flat in (
+            (self.exact, self.putian, "LORNG·BA", ""),
+            (self.partial, self.putian, "lorng2 ba5", "lorngba"),
+            (self.outside, self.foreign, "lorng2 ba5", "lorngba"),
+        ):
+            PronunciationVariant.objects.create(
+                entry=entry,
+                dialect=point,
+                base_romanization="fixture",
+                plan_romanization=plan,
+                plan_search=flat,
+                status="reviewed",
+            )
+        for value in ("lorngba", "lorng ba", "LORNG-BA"):
+            with self.subTest(value=value):
+                rows = self.search(value, mode="sound")["results"]
+                self.assertEqual(
+                    [(row["id"], row["reading_match"]["kind"]) for row in rows],
+                    [(self.exact.pk, "plan"), (self.partial.pk, "untoned")],
+                )
+        rows = self.search("lorng2 ba5", mode="sound")["results"]
+        self.assertEqual([row["id"] for row in rows], [self.partial.pk, self.exact.pk])
+        self.assertEqual(rows[0]["reading_match"]["kind"], "plan")
+        self.assertNotIn("reading_match", rows[1])
+        self.assertEqual(rows[1]["match_info"]["kind"], "untoned_fallback")
+
+    def test_buc_alternates_match_only_whole_puxian_keys(self):
+        for entry, point, keys in (
+            (self.exact, self.putian, "dyoooo"),
+            (self.partial, self.putian, "dyouououou|test"),
+            (self.meaning, self.xianyou, "aa|dyoouoou|bb"),
+            (self.private_topic, self.putian, "test|dyoooo"),
+            (self.outside, self.foreign, "dyoooo"),
+            (
+                self.add_entry("片段", "非整键", self.putian),
+                self.putian,
+                "xdyoooo|dyoooox",
+            ),
+            (self.add_entry("无键", "未登记", self.putian), self.putian, ""),
+        ):
+            PronunciationVariant.objects.create(
+                entry=entry,
+                dialect=point,
+                base_romanization="fixture",
+                plan_romanization="ba5",
+                plan_search="ba",
+                plan_alternates=keys,
+                status="reviewed",
+            )
+        response = self.client.get(
+            "/entries/", {"search": "dṳ̂ o o o o", "mode": "sound"}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            {
+                row["id"]: row["reading_match"]["kind"]
+                for row in response.json()["results"]
+            },
+            {
+                entry.pk: "cross_accent"
+                for entry in (
+                    self.exact,
+                    self.partial,
+                    self.meaning,
+                    self.private_topic,
+                )
+            },
+        )
+
+    def test_buc_many_toned_alternatives_preserve_rank_and_scope(self):
+        from .reading_scheme import flat_spelling
+
+        for entry, point, spelling in (
+            (self.exact, self.putian, "dy3-o1 o1·o1.o1"),
+            (self.partial, self.putian, "dy3 ou1 ou1 ou1 ou1"),
+            (self.meaning, self.xianyou, "dy3 ou1 ou1 ou1 ou3"),
+            (self.outside, self.foreign, "dy3 ou1 ou1 ou1 ou1"),
+            (self.private_topic, self.putian, "ou1 o1 ou1 o1"),
+        ):
+            PronunciationVariant.objects.create(
+                entry=entry,
+                dialect=point,
+                base_romanization="fixture",
+                plan_romanization=spelling,
+                plan_search=flat_spelling(spelling),
+                status="reviewed",
+            )
+
+        # First and last of 16 explicit candidates outrank a wrong tone.
+        response = self.client.get(
+            "/entries/", {"search": "dṳ̂ o o o o", "mode": "sound"}
+        )
+        self.assertEqual(response.status_code, 200)
+        rows = response.json()["results"]
+        self.assertEqual(
+            {row["id"] for row in rows[:2]}, {self.exact.pk, self.partial.pk}
+        )
+        self.assertEqual(
+            [row["reading_match"]["kind"] for row in rows], ["plan", "plan", "untoned"]
+        )
+        self.assertEqual(rows[2]["id"], self.meaning.pk)
+        secondary = self.search("o o o o", mode="sound")["results"]
+        self.assertEqual(secondary[0]["id"], self.private_topic.pk)
+        self.assertEqual(secondary[0]["reading_match"]["kind"], "plan")
+
+    def test_marked_native_romanization_survives_outside_puxian(self):
+        for entry, point, plan, alternate in (
+            (self.exact, self.putian, "zing3", ""),
+            (self.outside, self.foreign, "cing2", "ma"),
+            (self.meaning, self.foreign, "ma1", ""),
+            (self.partial, self.foreign, "zing3", ""),
+        ):
+            PronunciationVariant.objects.create(
+                entry=entry,
+                dialect=point,
+                plan_romanization=plan,
+                plan_search=plan[:-1],
+                plan_alternates=alternate,
+                base_romanization="local",
+                status="reviewed",
+            )
+
+        def ids(term, **params):
+            response = self.client.get("/entries/", {"romanization": term, **params})
+            self.assertEqual(response.status_code, 200)
+            return {row["id"] for row in response.json()["results"]}
+
+        self.assertEqual(ids("cîng"), {self.exact.pk, self.outside.pk})
+        self.assertEqual(
+            ids("ci\u0302ng", dialect_id=self.foreign.pk), {self.outside.pk}
+        )
+        self.assertEqual(
+            ids("mā", dialect_id=self.foreign.pk), {self.meaning.pk, self.outside.pk}
+        )
+        self.assertEqual(ids("cîng", dialect_id=self.putian.pk), {self.exact.pk})
+
+    def test_buc_projection_does_not_apply_to_sibling_readings(self):
+        for entry, point in ((self.exact, self.putian), (self.outside, self.foreign)):
+            PronunciationVariant.objects.create(
+                entry=entry,
+                dialect=point,
+                plan_romanization="dy3",
+                plan_search="dy",
+                base_romanization="ty453",
+                status="reviewed",
+            )
+
+        def ids(query):
+            response = self.client.get("/entries/", {"q": query, "mode": "sound"})
+            self.assertEqual(response.status_code, 200)
+            return {r["id"] for r in response.json()["results"]}
+
+        self.assertEqual(ids("dṳ̂"), {self.exact.pk})
+        self.assertEqual(ids("dy3"), {self.exact.pk, self.outside.pk})
+
+    def test_buc_explicit_and_ascii_spellings_expand_deterministically_without_mutating_plan_search(
+        self,
+    ):
+        dy_entry = self.add_entry("猪例", "显式下两点与调号", self.putian)
+        du_entry = self.add_entry("都例", "不应被下两点误命中", self.putian)
+        phrase_entry = self.add_entry("多音节平话字", "鼻化与入声", self.putian)
+        native_cing = self.add_entry("原生清母", "拼音优先", self.putian)
+        buc_zing1 = self.add_entry("平话精母阴平", "平话字音节", self.putian)
+        buc_zing3 = self.add_entry("平话精母上声", "平话字无调回退", self.putian)
+        ho_entry = self.add_entry("好例", "平话字heo韵", self.putian)
+        bao_entry = self.add_entry("包例", "平话字au韵", self.putian)
+        cou_entry = self.add_entry("厝例", "平话字cho音", self.putian)
+        ng_entry = self.add_entry("黄例", "成音节鼻音", self.putian)
+
+        for entry, source, plan, flat, alternates in (
+            (dy_entry, "ty453", "dy3", "dy", ""),
+            (du_entry, "tu453", "du3", "du", ""),
+            (
+                phrase_entry,
+                "kio453 pua42 me4",
+                "gyoⁿ3 buaⁿ4 meih7",
+                "gyonbuanmeih",
+                "",
+            ),
+            (native_cing, "tshing13", "cing2", "cing", ""),
+            (buc_zing1, "tsing533", "zing1", "zing", ""),
+            (buc_zing3, "tsing453", "zing3", "zing", ""),
+            (ho_entry, "ho453", "ho3", "ho", ""),
+            (bao_entry, "pau533", "bao1", "bao", ""),
+            (cou_entry, "tshou533", "cou1", "cou", "co"),
+            (ng_entry, "ŋ13", "ng2", "ng", ""),
+        ):
+            PronunciationVariant.objects.create(
+                entry=entry,
+                dialect=self.putian,
+                base_romanization=source,
+                plan_romanization=plan,
+                plan_search=flat,
+                plan_alternates=alternates,
+                plan_version="pxm-plan-test",
+            )
+
+        # Explicit BUC (precomposed ṳ and decomposed u + \u0324) hits dy3 as plan and never leaks du3.
+        for buc_dy in ("dṳ̂", "du\u0324\u0302", "DṲ̂"):
+            with self.subTest(buc_dy=buc_dy):
+                rows = self.search(buc_dy, mode="all")["results"]
+                self.assertEqual(
+                    [(r["id"], r["reading_match"]["kind"]) for r in rows],
+                    [(dy_entry.pk, "plan")],
+                )
+                self.assertNotIn("base_romanization", rows[0]["reading_match"])
+
+        unmarked_buc = self.search("dṳ", mode="sound")["results"]
+        self.assertEqual(
+            [(r["id"], r["reading_match"]["kind"]) for r in unmarked_buc],
+            [(dy_entry.pk, "untoned")],
+        )
+
+        # Multi-syllable BUC with nasalization ⁿ/ᴺ, diaeresis below \u0324, and checked \u030d.
+        for phrase_q in (
+            "giô̤ⁿ bua̍ⁿ ma̤̍h",
+            "giô̤ⁿ-bua̍ⁿ-ma̤̍h",
+            "GIÔ̤ᴺ-BUA̍ᴺ-MA̤̍H",
+        ):
+            with self.subTest(phrase_q=phrase_q):
+                rows = self.search(phrase_q, mode="sound")["results"]
+                self.assertEqual(
+                    [(r["id"], r["reading_match"]["kind"]) for r in rows],
+                    [(phrase_entry.pk, "plan")],
+                )
+
+        # Syllabic ng with single-storey ɡ or ASCII g.
+        for ng_q in ("ńɡ", "ńg"):
+            with self.subTest(ng_q=ng_q):
+                rows = self.search(ng_q, mode="sound")["results"]
+                self.assertEqual(
+                    [(r["id"], r["reading_match"]["kind"]) for r in rows],
+                    [(ng_entry.pk, "plan")],
+                )
+
+        # Pure ASCII BUC-distinctive spellings.
+        self.assertEqual(
+            [
+                (r["id"], r["reading_match"]["kind"])
+                for r in self.search("ching", mode="sound")["results"]
+            ],
+            [(native_cing.pk, "untoned")],
+        )
+        self.assertEqual(
+            [
+                (r["id"], r["reading_match"]["kind"])
+                for r in self.search("heo", mode="sound")["results"]
+            ],
+            [(ho_entry.pk, "untoned")],
+        )
+        self.assertEqual(
+            [
+                (r["id"], r["reading_match"]["kind"])
+                for r in self.search("heô", mode="sound")["results"]
+            ],
+            [(ho_entry.pk, "plan")],
+        )
+        self.assertEqual(
+            [
+                (r["id"], r["reading_match"]["kind"])
+                for r in self.search("bau", mode="sound")["results"]
+            ],
+            [(bao_entry.pk, "plan")],
+        )
+        self.assertEqual(
+            [
+                (r["id"], r["reading_match"]["kind"])
+                for r in self.search("cho", mode="sound")["results"]
+            ],
+            [(cou_entry.pk, "plan")],
+        )
+
+        # Ambiguous ASCII "cing": native Pinyin hit MUST rank ahead of BUC zing1/zing3 hits.
+        ambiguous = self.search("cing", mode="sound")["results"]
+        self.assertEqual(
+            [(r["id"], r["reading_match"]["kind"]) for r in ambiguous],
+            [
+                (native_cing.pk, "untoned"),
+                (buc_zing1.pk, "plan"),
+                (buc_zing3.pk, "untoned"),
+            ],
+        )
 
     def test_versioned_reading_never_exposes_raw_spelling_as_public_match(self):
         variant = PronunciationVariant.objects.create(

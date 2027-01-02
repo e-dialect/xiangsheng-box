@@ -30,7 +30,7 @@
     :refresher-enabled="refreshable"
     :refresher-triggered="refreshing"
     :scroll-into-view="scrollIntoView"
-    :scroll-top="restoreScrollTop"
+    :scroll-top="nativeRestoreScrollTop"
     class="platform-scroll"
     :class="resolvedClasses"
     @refresherrefresh="requestRefresh"
@@ -50,6 +50,7 @@ export default {
     refreshable: { type: Boolean, default: false },
     refreshing: { type: Boolean, default: false },
     restoreScrollTop: { type: Number, default: 0 },
+    restoreScrollNonce: { type: Number, default: 0 },
     scrollIntoView: {
       type: String,
       default: '',
@@ -75,6 +76,12 @@ export default {
     };
   },
   computed: {
+    nativeRestoreScrollTop() {
+      if (this.restoreScrollTop < 0) return undefined;
+      return this.restoreScrollNonce
+        ? this.restoreScrollTop + (this.restoreScrollNonce % 2) * 0.01
+        : this.restoreScrollTop;
+    },
     resolvedClasses() {
       const semanticClass = {
         'page-shell': ['platform-scroll--page-shell', 'shell-content', 'shell-scroll'],
@@ -89,7 +96,15 @@ export default {
       flush: 'post',
       handler(value) {
       // #ifdef H5
-        this.restoreH5Position(value);
+        if (value >= 0) this.restoreH5Position(value);
+      // #endif
+      },
+    },
+    restoreScrollNonce: {
+      flush: 'post',
+      handler() {
+      // #ifdef H5
+        if (this.restoreScrollTop >= 0) this.restoreH5Position(this.restoreScrollTop);
       // #endif
       },
     },

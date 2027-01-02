@@ -9,7 +9,7 @@ from .models import AdministrativePlace, Dialect
 from .search_profiles.registry import PROFILES, get_search_profile
 
 HAN = r"[\u3400-\u9fff\U00020000-\U000323af]"
-SOUND = r"[a-zA-Z\u00c0-\u02ff\u0300-\u036fⁿ][a-zA-Z\u00c0-\u036f0-9ⁿʔ? .'-]*"
+SOUND = r"[a-zA-Z\u00c0-\u02ff\u0300-\u036f\u1e00-\u1effⁿ][a-zA-Z\u00c0-\u036f\u1e00-\u1eff0-9ⁿʔ? .·’'-]*"
 MIMIC = re.compile(
     r"(?:读起来|听起来|听着|念起来|发音|读音|声音)(?:像|好象|好像|类似|近似|是|为|作)|谐音[是像]?|近音[是像]?|读作"
 )
@@ -112,7 +112,8 @@ class QueryTriageRouter:
             return ParsedQuery(route="ROUTE_VOICE")
         # NFKC would turn the phonemic nasal marker into an ordinary n.
         term = "ⁿ".join(
-            unicodedata.normalize("NFKC", x) for x in raw[:120].split("ⁿ")
+            unicodedata.normalize("NFKC", x)
+            for x in raw[:120].replace("ᴺ", "ⁿ").split("ⁿ")
         ).strip()[:120]
         term = term.rstrip("。!！,， ")
         if re.search(HAN, term):
@@ -121,7 +122,9 @@ class QueryTriageRouter:
         term = (
             re.sub(r"^(?:请问下?|想问一下|大家知道|有人知道)[,， ]*", "", term) or term
         )
-        quote = re.search(r"""[「“‘"《'](.+?)[」”’"》']""", term)
+        quote = re.search(
+            r"""(?<![A-Za-z0-9])[「“‘"《'](.+?)[」”’"》'](?![A-Za-z0-9])""", term
+        )
         mimic = MIMIC.search(term)
         shell = SHELL.search(term)
         intent = shell.lastgroup if shell else "GENERAL_LOOKUP"

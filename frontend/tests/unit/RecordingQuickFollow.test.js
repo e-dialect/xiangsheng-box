@@ -66,6 +66,7 @@ vi.mock('@/services/lexicon', async (importOriginal) => ({
 const { getEntry } = await import('@/services/entryRecording');
 const { requireAuth, takeResumedEditor } = await import('@/services/authGuard');
 const { listRecordingDrafts, restoreRecordingDraft } = await import('@/services/recordingDrafts');
+const { confirm } = await import('@/services/feedback');
 const { goRecord, ROUTES } = await import('@/services/navigation');
 const { listWrittenForms } = await import('@/services/lexicon');
 const { resolveAuthDestination } = await import('@/services/authJourney');
@@ -208,9 +209,13 @@ describe('quick synonym follow-record mode in create.vue', () => {
     globalThis.getApp = () => ({
       globalData: { userInfo: { id: 1, primary_dialect: { id: 8, name: '仙游话' } } },
     });
-    takeResumedEditor.mockReturnValueOnce({ entryId: '42', pronId: '5', dialectId: 3, quick: '1' });
+    takeResumedEditor.mockReturnValueOnce({
+      entryId: '42', pronId: '5', dialectId: 3, quick: '1',
+    });
     getEntry.mockResolvedValueOnce({
-      id: 42, display_writing: '甲', summary: '其他读音的大意',
+      id: 42,
+      display_writing: '甲',
+      summary: '其他读音的大意',
       pronunciation_variants: [{ id: 5, dialect: { id: 3, name: '城里' } }],
       senses: [
         { bound_pronunciation_id: 2, gloss: '另一个读音' },
@@ -615,13 +620,95 @@ describe('UI token & primitive guardrails for quick-follow components', () => {
       'src/pages/recordings/create.vue',
       'src/components/details/EntryDetailBody.vue',
       'src/pages/concepts/word.vue',
+      'src/pages/search.vue',
+      'src/components/PlatformScroll.vue',
     ];
     files.forEach((rel) => {
       const content = readFileSync(resolve(process.cwd(), rel), 'utf8');
       expect(content, `${rel} should not contain hex colors`).not.toMatch(/#[0-9a-f]{3,8}\b/iu);
+      expect(content, `${rel} should not declare local --td-* overrides`).not.toMatch(/--td-[a-z0-9-]+\s*:/iu);
       const template = content.split('</template>')[0] || '';
       expect(template, `${rel} should not use raw form elements`)
         .not.toMatch(/<(?:button|input|textarea|select)\b/iu);
     });
+  });
+});
+
+describe('empty-search initial_gloss prefill & route allow-list', () => {
+  it('prefills original_gloss only when unlinked, no local draft is restored, and field is empty, without skipping dialect confirmation', async () => {
+    const page = mountCreatePage();
+    await RecordingCreate.onLoad.call(page, { initial_gloss: `  ${'外婆'.repeat(50)}  ` });
+    await flushPromises();
+
+    expect(Array.from(page.form.original_gloss)).toHaveLength(80);
+    expect(page.form.usage_dialect_id).toBe('');
+    expect(await page.validateForm()).toBe(false);
+    expect(page.fieldErrors.usage_dialect_id).toBeTruthy();
+    wrapper.unmount();
+
+    // Never overwrites a restored local draft (even if draft gloss was empty or customized).
+    listRecordingDrafts.mockReturnValueOnce([{ id: 'local-1', updatedAt: 50 }]);
+    confirm.mockResolvedValueOnce(true);
+    restoreRecordingDraft.mockResolvedValueOnce({
+      id: 'local-1',
+      form: { usage_dialect_id: 8, original_gloss: '本机草稿释义' },
+      audio: { path: 'blob:draft', durationMs: 900 },
+    });
+    const withDraft = mountCreatePage();
+    await RecordingCreate.onLoad.call(withDraft, { initial_gloss: '搜索带入词' });
+    await flushPromises();
+    expect(withDraft.form.original_gloss).toBe('本机草稿释义');
+    wrapper.unmount();
+
+    // Never applies when entry_id is present.
+    const linked = mountCreatePage();
+    await RecordingCreate.onLoad.call(linked, { entry_id: '42', initial_gloss: '不应覆盖词条投稿' });
+    await flushPromises();
+    expect(linked.form.original_gloss).toBe('');
+  });
+
+  it('keeps the meaning within the local recording journey and out of cross-site links', async () => {
+    requireAuth.mockReturnValueOnce(false);
+    const guest = mountCreatePage();
+    await RecordingCreate.onLoad.call(guest, { initial_gloss: '外婆' });
+    expect(requireAuth).toHaveBeenCalledWith('record_recording', {
+      page: 'record',
+      initialGloss: '外婆',
+    });
+
+    expect(resolveAuthDestination({
+      action: 'record_recording',
+      context: { page: 'record', initialGloss: '外婆' },
+    })).toEqual({
+      kind: 'url',
+      route: 'pages/recordings/create',
+      url: `/pages/recordings/create?initial_gloss=${encodeURIComponent('外婆')}`,
+    });
+    expect(resolveAuthDestination({
+      action: 'record_recording',
+      context: { page: 'record', entryId: 21, initialGloss: '外婆' },
+    }).url).toBe('/pages/recordings/create?entry_id=21');
+
+    setLayoutMode('auto');
+    resizeLayout(960);
+    const frame = registerPaneFrame('search');
+    frame.currentUrl = '';
+    try {
+      expect(presentDetail(PANEL_PATHS.record, { initial_gloss: '外婆' })).toBe(true);
+      expect(frame.detailTarget.params).toEqual({ initial_gloss: '外婆' });
+      expect(detailQuery(frame.detailTarget)).toEqual({
+        detail: 'record',
+        detail_initial_gloss: '外婆',
+      });
+    } finally {
+      removePaneFrame(frame);
+    }
+
+    const target = { key: 'pxm', name: '兴化语记', origin: 'https://pxm.test.example.invalid' };
+    const switched = new URL(productSwitchUrl(target, {
+      pathname: ROUTES.record,
+      search: `?initial_gloss=${encodeURIComponent('外婆')}&private=secret`,
+    }));
+    expect(Object.fromEntries(switched.searchParams)).toEqual({});
   });
 });

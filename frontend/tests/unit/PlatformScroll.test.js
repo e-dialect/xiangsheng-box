@@ -152,7 +152,10 @@ it('keeps a requested section below the current sticky toolbar height', async ()
 
 it('refreshes once only after a deliberate downward gesture at the top', async () => {
   const wrapper = mount(PlatformScroll, { props: { refreshable: true } });
-  const touch = (x, y, top = 0) => ({ touches: [{ clientX: x, clientY: y }], currentTarget: { scrollTop: top } });
+  const touch = (x, y, top = 0) => ({
+    touches: [{ clientX: x, clientY: y }],
+    currentTarget: { scrollTop: top },
+  });
   wrapper.vm.onPullStart(touch(20, 20));
   wrapper.vm.onPullMove(touch(20, 100));
   wrapper.vm.onPullEnd();
@@ -173,7 +176,10 @@ it('refreshes once only after a deliberate downward gesture at the top', async (
 
 it('does not hijack ordinary, horizontal, multi-touch, or cancelled scrolling', () => {
   const wrapper = mount(PlatformScroll, { props: { refreshable: true } });
-  const touch = (x, y, top = 0) => ({ touches: [{ clientX: x, clientY: y }], currentTarget: { scrollTop: top } });
+  const touch = (x, y, top = 0) => ({
+    touches: [{ clientX: x, clientY: y }],
+    currentTarget: { scrollTop: top },
+  });
   wrapper.vm.onPullStart(touch(0, 0, 50));
   wrapper.vm.onPullMove(touch(0, 200));
   wrapper.vm.onPullEnd();
@@ -198,5 +204,28 @@ it('keeps refresh opt-in and wires the native refresher state', async () => {
   await wrapper.setProps({ refreshable: true, refreshing: true });
   expect(wrapper.get('[data-native-scroll]').attributes('refresher-enabled')).toBe('true');
   expect(wrapper.get('[data-native-scroll]').attributes('refresher-triggered')).toBe('true');
+  wrapper.unmount();
+});
+
+it('re-applies H5 scrollTop on repeated returns to the same scroll position', async () => {
+  const wrapper = mount(PlatformScroll);
+  const ref = wrapper.vm.$refs.h5Scroll;
+  const container = ref.$el || ref;
+  Object.defineProperty(container, 'clientHeight', { value: 600, configurable: true });
+
+  await wrapper.setProps({ restoreScrollTop: 320, restoreScrollNonce: 1 });
+  expect(container.scrollTop).toBe(320);
+
+  // Simulate container scrollTop reset while hidden behind a detail view.
+  container.scrollTop = 0;
+  await wrapper.setProps({ restoreScrollTop: -1 });
+  expect(container.scrollTop).toBe(0);
+
+  await wrapper.setProps({ restoreScrollTop: 320 });
+  expect(container.scrollTop).toBe(320);
+
+  container.scrollTop = 0;
+  await wrapper.setProps({ restoreScrollNonce: 2 });
+  expect(container.scrollTop).toBe(320);
   wrapper.unmount();
 });
