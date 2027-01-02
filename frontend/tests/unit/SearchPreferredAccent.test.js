@@ -4,6 +4,7 @@ import { flushPromises, mount, shallowMount } from '@vue/test-utils';
 import {
   afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
+import { lookupCode, selectLookupDialect } from '@/services/browsingContext';
 import ReadingStratumBadge from '@/components/lexicon/ReadingStratumBadge.vue';
 import PreferredAccentBar from '@/components/search/PreferredAccentBar.vue';
 import { hydrateAppSessionFromStorage } from '@/services/session';
@@ -72,9 +73,13 @@ describe('search preferred hometown accent bar and inferred badge hint', () => {
           PreferredAccentBar: false,
           DialectSelector: {
             name: 'DialectSelector',
-            props: ['visible', 'value', 'dialects', 'defaultDialect', 'title', 'ownerScope'],
-            emits: ['change', 'update:visible'],
-            template: '<div v-if="visible" role="dialog" :aria-label="title" />',
+            props: ['visible', 'value', 'dialects', 'defaultDialect', 'title', 'ownerScope', 'purpose', 'resetLabel'],
+            emits: ['change', 'update:visible', 'reset'],
+            template: `<div v-if="visible" role="dialog" :aria-label="title">
+              <button v-if="resetLabel" @click="$emit('reset'); $emit('update:visible', false)">
+                {{ resetLabel }}
+              </button>
+            </div>`,
           },
           ResultHeadword: false,
           UniversalLexiconRow: false,
@@ -115,10 +120,43 @@ describe('search preferred hometown accent bar and inferred badge hint', () => {
   afterEach(() => {
     clearReadingAccent();
     selectBrowsingDialect(null);
+    selectLookupDialect(null);
     Object.assign(productProfile, fallbackProductProfile());
     hydrateAppSessionFromStorage();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it('keeps scope, station browsing and personal accent independent across session changes', async () => {
+    const wrapper = mountSearch({ dialects: [station, city, jiangkou] });
+    const bar = wrapper.get('.preferred-accent-bar');
+    const site = browsingCode.value;
+    wrapper.vm.onDialectChange({ value: city.id });
+    expect(lookupCode.value).toBe(city.qualified_code);
+    expect(browsingCode.value).toBe(site);
+    await bar.get('button').trigger('click');
+    const selector = bar.getComponent({ name: 'DialectSelector' });
+    selector.vm.$emit('change', { dialect: jiangkou });
+    await flushPromises();
+    expect(primaryAccent()).toEqual(jiangkou);
+    expect(lookupCode.value).toBe(city.qualified_code);
+    expect(wrapper.vm.filters.dialectId).toBe(city.id);
+    wrapper.vm.clearDialect(false);
+    expect(lookupCode.value).toBe('all');
+    expect(primaryAccent()).toEqual(jiangkou);
+    await bar.get('button').trigger('click');
+    storage.set('id', 3);
+    storage.set('token', 'member');
+    globalData.userInfo = { id: 3, primary_dialect: city };
+    hydrateAppSessionFromStorage();
+    selector.vm.$emit('change', { dialect: jiangkou });
+    await flushPromises();
+    expect(bar.find('[role="dialog"]').exists()).toBe(false);
+    expect(primaryAccent()).toEqual(city);
+    expect(lookupCode.value).toBe('all');
+    Object.assign(productProfile, fallbackProductProfile());
+    expect(lookupCode.value).toBe(productProfile.default_dialect || 'all');
+    wrapper.unmount();
   });
 
   it('hides PreferredAccentBar when accent capability is disabled and avoids forbidden selectors', () => {
@@ -170,14 +208,14 @@ describe('search preferred hometown accent bar and inferred badge hint', () => {
     const bar = wrapper.get('.preferred-accent-bar');
     const buttonByText = (label) => bar.findAll('button').find((node) => node.text() === label);
 
-    expect(buttonByText('选我的家乡口音')).toBeDefined();
+    expect(buttonByText('设置')).toBeDefined();
     expect(buttonByText('不设首选')).toBeUndefined();
-    expect(buttonByText('恢复默认')).toBeUndefined();
+    expect(buttonByText('恢复账号默认口音')).toBeUndefined();
     expect(wrapper.get('.entry-result').text()).toContain('洋面 · 城里');
 
-    await buttonByText('选我的家乡口音').trigger('click');
+    await buttonByText('设置').trigger('click');
     const dialog = bar.get('[role="dialog"]');
-    expect(dialog.attributes('aria-label')).toBe('选择首选家乡口音');
+    expect(dialog.attributes('aria-label')).toBe('设置首选口音');
     const selector = bar.getComponent({ name: 'DialectSelector' });
     expect(selector.props('dialects').map((row) => row.id)).toEqual([
       station.id, city.id, jiangkou.id,
@@ -187,8 +225,8 @@ describe('search preferred hometown accent bar and inferred badge hint', () => {
     await wrapper.vm.$nextTick();
 
     expect(primaryAccent()).toEqual(jiangkou);
-    expect(buttonByText('首选口音 · 洋面 · 江口')).toBeDefined();
-    expect(bar.text()).toContain('缺音自动回退');
+    expect(bar.get('.preferred-accent-bar__label').text()).toContain('首选口音 · 洋面 · 江口');
+    expect(selector.props('purpose')).toBe('accent');
     expect(buttonByText('不设首选')).toBeDefined();
     expect(wrapper.get('.entry-result').text()).toContain('洋面 · 江口');
     expect(wrapper.get('.entry-result').text()).toContain('ge3');
@@ -200,7 +238,7 @@ describe('search preferred hometown accent bar and inferred badge hint', () => {
 
     await buttonByText('不设首选').trigger('click');
     expect(primaryAccent()).toBeNull();
-    expect(buttonByText('选我的家乡口音')).toBeDefined();
+    expect(buttonByText('设置')).toBeDefined();
     expect(buttonByText('不设首选')).toBeUndefined();
     expect(request.get).not.toHaveBeenCalled();
 
@@ -210,19 +248,20 @@ describe('search preferred hometown accent bar and inferred badge hint', () => {
     hydrateAppSessionFromStorage();
     await wrapper.vm.$nextTick();
 
-    expect(buttonByText('首选口音 · 洋面 · 城里')).toBeDefined();
-    expect(buttonByText('恢复默认')).toBeUndefined();
+    expect(bar.get('.preferred-accent-bar__label').text()).toContain('首选口音 · 洋面 · 城里');
+    expect(buttonByText('恢复账号默认口音')).toBeUndefined();
     expect(buttonByText('不设首选')).toBeUndefined();
 
+    await buttonByText('设置').trigger('click');
     selector.vm.$emit('change', { value: jiangkou.id, dialect: jiangkou });
     await wrapper.vm.$nextTick();
-    expect(buttonByText('首选口音 · 洋面 · 江口')).toBeDefined();
-    expect(buttonByText('恢复默认')).toBeDefined();
+    expect(bar.get('.preferred-accent-bar__label').text()).toContain('首选口音 · 洋面 · 江口');
+    expect(buttonByText('恢复账号默认口音')).toBeDefined();
 
-    await buttonByText('恢复默认').trigger('click');
+    await buttonByText('恢复账号默认口音').trigger('click');
     expect(primaryAccent()).toEqual(city);
-    expect(buttonByText('首选口音 · 洋面 · 城里')).toBeDefined();
-    expect(buttonByText('恢复默认')).toBeUndefined();
+    expect(bar.get('.preferred-accent-bar__label').text()).toContain('首选口音 · 洋面 · 城里');
+    expect(buttonByText('恢复账号默认口音')).toBeUndefined();
     expect(request.get).not.toHaveBeenCalled();
     wrapper.unmount();
   });
@@ -255,7 +294,7 @@ describe('search preferred hometown accent bar and inferred badge hint', () => {
     await flushPromises();
 
     const dialog = bar.get('[role="dialog"]');
-    expect(dialog.attributes('aria-label')).toBe('选择首选家乡口音');
+    expect(dialog.attributes('aria-label')).toBe('设置首选口音');
     const selector = bar.getComponent({ name: 'DialectSelector' });
     expect(selector.props('dialects')).toEqual([station, city]);
     wrapper.unmount();
@@ -287,7 +326,7 @@ describe('search preferred hometown accent bar and inferred badge hint', () => {
     await bar.setProps({ dialects: [city, xiamen], dialectsLoading: false });
     await flushPromises();
 
-    expect(bar.get('[role="dialog"]').attributes('aria-label')).toBe('选择首选家乡口音');
+    expect(bar.get('[role="dialog"]').attributes('aria-label')).toBe('设置首选口音');
     expect(bar.getComponent({ name: 'DialectSelector' }).props('dialects')).toEqual([city]);
     bar.unmount();
   });

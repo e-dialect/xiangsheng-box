@@ -698,6 +698,7 @@ describe('mine page logout', () => {
   });
 
   it('offers original accounts an optional dialect without exposing the internal login name', async () => {
+    app.globalData.userInfo = { ...accountProfile };
     const username = `preview_wx_${'a'.repeat(32)}`;
     getUserInfo.mockResolvedValueOnce({
       user: {
@@ -714,47 +715,48 @@ describe('mine page logout', () => {
     const dialect = { id: 3, name: '四川话', qualified_code: '西南官话.四川' };
     uni.setStorageSync = vi.fn();
     listAllDialects.mockResolvedValueOnce([dialect]);
-    changeUserInfo.mockResolvedValueOnce({
-      user: { id: 7, primary_dialect: dialect, followed_dialects: [dialect] },
-    });
-    expect(wrapper.get('.accent-link').text()).toContain('优先展示口音');
-    await wrapper.get('.accent-link').trigger('keydown.enter');
+    const stored = new Map([['id', 7], ['token', 'token']]);
+    uni.setStorageSync = (key, value) => stored.set(key, value);
+    uni.getStorageSync = (key) => stored.get(key);
+    expect(wrapper.get('.accent-link').text()).toContain('首选口音');
+    await wrapper.getComponent({ name: 'PreferredAccentBar' }).vm.openPicker();
     await flushPromises();
     expect(uni.navigateTo).not.toHaveBeenCalled();
     const picker = wrapper.getComponent({ name: 'DialectSelector' });
     expect(picker.props('visible')).toBe(true);
     picker.vm.selectNode(dialect);
     await flushPromises();
-    expect(changeUserInfo).toHaveBeenCalledWith(7, { primary_dialect_id: 3 });
+    expect(changeUserInfo).not.toHaveBeenCalled();
     expect(wrapper.get('.accent-link').text()).toContain('四川话');
-    expect(wrapper.get('.dialect-badge').text()).toContain('四川话');
+    expect(wrapper.vm.followedDialects).not.toContainEqual(dialect);
     expect(picker.props('visible')).toBe(false);
     await wrapper.setData({ hasPassword: true });
     expect(wrapper.text()).toContain('修改密码');
     expect(wrapper.text()).not.toContain('选填主方言');
   });
 
-  it('retains the prior accent on save failure and ignores late responses for a new owner', async () => {
+  it('retains the account default on catalogue failure and ignores late results for a new owner', async () => {
     const wrapper = mountForm(MePage);
     await flushPromises();
     const prior = { id: 3, name: '原口音', qualified_code: '语区.原' };
     const preferred = { id: 9, name: '新口音', qualified_code: '语区.新' };
-    await wrapper.setData({ primaryDialect: prior, dialectOptions: [prior, preferred] });
-    changeUserInfo.mockRejectedValueOnce(new Error('保存失败'));
-    await wrapper.vm.savePrimaryDialect({ value: 9 });
+    await wrapper.setData({ primaryDialect: prior });
+    const bar = wrapper.getComponent({ name: 'PreferredAccentBar' });
+    listAllDialects.mockRejectedValueOnce(new Error('读取失败'));
+    await bar.vm.openPicker();
     expect(wrapper.vm.primaryDialect).toEqual(prior);
-    expect(notify).toHaveBeenCalledWith({ title: '保存失败' });
+    expect(notify).toHaveBeenCalledWith({ title: '暂无可选口音，请稍后再试' });
     let done;
-    changeUserInfo.mockImplementationOnce(() => new Promise((resolveSave) => {
-      done = resolveSave;
-    }));
-    const save = wrapper.vm.savePrimaryDialect({ value: 9 });
-    await wrapper.vm.savePrimaryDialect({ value: 9 });
-    expect(changeUserInfo).toHaveBeenCalledTimes(2);
+    listAllDialects.mockImplementationOnce(() => new Promise((resolve) => { done = resolve; }));
+    const pending = bar.vm.openPicker();
+    await bar.vm.openPicker();
+    expect(listAllDialects).toHaveBeenCalledTimes(2);
     uni.getStorageSync = vi.fn((key) => (key === 'id' ? 8 : 'token'));
-    done({ user: { id: 7, primary_dialect: preferred } });
-    await save;
+    done([preferred]);
+    await pending;
+    expect(bar.vm.pickerVisible).toBe(false);
     expect(wrapper.vm.primaryDialect).toEqual(prior);
+    expect(changeUserInfo).not.toHaveBeenCalled();
     expect(notifySuccess).not.toHaveBeenCalled();
   });
 

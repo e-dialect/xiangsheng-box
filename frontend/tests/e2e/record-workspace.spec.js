@@ -75,8 +75,8 @@ test('wide account keeps a single profile and its menu beside the selected archi
   expect(activity.width).toBeCloseTo(identity.width, 0);
   expect(right.x).toBeGreaterThanOrEqual(identity.x + identity.width);
   await page.screenshot({ path: testInfo.outputPath('member-wide.png') });
-  await me.getByRole('button', { name: /^优先展示口音/ }).press('Enter');
-  const dialog = page.getByRole('dialog', { name: '优先展示口音' });
+  await me.getByRole('button', { name: /^设置首选口音/ }).press('Enter');
+  const dialog = page.getByRole('dialog', { name: '设置首选口音' });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
   await expect(dialog).toBeHidden();
@@ -101,8 +101,8 @@ test('wide account keeps a single profile and its menu beside the selected archi
   await expect(page).toHaveURL(/circles\/details\?id=3/);
 });
 
-test('saving a preferred accent edits only that field and leaves the account page in place', async ({ page }) => {
-  await installVisualFixture(page, member);
+test('saving a preferred accent survives reload without editing profile or recording defaults', async ({ page }) => {
+  await installVisualFixture(page, { ...member, preserveStorage: true });
   const choice = { id: 3, name: '莆仙方言', qualified_code: '闽.莆仙' };
   let update;
   await page.route('**/users/7', (route) => {
@@ -124,14 +124,25 @@ test('saving a preferred accent edits only that field and leaves the account pag
     });
   });
   await openVisualRoute(page, '/pages/users/me', member);
-  await page.getByRole('button', { name: /^优先展示口音/ }).click();
-  const picker = page.getByRole('dialog', { name: '优先展示口音' });
+  await page.getByRole('button', { name: /^设置首选口音/ }).click();
+  const picker = page.getByRole('dialog', { name: '设置首选口音' });
   await picker.getByRole('textbox').fill('莆仙');
   await picker.getByRole('button', { name: '就选这里', exact: true }).click();
-  await expect(page.getByRole('button', { name: /^优先展示口音，.*莆仙/ })).toBeVisible();
-  expect(update).toEqual({ primary_dialect_id: choice.id });
+  await expect(page.getByRole('button', { name: /^设置首选口音，.*莆仙/ })).toBeVisible();
+  expect(update).toBeUndefined();
   await expect(page).toHaveURL(/pages\/users\/me$/);
-  await expect(page.locator('.dialect-badge')).toContainText('莆仙');
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^设置首选口音，.*莆仙/ })).toBeVisible();
+  await page.getByRole('button', { name: /^切换查词范围/ }).click();
+  const scope = page.getByRole('dialog', { name: '选择查词范围' });
+  await expect(scope).not.toContainText('最近范围');
+  await scope.getByRole('textbox').fill('莆仙');
+  await scope.getByRole('button', { name: '就选这里', exact: true }).click();
+  await expect(page).toHaveURL(/pages\/search/);
+  await expect(page.getByRole('button', { name: /^切换查词范围，当前.*莆仙/ })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('button', { name: /^设置首选口音，.*莆仙/ })).toBeVisible();
+  expect(update).toBeUndefined();
 });
 
 for (const persona of ['guest', 'member']) {

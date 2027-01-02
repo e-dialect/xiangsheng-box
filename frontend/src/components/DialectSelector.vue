@@ -45,9 +45,30 @@
     >
       <view class="dialect-selector__header">
         <view>
-          <view class="dialect-selector__title">
+          <view
+            class="dialect-selector__title"
+            role="heading"
+            aria-level="2"
+          >
             {{ title }}
           </view>
+          <view
+            v-if="purpose"
+            class="dialect-selector__purpose"
+          >
+            当前{{ purpose === 'accent' ? '首选口音' : '查词范围' }} · {{ currentLabel }}
+            <view>
+              {{ purpose === 'accent' ? '本机优先显示和播放此口音，不改变查词范围或录音归属。'
+                : '只筛选查词结果，不改变首选口音。' }}
+            </view>
+          </view>
+          <BaseButton
+            v-if="resetLabel"
+            size="extra-small"
+            variant="text"
+            :text="resetLabel"
+            @click="resetChoice"
+          />
         </view>
         <BaseButton
           size="small"
@@ -101,14 +122,14 @@
         class="dialect-selector__shortcuts"
       >
         <view class="dialect-selector__section-label">
-          默认与最近使用
+          {{ purpose === 'accent' ? '首选口音' : purpose === 'scope' ? '查词范围' : '默认与最近使用' }}
         </view>
         <view class="dialect-selector__chips">
           <BaseButton
             v-if="resolvedDefaultDialect"
             size="small"
             variant="ghost"
-            :text="`默认 · ${labelFor(resolvedDefaultDialect)}`"
+            :text="`${defaultLabel} · ${labelFor(resolvedDefaultDialect)}`"
             @click="selectNode(resolvedDefaultDialect)"
           />
           <BaseButton
@@ -116,7 +137,7 @@
             :key="dialect.id"
             size="small"
             variant="ghost"
-            :text="`最近 · ${labelFor(dialect)}`"
+            :text="`${recentLabel} · ${labelFor(dialect)}`"
             @click="selectNode(dialect)"
           />
         </view>
@@ -462,7 +483,7 @@
                   @click="goToLevel(cursorPath.length - 2)"
                 />
                 <text class="dialect-selector__current-kicker">
-                  当前已知范围
+                  {{ purpose === 'accent' ? '当前查看的口音' : '当前已知范围' }}
                 </text>
               </view>
               <view class="dialect-selector__current-name">
@@ -474,7 +495,7 @@
             </view>
             <view class="dialect-selector__confirm">
               <text class="dialect-selector__hint">
-                不确定更细地点时，可以直接选择当前范围
+                {{ purpose === 'accent' ? '不确定更细的口音时，可以选这里' : '不确定更细地点时，可以直接选择当前范围' }}
               </text>
               <BaseButton
                 size="small"
@@ -494,7 +515,7 @@
           </view>
 
           <view class="dialect-selector__section-label">
-            {{ currentNode ? '继续细分（可选）' : '先选择你确定的大范围' }}
+            {{ currentNode ? '继续细分（可选）' : firstStep }}
           </view>
           <view
             v-for="dialect in childNodes"
@@ -552,6 +573,7 @@
 </template>
 
 <script>
+import { productProfile } from '@/services/productProfile';
 import rawRequest from '@/utils/rawRequest';
 import AccentPlaceChoices from '@/components/AccentPlaceChoices.vue';
 import BaseButton from '@/components/BaseButton.vue';
@@ -606,6 +628,9 @@ export default {
     defaultDialect: { type: Object, default: null },
     allowProfileFallback: { type: Boolean, default: true },
     useRecent: { type: Boolean, default: true },
+    purpose: { type: String, default: '', validator: (value) => ['', 'scope', 'accent'].includes(value) },
+    currentLabel: { type: String, default: '' },
+    resetLabel: { type: String, default: '' },
     title: { type: String, default: '选择地区范围' },
     ownerScope: { type: [Number, String], default: 'guest' },
     initialMode: {
@@ -614,7 +639,7 @@ export default {
       validator: (value) => !value || MODES.some(({ key }) => value === key),
     },
   },
-  emits: ['change', 'close', 'update:visible'],
+  emits: ['reset', 'change', 'close', 'update:visible'],
   data() {
     return {
       inspecting: null,
@@ -658,6 +683,17 @@ export default {
     selectedRegion() {
       if (!this.regionFilter) return null;
       return this.regionGroups.find(({ label }) => label === this.regionFilter);
+    },
+    firstStep() {
+      return this.purpose === 'accent' ? '选择常听的口音' : '先选择你确定的大范围';
+    },
+    defaultLabel() {
+      if (this.purpose === 'scope') return '本站默认范围';
+      return this.purpose === 'accent' ? '账号默认口音' : '默认';
+    },
+    recentLabel() {
+      if (this.purpose === 'scope') return '最近范围';
+      return this.purpose === 'accent' ? '最近口音' : '最近';
     },
     showShortcuts() {
       return this.mode === 'tree' && !this.query && !this.selectedRegion
@@ -890,7 +926,8 @@ export default {
       if (this.visible) this.loadRecent();
     },
     ownerScope() {
-      if (this.visible) this.loadRecent();
+      if (this.visible && this.purpose) this.close();
+      else if (this.visible) this.loadRecent();
     },
     value(next) {
       if (!this.visible) return;
@@ -1035,6 +1072,10 @@ export default {
       this.selectNode(this.allowedByCode.get(code));
     },
     storageKey() {
+      if (this.purpose) {
+        const host = typeof window === 'undefined' ? '' : window.location.host;
+        return `${RECENT_KEY}:${productProfile.key}:${host}:${this.purpose}:${this.ownerScope || 'guest'}`;
+      }
       return `${RECENT_KEY}:${this.ownerScope || 'guest'}`;
     },
     loadRecent() {
@@ -1133,6 +1174,10 @@ export default {
     },
     goToLevel(index) {
       this.cursorId = index < 0 ? null : this.cursorPath[index]?.id || null;
+    },
+    resetChoice() {
+      this.$emit('reset');
+      this.close();
     },
     selectNode(dialect) {
       if (!dialect?.id) return;
@@ -1433,7 +1478,7 @@ export default {
 .dialect-selector__sheet {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow-y: auto;
   max-height: 88vh;
 }
 .dialect-selector__body {
@@ -1441,7 +1486,13 @@ export default {
   min-height: 120rpx;
   overflow-y: auto;
 }
-.dialect-selector__header { margin-bottom: var(--space-2); }
+.dialect-selector__purpose {
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.dialect-selector__purpose > view { color: var(--muted-color); font-size: var(--font-size-xs); }
+.dialect-selector__header { margin-bottom: var(--space-2); flex-shrink: 0; }
 .dialect-selector__shortcuts { padding: var(--space-2); margin-top: var(--space-2); }
 .dialect-selector__current { align-items: flex-start; flex-wrap: wrap; }
 .dialect-selector__current > view { min-width: 0; overflow-wrap: anywhere; }

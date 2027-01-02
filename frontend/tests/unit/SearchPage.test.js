@@ -28,8 +28,9 @@ vi.mock('@/services/guantou', () => ({
 }));
 
 const request = (await import('@/utils/request')).default;
-const { selectBrowsingDialect, useDialectCapabilities } = await import('@/services/dialectCapabilities');
-afterEach(() => { selectBrowsingDialect(null); });
+const { selectLookupDialect } = await import('@/services/browsingContext');
+const { useDialectCapabilities } = await import('@/services/dialectCapabilities');
+afterEach(() => { selectLookupDialect(null); });
 const { listAllDialects } = await import('@/services/guantou');
 const { request: analyticsRequest } = await import('@/utils/httpClient');
 const SearchPage = (await import('@/pages/search.vue')).default;
@@ -272,7 +273,7 @@ describe('entry-first search page orchestration', () => {
       const keyword = pageContext();
       await keyword.initializeSiteScope({ key: '行' });
       expect(keyword.filters.dialectId).toBe(20);
-      selectBrowsingDialect(dialects[1]);
+      selectLookupDialect(dialects[1]);
       const browsing = pageContext();
       await browsing.initializeSiteScope({ key: '行' });
       expect(browsing.requestParams(1)).toMatchObject({ dialect_id: 23, dialect_scope: 'subtree' });

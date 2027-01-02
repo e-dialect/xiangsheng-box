@@ -171,7 +171,7 @@ test('a member sees personal actions before optional tools at large text sizes',
     await page.setViewportSize({ width, height: 844 });
     await expect(me.getByRole('button', { name: '编辑资料' })).toBeVisible();
     await expect(me.getByRole('button', { name: '消息 2' })).toBeVisible();
-    await expect(me.getByRole('button', { name: /^优先展示口音/ })).toBeVisible();
+    await expect(me.getByRole('button', { name: /^设置首选口音/ })).toBeVisible();
     await expect(me.getByRole('button', { name: '查看录音草稿' })).toBeVisible();
     await expect(me.locator('.curator-workbench-card, .activity-meta')).toHaveCount(0);
     await expect(me.getByText('提交整理员申请')).toHaveCount(0);

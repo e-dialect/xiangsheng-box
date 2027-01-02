@@ -13,7 +13,10 @@
       class="entry-search"
       :class="{ 'entry-search--split': splitSearch }"
     >
-      <view class="entry-search__controls">
+      <view
+        class="entry-search__controls"
+        :class="{ 'entry-search__controls--dialog': accentPickerVisible }"
+      >
         <view class="entry-search__bar">
           <view class="search-input">
             <BaseField
@@ -117,6 +120,7 @@
           :dialects-loading="dialectsLoading"
           :owner-scope="dialectOwnerScope"
           @request-dialects="loadDialects"
+          @picker-change="accentPickerVisible = $event"
         />
       </view>
 
@@ -138,9 +142,12 @@
         v-model:visible="dialectPickerVisible"
         :value="filters.dialectId"
         :dialects="dialects"
-        :default-dialect="primaryDialect"
+        :default-dialect="siteDefaultDialect"
+        :allow-profile-fallback="false"
+        purpose="scope"
+        :current-label="selectedDialectLabel"
         :owner-scope="dialectOwnerScope"
-        title="选择地区范围"
+        title="选择查词范围"
         @change="onDialectChange"
       />
 
@@ -634,7 +641,8 @@ import { hanCharacters, schemeSpelling } from '@/utils/pronunciationAlignment';
 import CompactReadings from '@/components/lexicon/CompactReadings.vue';
 import OfficialShelf from '@/components/collections/OfficialShelf.vue';
 import { layoutState, rememberSearchQuery, paneShareMessage } from '@/services/layoutState';
-import { browsingCode, selectBrowsingDialect, useDialectCapabilities } from '@/services/dialectCapabilities';
+import { useDialectCapabilities } from '@/services/dialectCapabilities';
+import { lookupCode, selectLookupDialect } from '@/services/browsingContext';
 import audioPlayer from '@/services/audioPlayer';
 import {
   preferredReadings, primaryAccent, refreshReadingAccent,
@@ -840,6 +848,7 @@ export default {
       pendingSiteScope: null,
       dialectsError: '',
       dialectPickerVisible: false,
+      accentPickerVisible: false,
       quickDialectPicker: true,
       searchSuggestions: materials.searchSuggestions || [],
       history: [],
@@ -936,14 +945,14 @@ export default {
         };
       });
     },
-    currentScope() { return browsingCode.value; },
+    currentScope() { return lookupCode.value; },
     scopeCode() {
       const current = this.dialects.find((item) => (
         String(item.id) === String(this.filters.dialectId)
       ));
       if (current?.qualified_code) return current.qualified_code;
       if (this.browseScopeReady && !this.filters.dialectId && !this.pendingSiteScope) return 'all';
-      return this.pendingSiteScope?.code || browsingCode.value;
+      return this.pendingSiteScope?.code || lookupCode.value;
     },
     canAnnotate() {
       const text = this.filters.keyword.trim();
@@ -1593,7 +1602,7 @@ export default {
         // shared client can receive its first search scope at runtime.
         const station = compiledStation
           ? productProfile : await loadProductProfile();
-        code = browsingCode.value || station.default_dialect;
+        code = lookupCode.value || station.default_dialect;
       }
       if (!code || code === 'all') return;
       this.pendingSiteScope = { code, exact: options.dialect_scope === 'exact' };
@@ -1969,20 +1978,20 @@ export default {
       this.dialectTouched = true;
       const value = context.value || '';
       this.filters.dialectId = value;
-      selectBrowsingDialect(this.dialects.find((row) => String(row.id) === String(value)));
+      selectLookupDialect(this.dialects.find((row) => String(row.id) === String(value)));
       if (this.quickDialectPicker) this.refreshRegion(value);
     },
     clearDialect(quick = true) {
       this.dialectTouched = true;
       this.filters.dialectId = '';
-      selectBrowsingDialect({ qualified_code: 'all', name: '不限地区' });
+      selectLookupDialect({ qualified_code: 'all', name: '不限地区' });
       this.filters.dialectMatch = 'subtree';
       if (quick) this.refreshRegion('');
     },
     selectSiteDefaultDialect() {
       if (!this.siteDefaultDialect) return;
       this.dialectTouched = true;
-      selectBrowsingDialect(null);
+      selectLookupDialect(null);
       this.filters.dialectId = this.siteDefaultDialect.id;
       this.filters.dialectMatch = 'subtree';
     },
@@ -2272,6 +2281,8 @@ export default {
   position: sticky; top: 0; z-index: 6; padding-block: 6px 8px; margin-bottom: -4px;
   background: var(--page-color); border-bottom: 1px solid var(--border-color);
 }
+/* Keep the preference sheet above the bottom navigation while the sticky bar owns it. */
+.entry-search__controls--dialog { z-index: 12000; }
 .search-input {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
   border: 1px solid var(--border-color); border-radius: 13px;
