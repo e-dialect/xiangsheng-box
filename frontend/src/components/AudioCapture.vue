@@ -40,7 +40,7 @@
           class="record-action"
           variant="light"
           size="small"
-          :disabled="disabled || !fileSelectionSupported || selectingFile"
+          :disabled="disabled || !fileSelectionSupported || selectingFile || capturing"
           @click="chooseFile"
         >
           {{ audio.path ? '选择其他录音' : '选择本地录音' }}
@@ -127,6 +127,9 @@ function formatSeconds(milliseconds) {
 export default {
   name: 'AudioCapture',
   components: { BaseButton },
+  // #ifdef H5
+  inject: { inlineCaptureChanged: { default: null } },
+  // #endif
   props: {
     disabled: { type: Boolean, default: false },
     maxSeconds: { type: Number, default: 15 },
@@ -170,6 +173,11 @@ export default {
     };
   },
   computed: {
+    capturing() {
+      // Keep file selection available while permission is pending, but
+      // never cancel a live take or a stop callback still producing audio.
+      return Boolean(this.recording || this.stream || this.nativeBusy);
+    },
     recordLimit() {
       return Math.min(MAX_RECORD_MS, Math.max(MIN_RECORD_MS, (this.maxSeconds || 15) * 1000));
     },
@@ -264,6 +272,9 @@ export default {
     });
     this.initRecorder();
     // #ifdef H5
+    if (this.inlineCaptureChanged) {
+      this.$watch(() => this.starting || this.capturing, this.inlineCaptureChanged, { flush: 'sync' });
+    }
     if (this.ephemeral && typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.suspendTemporaryAudio);
     }

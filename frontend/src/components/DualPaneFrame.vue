@@ -21,7 +21,7 @@
     <view
       v-show="!focused"
       class="split__master"
-      :inert="modalRecord ? true : undefined"
+      :inert="modalRecord || (inlineRecord && captureBusy) ? true : undefined"
     >
       <slot />
     </view>
@@ -109,6 +109,7 @@
       :docked="split"
       :target="inlineRecord"
       :active="frame.active"
+      @capture-busy="captureBusy = $event"
     />
     <!-- #endif -->
   </view>
@@ -160,7 +161,7 @@ export default {
       frame, embedded, caps, layoutState,
     };
   },
-  data: () => ({ popular: [] }),
+  data: () => ({ popular: [], captureBusy: false }),
   computed: {
     split() { return !this.embedded && this.layoutState.isSplitView; },
     scopeInPage() {

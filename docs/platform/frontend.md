@@ -4,6 +4,8 @@
 
 同一套 [Uni-App 源码](../../frontend/src)服务所有入口。先从[路由表](routes.md)找页面，品牌和默认范围由[站点配置](../stations/README.md)提供。
 
+[听页补录](https://github.com/e-dialect/xiangsheng-box/pull/808)在短屏上会增加抽屉高度，避免提交栏挡住录音按钮。双栏模式下，申请麦克风时停止示范音，结束录音后恢复左栏操作。录制或等待片段生成时不能改选文件。
+
 按问题进入模块说明，从[页面跳转](../../frontend/src/pages/README.md)、[服务与登录](../../frontend/src/services/README.md)、[读音归组](../../frontend/src/components/lexicon/README.md)、[录音草稿](../../frontend/src/pages/recordings/README.md)或[构建插件](../../frontend/build/README.md)开始。
 
 [小程序分享与站点导出（PR #871）](https://github.com/e-dialect/xiangsheng-box/pull/871)使用各平台编译后的页面回调。QQ 通过启动参数恢复公开页面，自测成绩仅传用户主动开放的报告 ID，撤回后分享回到自测入口。小红书分站需要[独立的 API 域名](../stations/build.md#小红书分站)。
