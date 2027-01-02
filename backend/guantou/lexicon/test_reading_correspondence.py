@@ -6,7 +6,9 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase
 
 from guantou.models import (
+    Concept,
     Entry,
+    EntrySenseConcept,
     EntrySense,
     EntryWriting,
     EvidenceLink,
@@ -18,7 +20,7 @@ from guantou.models import (
 from .importing import EditionImporter
 from .testing import use_test_literary
 from .management.commands.import_hinghwa_lexicon import dialects
-from .models import LiteraryRevision
+from .models import ConceptProfile, ExpressionSource, LiteraryRevision
 from .reading_correspondence import mandarin, position_group, review_correspondence
 from .sources import LITERARY
 
@@ -66,6 +68,55 @@ class CorrespondenceTests(TestCase):
         self.assertNotIn("private-", str(payload))
         self.assertNotIn(POSITION, str(payload))
         return {r["id"]: r.get("reading_correspondence") for r in payload["results"]}
+
+    def test_compact_meanings_are_exact_visible_and_sense_scoped(self):
+        def attach(code, *, exact=True, public=True):
+            concept = Concept.objects.create(code=code, label=code)
+            ConceptProfile.objects.create(
+                concept=concept, scope=self.edition.scope, public=public
+            )
+            link = EntrySenseConcept.objects.create(
+                concept=concept,
+                sense=self.sense,
+                relation_type="exact" if exact else "related",
+            )
+            ExpressionSource.objects.create(link=link, record=self.first)
+            return concept.pk
+
+        wanted = attach("shared")
+        other = attach("neighbor", exact=False)
+        attach("private-concept", public=False)
+
+        def links(view):
+            response = self.client.get(
+                "/lexicon/forms/",
+                {"writing": "行", "view": view},
+                HTTP_X_BOX_STATION="pxm",
+            )
+            self.assertEqual(response.status_code, 200)
+            rows = response.json()["results"]
+            self.assertNotIn("private-concept", str(rows))
+            return {
+                row["id"]: {(c["id"], c["relation_type"]) for c in row["concepts"]}
+                for row in rows
+            }
+
+        compact = links("readings")
+        self.assertEqual(compact[self.sense.pk], {(wanted, "exact")})
+        self.assertEqual(compact[self.other.entry.senses.get().pk], set())
+        self.assertEqual(
+            links("character")[self.sense.pk],
+            {(wanted, "exact"), (other, "related")},
+        )
+        self.edition.public = False
+        self.edition.save(update_fields=["public"])
+        withdrawn = self.client.get(
+            "/lexicon/forms/",
+            {"writing": "行", "view": "readings"},
+            HTTP_X_BOX_STATION="pxm",
+        )
+        self.assertEqual(withdrawn.status_code, 404)
+        self.assertNotIn("shared", str(withdrawn.content))
 
     def test_book_is_not_cross_dialect_approval(self):
         expected = dict(
