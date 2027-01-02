@@ -43,6 +43,8 @@
 
 在[查词](../../frontend/src/pages/search.vue)中，命中异写的结果保留主写、命中项及写法总数。点开该结果可直接查看对应词条。在[读音与释义](../../frontend/src/pages/concepts/word.vue)中，可从当前记录的异写提示进入同一详情。[异写对照](../../frontend/src/components/details/OrthographyClusterSheet.vue)只展示服务端收录的整词，三种以上等长写法与音节能逐位对齐时才补充逐字对照。选择「以此显示」只改变本页词头。收藏、分享、出处和实录仍指向原记录。详情的「依据」保留各书原写及分歧。
 
+在[查词页](../../frontend/src/pages/search.vue)用综合或概念模式查「外婆」「妈妈」时，如果没有直接命中的概念，可以点选「外祖母」「母亲」再查一次。保留地区和检索模式。提示仅供换词检索，不写入概念别名。
+
 [写法类型筛选](https://github.com/e-dialect/xiangsheng-box/pull/846)默认保留旧版六种类型。只有本站本次 `GET /site-settings/capabilities` 返回的顶层 `supports_reviewed_writing_types` 为布尔值 `true`，才开放未定性写法、缺字记音、训读字和拟测本字。分享链接会等启动时的能力请求完成。若服务不支持该筛选，会提示移除该条件并保留其余查询条件。
 
 主写用于展示。只有明确审定的写法才显示字源标签，拟测本字保留存疑标记和各自附注。单字「训」要求当前写法的 `semantic_loan` 已审定。缺字框 `□` 和实际的 `〇` 分别显示，保留异体选择符。各地点的异写合并要求同一词条或已确认的规范词条、同一方言点和相同读音证据。跨站对比没有公开编号时保留分行。见[读音与证据](https://github.com/e-dialect/xiangsheng-box/issues/403)、[归组测试](../../frontend/tests/unit/orthography.test.js)和[浏览器旅程](../../frontend/tests/e2e/orthography.spec.js)。

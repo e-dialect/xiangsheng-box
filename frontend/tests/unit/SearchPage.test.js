@@ -832,6 +832,26 @@ describe('search modes and concept navigation', () => {
     listAllDialects.mockResolvedValue([]);
   });
 
+  it('suggests another query only for the unchanged term without a direct concept', () => {
+    const hint = SearchPage.computed.kinshipHint;
+    const page = {
+      searched: true,
+      searchMode: 'all',
+      submittedKeyword: '妈妈',
+      filters: { keyword: '妈妈' },
+      appliedFilters: { keyword: '妈妈', searchMode: 'all' },
+    };
+    expect(hint.call(page)).toBe('母亲');
+    [
+      { directMeaning: { id: 3 } }, { errorMessage: '失败' }, { loading: true },
+      { resultPrefix: 'local' }, { filters: { keyword: '妈妈好' } }, { appliedFilters: null },
+      { appliedFilters: { searchMode: 'all', keyword: '母亲' } },
+      ...['literal', 'sound', 'example'].map((searchMode) => ({
+        searchMode, appliedFilters: { searchMode, keyword: '妈妈' },
+      })),
+    ].forEach((override) => expect(hint.call({ ...page, ...override })).toBe(''));
+  });
+
   it('restores an example search from a shared path without reinterpreting the phrase', async () => {
     const page = pageContext();
     request.get.mockResolvedValue({ count: 0, results: [] });
