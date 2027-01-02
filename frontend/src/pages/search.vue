@@ -174,6 +174,13 @@
         @apply="applyAdvancedFilters"
       />
 
+      <BaseButton
+        v-if="kinshipHint"
+        size="small"
+        variant="light"
+        :text="`换个称呼查「${kinshipHint}」`"
+        @click="quickSearch(kinshipHint)"
+      />
       <view
         v-if="canAnnotate"
         class="search-annotate"
@@ -687,6 +694,9 @@ const SEARCH_MODES = [
   },
 ];
 
+// Optional Mandarin search terms only. Concept aliases come from the catalogue.
+const KINSHIP_HINTS = new Map([['外婆', '外祖母'], ['妈妈', '母亲']]);
+
 function shareMode(mode, scope) {
   const value = entrySearchMode(mode);
   if (value === 'sound' && scope === 'cross_accent') return { mode: value, sound_scope: scope };
@@ -1017,6 +1027,15 @@ export default {
         + this.extraRevisions.length;
       if (!count) return '各地说法';
       return this.next ? `已显示 ${count} 个结果` : `找到 ${count} 个结果`;
+    },
+    kinshipHint() {
+      const term = this.submittedKeyword;
+      if (!this.searched || this.loading || this.errorMessage || this.resultPrefix
+        || !['all', 'concept'].includes(this.searchMode)
+        || this.appliedFilters?.searchMode !== this.searchMode
+        || this.appliedFilters.keyword !== term || this.filters.keyword.trim() !== term
+        || this.directMeaning) return '';
+      return KINSHIP_HINTS.get(term) || '';
     },
     directMeaning() {
       const term = this.appliedFilters?.keyword?.trim();
