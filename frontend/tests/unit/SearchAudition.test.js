@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import {
   describe, expect, it, vi,
 } from 'vitest';
@@ -6,8 +6,14 @@ import { wordReadings } from '@/components/lexicon/wordPresentation';
 import ReadingIndex from '@/pages/search/components/ReadingIndex.vue';
 import ResultHeadword from '@/pages/search/components/ResultHeadword.vue';
 import SearchAudition from '@/pages/search/components/SearchAudition.vue';
+import { canPlayRecording } from '@/services/playbackAvailability';
 
 vi.mock('station-materials.json', () => import('../fixtures/stationExample'));
+vi.mock('@/services/playbackAvailability', () => ({
+  canPlayRecording: vi.fn(),
+  canPlaySpeech: vi.fn(),
+  forgetUnavailable: vi.fn(),
+}));
 
 const region = { id: 3, name: '甲地', qualified_code: '示例.甲' };
 const variant = {
@@ -70,6 +76,55 @@ describe('search row audition', () => {
   ])('shows an unavailable hint instead of borrowing a sound for %s', (_, overrides) => {
     const wrapper = index(overrides);
     expect(wrapper.getComponent(SearchAudition).text()).toContain('暂无试听');
+  });
+
+  it('clears a failed availability hint while checking a different public clip', async () => {
+    let finishB;
+    canPlayRecording.mockReset()
+      .mockResolvedValueOnce(false)
+      .mockReturnValueOnce(new Promise((resolve) => { finishB = resolve; }));
+    const wrapper = mount(SearchAudition, {
+      props: { writing: '例', variant, group: { recordings: [clip] } },
+    });
+    try {
+      await flushPromises();
+      expect(wrapper.text()).toContain('试听暂不可用');
+      await wrapper.setProps({ group: { recordings: [{ ...clip, id: 82 }] } });
+      expect(wrapper.text()).toContain('核验中');
+      expect(wrapper.text()).not.toContain('试听暂不可用');
+      finishB(true);
+      await flushPromises();
+      expect(wrapper.find('.phonetic__icon').exists()).toBe(true);
+      expect(wrapper.text()).not.toContain('核验中');
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('ignores a late verdict from clip A when clip B is already playable', async () => {
+    let finishA;
+    let finishB;
+    canPlayRecording.mockReset()
+      .mockReturnValueOnce(new Promise((resolve) => { finishA = resolve; }))
+      .mockReturnValueOnce(new Promise((resolve) => { finishB = resolve; }));
+    const wrapper = mount(SearchAudition, {
+      props: { writing: '例', variant, group: { recordings: [clip] } },
+    });
+    try {
+      expect(wrapper.text()).toContain('核验中');
+      await wrapper.setProps({ group: { recordings: [{ ...clip, id: 82 }] } });
+      expect(wrapper.text()).toContain('核验中');
+      finishB(true);
+      await flushPromises();
+      expect(wrapper.find('.phonetic__icon').exists()).toBe(true);
+      finishA(false);
+      await flushPromises();
+      expect(wrapper.find('.phonetic__icon').exists()).toBe(true);
+      expect(wrapper.text()).not.toContain('试听暂不可用');
+      expect(wrapper.text()).not.toContain('核验中');
+    } finally {
+      wrapper.unmount();
+    }
   });
 
   it('keeps projected speech separate from the original clip, including when speech is missing', async () => {
