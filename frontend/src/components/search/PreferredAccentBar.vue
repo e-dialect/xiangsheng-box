@@ -2,27 +2,18 @@
   <view
     class="preferred-accent-bar"
     role="group"
-    aria-label="首选家乡口音"
+    aria-label="读音偏好"
   >
+    <text class="preferred-accent-bar__label">
+      首选口音 · {{ accentLabel || '未设置' }}
+    </text>
     <BaseButton
       size="extra-small"
       variant="ghost"
-      icon="sound"
       :loading="pendingOpen && dialectsLoading"
-      :text="buttonText"
-      :aria-label="buttonAriaLabel"
+      text="设置"
+      :aria-label="'设置首选口音，当前' + (accentLabel || '未设置')"
       @click="openPicker"
-    />
-    <text class="preferred-accent-bar__hint">
-      {{ hintText }}
-    </text>
-    <BaseButton
-      v-if="canClearOverride"
-      size="extra-small"
-      variant="text"
-      :text="clearText"
-      :aria-label="clearAriaLabel"
-      @click="clearAccent"
     />
     <DialectSelector
       v-model:visible="pickerVisible"
@@ -31,7 +22,11 @@
       :default-dialect="primaryDialect"
       :allow-profile-fallback="false"
       :owner-scope="resolvedOwnerScope"
-      title="选择首选家乡口音"
+      title="设置首选口音"
+      purpose="accent"
+      :current-label="accentLabel || '未设置'"
+      :reset-label="canClearOverride ? clearText : ''"
+      @reset="clearAccent"
       @change="onAccentChange"
     />
   </view>
@@ -43,7 +38,7 @@ import DialectSelector from '@/components/DialectSelector.vue';
 import { notify } from '@/services/feedback';
 import { taxonomyFor } from '@/utils/puxianTaxonomy';
 import { productProfile } from '@/services/productProfile';
-import { readAppSession } from '@/services/session';
+import { captureSessionCheck, readAppSession } from '@/services/session';
 import {
   canonicalDialectCode,
   naturalDialectName,
@@ -82,10 +77,11 @@ export default {
     dialectsLoading: { type: Boolean, default: false },
     ownerScope: { type: [Number, String], default: '' },
   },
-  emits: ['change', 'request-dialects'],
+  emits: ['change', 'request-dialects', 'picker-change'],
   data() {
     return {
       pickerVisible: false,
+      sessionCurrent: null,
       pendingOpen: false,
       loadingResolvers: [],
       unmounted: false,
@@ -121,33 +117,27 @@ export default {
           && stationAllows(dialect);
       });
     },
-    buttonText() {
-      return this.accentLabel ? `首选口音 · ${this.accentLabel}` : '选我的家乡口音';
-    },
-    hintText() {
-      return this.accentLabel ? '缺音自动回退' : '优先展示对应读音';
-    },
-    buttonAriaLabel() {
-      return this.accentLabel
-        ? `首选口音：${this.accentLabel}，点击切换；缺音自动回退，不缩小查词结果`
-        : '选我的家乡口音，优先展示对应读音，缺音自动回退';
-    },
     canClearOverride() {
       return Boolean(this.accent && String(this.accent.id) !== String(this.primaryDialect?.id));
     },
     clearText() {
-      return this.primaryDialect ? '恢复默认' : '不设首选';
-    },
-    clearAriaLabel() {
-      return this.primaryDialect ? '恢复账号默认家乡口音' : '不设首选家乡口音';
+      return this.primaryDialect ? '恢复账号默认口音' : '不设首选';
     },
   },
   watch: {
+    pickerVisible(visible) { this.$emit('picker-change', visible); },
+    resolvedOwnerScope() {
+      this.pickerVisible = false;
+      this.pendingOpen = false;
+      this.sessionCurrent = null;
+      this.flushLoadingResolvers();
+    },
     dialectsLoading(loading) {
       if (!loading) this.flushLoadingResolvers();
     },
   },
   beforeUnmount() {
+    if (this.pickerVisible) this.$emit('picker-change', false);
     this.unmounted = true;
     this.pendingOpen = false;
     this.flushLoadingResolvers();
@@ -159,6 +149,8 @@ export default {
     },
     async openPicker() {
       if (this.pendingOpen) return;
+      const current = captureSessionCheck();
+      this.sessionCurrent = current;
       if (this.accentDialects.length) {
         this.pickerVisible = true;
         return;
@@ -180,8 +172,9 @@ export default {
         });
         await this.$nextTick();
       }
-      if (this.unmounted || !this.pendingOpen) return;
+      if (this.unmounted || !this.pendingOpen || this.sessionCurrent !== current) return;
       this.pendingOpen = false;
+      if (!current()) return;
       if (this.accentDialects.length) {
         this.pickerVisible = true;
         return;
@@ -189,6 +182,7 @@ export default {
       safeNotify({ title: '暂无可选口音，请稍后再试' });
     },
     onAccentChange(context = {}) {
+      if (!this.pickerVisible || !this.sessionCurrent?.()) return;
       const dialect = context.dialect
         || this.accentDialects.find((row) => String(row.id) === String(context.value));
       if (!dialect) return;
@@ -200,6 +194,7 @@ export default {
       this.$emit('change', saved);
     },
     clearAccent() {
+      if (!this.pickerVisible || !this.sessionCurrent?.()) return;
       clearReadingAccent();
       this.$emit('change', primaryAccent());
     },
@@ -217,10 +212,10 @@ export default {
   max-width: 100%;
 }
 
-.preferred-accent-bar__hint {
+.preferred-accent-bar__label {
   min-width: 0;
   color: var(--muted-color);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }

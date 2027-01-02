@@ -36,7 +36,7 @@ test('both beta hosts keep their brand through refresh, switching, and public na
   await page.goto(new URL('/pages/search?keywords=%E8%A1%8C', pxm).href);
   await expect(page).toHaveTitle(pxmName);
   await expect(page.locator('.entry-search__bar input')).toHaveValue('行');
-  await expect(page.getByRole('button', { name: '切换方言范围，当前莆仙话' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '切换查词范围，当前莆仙话' })).toBeVisible();
   await expect(page.getByRole('button', { name: '概念', exact: true })).toBeVisible();
   await switchStation(page, boxName);
   await expect(page).toHaveURL(new URL('/pages/search?keywords=%E8%A1%8C&dialect=%E9%97%BD.%E8%8E%86%E4%BB%99&dialect_scope=subtree', box).href);

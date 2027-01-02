@@ -71,29 +71,6 @@
               乡声号 {{ username }}
             </view>
           </view>
-          <view
-            class="accent-link pressable"
-            role="button"
-            :tabindex="dialectBusy ? -1 : 0"
-            :aria-label="`优先展示口音，${locationText || '未设置'}`"
-            :aria-busy="dialectBusy"
-            aria-haspopup="dialog"
-            :aria-expanded="dialectPickerVisible"
-            @click="choosePrimaryDialect"
-            @keydown.enter.space.prevent="choosePrimaryDialect"
-          >
-            <view
-              class="accent-star"
-              aria-hidden="true"
-            />
-            <text>优先展示口音</text>
-            <text class="accent-link__value">
-              {{ dialectBusy ? '请稍候…' : (locationText || '选择') }}
-            </text>
-            <text aria-hidden="true">
-              ›
-            </text>
-          </view>
           <view class="profile-actions">
             <BaseButton
               size="small"
@@ -132,6 +109,14 @@
             </BaseButton>
           </view>
         </template>
+        <PreferredAccentBar
+          v-if="visible && (accountReady || !loggedIn)"
+          class="accent-link"
+          :owner-scope="sessionOwner || 'guest'"
+          :dialects="dialectOptions"
+          :dialects-loading="dialectBusy"
+          @request-dialects="loadAccentDialects"
+        />
         <template v-if="!loggedIn">
           <view class="guest-shortcuts">
             <t-cell
@@ -434,16 +419,6 @@
         @xhs="onXhsMenuTap"
         @logout="exit"
       />
-      <DialectSelector
-        v-if="accountReady && dialectOptions.length"
-        v-model:visible="dialectPickerVisible"
-        :value="primaryDialect?.id || ''"
-        :dialects="dialectOptions"
-        :default-dialect="primaryDialect"
-        :owner-scope="id"
-        title="优先展示口音"
-        @change="savePrimaryDialect"
-      />
     </view>
   </AppShell>
 </template>
@@ -453,7 +428,7 @@ import TCell from '@tdesign/uniapp/cell/cell.vue';
 import AppShell from '@/components/AppShell.vue';
 import CoverageMatrixCard from '@/components/atlas/CoverageMatrixCard.vue';
 import OfficialShelf from '@/components/collections/OfficialShelf.vue';
-import DialectSelector from '@/components/DialectSelector.vue';
+import PreferredAccentBar from '@/components/search/PreferredAccentBar.vue';
 import { listAllDialects, listCircles } from '@/services/guantou';
 import BaseButton from '@/components/BaseButton.vue';
 import confirmDialog from '@/components/ConfirmDialog';
@@ -483,14 +458,13 @@ import {
 } from '@/services/navigation';
 import { readAppSession, resolveSessionUserId } from '@/services/session';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
-import { dialectCardLabel, readingLocation } from '@/utils/dialectTree';
+import { dialectCardLabel } from '@/utils/dialectTree';
 import {
   bindingWechat as bindingWechatService,
   cancelBindingWechat as cancelBindingWechatService,
   bindingXhs as bindingXhsService,
   cancelBindingXhs as cancelBindingXhsService,
   clearUserInfo,
-  changeUserInfo,
   getUserInfo,
 } from '@/services/user';
 // #ifdef H5
@@ -513,7 +487,7 @@ export default {
     AccountActivity,
     AccountGroup,
     VisitHistory,
-    DialectSelector,
+    PreferredAccentBar,
   },
   setup() { return { caps: useDialectCapabilities() }; },
   data() {
@@ -523,7 +497,6 @@ export default {
       profileVersion: 0,
       dialectBusy: false,
       dialectOptions: [],
-      dialectPickerVisible: false,
       circlePending: null,
       circleVersion: 0,
       visible: true,
@@ -566,10 +539,6 @@ export default {
     },
     showActivity() {
       return this.caps.hasHeritage || this.caps.hasRewards;
-    },
-    locationText() {
-      if (!this.primaryDialect) return '';
-      return readingLocation(this.primaryDialect) || dialectCardLabel(this.primaryDialect);
     },
     sessionOwner() {
       return String(readAppSession().id);
@@ -732,7 +701,6 @@ export default {
     },
     resetDialectActions() {
       this.dialectOptions = [];
-      this.dialectPickerVisible = false;
       this.dialectBusy = false;
       this.circlePending = null;
     },
@@ -740,42 +708,17 @@ export default {
       return this.visible && this.accountReady && version === this.profileVersion
         && String(this.id) === String(readAppSession().id);
     },
-    async choosePrimaryDialect() {
+    async loadAccentDialects() {
+      if (!this.visible || this.dialectBusy) return;
       const version = this.profileVersion;
-      if (this.dialectBusy || !this.currentProfile(version)) return;
       this.dialectBusy = true;
       try {
-        const options = await listAllDialects();
-        if (!this.currentProfile(version)) return;
-        if (!options?.length) throw new Error();
-        this.dialectOptions = options;
-        this.dialectPickerVisible = true;
+        const rows = await listAllDialects();
+        if (this.visible && version === this.profileVersion) this.dialectOptions = rows || [];
       } catch {
-        if (this.currentProfile(version)) notify({ title: '口音列表暂时无法读取，请重试' });
+        // The shared preference control reports an unavailable catalogue.
       } finally {
-        if (this.currentProfile(version)) this.dialectBusy = false;
-      }
-    },
-    async savePrimaryDialect({ value }) {
-      const version = this.profileVersion;
-      if (this.dialectBusy || !this.currentProfile(version)) return;
-      const dialect = this.dialectOptions.find((item) => String(item.id) === String(value));
-      if (!dialect || String(dialect.id) === String(this.primaryDialect?.id)) return;
-      this.dialectBusy = true;
-      try {
-        const { user } = await changeUserInfo(this.id, { primary_dialect_id: dialect.id });
-        if (!this.currentProfile(version)) return;
-        if (String(user?.id) !== String(this.id)
-          || String(user.primary_dialect?.id) !== String(dialect.id)) {
-          throw new Error('未能确认保存结果，请刷新资料');
-        }
-        this.primaryDialect = user.primary_dialect;
-        this.followedDialects = user.followed_dialects || this.followedDialects;
-        notifySuccess('已更新优先展示口音');
-      } catch (error) {
-        if (this.currentProfile(version)) notify({ title: error?.message || '口音保存失败，请重试' });
-      } finally {
-        if (this.currentProfile(version)) this.dialectBusy = false;
+        if (version === this.profileVersion) this.dialectBusy = false;
       }
     },
     async openDialectCircle(dialect) {
@@ -1157,25 +1100,10 @@ export default {
 .handle { margin-top: 3px; }
 .accent-link {
   grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 2px 10px;
+  justify-content: space-between;
+  padding: 4px 10px;
   border-radius: var(--radius-md);
   background: var(--accent-subtle-color);
-  font-weight: 600;
-  font-size: var(--font-size-sm);
-  color: var(--accent-color);
-}
-.accent-link__value { text-align: right; color: var(--text-color); }
-.accent-star {
-  width: 15px;
-  height: 15px;
-  background: currentColor;
-  clip-path: polygon(50% 0, 64% 34%, 100% 38%, 72% 62%, 81% 100%, 50% 79%,
-    19% 100%, 28% 62%, 0 38%, 36% 34%);
 }
 .profile-actions, .activity-meta, .chip-row {
   grid-column: 1 / -1;
@@ -1226,7 +1154,7 @@ export default {
 .menu-kicker { margin: 14px 14px 0; }
 .account-section__copy { font-size: var(--font-size-sm); }
 .pressable { cursor: pointer; }
-.accent-link:hover, .dialect-badge:hover { box-shadow: inset 0 0 0 1px var(--accent-color); }
+.dialect-badge:hover { box-shadow: inset 0 0 0 1px var(--accent-color); }
 .pressable:active { opacity: 0.72; }
 .pressable:focus-visible { outline: 2px solid var(--accent-color); outline-offset: -2px; }
 .contribution-stats {

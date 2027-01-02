@@ -420,7 +420,7 @@ export default {
     dialectPreferenceHelp() {
       const original = this.user.original_pronunciation_area;
       return !this.selectedDialect && original ? `原发音地点为${original}，可另选常用口音。`
-        : '查词和录音时优先使用。听音范围可单独选择。';
+        : '作为新录音的默认口音。未设置本机首选口音时，也用于优先展示读音。';
     },
     selectedDialect() {
       return this.dialectOptions[this.dialectIndex] || null;

@@ -5,18 +5,18 @@
       tabindex="0"
       class="scope-choice"
       :class="{ 'scope-choice--header': compactHeader }"
-      :aria-label="'切换方言范围，当前' + name"
+      :aria-label="'切换查词范围，当前' + name"
       @tap="open"
       @keydown.enter.space.prevent="open"
     >
-      <TIcon
-        name="location"
-        size="16px"
-        :aria-hidden="true"
-      />
-      <text class="scope-name">
-        {{ name }}
-      </text>
+      <view class="scope-label">
+        <text class="scope-purpose">
+          查词范围
+        </text>
+        <text class="scope-name">
+          {{ name }}
+        </text>
+      </view>
       <view
         class="scope-chevron"
         aria-hidden="true"
@@ -29,18 +29,20 @@
       :value="chosen?.id || ''"
       :owner-scope="owner"
       :default-dialect="station || {}"
+      purpose="scope"
+      :current-label="name"
+      :allow-profile-fallback="false"
       title="选择查词范围"
       @change="change"
     />
   </view>
 </template>
 <script>
-import TIcon from '@tdesign/uniapp/icon/icon.vue';
 import DialectSelector from '@/components/DialectSelector.vue';
 import { listAllDialects } from '@/services/guantou';
 import { readAppSession } from '@/services/session';
 import { productProfile } from '@/services/productProfile';
-import { browsingCode, browsingDialect, selectBrowsingDialect } from '@/services/dialectCapabilities';
+import { lookupCode, lookupDialect, selectLookupDialect } from '@/services/browsingContext';
 import { findDialectByCode, naturalDialectName, readingLocation } from '@/utils/dialectTree';
 import { taxonomyFor } from '@/utils/puxianTaxonomy';
 import { currentRoute, openPage, ROUTES } from '@/services/navigation';
@@ -48,7 +50,7 @@ import { notify } from '@/services/feedback';
 
 export default {
   name: 'DialectScopeChip',
-  components: { DialectSelector, TIcon },
+  components: { DialectSelector },
   props: {
     label: { type: String, default: '' },
     compactHeader: Boolean,
@@ -58,11 +60,11 @@ export default {
   computed: {
     owner() { return readAppSession().id || 'guest'; },
     station() { return findDialectByCode(this.dialects, productProfile.default_dialect); },
-    chosen() { return browsingDialect.value || this.station; },
+    chosen() { return lookupDialect.value || this.station; },
     name() {
       if (this.busy) return '读取中…';
       if (this.label) return this.label;
-      const code = browsingCode.value;
+      const code = lookupCode.value;
       if (!code || code === 'all') return '全部地区';
       if (this.chosen) return readingLocation(this.chosen) || this.chosen.name;
       return taxonomyFor(code) ? readingLocation({ qualified_code: code })
@@ -84,10 +86,10 @@ export default {
     change(context) {
       const dialect = context.dialect
         || this.dialects.find((row) => String(row.id) === String(context.value));
-      selectBrowsingDialect(dialect || { name: '全部地区', qualified_code: 'all' });
+      selectLookupDialect(dialect || { name: '全部地区', qualified_code: 'all' });
       this.visible = false;
       if (currentRoute() !== ROUTES.search.slice(1)) {
-        openPage(ROUTES.search, { dialect: browsingCode.value });
+        openPage(ROUTES.search, { dialect: lookupCode.value });
       }
     },
   },
@@ -113,6 +115,14 @@ export default {
   line-height: 1.45;
 }
 .scope-choice:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
+.scope-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  text-align: center;
+  line-height: 1.22;
+}
+.scope-purpose { font-size: var(--font-size-xs); font-weight: 400; white-space: nowrap; }
 .scope-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scope-chevron {
   flex: 0 0 6px;
@@ -125,7 +135,7 @@ export default {
 }
 /* #ifdef MP-WEIXIN || MP-XHS */
 @media (max-width: 520px) {
-  .scope-choice--header { width: 34px; padding: 0; }
+  .scope-choice--header { padding: 0 6px; }
   .scope-choice--header .scope-name, .scope-choice--header .scope-chevron { display: none; }
 }
 /* #endif */

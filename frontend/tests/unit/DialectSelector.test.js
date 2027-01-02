@@ -357,6 +357,22 @@ describe('hierarchical dialect selection and labels', () => {
     expect(wrapper.emitted('change')).toBeUndefined();
   });
 
+  it('isolates recent scopes from personal, recording and other users’ choices', () => {
+    const storage = new Map([['dialect-selector:recent:7', '[1]']]);
+    uni.getStorageSync.mockImplementation((key) => storage.get(key));
+    uni.setStorageSync.mockImplementation((key, value) => storage.set(key, value));
+    const sheet = (purpose, ownerScope = 7) => mount(DialectSelector, {
+      props: { purpose, ownerScope, visible: true, dialects, allowProfileFallback: false },
+    });
+    sheet('scope').vm.selectNode(dialects[1]);
+    sheet('accent').vm.selectNode(dialects[3]);
+    expect(sheet('scope').vm.recentIds).toEqual([2]);
+    expect(sheet('accent').vm.recentIds).toEqual([4]);
+    expect(sheet('accent', 8).vm.recentIds).toEqual([]);
+    expect(sheet('scope', 'guest').vm.recentIds).toEqual([]);
+    expect(sheet('').vm.recentIds).toEqual([1]);
+  });
+
   it('refreshes the profile default when the account changes while the sheet stays open', async () => {
     const app = { globalData: {} };
     globalThis.getApp = vi.fn(() => app);

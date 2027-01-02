@@ -64,7 +64,7 @@ import { installVisualFixture } from './helpers/visualReviewFixture';
       expect(catalogs).toBe(2);
 
       await page.getByText('地区范围', { exact: true }).click();
-      const picker = page.getByRole('dialog', { name: '选择地区范围' });
+      const picker = page.getByRole('dialog', { name: '选择查词范围' });
       await expect(picker).toBeVisible();
       await picker.getByRole('button', { name: '莆仙话，选择这里', exact: true }).click();
       await expect(picker).toHaveCount(0);
