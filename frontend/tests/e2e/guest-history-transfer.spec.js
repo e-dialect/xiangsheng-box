@@ -78,6 +78,7 @@ test('guest activity requires opt-in, remains private and can be detached', asyn
   await page.waitForFunction(() => !uni.getStorageSync('auth_pending_profile')
     && Number(getApp()?.globalData?.userInfo?.id) === 7);
   await openVisualRoute(page, '/pages/users/me', { persona: 'member' });
+  await page.getByRole('button', { name: '隐私与授权' }).click();
   await page.getByRole('button', { name: '我的足迹与游客关联' }).click();
   await expect(page.getByText('查词 · 游客')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('visit-history.png') });
@@ -152,6 +153,7 @@ test('a failed transfer stays with its owner when the next login declines it', a
     await page.waitForFunction((owner) => !uni.getStorageSync('auth_pending_profile')
       && Number(getApp()?.globalData?.userInfo?.id) === owner, id);
     await openVisualRoute(page, '/pages/users/me');
+    await button('隐私与授权').click();
     await button('我的足迹与游客关联').click();
     await expect(page.getByText('暂无可显示的活动')).toBeVisible();
   };

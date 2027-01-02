@@ -1,10 +1,16 @@
 // Both responsive navigation surfaces use the same touch and keyboard behavior.
-import { jumpToShortcut, switchAxis } from '@/services/axisNavigation';
+import { AXIS_SHORTCUTS, jumpToShortcut, switchAxis } from '@/services/axisNavigation';
 
 export default {
   data: () => ({ quickAxis: '' }),
   methods: {
-    showShortcuts(axis) {
+    hasShortcuts(axis) {
+      return Boolean(AXIS_SHORTCUTS[axis]?.length);
+    },
+    showShortcuts(axis, event) {
+      if (!this.hasShortcuts(axis)) return;
+      event?.preventDefault?.();
+      event?.stopPropagation?.();
       this.quickAxis = axis;
     },
     finishShortcutHold(event) {

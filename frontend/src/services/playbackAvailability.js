@@ -77,7 +77,13 @@ async function verifiedSpeech(payload) {
       return 'unavailable';
     }
     if (data?.supported !== true || !matchesSpeechPlan(data, plan)) return false;
-    return { checkedIpa: data.ipa, checkedCityIpa: site ? '' : data.city_ipa || '' };
+    return {
+      checkedIpa: data.ipa,
+      checkedCityIpa: site ? '' : data.city_ipa || '',
+      ...(!site && data.reading_strategy === 'whole_word' ? { wholeWord: true } : {}),
+      ...(!site && data.literary_fallback?.length
+        ? { literaryFallback: true, ruleConnected: Boolean(data.connected_rule) } : {}),
+    };
   }));
   // A conflicting book reference is terminal. A genuine inventory miss
   // can still offer a separate, checked citation reading.

@@ -44,7 +44,8 @@ async function checkLayout(page, { item, theme, wide }) {
         await expect(page.getByRole('group', { name: '查词工具' })).toBeVisible();
       }
       if (item.slug === 'mine') {
-        await expect(page.getByRole('heading', { name: '外观与颜色主题' })).toBeInViewport();
+        await expect(page.locator('.account-page .appearance')).toHaveCount(0);
+        await expect(page.getByRole('button', { name: /^外观设置，/ })).toHaveCount(1);
         await expect(page.getByRole('button', { name: /^优先展示口音/ })).toBeInViewport();
         await expect(page.getByRole('button', { name: '编辑资料', exact: true })).toHaveCount(1);
         await expect(page.getByRole('button', { name: '查看录音草稿' })).toBeVisible();

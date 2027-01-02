@@ -802,13 +802,15 @@ class EntryViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["get"])
     def daily(self, request):
+        from lexicon.transcription_alias import source_visible
+
         writings = EntryWriting.objects.filter(
             entry_id=OuterRef("pk"),
             is_current=True,
             relation_type=EntryWriting.RelationType.PRIMARY,
         ).exclude(status=EntryWriting.Status.REJECTED)
         candidates = (
-            visible_entries_for_user(None)
+            source_visible(visible_entries_for_user(None))
             .exclude(status=Entry.Status.REDIRECTED)
             .filter(~Q(summary="") | Exists(writings))
             .order_by("id")
@@ -848,7 +850,36 @@ class EntryViewSet(viewsets.ModelViewSet):
             entry_api_queryset(self.request.user, direct_scope=collection_picker(self)),
             self.search_recording_filter,
         )
+        if self.action in {"list", "retrieve", "bookmarks", "bookmark"}:
+            from lexicon.transcription_alias import source_visible
+
+            queryset = source_visible(queryset)
+        if self.action == "bookmark" and self.request.method == "DELETE":
+            # A withdrawal must not strand a personal bookmark. Only look up
+            # its original ID within this station, never serialize the entry.
+            saved = EntryBookmark.objects.filter(
+                user=self.request.user, entry_id=OuterRef("pk")
+            )
+            return scoped(Entry.objects.only("id")).filter(
+                Exists(saved) | Q(pk__in=queryset.order_by().values("pk"))
+            )
         if self.action == "list" and not self.request.query_params.get("status"):
+            from lexicon.transcription_alias import collapse_transcriptions
+
+            queryset = collapse_transcriptions(
+                queryset,
+                getattr(self.request, "station_scope_ids", None),
+                filtered=bool(
+                    set(self.request.query_params)
+                    - {
+                        "page",
+                        "page_size",
+                        "ordering",
+                        "include_writing_index",
+                        "include_concepts",
+                    }
+                ),
+            )
             queryset = queryset.exclude(status=Entry.Status.REDIRECTED)
         return self.search.ordered(queryset)
 
@@ -866,8 +897,22 @@ class EntryViewSet(viewsets.ModelViewSet):
     def retrieve(self, request, *args, **kwargs):
         from .admin_workbench import add_review_link
 
+        from lexicon.transcription_alias import resolve_transcription
+
         entry = self.get_object()
+        # A saved archive ID is also the target of the viewer's DELETE.
+        # Do not replace it with a different entry's bookmark state.
+        resolved = None
+        if not entry.is_bookmarked:
+            resolved = resolve_transcription(
+                entry, getattr(request, "station_scope_ids", None)
+            )
+        if resolved:
+            entry = get_object_or_404(self.get_queryset(), pk=resolved[0])
+            self.check_object_permissions(request, entry)
         response = Response(self.get_serializer(entry).data)
+        if resolved:
+            response.data["transcription_alias"] = resolved[1]
         self.annotate_writing_index(request, [response.data])
         return add_review_link(request, entry, response)
 
@@ -877,18 +922,24 @@ class EntryViewSet(viewsets.ModelViewSet):
             # broad joins and per-entry evidence counts out of keyword search.
             picker = collection_picker(self)
             visible = visible_entries_for_user(request.user, direct_scope=picker)
+            from lexicon.transcription_alias import both_matches, source_visible
+
+            scope = getattr(request, "station_scope_ids", None)
+            visible = source_visible(visible)
             if not request.query_params.get("status"):
                 visible = visible.exclude(status=Entry.Status.REDIRECTED)
             ordered_ids = self.search.ordered(
                 self.search.apply(visible, self.search_recording_filter)
             ).values_list("pk", flat=True)
             matched = list(ordered_ids)
+            if not request.query_params.get("status"):
+                matched = both_matches(matched, scope)
             page = self.paginate_queryset(matched)
             selected = page if page is not None else matched
             by_id = {
                 item.pk: item
-                for item in entry_api_queryset(
-                    request.user, direct_scope=picker
+                for item in source_visible(
+                    entry_api_queryset(request.user, direct_scope=picker)
                 ).filter(pk__in=selected)
             }
             serializer = self.get_serializer(

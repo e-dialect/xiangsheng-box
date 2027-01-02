@@ -29,3 +29,16 @@ it('shows the complete reading and marks only literary choices while preserving 
   expect(second.props('disabled')).toBe(true);
   page.unmount();
 });
+
+it('distinguishes an attested connected word from character fallback', async () => {
+  const page = shallowMount(Synthesizer, {
+    global: { renderStubDefaultSlot: true },
+  });
+  await page.setData({
+    result: { reading_strategy: 'whole_word', ipa: 'tua11 o13', count: 2 },
+  });
+  expect(page.text()).toContain('整词连读音标（IPA）');
+  expect(page.text()).toContain('按本点整词连读记音合成');
+  expect(page.text()).not.toContain('未收词片段按本点已核实的字音试读');
+  page.unmount();
+});
