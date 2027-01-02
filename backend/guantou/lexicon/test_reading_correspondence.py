@@ -23,7 +23,12 @@ from .testing import use_test_literary
 from .management.commands.import_hinghwa_lexicon import dialects
 from .models import LiteraryRevision
 from .queries import with_expression_details
-from .reading_correspondence import mandarin, position_group, review_correspondence
+from .reading_correspondence import (
+    _book_location,
+    mandarin,
+    position_group,
+    review_correspondence,
+)
 from .sources import LITERARY
 
 POSITION = "梗開二平庚·匣母(甲乙切)"
@@ -237,6 +242,21 @@ class CorrespondenceTests(TestCase):
             EntrySense.objects.filter(pk=self.sense.pk), None, "entry"
         )
         loaded = rows.get().entry.lexicon_pronunciations[0]
+        with patch.dict(
+            reading_scheme.INITIALS,
+            {"tsh": "c", "ph": "p", "th": "t", "kh": "k", "h": "h"},
+        ):
+            for plan, onset in (("c", "ts"), ("p", "p"), ("t", "t"), ("k", "k")):
+                loaded.plan_romanization = plan + "ing1"
+                for mark in ("ʰ", "h"):
+                    loaded.ipa = onset + mark + "iŋ533"
+                    with self.subTest(ipa=loaded.ipa):
+                        self.assertTrue(_book_location(self.sense, loaded, self.first))
+                loaded.ipa = onset + "ʰiŋ13"
+                self.assertFalse(_book_location(self.sense, loaded, self.first))
+            loaded.plan_romanization = "hing1"
+            loaded.ipa = "ʰiŋ533"
+            self.assertFalse(_book_location(self.sense, loaded, self.first))
         expected_code = parent.qualified_code
         with self.assertNumQueries(0):
             self.assertEqual(loaded.dialect.qualified_code, expected_code)

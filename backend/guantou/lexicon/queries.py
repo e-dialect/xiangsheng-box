@@ -195,11 +195,11 @@ def with_expression_details(rows, scope, prefix):
         .select_related("writing")
         .order_by("id")
     )
+    # A microzone citation checks its complete path up to the language root.
     pronunciations = (
         PronunciationVariant.objects.exclude(
             status=PronunciationVariant.Status.REJECTED
         )
-        # A microzone citation checks its complete path up to the language root.
         .select_related("dialect__parent__parent__parent__parent")
         .order_by("dialect_id", "reading_type", "id")
     )

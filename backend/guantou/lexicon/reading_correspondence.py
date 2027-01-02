@@ -166,7 +166,9 @@ def _book_location(item, variant, record):
     body = variant.ipa[: -len(tone)]
     if (spelling[-1] in "67") != body.endswith("ʔ"):
         return False
-    segment = SEGMENT.fullmatch(body)
+    # The city converter writes aspiration as ʰ. Normalize only the onset
+    # for comparison, keeping the original IPA in the approval fingerprint.
+    segment = SEGMENT.fullmatch(re.sub(r"^(ts|[ptk])ʰ", r"\1h", body))
     if not segment:
         return False
     onset, rime = segment.groups()
