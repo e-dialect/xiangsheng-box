@@ -42,6 +42,11 @@
       class="reading-sample__family"
       @click.self="openRow(family.lead)"
     >
+      <ProjectedCitation
+        v-if="family.selection.speech"
+        ref="projections"
+        :selection="family.selection"
+      />
       <view
         v-if="family.selection.inferred"
         :role="showTargets ? 'link' : undefined"
@@ -50,6 +55,7 @@
         @keydown.enter.space.self.stop.prevent="openRow(family.lead)"
       >
         <ReadingHeadword
+          v-if="!family.selection.speech"
           :writing="family.lead.writing"
           :entry="family.lead.entry"
           :projection="family.selection"
@@ -139,7 +145,9 @@ import { CITY_DIALECT } from '@/services/citySpeech';
 import {
   citationSpeechPayload, groupEntryPhonetics, isPublicWordRecording, sameRecordingDialect,
 } from '@/utils/entryPhoneticGrouper';
-import { readingFamilies, readingNavigator } from '@/utils/readingFamilies';
+import {
+  linkedFamily, pinSource, readingFamilies, readingNavigator,
+} from '@/utils/readingFamilies';
 import { openWrittenForm } from '@/services/lexicon';
 import { briefBookGloss } from '@/utils/lexiconPresentation';
 import { primaryAccent } from '@/utils/readingPreference';
@@ -151,6 +159,7 @@ import ReadingLanguages from './ReadingLanguages.vue';
 import ReadingTabs from './ReadingTabs.vue';
 import readingTab from './readingTab';
 import entrySounds from './entrySounds';
+import ProjectedCitation from './ProjectedCitation.vue';
 import ReadingHeadword from './ReadingHeadword.vue';
 import AccentRecordings from './AccentRecordings.vue';
 import EntryPhoneticGroup from './EntryPhoneticGroup.vue';
@@ -194,6 +203,7 @@ export default {
     BaseButton,
     EntryPhoneticGroup,
     ReadingHeadword,
+    ProjectedCitation,
     ReadingLanguages,
     ReadingTabs,
     WritingHint,
@@ -204,6 +214,7 @@ export default {
     sounds: { type: Array, default: null },
     tabbed: Boolean,
     reading: { type: [String, Number], default: null },
+    familyReading: { type: [String, Number], default: null },
     detailed: Boolean,
     showWriting: Boolean,
     showTargets: Boolean,
@@ -236,20 +247,11 @@ export default {
       const entries = this.relatedEntries.length ? this.relatedEntries : [entry].filter(Boolean);
       const families = readingFamilies(this.sounds || entrySounds(entries, local), local);
       if (!this.tabbed || !this.reading) return families;
-      // An explicit link takes priority over the local projection of its family.
-      return families.map((family) => {
-        const lead = family.members.find((sound) => this.linkedReading(sound));
-        if (!lead) return family;
-        return {
-          ...family,
-          lead,
-          selection: { source: lead, region: lead.region, dialect: lead.dialect },
-        };
-      });
+      return pinSource(families, this.linkedReading);
     },
     soundKey() {
       return this.selectedKey
-        || this.families.find(({ lead }) => this.linkedReading(lead))?.lead.key || '';
+        || linkedFamily(this.families, this.reading || this.familyReading)?.lead.key || '';
     },
     nav() { return readingNavigator(this.families, this.local, this.soundKey); },
     contextDialect() {
@@ -264,7 +266,12 @@ export default {
     activeGroup() { return this.tabbed ? this.nav.current : null; },
     tabs() {
       return this.groups.map(({ key, lead, selection }) => readingTab({
-        ...lead, key, projection: selection, value: lead, local: this.contextDialect,
+        ...lead,
+        key,
+        projection: selection,
+        value: lead,
+        local: this.contextDialect,
+        familyTab: true,
       }));
     },
     primaryReading() {
@@ -303,6 +310,10 @@ export default {
         if (this.tabbed && this.showTargets) this.$emit('target', group?.lead?.originals?.[0] || null);
       },
     },
+    familyReading() {
+      this.stopPlayback();
+      this.selectedKey = '';
+    },
     reading() {
       this.stopPlayback();
       this.selectedKey = '';
@@ -331,6 +342,7 @@ export default {
       return sound.originals?.find((item) => matches(item.reading))?.reading;
     },
     stopPlayback() {
+      this.$refs.projections?.forEach((item) => item.stopPlayback());
       [this.$refs.players, this.$refs.otherPlayers].flat()
         .forEach((player) => player?.stopPlayback?.());
     },
@@ -342,7 +354,8 @@ export default {
     changeGroup(sound) {
       this.stopPlayback();
       this.selectedKey = sound.key;
-      this.$emit('choose', sound);
+      const family = this.families.find(({ lead }) => lead.key === sound.key);
+      this.$emit('choose', sound, Boolean(family?.selection.inferred));
     },
     toggle(key) {
       this.stopPlayback();

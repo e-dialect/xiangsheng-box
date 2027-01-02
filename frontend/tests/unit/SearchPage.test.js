@@ -1357,6 +1357,31 @@ describe('search controls and reading cards', () => {
     wrapper.unmount();
   });
 
+  it('keeps a projected sound search on the preferred accent unless a specific reading was selected', () => {
+    const navigateTo = vi.fn();
+    vi.stubGlobal('uni', { navigateTo });
+    const entry = {
+      id: 31,
+      display_writing: '甲',
+      matched_writing: '乙',
+      pronunciation_variants: [{ id: 45, plan_romanization: 'da2' }],
+    };
+    const wrapper = mountSearch({
+      entries: [entry],
+      searched: true,
+      appliedFilters: { keyword: 'de2', dialectId: '2' },
+    });
+    const projection = { inferred: true, spelling: 'de2', source: { variant: { id: 45 } } };
+    wrapper.vm.headwordSelections[entry.id] = projection;
+    wrapper.vm.openResult({ entry, projection });
+    expect(navigateTo).toHaveBeenLastCalledWith({ url: '/pages/entries/details?id=31' });
+    wrapper.vm.openResult({
+      projection, entry: { ...entry, reading_match: { variant_id: 45 } },
+    });
+    expect(navigateTo).toHaveBeenLastCalledWith({ url: '/pages/entries/details?id=31&reading=45' });
+    wrapper.unmount();
+  });
+
   it('opens the exact local reading and gloss from the compact character index', async () => {
     const navigateTo = vi.fn();
     vi.stubGlobal('uni', { navigateTo });

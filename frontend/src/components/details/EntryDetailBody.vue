@@ -32,7 +32,7 @@
         :title="activeDisplayWriting"
         :sound="stageSound"
         :region="activeTab?.region"
-        :playable="humanAvailable"
+        :playable="humanAvailable && !projection?.inferred"
         @play="playCurrent"
         @restore="expandStage"
         @regions="changeSheet('regions')"
@@ -103,8 +103,13 @@
             :entry-id="entry.id"
             @lookup="rememberReaderPlace"
           />
+          <ProjectedCitation
+            v-if="projection?.speech"
+            ref="projectionPlayer"
+            :selection="projection"
+          />
           <ReadingHeadword
-            v-if="projection?.inferred"
+            v-else-if="projection?.inferred"
             :writing="activeDisplayWriting"
             :entry="entry"
             :projection="projection"
@@ -562,6 +567,7 @@ import entryStatusLabel from '@/utils/entryStatusLabel';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
 import { CITY_DIALECT } from '@/services/citySpeech';
 import { observeSharedOpen } from '@/services/shareObservation';
+import ProjectedCitation from '@/components/lexicon/ProjectedCitation.vue';
 import ReadingHeadword from '@/components/lexicon/ReadingHeadword.vue';
 import ReadingTabs from '@/components/lexicon/ReadingTabs.vue';
 import { stationActionEnabled } from '@/services/capabilities';
@@ -660,6 +666,7 @@ export default {
     LexiconPoster,
     // #endif
     ReadingHeadword,
+    ProjectedCitation,
     ReadingTabs,
     EntryStickyStage,
     EntryScrollSheet,
@@ -860,7 +867,8 @@ export default {
         return [readingTab({
           ...group,
           entry: { ...this.entry, planView: this.regionalReading },
-          projection: group === this.activeReadingGroup ? this.projection : null,
+          projection: group === this.activeReadingGroup && !this.projection?.speech
+            ? this.projection : null,
           local: this.readingAccent || this.entry.usage_dialect,
           value: group,
         })];
@@ -869,6 +877,7 @@ export default {
     entryFamily() {
       return {
         key: String(this.entry.id),
+        selection: this.projection,
         members: this.readingTabs.map(({ value }) => ({ ...value, entry: this.entry })),
       };
     },
@@ -1272,6 +1281,7 @@ export default {
     stopRecordingPlayback() {
       this.pendingPlay = null;
       if (!this.$refs) return;
+      this.$refs.projectionPlayer?.stopPlayback?.();
       [this.$refs.phoneticPlayers, this.$refs.recordingCards, this.$refs.meaningList]
         .flat().forEach((player) => {
           player?.stopPlayback?.();
@@ -1383,6 +1393,16 @@ export default {
       try {
         const entry = await getEntry(this.id, { include_writing_index: 1 });
         if (version !== this.loadVersion) return;
+        const alias = entry.transcription_alias;
+        if (alias && alias.entry === this.id && entry.id !== this.id) {
+          this.id = entry.id;
+          const [oldReading, reading] = alias.reading;
+          const [oldSense, sense] = alias.sense;
+          if (this.selectedReading === oldReading) this.selectedReading = reading;
+          if (this.anchorSenseId === oldSense) this.anchorSenseId = sense;
+          await this.load();
+          return;
+        }
         this.entry = entry;
         if (!this.canFilterRegions
           || !matchesDialect(this.activeReadingGroup?.dialect, this.activePrefix)) {

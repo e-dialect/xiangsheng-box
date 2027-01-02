@@ -23,6 +23,7 @@
     <view
       v-if="actionable"
       class="phonetic__icon"
+      :class="{ 'phonetic__icon--labeled': showPlayLabel && kind === 'synthetic' }"
       role="button"
       tabindex="0"
       :aria-pressed="playable ? String(phase !== 'idle') : undefined"
@@ -43,6 +44,9 @@
         :name="glyph"
         size="1em"
       />
+      <text v-if="showPlayLabel && kind === 'synthetic'">
+        {{ phase === 'idle' ? '合成试听' : (phase === 'playing' ? '停止试听' : '取消加载') }}
+      </text>
     </view>
     <!-- #ifdef H5 || MP-WEIXIN || MP-XHS -->
     <BaseButton
@@ -57,7 +61,7 @@
     />
     <!-- #endif -->
     <text
-      v-if="kind === 'synthetic'"
+      v-if="kind === 'synthetic' && !showPlayLabel"
       class="phonetic__badge"
     >
       合成
@@ -105,6 +109,7 @@ export default {
     size: { type: String, default: 'md' },
     compact: Boolean,
     iconOnly: Boolean,
+    showPlayLabel: Boolean,
     shared: Boolean,
     waveform: Boolean,
     stacked: Boolean,
@@ -286,6 +291,16 @@ export default {
 .phonetic--synthetic .phonetic__icon {
   border: 1.5px dashed currentColor;
   background: var(--accent-subtle-color);
+}
+.phonetic--synthetic .phonetic__icon--labeled {
+  width: auto;
+  min-height: 44px;
+  padding: 0 14px;
+  gap: 6px;
+  border-radius: var(--radius-md);
+  border: 0;
+  background: var(--accent-color);
+  color: var(--on-accent-color);
 }
 .phonetic--human .phonetic__icon {
   color: var(--voice-foreground, var(--on-accent-color));

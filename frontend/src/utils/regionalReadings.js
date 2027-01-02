@@ -1,7 +1,7 @@
 import { productProfile } from '@/services/productProfile';
 import { canonicalDialectCode, readingLocation } from './dialectTree';
 import { hanCharacters, schemeSpelling } from './pronunciationAlignment';
-import { derivePuxianReading, surveyFor } from './puxianDerivation';
+import { derivePuxianReading, projectCitation, surveyFor } from './puxianDerivation';
 import { inZone, isZone, taxonomyFor } from './puxianTaxonomy';
 
 // Point-specific rules live outside the selector. A region without rules
@@ -22,6 +22,8 @@ export const readingProfiles = [{
     '闽.莆仙.仙溪.城关': '闽.莆仙.仙游.城关',
   }[area] || surveyFor(area)),
   derive: derivePuxianReading,
+  projectCitation,
+  groupByReading: true,
 }];
 
 const codeOf = (dialect) => canonicalDialectCode(dialect?.qualified_code);
@@ -30,6 +32,10 @@ const inside = (code, parent) => code && parent && (code === parent || code.star
 function profileFor(code, profiles) {
   return profiles.filter((p) => inside(code, p.root))
     .sort((a, b) => b.root.length - a.root.length)[0];
+}
+
+export function groupsByReading(dialect) {
+  return Boolean(profileFor(codeOf(dialect), readingProfiles)?.groupByReading);
 }
 
 export function readingRoot(local, profiles = readingProfiles) {
@@ -68,7 +74,7 @@ function exact(candidates, code, target) {
   });
 }
 
-function projection(rows, profile, to) {
+function projection(rows, profile, to, onPath) {
   if (!profile?.derive || !inside(to, profile.root)) return null;
   const outputs = new Map();
   rows.forEach((row) => {
@@ -83,16 +89,20 @@ function projection(rows, profile, to) {
     if (!plan?.complete || !plan.text) return;
     const count = profile.unitCount ? profile.unitCount(writing) : hanCharacters(writing).length;
     if (plan.text.split(' ').length !== count) return;
-    const spelling = profile.derive(plan.text, from, to);
-    if (typeof spelling !== 'string' || !spelling || spelling.split(' ').length !== count
-        || outputs.has(spelling)) return;
-    outputs.set(spelling, row);
+    // A rule at an ancestor speaks only for that ancestor. Never use a
+    // representative survey or another branch as the listener's own accent.
+    const citation = onPath
+      && profile.projectCitation?.(plan.text, from, to, row, productProfile.key);
+    const spelling = citation?.spelling || profile.derive(plan.text, from, to);
+    if (typeof spelling !== 'string' || !spelling || spelling.split(' ').length !== count) return;
+    const key = JSON.stringify([spelling, citation?.ipa || '']);
+    if (!outputs.has(key)) outputs.set(key, { spelling, source: row, citation });
   });
   if (outputs.size !== 1) return null;
-  const [[spelling, source]] = outputs;
+  const [{ spelling, source, citation }] = outputs.values();
   const dialect = { qualified_code: to, name: to.split('.').pop() };
   return {
-    source, dialect, region: readingLocation(dialect), spelling, inferred: true,
+    source, dialect, region: readingLocation(dialect), spelling, inferred: true, ...citation,
   };
 }
 
@@ -157,7 +167,15 @@ export function resolveRegionalReading(rows, local, profiles = readingProfiles) 
         && exact(rows, representative)) || rows.find((row) => inZone(row.dialect, point));
       if (sampleHere) return actual(sampleHere);
     }
-    const derived = projection(rows, profile, point);
+    const derived = projection(rows, profile, point, path.includes(point));
+    // A preferred subregion may have direct records at one of its points.
+    // Keep that point's actual identity. Never promote a neighbouring survey.
+    if (derived?.speech && point === codeOf(local)) {
+      const documented = rows.find((row) => (inside(codeOf(row.dialect), point)
+        || inZone(row.dialect, point)) && row.variant?.status === 'reviewed'
+        && !row.disputed && !row.questionable && !row.stratumConflict);
+      if (documented) return actual(documented);
+    }
     if (derived) return derived;
   }
   // A neighbouring record is a comparison, never an assumed local reading.

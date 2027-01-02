@@ -266,6 +266,38 @@ describe('search preferred hometown accent bar and inferred badge hint', () => {
     wrapper.unmount();
   });
 
+  it('preserves a signed-in microzone when switching a same-named survey and restoring the profile', async () => {
+    const branch = { id: 47, name: '江口小片', qualified_code: '闽.莆仙.洋面.江口' };
+    const home = { id: 48, name: '涵东微片', qualified_code: '闽.莆仙.洋面.江口.涵东' };
+    const survey = { id: 49, name: '江口', qualified_code: '闽.莆仙.洋面.江口.蒜溪.江口' };
+    storage.set('token', 'user-token');
+    storage.set('id', 3);
+    globalData.userInfo = { id: 3, primary_dialect: home };
+    hydrateAppSessionFromStorage();
+    const wrapper = mountSearch({ dialects: [station, branch, home, survey] });
+    const bar = wrapper.get('.preferred-accent-bar');
+    expect(bar.text()).toContain('江口 · 涵东微片');
+    expect(bar.find('[role="dialog"]').exists()).toBe(false);
+    await bar.get('button').trigger('click');
+    expect(bar.get('[role="dialog"]').attributes('aria-label')).toBe('设置首选口音');
+    const selector = bar.getComponent({ name: 'DialectSelector' });
+    selector.vm.$emit('change', { dialect: survey });
+    await wrapper.vm.$nextTick();
+    expect(primaryAccent()).toEqual(survey);
+    expect(bar.text()).toContain('蒜溪微片 · 江口');
+    selector.vm.$emit('change', { dialect: branch });
+    await wrapper.vm.$nextTick();
+    expect(bar.text()).toContain('洋面 · 江口');
+    const reset = bar.get('[role="dialog"]').get('button');
+    expect(reset.text()).toBe('恢复账号默认口音');
+    await reset.trigger('click');
+    expect(bar.find('[role="dialog"]').exists()).toBe(false);
+    expect(primaryAccent()).toEqual(home);
+    expect(bar.text()).toContain('江口 · 涵东微片');
+    expect(globalData.userInfo.primary_dialect).toEqual(home);
+    wrapper.unmount();
+  });
+
   it('lazy-loads dialects only on user click and notifies instead of opening an empty picker on failure', async () => {
     const wrapper = mountSearch({ dialects: [] });
     expect(listAllDialects).not.toHaveBeenCalled();

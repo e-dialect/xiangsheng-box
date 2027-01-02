@@ -350,7 +350,11 @@ class WritingFormAdmin(admin.ModelAdmin):
     search_fields = ("text", "normalized_text")
 
     def get_readonly_fields(self, request, obj=None):
-        if obj and obj.shared:
+        # A compacted legacy transcription can reference a book form which
+        # predates the shared flag. Edit the entry association, not both texts.
+        if obj and (
+            obj.shared or (obj.pk and obj.entry_writings.order_by()[1:].exists())
+        ):
             return ("text", "normalized_text", "language_tag", "metadata", "form_type")
         return super().get_readonly_fields(request, obj)
 

@@ -1,17 +1,19 @@
 import { alternateSpelling } from '@/services/puxianSpelling';
+import { groupsByReading } from '@/utils/regionalReadings';
 import { readingPlace } from '@/utils/readingContext';
 import readingLabels from '@/utils/readingLabels';
 import { hanCharacters, schemeSpelling } from '@/utils/pronunciationAlignment';
 import { readingMarks } from '@/utils/wordRegister';
 
 export default function readingTab({
-  local, detailed, dialect: point,
+  local, detailed, dialect: point, familyTab,
   key, writing, entry, variant, region, projection, stratum, stratumConflict, recordings, value,
 }) {
   const inferred = Boolean(projection?.inferred && projection.spelling);
   const dialect = projection?.dialect || point || variant?.dialect
     || variant?.region || entry?.usage_dialect;
-  const place = readingPlace(dialect, projection?.region || region, local, detailed);
+  const place = familyTab && groupsByReading(dialect)
+    ? '' : readingPlace(dialect, projection?.region || region, local, detailed);
   const supported = !/推导|推测|拟音|待核|未核/u.test(variant?.plan_note || '');
   const plan = schemeSpelling(variant?.plan_romanization);
   const planReading = entry?.planView !== false
