@@ -452,6 +452,7 @@ import ReadingLanguages from '@/components/lexicon/ReadingLanguages.vue';
 import {
   linkedFamily, pinSource, readingFamilies, readingNavigator,
 } from '@/utils/readingFamilies';
+import { hasSourceSense } from '@/utils/senseIdentity';
 import { selectionPriority } from '@/utils/regionalReadings';
 import ReadingTabs from '@/components/lexicon/ReadingTabs.vue';
 import PuxianSpellingToggle, { canUsePuxianBuc } from '@/components/lexicon/PuxianSpellingToggle.vue';
@@ -620,7 +621,7 @@ export default {
       if (key || reading || point || dialect) {
         return chooseSound(this.sounds, this.preferred);
       }
-      const linked = linkedFamily(this.families, familyReading, sense);
+      const linked = familyReading && linkedFamily(this.families, familyReading, sense);
       if (linked) return linked.lead;
       const preferredFamily = this.families.find(({ lead, selection }) => (
         (lead.variant || lead.recordings.length) && selectionPriority(selection, this.readingAccent)
@@ -629,7 +630,7 @@ export default {
       const family = this.families.find((item) => (
         item.members.some((row) => row.key === found?.key)
       ));
-      if (sense && found?.senseIds?.includes(sense)) return found;
+      if (hasSourceSense(found, sense)) return found;
       return preferredFamily?.lead || family?.lead || found;
     },
     canCompareAccents() {

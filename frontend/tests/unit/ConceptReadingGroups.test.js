@@ -1,3 +1,6 @@
+import { mount } from '@vue/test-utils';
+import CompactReadings from '@/components/lexicon/CompactReadings.vue';
+import WordPage from '@/pages/concepts/word.vue';
 import { describe, expect, it } from 'vitest';
 import { chooseSound, wordReadings } from '@/components/lexicon/wordPresentation';
 import { linkedFamily, readingFamilies, pinSource } from '@/utils/readingFamilies';
@@ -115,4 +118,41 @@ it('updates the sense in a folded pane and rebuilds a share for the same meaning
     removePaneFrame(frame);
     resizeLayout(390);
   }
+});
+
+it('retains a source-only sense from another reader payload despite a local lead', () => {
+  const [local] = project([row(1, '步行', east, 'aa1', 101)]);
+  const selected = {
+    ...local,
+    key: 'selected',
+    senseIds: undefined,
+    meanings: [{ sourceSenseIds: [305] }],
+  };
+  const context = {
+    preferred: { entry: 11, sense: 305 },
+    sounds: [local, selected],
+    readingAccent: east,
+    families: readingFamilies([local], east),
+  };
+  expect(WordPage.computed.active.call(context)).toBe(selected);
+  selected.meanings[0].readingUncertain = true;
+  expect(WordPage.computed.active.call(context)).toBe(local);
+});
+
+it('keeps a sense-only selection in the folded pane after the route updates', async () => {
+  const first = { ...row(1, '步行', east, '', 101), pronunciations: [] };
+  const sounds = project([first, {
+    ...first, id: 2, gloss: '商号', concepts: [exact(102)],
+  }]);
+  const wrapper = mount(CompactReadings, {
+    props: { sounds, tabbed: true, sense: '2' },
+    global: { stubs: { EntryPhoneticGroup: true } },
+  });
+  expect(wrapper.vm.activeGroup.lead.senseIds).toEqual([2]);
+  await wrapper.setProps({ sense: '1' });
+  expect(wrapper.vm.activeGroup.lead.senseIds).toEqual([1]);
+  await wrapper.findAll('[role=tab]')[1].trigger('click');
+  await wrapper.setProps({ sense: '2' });
+  expect(wrapper.vm.activeGroup.lead.senseIds).toEqual([2]);
+  wrapper.unmount();
 });

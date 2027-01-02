@@ -1,3 +1,4 @@
+import { hasSourceSense } from './senseIdentity';
 import { readingStratumOf } from './entryPhoneticGrouper';
 import { canonicalDialectCode } from './dialectTree';
 import { readingRoot, resolveRegionalReading, selectionPriority } from './regionalReadings';
@@ -180,14 +181,14 @@ export function readingFamilies(sounds, local) {
 // A group cursor follows the listener’s accent. A reading link explicitly
 // requests the source, even when the same member also anchors a projection.
 export function linkedFamily(families, reading, sense) {
-  if (!reading) return null;
-  const matches = families.filter(({ members }) => members.some((sound) => (
+  if (!reading && !sense) return null;
+  const matches = !reading ? families : families.filter(({ members }) => members.some((sound) => (
     String(sound.variant?.id) === String(reading)
     || sound.originals?.some((row) => String(row.reading) === String(reading))
   )));
   return (sense && matches.find(({ members }) => members.some((row) => (
-    row.senseIds?.includes(Number(sense))
-  )))) || matches[0];
+    hasSourceSense(row, sense)
+  )))) || (reading ? matches[0] : null);
 }
 
 export function pinSource(families, matches) {

@@ -5,7 +5,7 @@ import {
 } from '@/utils/entryPhoneticGrouper';
 import { briefBookGloss, bookSourceLine } from '@/utils/lexiconPresentation';
 import { inheritReadingRegisters } from '@/utils/readingRegisterEvidence';
-import exactMeaning from '@/utils/senseIdentity';
+import exactMeaning, { hasSourceSense } from '@/utils/senseIdentity';
 import wordRegister from '@/utils/wordRegister';
 import { schemeSpelling } from '@/utils/pronunciationAlignment';
 import { groupExpressions, splitByAccent } from './conceptExpressionGroups';
@@ -353,10 +353,11 @@ export function chooseSound(sounds, preferred = {}) {
     if (same) return same;
   }
   if (preferred.sense) {
-    const match = sounds.find((sound) => sound.senseIds?.includes(preferred.sense)
-      && (!preferred.reading || sound.originals.some((row) => (
-        Number(row.reading) === preferred.reading
-      ))));
+    const match = sounds.find((sound) => hasSourceSense(sound, preferred.sense)
+      && sound.originals.some((row) => (
+        (!preferred.reading || Number(row.reading) === preferred.reading)
+        && (!preferred.entry || Number(row.id) === preferred.entry)
+      )));
     if (match) return match;
   }
   if (preferred.reading) {
