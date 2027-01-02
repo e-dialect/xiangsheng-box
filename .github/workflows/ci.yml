@@ -114,7 +114,7 @@ jobs:
           cache-dependency-path: frontend/yarn.lock
 
       - name: Install frontend dependencies
-        run: yarn install --frozen-lockfile --production=false
+        run: BOX_BUILD_MIRROR=official node scripts/install-build-deps.mjs
 
       - name: Lint frontend
         run: yarn lint
@@ -146,7 +146,7 @@ jobs:
           cache-dependency-path: frontend/yarn.lock
 
       - name: Install frontend dependencies
-        run: yarn install --frozen-lockfile --production=false
+        run: BOX_BUILD_MIRROR=official node scripts/install-build-deps.mjs
 
       - name: Build H5 frontend
         run: yarn build:h5:checked
@@ -203,7 +203,7 @@ jobs:
 
       - name: Install frontend dependencies
         working-directory: frontend
-        run: yarn install --frozen-lockfile --production=false
+        run: BOX_BUILD_MIRROR=official node scripts/install-build-deps.mjs
 
       - name: Install Playwright browser
         working-directory: frontend

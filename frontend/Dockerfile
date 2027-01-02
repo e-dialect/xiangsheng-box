@@ -3,7 +3,9 @@ RUN mkdir -p /usr/src/app
 WORKDIR /usr/src/app
 COPY package*.json yarn.lock ./
 ENV NODE_ENV=production
-RUN yarn install --frozen-lockfile --production=false
+COPY scripts/install-build-deps.mjs scripts/
+ARG BOX_BUILD_MIRROR=official
+RUN node scripts/install-build-deps.mjs
 COPY . .
 ARG VITE_BACKEND_URL=
 ENV VITE_BACKEND_URL=${VITE_BACKEND_URL}
