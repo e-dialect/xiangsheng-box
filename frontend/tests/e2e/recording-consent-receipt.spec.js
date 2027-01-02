@@ -28,6 +28,7 @@ import { installVisualFixture, openVisualRoute } from './helpers/visualReviewFix
       return route.fulfill({ json: { status: row.status } });
     });
     await openVisualRoute(page, '/pages/users/me', { persona: 'member' });
+    await page.getByRole('button', { name: '我的投稿与文件' }).click();
     await page.getByRole('button', { name: '查看贡献履历' }).click();
     await page.getByRole('button', { name: '查看录音投稿状态' }).click();
     await expect(page.getByText(/打开一条投稿可查看公开展示授权记录/)).toBeVisible();

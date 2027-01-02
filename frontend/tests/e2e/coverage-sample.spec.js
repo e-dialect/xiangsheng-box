@@ -52,6 +52,10 @@ for (const route of ['/pages/users/me', '/pages/recordings/index']) {
     const sample = page.locator('.split__detail .sample');
     await expect(sample).toHaveCount(0);
     await page.setViewportSize({ width: 712, height: 900 });
+    if (route.endsWith('/me')) {
+      await expect(sample).toHaveCount(0);
+      await page.getByRole('button', { name: '我的投稿与文件' }).click();
+    }
     await expect(sample).toBeVisible();
     expect(requests).toBe(0);
     await sample.getByRole('button', { name: '查看样本' }).press('Enter');

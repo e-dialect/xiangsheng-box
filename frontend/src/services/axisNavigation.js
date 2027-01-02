@@ -76,10 +76,6 @@ export const AXIS_SHORTCUTS = Object.freeze({
     { label: '语料贡献方式', path: ROUTES.contributionHub },
     { label: '自由随手录', path: ROUTES.record },
   ],
-  me: [
-    { label: '外观设置', path: ROUTES.appearanceSettings },
-    { label: '装扮中心', path: ROUTES.themeCenter },
-  ],
 });
 
 function blockedByEditor(page) {

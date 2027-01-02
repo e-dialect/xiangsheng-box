@@ -13,7 +13,7 @@
             翻翻集盒
           </text>
           <CoverageMatrixCard
-            v-if="visible && accountReady && primaryDialect?.id"
+            v-if="visible && accountReady && accountGroup === 'work' && primaryDialect?.id"
             :owner="id"
             :dialect="primaryDialect"
           />
@@ -107,22 +107,6 @@
               text="编辑资料"
               @click="toUserInfoPage"
             />
-            <BaseButton
-              variant="ghost"
-              size="small"
-              text="我的文件"
-              @click="toFiles"
-            />
-          </view>
-          <view class="activity-meta">
-            <text>{{ followingCount }} 关注 · {{ followerCount }} 粉丝</text>
-            <BaseButton
-              size="small"
-              variant="ghost"
-              text="贡献履历"
-              aria-label="查看贡献履历"
-              @click="toContributionHistory"
-            />
           </view>
         </view>
         <template v-else>
@@ -148,17 +132,6 @@
             </BaseButton>
           </view>
         </template>
-        <QuickAppearance compact>
-          <template #action>
-            <BaseButton
-              variant="text"
-              size="small"
-              text="更多装扮 ›"
-              aria-label="更多装扮"
-              @click="openThemes"
-            />
-          </template>
-        </QuickAppearance>
         <template v-if="!loggedIn">
           <view class="guest-shortcuts">
             <t-cell
@@ -196,36 +169,69 @@
         class="account-activity"
       >
         <view
-          v-if="!caps.hasHeritage"
-          class="contribution-stats"
-          aria-label="贡献概览"
+          v-if="curationSummary"
+          class="account-section curator-workbench-card"
+          aria-label="手机整理工作台"
         >
-          <view
-            v-for="item in contributionMetrics"
-            :key="item.label"
-            class="social-stat"
-          >
-            <text class="number">
-              {{ item.value }}
-            </text>
-            <text class="label">
-              {{ item.label }}
-            </text>
+          <view class="curator-workbench-card__head">
+            <view class="section-kicker curator-workbench-card__title">
+              手机整理工作台
+            </view>
+            <view
+              v-if="curatorScopeBadges.length"
+              class="curator-scope-badges"
+              aria-label="整理授权范围"
+            >
+              <text
+                v-for="badge in curatorScopeBadges"
+                :key="badge"
+                class="curator-scope-badge"
+              >
+                {{ badge }}
+              </text>
+            </view>
           </view>
+          <view
+            v-if="curatorPendingChips.length"
+            class="curator-pending-chips"
+            role="group"
+            aria-label="分项待办快捷入口"
+          >
+            <BaseButton
+              v-for="chip in curatorPendingChips"
+              :key="chip.key"
+              size="small"
+              variant="ghost"
+              :text="chip.label"
+              @click="toCurationQueue(chip.queue)"
+            />
+          </view>
+          <view
+            v-else
+            class="account-section__copy"
+          >
+            当前授权范围内暂无待审核资料，可随时进入工作台复核记录。
+          </view>
+          <BaseButton
+            class="account-section__action"
+            block
+            :text="curationActionText"
+            @click="toCuration"
+          />
         </view>
-        <VisitHistory
-          v-if="visible"
-          :key="'visits-' + id"
-          :owner="id"
-        />
-        <AccountActivity
-          v-if="showActivity"
-          :key="id"
-          :owner="id"
-          :entries="entriesCount"
-          :recordings="recordingsCount"
-        />
-
+        <!-- #ifdef H5 -->
+        <view
+          v-if="hasAdmin"
+          class="curation-link"
+        >
+          <BaseButton
+            block
+            :variant="curationSummary ? 'ghost' : 'primary'"
+            text="管理后台"
+            @click="openAdmin"
+          />
+        </view>
+        <!-- #endif -->
         <view class="archive-menu">
           <view class="section-kicker menu-kicker">
             收藏与关注
@@ -305,111 +311,107 @@
             </view>
           </view>
         </view>
-        <view
-          v-if="curationSummary"
-          class="account-section curator-workbench-card"
-          aria-label="手机整理工作台"
+        <AccountGroup
+          title="我的投稿与文件"
+          :description="caps.hasCorrections ? '贡献履历、纠错进度与文件' : '贡献履历与文件'"
+          :expanded="accountGroup === 'work'"
+          @toggle="toggleGroup('work')"
         >
-          <view class="curator-workbench-card__head">
-            <view class="section-kicker curator-workbench-card__title">
-              手机整理工作台
-            </view>
-            <view
-              v-if="curatorScopeBadges.length"
-              class="curator-scope-badges"
-              aria-label="整理授权范围"
-            >
-              <text
-                v-for="badge in curatorScopeBadges"
-                :key="badge"
-                class="curator-scope-badge"
-              >
-                {{ badge }}
-              </text>
-            </view>
-          </view>
-          <view
-            v-if="curatorPendingChips.length"
-            class="curator-pending-chips"
-            role="group"
-            aria-label="分项待办快捷入口"
-          >
+          <view class="activity-meta">
+            <text>{{ followingCount }} 关注 · {{ followerCount }} 粉丝</text>
             <BaseButton
-              v-for="chip in curatorPendingChips"
-              :key="chip.key"
               size="small"
               variant="ghost"
-              :text="chip.label"
-              @click="toCurationQueue(chip.queue)"
+              text="贡献履历"
+              aria-label="查看贡献履历"
+              @click="toContributionHistory"
+            />
+            <BaseButton
+              variant="ghost"
+              size="small"
+              text="我的文件"
+              @click="toFiles"
             />
           </view>
           <view
-            v-else
-            class="account-section__copy"
+            v-if="!caps.hasHeritage"
+            class="contribution-stats"
+            aria-label="贡献概览"
           >
-            当前授权范围内暂无待审核资料，可随时进入工作台复核记录。
+            <view
+              v-for="item in contributionMetrics"
+              :key="item.label"
+              class="social-stat"
+            >
+              <text class="number">
+                {{ item.value }}
+              </text>
+              <text class="label">
+                {{ item.label }}
+              </text>
+            </view>
           </view>
-          <BaseButton
-            class="account-section__action"
-            block
-            :text="curationActionText"
-            @click="toCuration"
+          <AccountActivity
+            v-if="showActivity"
+            :key="id"
+            :owner="id"
+            :entries="entriesCount"
+            :recordings="recordingsCount"
           />
-        </view>
-        <!-- #ifdef H5 -->
-        <view
-          v-if="hasAdmin"
-          class="curation-link"
+          <view
+            v-if="!curationSummary && !hasAdmin"
+            class="account-section"
+          >
+            <view class="section-kicker">
+              申请成为整理员
+            </view>
+            <view class="account-section__copy">
+              熟悉本地写法、读音或资料来源？可申请词条或地区整理权限。授权范围和期限会公开记录。
+            </view>
+            <BaseButton
+              class="account-section__action"
+              size="small"
+              :text="curationActionText"
+              @click="toCuration"
+            />
+          </view>
+        </AccountGroup>
+        <AccountGroup
+          title="隐私与授权"
+          description="足迹与游客关联、录音授权和使用统计"
+          :expanded="accountGroup === 'privacy'"
+          @toggle="toggleGroup('privacy')"
         >
-          <BaseButton
-            block
-            :variant="curationSummary ? 'ghost' : 'primary'"
-            text="管理后台"
-            @click="openAdmin"
+          <VisitHistory
+            v-if="visible"
+            :key="'visits-' + id"
+            :owner="id"
           />
-        </view>
-        <!-- #endif -->
-        <view
-          v-if="!curationSummary && !hasAdmin"
-          class="account-section"
-        >
-          <view class="section-kicker">
-            申请成为整理员
+          <view class="account-section">
+            <view class="section-kicker">
+              录音与授权
+            </view>
+            <view class="account-section__copy">
+              每段录音可填写引用授权。精确位置仅在你主动授权并提交时保存。
+            </view>
+            <BaseButton
+              class="account-section__action"
+              size="small"
+              variant="ghost"
+              text="录一段并设置授权"
+              @click="toCreate"
+            />
           </view>
-          <view class="account-section__copy">
-            熟悉本地写法、读音或资料来源？可申请词条或地区整理权限。授权范围和期限会公开记录。
-          </view>
-          <BaseButton
-            class="account-section__action"
-            size="small"
-            :text="curationActionText"
-            @click="toCuration"
-          />
-        </view>
-        <view class="account-section">
-          <view class="section-kicker">
-            录音与授权
-          </view>
-          <view class="account-section__copy">
-            每段录音可填写引用授权。精确位置仅在你主动授权并提交时保存。
-          </view>
-          <BaseButton
-            class="account-section__action"
-            size="small"
-            variant="ghost"
-            text="录一段并设置授权"
-            @click="toCreate"
-          />
-        </view>
 
-        <view class="account-section">
-          <view class="section-kicker">
-            产品改进统计
+          <view class="account-section">
+            <view class="section-kicker">
+              产品改进统计
+            </view>
+            <view class="account-section__copy">
+              只统计听、查、录、补证和整理任务是否成功。不记录搜索原词、录音内容、账号编号或设备位置。原始事件最长保留 90 天，之后只留日汇总。
+            </view>
           </view>
-          <view class="account-section__copy">
-            只统计听、查、录、补证和整理任务是否成功。不记录搜索原词、录音内容、账号编号或设备位置。原始事件最长保留 90 天，之后只留日汇总。
-          </view>
-        </view>
+        </AccountGroup>
       </view>
 
       <AccountSettingsMenu
@@ -452,7 +454,6 @@ import AppShell from '@/components/AppShell.vue';
 import CoverageMatrixCard from '@/components/atlas/CoverageMatrixCard.vue';
 import OfficialShelf from '@/components/collections/OfficialShelf.vue';
 import DialectSelector from '@/components/DialectSelector.vue';
-import QuickAppearance from '@/components/QuickAppearance.vue';
 import { listAllDialects, listCircles } from '@/services/guantou';
 import BaseButton from '@/components/BaseButton.vue';
 import confirmDialog from '@/components/ConfirmDialog';
@@ -465,7 +466,6 @@ import {
   goRecordingDrafts,
   goCircleList,
   goCircleDetail,
-  goThemeCenter,
   goContributionHistory,
   goCurationWorkbench,
   goCuratorApplication,
@@ -499,6 +499,7 @@ import { BASE_URL } from '@/const/urls';
 import visibleProfileName from '@/services/users/profileIdentity';
 import AccountSettingsMenu from './me/components/AccountSettingsMenu.vue';
 import VisitHistory from './me/components/VisitHistory.vue';
+import AccountGroup from './me/components/AccountGroup.vue';
 import AccountActivity from './me/components/AccountActivity.vue';
 
 export default {
@@ -510,14 +511,15 @@ export default {
     TCell,
     AccountSettingsMenu,
     AccountActivity,
+    AccountGroup,
     VisitHistory,
     DialectSelector,
-    QuickAppearance,
   },
   setup() { return { caps: useDialectCapabilities() }; },
   data() {
     return {
       id: '',
+      accountGroup: '',
       profileVersion: 0,
       dialectBusy: false,
       dialectOptions: [],
@@ -671,6 +673,7 @@ export default {
   },
   watch: {
     sessionOwner() {
+      this.accountGroup = '';
       this.resetDialectActions();
       this.id = '';
       this.avatar = '';
@@ -702,11 +705,15 @@ export default {
   },
   onHide() {
     this.visible = false;
+    this.accountGroup = '';
     this.resetDialectActions();
   },
   onUnload() { this.profileVersion += 1; },
   methods: {
     dialectCardLabel,
+    toggleGroup(group) {
+      this.accountGroup = this.accountGroup === group ? '' : group;
+    },
     toFiles() { openPage(ROUTES.media); },
     toMailsPage() {
       goMails();
@@ -723,7 +730,6 @@ export default {
     toUserInfoPage() {
       goUserInformation();
     },
-    openThemes() { goThemeCenter(); },
     resetDialectActions() {
       this.dialectOptions = [];
       this.dialectPickerVisible = false;
@@ -1179,7 +1185,6 @@ export default {
   gap: 6px;
 }
 .profile-actions, .activity-meta { justify-content: space-between; }
-.activity-meta { border-top: 1px solid var(--border-color); padding-top: 10px; }
 .guest-profile {
   padding: 18px;
   border: 1px solid var(--immersive-border-color);
