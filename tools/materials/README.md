@@ -60,3 +60,20 @@ python -m pip install -r tools/materials/requirements.txt
 - 将 `BOX_PUBLIC_MATERIALS_DIR` 指向含 `reading-scheme.json` 的外部目录。运行 `python -m tools.materials.derive_puxian_rules MATRIX.tsv --config CONFIG.json`，标准输出的 JSON 可填入站点资料的 `puxianRules`。
 - 运行 `python -m tools.materials.dialect_seed.build_reading_zones --taxonomy TAXONOMY.json --seed PROFILES.json --output ZONES.json`，输出对象对应 `puxianZones`。两项都是可选的，详见[前端资料配置](../../frontend/profiles/README.md)。
 - 行政边界使用 `scripts/puxian_admin.py`。处理经许可的 PBF 文件时同时传入 `--pbf FILE --relations FILE --bounds WEST SOUTH EAST NORTH --size WIDTH HEIGHT --output DIR`。已有合规的边界 GeoJSON 时可用 `--geometry FILE --output DIR` 重新生成图层。
+
+## 莆仙亲属称谓修订
+
+[离线修订](puxian/kinship_revision.py) 只接收有权使用的莆仙地方站完整 kinship 草稿格式
+（含 rights 的 MaterialRevision 导出）。不能用公开接口裁剪后的 content 或旧词库替代。
+Python 3.10+ 标准库即可。在仓库外保存原件及摘要，先手工核定基版、目标方言和修订范围。
+
+```sh
+python tools/materials/puxian/kinship_revision.py original.json candidate.json \
+  --base "$BASE_VERSION" --sha256 "$BASE_SHA256" --version "$NEW_VERSION"
+```
+
+同一输入重复运行只接受相同输出，不覆盖旧文件。遇到未知边、既有拆分、窄义项归属不明、
+角色冲突或错误绑定会中止。输出仍是待审草稿，脚本不连接数据库。
+核对关系、来源、地域及正反向称呼后，沿[地方资料流程](../../docs/platform/local-tools.md)
+预览和验证。恢复时重选并发布先前保留的已核修订，单独下架当前版不会恢复上一版。
+不得提交站点输入、输出、录音、书证或映射台账。
