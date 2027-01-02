@@ -49,7 +49,7 @@
           class="station-tools station-note"
           aria-live="polite"
         >
-          <text>词条 #{{ entry }} · {{ entryLoading ? '正在读取' : '暂时无法读取，已保留关联' }}</text>
+          <text>关联词条 · {{ entryLoading ? '正在读取' : '暂时无法读取，已保留关联' }}</text>
           <BaseButton
             v-if="!entryLoading"
             variant="text"
@@ -97,11 +97,19 @@
             name="reason"
             label="来源或当地说法（选填）"
             :maxlength="400"
+            :error="sourceError"
           />
+          <view
+            v-if="senseId"
+            class="station-note"
+            role="status"
+          >
+            {{ senseNote }}
+          </view>
           <BaseButton
             text="提交给词典编辑"
             :loading="posting"
-            :disabled="!suggestion.body.trim() || (!entry && !suggestion.writing.trim())"
+            :disabled="!readyToCorrect"
             @click="correct"
           />
         </BaseForm>
@@ -215,6 +223,29 @@ export default {
         row.status === 'reviewed' && String(row.id) === this.senseId
       ));
     },
+    senseNote() {
+      if (this.entryLoading) return '正在核对义项…';
+      if (!this.targetSense) return '暂时无法核对这个义项，请返回词条重新选择。';
+      return `提交时会附上第 ${this.targetSense.sense_number} 义，来源只需填写出处或当地说法。`;
+    },
+    correctionReason() {
+      const source = this.suggestion.reason || '';
+      if (!this.targetSense) return source;
+      const { id, sense_number: number } = this.targetSense;
+      const context = `第 ${number} 义（义项 ${id}）`;
+      // The legacy endpoint stores context and source in one field.
+      // Existing drafts may already contain the old prefilled context.
+      if (source.startsWith(context)) return source;
+      return source ? `${context}\n${source}` : context;
+    },
+    sourceError() {
+      const excess = Array.from(this.correctionReason).length - 400;
+      return excess > 0 ? `附上义项后超出长度，请将来源缩短 ${excess} 个字。` : '';
+    },
+    readyToCorrect() {
+      return Boolean(this.suggestion.body.trim() && (this.entry || this.suggestion.writing.trim())
+        && (!this.senseId || (this.targetSense && !this.entryLoading)) && !this.sourceError);
+    },
     target() {
       const row = this.entryRecord;
       if (!this.entry || String(row?.id) !== String(this.entry)) return null;
@@ -247,10 +278,6 @@ export default {
     },
   },
   watch: {
-    targetSense: {
-      immediate: true,
-      handler: 'setSenseContext',
-    },
     account: { handler: 'restore', flush: 'sync' },
     active: { handler: 'observe', immediate: true },
     tab: 'restore',
@@ -274,10 +301,6 @@ export default {
     this.stopObserving?.();
   },
   methods: {
-    setSenseContext(sense) {
-      if (!sense || this.suggestion.reason || this.suggestion.body) return;
-      this.suggestion.reason = `第 ${sense.sense_number} 义（义项 ${sense.id}）`;
-    },
     observe() {
       this.stopObserving?.();
       this.stopObserving = null;
@@ -300,21 +323,22 @@ export default {
       }
       if (!owner || !this.active) return;
       const context = takeResumedEditor('resume_page', {
-        section: this.tab, ...(this.tab === 'correct' ? { entryId: this.entry } : {}),
+        section: this.tab, ...(this.tab === 'correct' ? { entryId: this.entry, senseId: this.senseId } : {}),
       });
       if (context?.submission && this.tab === 'write') this.draft = context.submission;
       if (context?.suggestion && this.tab === 'correct') this.suggestion = context.suggestion;
-      this.setSenseContext(this.targetSense);
     },
     intent() {
       if (!this.active || !this.owner || ownerId() !== this.owner) return null;
       return {
         action: 'resume_page',
         context: this.tab === 'write' ? { section: 'write', submission: { ...this.draft } }
-          : { section: 'correct', entryId: this.entry, suggestion: { ...this.suggestion } },
+          : {
+            section: 'correct', entryId: this.entry, senseId: this.senseId, suggestion: { ...this.suggestion },
+          },
       };
     },
-    login() { requireAuth('resume_page', { section: this.tab, entryId: this.entry }); },
+    login() { requireAuth('resume_page', { section: this.tab, entryId: this.entry, senseId: this.senseId }); },
     viewEntry() {
       if (this.active && this.tab === 'correct' && this.target && this.owner === ownerId()) {
         goEntryDetail(this.entry);
@@ -323,9 +347,10 @@ export default {
     history() { openPage(ROUTES.records, { tab: 'corrections' }); },
     lookup() { openPage(ROUTES.search, { keywords: this.suggestion.writing.trim() }); },
     async correct() {
-      if (this.tab !== 'correct' || !this.canCorrect || !this.suggestion.body.trim()
-        || (!this.entry && !this.suggestion.writing.trim())) return;
-      await this.send('corrections', { ...this.suggestion, entry_id: this.entry });
+      if (this.tab !== 'correct' || !this.canCorrect || !this.readyToCorrect) return;
+      await this.send('corrections', {
+        ...this.suggestion, entry_id: this.entry, reason: this.correctionReason,
+      });
     },
     async publish() {
       if (this.tab !== 'write' || !this.canWrite || !this.draft.title.trim() || !this.draft.content.trim()) return;
@@ -344,7 +369,8 @@ export default {
         });
         if (!current()) return;
         const field = path === 'articles' ? 'draft' : 'suggestion';
-        if (Object.keys(this[field]).some((key) => payload[key] !== this[field][key])) {
+        const submitted = path === 'articles' ? payload : intent.context.suggestion;
+        if (Object.keys(this[field]).some((key) => submitted[key] !== this[field][key])) {
           notifySuccess('已提交，后续修改仍保留在本页');
           return;
         }
