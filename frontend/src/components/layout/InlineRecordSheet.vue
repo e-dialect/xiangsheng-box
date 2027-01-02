@@ -41,6 +41,7 @@
 
 <script>
 import TPopup from '@tdesign/uniapp/popup/popup.vue';
+import { stopAudio } from '@/utils/audio';
 import { closeDetailPane } from '@/services/layoutState';
 import BaseButton from '@/components/BaseButton.vue';
 import FeedbackHost from '@/components/FeedbackHost.vue';
@@ -50,11 +51,20 @@ export default {
   components: {
     BaseButton, DetailHost, FeedbackHost, TPopup,
   },
+  provide() {
+    return {
+      inlineCaptureChanged: (busy) => {
+        if (busy) stopAudio();
+        this.$emit('capture-busy', busy);
+      },
+    };
+  },
   props: {
     target: { type: Object, required: true },
     active: { type: Boolean, required: true },
     docked: Boolean,
   },
+  emits: ['capture-busy'],
   computed: {
     // Change the same popup's positioning, never move the live recorder
     // between two v-if branches when the screen opens or folds.
@@ -103,8 +113,8 @@ export default {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   width: min(100%, 42rem);
-  height: min(64vh, 43rem);
-  height: min(64dvh, 43rem);
+  height: min(100vh, clamp(510px, 64vh, 43rem));
+  height: min(100dvh, clamp(510px, 64dvh, 43rem));
   margin-inline: auto;
   background: var(--page-color);
   color: var(--text-color);
