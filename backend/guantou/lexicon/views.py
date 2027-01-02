@@ -1,3 +1,5 @@
+import re
+
 from django.core.paginator import EmptyPage, Paginator
 from django.db.models import (
     Case,
@@ -325,12 +327,25 @@ def sense_edge(item, entry_id):
     }
 
 
+# A quantity may suggest an attested unit in related concepts. It never
+# creates a phrase, promotes a recording or changes exact entry counts.
+_QUANTITY = re.compile(
+    r"(?:[1-9][0-9]{0,5}|[一二两三四五六七八九]|[二三四五六七八九]?十[一二三四五六七八九]?)"
+    r" *(?P<unit>[^一二三四五六七八九十百千万零〇两0-9\s]{1,4})"
+)
+
+
 def search_concepts(queryset, query, scope):
     if not query:
         return queryset.order_by("label", "id")
-    aliases = ConceptAlias.objects.filter(
-        public=True, label__icontains=query
-    ).order_by()
+    alias_match = Q(label__icontains=query)
+    quantity = _QUANTITY.fullmatch(query)
+    if quantity:
+        # Explicit lexicon opt-in plus a still-public unit alias. Other
+        # meanings of the same written unit (e.g. sky) are not suggestions.
+        unit = quantity["unit"]
+        alias_match |= Q(label=unit, concept__external_refs__quantity_unit=unit)
+    aliases = ConceptAlias.objects.filter(alias_match, public=True).order_by()
     writings = (
         EntryWriting.objects.filter(is_current=True, writing__text=query)
         .exclude(status=EntryWriting.Status.REJECTED)

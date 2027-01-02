@@ -157,6 +157,30 @@ class EntrySearchModesTests(TestCase):
             "in_writing_index", self.search("忽", mode="literal")["results"][0]
         )
 
+    def test_unit_suggestion_preserves_hits_scope_and_public_aliases(self):
+        unit = Concept.objects.create(
+            code="duration", label="天（时长）", external_refs={"quantity_unit": "天"}
+        )
+        ConceptProfile.objects.create(concept=unit, scope=self.pxm, public=True)
+        alias = ConceptAlias.objects.create(concept=unit, label="天", public=True)
+        EntrySenseConcept.objects.create(concept=unit, sense=self.exact.senses.get())
+        ConceptAlias.objects.create(concept=self.label, label="天", public=True)
+
+        def hints(text, **filters):
+            data = self.search(text, include_concepts=1, **filters)
+            self.assertEqual(data["count"], 0)
+            return [row["id"] for row in data["concepts"]]
+
+        for term in ("四天", "五天", "六天", "七天", "7 天", "二十一天"):
+            self.assertEqual(hints(term), [unit.id])
+        for term in ("一两天", "星期天", "第七天", "半天", "七月七日", "七天内"):
+            self.assertEqual(hints(term), [])
+        self.assertEqual(hints("六天", dialect_id=self.xianyou.pk), [])
+        self.assertEqual(hints("六天", has_recording="true"), [])
+        alias.public = False
+        alias.save(update_fields=["public"])
+        self.assertEqual(hints("六天"), [])
+
     def test_concepts_match_public_aliases_and_follow_requested_dialect(self):
         data = self.search(
             "刹那", mode="concept", include_concepts=1, dialect_id=self.putian.pk
