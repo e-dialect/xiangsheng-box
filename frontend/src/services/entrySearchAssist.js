@@ -2,8 +2,9 @@ import request from '@/utils/request';
 import { draftOwner } from './recordingDrafts';
 
 const storageKey = () => `entry_search_history:v2:${draftOwner()}`;
-export const suggestEntries = (q) => request.get('/entries/suggestions/', {
+export const suggestEntries = (q, dialectId, dialectScope) => request.get('/entries/suggestions/', {
   q,
+  ...(dialectId ? { dialect_id: dialectId, dialect_scope: dialectScope } : {}),
 }, true, {
   loading: false,
 });

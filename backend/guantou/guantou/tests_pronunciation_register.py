@@ -143,6 +143,18 @@ class PronunciationRegisterTests(TestCase):
 
         detail = self.client.get(self.path()).json()
         self.assertEqual(detail["register_annotation"], expected)
+        for path in ("/entries/", "/entries/suggestions/"):
+            with self.subTest(path=path):
+                data = self.client.get(path, {"q": self.writing}).json()
+                rows = data if isinstance(data, list) else data["results"]
+                card = next(row for row in rows if row["id"] == self.entry.pk)
+                self.assertEqual(
+                    {
+                        item["id"]: item["register_annotation"]
+                        for item in card["pronunciation_variants"]
+                    },
+                    {self.variant.pk: expected, self.second.pk: None},
+                )
         forms = self.client.get("/lexicon/forms/", {"writing": self.writing})
         self.assertEqual(forms.status_code, 200, forms.content)
         pronunciations = forms.json()["results"][0]["pronunciations"]

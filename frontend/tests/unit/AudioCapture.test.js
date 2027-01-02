@@ -648,6 +648,22 @@ describe('AudioCapture', () => {
     globalThis.uni = { showToast: vi.fn() };
   });
 
+  it('only lowers the minimum to 100ms for ephemeral short lookups', async () => {
+    const wrapper = mountCapture();
+    vi.stubGlobal('URL', class extends globalThis.URL {
+      static revokeObjectURL = vi.fn();
+    });
+    await wrapper.setProps({ shortLookup: true });
+    wrapper.vm.onRecordStop('blob:ordinary', 500);
+    expect(wrapper.emitted('change')).toBeUndefined();
+    await wrapper.setProps({ ephemeral: true });
+    wrapper.vm.onRecordStop('blob:short', 99);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:short');
+    expect(wrapper.emitted('change')).toBeUndefined();
+    wrapper.vm.onRecordStop('blob:valid', 100);
+    expect(wrapper.emitted('change')[0][0]).toMatchObject({ path: 'blob:valid', durationMs: 100 });
+  });
+
   it('rejects recordings shorter than one second', () => {
     const wrapper = mountCapture();
 

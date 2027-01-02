@@ -249,6 +249,22 @@ describe('entry-first search page orchestration', () => {
     expect(request.get.mock.calls.some(([path]) => path === '/entries/popular/')).toBe(false);
   });
 
+  it('distinguishes the implicit station root from explicit links to that root', async () => {
+    listAllDialects.mockResolvedValue([{ id: 20, qualified_code: '闽.莆仙' }]);
+    request.get.mockResolvedValue({ results: [] });
+    Object.assign(productProfile, fallbackProductProfile('pxm.test.example.invalid'));
+    try {
+      await SearchPage.onLoad.call(pageContext(), { key: '仙游话里外婆叫什么' });
+      expect(request.get.mock.calls.at(-1)[1]).toMatchObject({
+        dialect_id: 20, dialect_scope: 'subtree', implicit_station_root: 1,
+      });
+      await SearchPage.onLoad.call(pageContext(), { key: '仙游话里外婆叫什么', dialect: '闽.莆仙' });
+      expect(request.get.mock.calls.at(-1)[1]).not.toHaveProperty('implicit_station_root');
+    } finally {
+      Object.assign(productProfile, fallbackProductProfile());
+    }
+  });
+
   it('applies the local browse default without changing an explicitly selected or cleared region', async () => {
     const dialects = [
       { id: 20, name: '莆仙方言', qualified_code: '闽.莆仙' },
@@ -597,7 +613,7 @@ describe('entry-first search page orchestration', () => {
 
     const calls = request.get.mock.calls.map(([, params]) => params);
     expect(calls).toEqual([1, 2].map((number) => expect.objectContaining({
-      search: '行', dialect_id: 23, dialect_scope: 'exact', page: number,
+      search: '行', raw_q: '「行」怎么读？', dialect_id: 23, dialect_scope: 'exact', page: number,
     })));
     expect(page.submittedKeyword).toBe('「行」怎么读？');
     expect(page.filters.keyword).toBe('正在编辑的下一句');
@@ -629,6 +645,29 @@ describe('entry-first search page orchestration', () => {
     expect(request.get).toHaveBeenCalledWith('/entries/', expect.objectContaining({
       search: expected,
     }), true, { loading: false });
+  });
+
+  it('cancels a dialect inference for the committed question, even when editing', async () => {
+    const page = pageContext();
+    page.filters.keyword = '仙游话里外婆叫什么';
+    request.get.mockResolvedValueOnce({
+      results: [], search_meta: { inferred_dialect: { id: 8, name: '仙游' }, normalized_query: '外婆' },
+    }).mockResolvedValueOnce({ results: [] });
+    await page.search();
+    expect(page.searchMeta.inferred_dialect.id).toBe(8);
+    page.filters.keyword = '下一句';
+    await page.clearInference();
+    expect(request.get.mock.calls.at(-1)[1]).toMatchObject({
+      search: '仙游话里外婆叫什么', infer_dialect: 0,
+    });
+    expect(page.searchMeta).toBeNull();
+  });
+
+  it('shows the actual suggestion label and pronunciation', () => {
+    expect(pageContext().suggestionLabel({
+      display_writing: '郎罢', plan_romanization: 'lorng2 ba5', summary: '父亲',
+      match_info: { label: '近音候选' },
+    })).toBe('郎罢 · lorng2 ba5 · 父亲 · 近音候选');
   });
 
   it('looks up suggestions using the ordinary word in a question', async () => {

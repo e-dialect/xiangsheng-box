@@ -31,6 +31,27 @@ export function readLocalParam(value) {
   }
 }
 
+export const soundFields = [
+  { key: 'initial', label: '声母' },
+  { key: 'final', label: '韵母' },
+  { key: 'tone', label: '声调' },
+];
+
+export function matchesSound(row, selection) {
+  return soundFields.every(({ key }) => !selection[key] || selection[key] === `:${row[key]}`);
+}
+
+export function readSoundSelection(query) {
+  const result = {};
+  soundFields.forEach(({ key }) => {
+    const value = readLocalParam(query[key]);
+    if (/^:[\p{L}\p{M}0-9]{0,24}$/u.test(value) && (value !== ':' || key === 'initial')) {
+      result[key] = value;
+    }
+  });
+  return result;
+}
+
 export function readSoundLookupSearch(value) {
   if (typeof value !== 'string' || !value) return null;
   try {

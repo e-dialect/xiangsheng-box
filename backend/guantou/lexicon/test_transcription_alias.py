@@ -1,13 +1,15 @@
 """Synthetic transcription pairs. Never use a real legacy export here."""
 
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase, override_settings
+from django.db import connection, transaction
+from django.test import TestCase, TransactionTestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from guantou.models import (
@@ -17,6 +19,7 @@ from guantou.models import (
     EntrySense,
     EntryWriting,
     EvidenceRecord,
+    EvidenceLink,
     LegacyImportRecord,
     PronunciationVariant,
     WritingForm,
@@ -34,9 +37,16 @@ from .sources import LEGACY, JMCH
 from .transcription_alias import active, both_matches
 
 
-class TranscriptionAliasTests(TestCase):
+class TranscriptionFixture:
     def setUp(self):
-        self.root = Dialect.objects.get(code="莆仙")
+        super().setUp()
+        # TransactionTestCase may follow a database flush of the seed.
+        parent, _ = Dialect.objects.get_or_create(
+            code="闽", parent=None, defaults={"name": "闽语"}
+        )
+        self.root, _ = Dialect.objects.get_or_create(
+            code="莆仙", parent=parent, defaults={"name": "莆仙话"}
+        )
         self.form = WritingForm.objects.create(text="甲乙", language_tag="zh")
         self.archive = self.word(LEGACY)
         self.book = self.word(JMCH)
@@ -106,6 +116,8 @@ class TranscriptionAliasTests(TestCase):
             ),
         )
 
+
+class TranscriptionAliasTests(TranscriptionFixture, TestCase):
     def test_pair_keeps_rank_and_scoped_links(self):
         self.assertEqual(
             both_matches([self.old, 999, self.target], None), [self.target, 999]
@@ -329,3 +341,179 @@ class TranscriptionAliasTests(TestCase):
             self.assertEqual((record.source_key, record.entry_id), ("10", self.old))
             self.assertEqual(run(), (first, {"existing_records": 1}))
             self.assertEqual(first.records.get().pk, record.pk)
+
+
+class TranscriptionSearchRevisionTests(TranscriptionFixture, TransactionTestCase):
+    def setUp(self):
+        super().setUp()
+        # One independent entry uses the same writing, so a pair collapse
+        # shifts the next page instead of merely deleting a final result.
+        self.independent = Entry.objects.create(
+            usage_dialect=self.root,
+            summary="另一义",
+            visibility=True,
+            status="reviewed",
+        )
+        EntryWriting.objects.create(
+            entry=self.independent,
+            writing=self.form,
+            status="reviewed",
+            relation_type="primary",
+        )
+        # Default ordering is recent first; custom ordering is deliberately
+        # not cacheable. Let the independent entry rank between both editions.
+        now = timezone.now()
+        for delay, pk in enumerate([self.old, self.independent.pk, self.target]):
+            Entry.objects.filter(pk=pk).update(
+                updated_at=now - timedelta(seconds=delay)
+            )
+
+    def result(self, page=1, **filters):
+        response = self.client.get(
+            "/entries/",
+            {
+                "q": "甲乙",
+                "mode": "literal",
+                "page_size": 1,
+                "page": page,
+                **filters,
+            },
+            HTTP_X_BOX_STATION="pxm",
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        return data["count"], [row["id"] for row in data["results"]]
+
+    def test_ledger_refresh_invalidates_warm_anon_page_and_paging(self):
+        from guantou.entry_search import EntrySearch
+        from guantou.search_profiles.revision import revision
+
+        if connection.vendor != "sqlite":
+            self.skipTest("Shared search token is SQLite-only")
+        before = revision()
+        self.assertIsNotNone(before)
+        self.assertEqual(self.result(), (2, [self.target]))
+        self.assertEqual(self.result(2), (2, [self.independent.pk]))
+        # Prove page one really came from the anonymous cache, not merely
+        # two identical SQL runs. Page two is intentionally not cached.
+        with patch.object(EntrySearch, "ordered_ids", side_effect=AssertionError):
+            self.assertEqual(self.result(), (2, [self.target]))
+
+        # Changing just the ledger (no Entry, SourceRecord or Edition write)
+        # must invalidate the old result for every worker, including bulk SQL.
+        original = self.ledger.metadata.copy()
+        ledger = LegacyImportRecord.objects.filter(pk=self.ledger.pk)
+        ledger.update(metadata={})
+        after = revision()
+        self.assertNotEqual(after, before)
+        self.assertEqual(self.result(), (3, [self.old]))
+        self.assertEqual(self.result(2), (3, [self.independent.pk]))
+        self.assertEqual(self.result(3), (3, [self.target]))
+
+        with transaction.atomic():
+            ledger.update(metadata=original)
+            self.assertEqual(self.result(), (2, [self.target]))
+            transaction.set_rollback(True)
+        self.assertEqual(revision(), after)
+        self.assertEqual(self.result(), (3, [self.old]))
+        ledger.update(metadata=original)
+        self.assertEqual(self.result(), (2, [self.target]))
+        self.archive.edition.public = False
+        self.archive.edition.save(update_fields=["public"])
+        self.assertEqual(self.result(), (2, [self.independent.pk]))
+        self.assertEqual(self.result(2), (2, [self.target]))
+        self.book.edition.public = False
+        self.book.edition.save(update_fields=["public"])
+        self.assertEqual(self.result(), (1, [self.independent.pk]))
+
+    def test_transcription_trigger_roundtrip_keeps_other_revision_hooks(self):
+        from django.apps import apps
+        from importlib import import_module
+        from guantou.search_profiles.revision import revision
+
+        if connection.vendor != "sqlite":
+            self.skipTest("Shared search token is SQLite-only")
+        migration = import_module(
+            "guantou.migrations.0044_search_transcription_revision"
+        )
+        current = revision()
+        self.assertIsNotNone(current)
+        with connection.schema_editor() as editor:
+            migration.uninstall(apps, editor)
+        try:
+            old = revision()
+            self.assertIsNotNone(old)
+            self.assertNotEqual(old, current)
+            LegacyImportRecord.objects.filter(pk=self.ledger.pk).update(metadata={})
+            self.assertEqual(revision(), old)
+            Entry.objects.filter(pk=self.old).update(summary="保留其他触发器")
+            self.assertNotEqual(revision(), old)
+        finally:
+            with connection.schema_editor() as editor:
+                migration.install(apps, editor)
+        restored = revision()
+        self.assertIsNotNone(restored)
+        LegacyImportRecord.objects.filter(pk=self.ledger.pk).update(
+            metadata=self.ledger.metadata
+        )
+        self.assertNotEqual(revision(), restored)
+
+    def test_new_archive_marker_refreshes_withdrawn_source_visibility(self):
+        from guantou.entry_search import EntrySearch
+        from guantou.search_profiles.revision import revision
+
+        if connection.vendor != "sqlite":
+            self.skipTest("Shared search token is SQLite-only")
+        ledger = LegacyImportRecord.objects.filter(pk=self.ledger.pk)
+        original = self.ledger.metadata.copy()
+        ledger.update(metadata={})
+        # Outside a verified compacted pair, a legacy Entry retains its own
+        # visibility (the non-owning source record is not the sole authority).
+        self.archive.edition.public = False
+        self.archive.edition.save(update_fields=["public"])
+        self.assertEqual(self.result(), (3, [self.old]))
+        with patch.object(EntrySearch, "ordered_ids", side_effect=AssertionError):
+            self.assertEqual(self.result(), (3, [self.old]))
+        before = revision()
+        # Once the ledger marks a verified pair, the withdrawal must hide the
+        # compacted archive without any additional source/entry write.
+        ledger.update(metadata=original)
+        self.assertNotEqual(revision(), before)
+        self.assertEqual(self.result(), (2, [self.independent.pk]))
+        self.assertEqual(self.result(2), (2, [self.target]))
+        self.assertEqual(self.client.get(f"/entries/{self.old}/").status_code, 404)
+
+    def test_ledger_insert_and_delete_invalidate_revision(self):
+        from guantou.search_profiles.revision import revision
+
+        if connection.vendor != "sqlite":
+            self.skipTest("Shared search token is SQLite-only")
+        fields = {
+            k: getattr(self.ledger, k)
+            for k in (
+                "source_system",
+                "source_table",
+                "source_id",
+                "target_model",
+                "target_id",
+                "metadata",
+            )
+        }
+        before = revision()
+        self.ledger.delete()
+        deleted = revision()
+        self.assertNotEqual(deleted, before)
+        self.assertEqual(self.result(), (3, [self.old]))
+        LegacyImportRecord.objects.create(**fields)
+        self.assertNotEqual(revision(), deleted)
+        self.assertEqual(self.result(), (2, [self.target]))
+
+    def test_archive_only_source_hit_does_not_substitute_other_source(self):
+        EvidenceLink.objects.create(evidence=self.archive.evidence, entry_id=self.old)
+        EvidenceLink.objects.create(evidence=self.book.evidence, entry_id=self.target)
+        self.assertEqual(self.result(source_type="legacy"), (1, [self.old]))
+        self.assertEqual(self.result(source_type="book"), (1, [self.target]))
+        self.archive.edition.public = False
+        self.archive.edition.save(update_fields=["public"])
+        self.assertEqual(self.result(source_type="legacy"), (0, []))
+        self.assertEqual(self.result(source_type="book"), (1, [self.target]))

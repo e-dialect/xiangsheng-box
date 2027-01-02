@@ -1,7 +1,10 @@
 from audit.purposes import change_purposes, receipt, record_decision
 from siteconfig.stations import scoped, check_submission, require_action
+from array import array
+from functools import partial
 from datetime import timedelta
 
+from django.contrib.auth.models import User
 from django.db import transaction
 from django.db.models import (
     BooleanField,
@@ -53,6 +56,7 @@ from .models import (
 )
 from .curation_page import task_page
 from .entry_search import EntrySearch
+from .search_profiles.public_cache import public_page
 from .circle_scope import CircleDirectory, recording_filter
 from .reading_scope import reading_subtree
 from .shared_serializers import (
@@ -80,6 +84,7 @@ from .v2_serializers import (
     CuratorGrantSerializer,
     DialectCircleSerializer,
     EntryCardSerializer,
+    page_register_annotations,
     EntrySenseSerializer,
     EntrySerializer,
     EvidenceRecordSerializer,
@@ -552,23 +557,69 @@ def public_concept_links():
     )
 
 
-def entry_api_queryset(user, *, direct_scope=False):
+def page_has_written_claims(page_ids):
+    # Only used when the page has no accessible audio links. Match the three
+    # remaining evidence paths with indexed probes, without reading any text.
+    claims = EvidenceLink.objects.order_by().values("pk")
+    return (
+        claims.filter(entry_id__in=page_ids)
+        .union(
+            claims.filter(sense__entry_id__in=page_ids),
+            claims.filter(pronunciation_variant__entry_id__in=page_ids),
+            all=True,
+        )
+        .exists()
+    )
+
+
+def entry_api_queryset(
+    user, *, direct_scope=False, page_ids=None, snapshot=None, need_senses=True
+):
     from lexicon.atlas import public_audio
+    from lexicon.models import SourceRecord
     from .orthography import public_books, recording_prefetch
 
-    citations = public_books()
+    # Probe only relation existence for this page. A positive answer always
+    # runs the same publication, station, credit and recording checks.
+    books = ()
+    if page_ids is None or SourceRecord.objects.filter(entry_id__in=page_ids).exists():
+        citations = (
+            snapshot.book_sources.all() if snapshot is not None else public_books()
+        )
+        books = (
+            Prefetch(
+                "dictionary_records", queryset=citations, to_attr="public_book_sources"
+            ),
+        )
     links = available_recording_links_for_user(user).select_related(
         "recording", "sense"
     )
-    # The evidence-ID subqueries refer past the evidence row to this entry.
-    evidence_counts = (
-        evidence_for_entry(OuterRef(OuterRef("pk")), links)
-        .order_by()
-        .annotate(group=Value(1))
-        .values("group")
-        .annotate(total=Count("pk"))
-        .values("total")
-    )
+    with_audio = page_ids is None or links.filter(entry_id__in=page_ids).exists()
+    if with_audio:
+        votes = recording_prefetch()
+        clips = links.annotate(
+            public_clip=Exists(public_audio(None).filter(pk=OuterRef("recording_id")))
+        )
+        audio = (
+            votes,
+            Prefetch(
+                "recording_links", queryset=clips, to_attr="available_recording_links"
+            ),
+        )
+    else:
+        audio = ()
+    evidence_count = Value(0)
+    if with_audio or page_has_written_claims(page_ids):
+        # The evidence-ID subqueries refer past the evidence row to this entry.
+        evidence_counts = (
+            evidence_for_entry(OuterRef(OuterRef("pk")), links)
+            .order_by()
+            .annotate(group=Value(1))
+            .values("group")
+            .annotate(total=Count("pk"))
+            .values("total")
+        )
+        evidence_count = Subquery(evidence_counts)
     attestation_counts = (
         scoped(
             UsageAttestation.objects.filter(entry_id=OuterRef("pk"), active=True),
@@ -580,60 +631,89 @@ def entry_api_queryset(user, *, direct_scope=False):
         .values("total")
     )
     entries = visible_entries_for_user(user, direct_scope=direct_scope)
+    if page_ids is not None:
+        entries = entries.filter(pk__in=page_ids)
     if direct_scope:
         entries = with_collection_state(entries)
-    return (
-        entries.select_related("usage_dialect__parent__parent__parent", "created_by")
-        .prefetch_related(
-            recording_prefetch(),
-            Prefetch(
-                "dictionary_records", queryset=citations, to_attr="public_book_sources"
-            ),
-            Prefetch(
-                "entry_writings",
-                queryset=EntryWriting.objects.filter(is_current=True)
-                .exclude(status=EntryWriting.Status.REJECTED)
-                .select_related("writing"),
-            ),
-            Prefetch(
-                "senses",
-                queryset=EntrySense.objects.select_related(
-                    "created_by"
-                ).prefetch_related(
+    cards = page_ids is not None
+    senses = EntrySense.objects.all()
+    variants = scoped(PronunciationVariant.objects.all(), "dialect_id").exclude(
+        status=PronunciationVariant.Status.REJECTED
+    )
+    if cards:
+        # Share authors across the scoped page. UserLiteSerializer also
+        # needs the optional profile, even when several readings share a user.
+        authors = User.objects.select_related("user_info").only(
+            "username", "user_info__nickname", "user_info__avatar"
+        )
+        variants = variants.prefetch_related(Prefetch("created_by", queryset=authors))
+        # Cards need neither the sense creator nor the complete example JSON.
+        senses = senses.only(
+            "entry_id", "status", "sense_number", "gloss", "bound_pronunciation_id"
+        )
+    else:
+        entries = entries.select_related(
+            "usage_dialect__parent__parent__parent", "created_by"
+        )
+        senses = senses.select_related("created_by")
+        variants = variants.select_related(
+            "created_by", "dialect__parent__parent__parent"
+        )
+    return entries.prefetch_related(
+        *audio,
+        *books,
+        Prefetch(
+            "entry_writings",
+            queryset=EntryWriting.objects.filter(is_current=True)
+            .exclude(status=EntryWriting.Status.REJECTED)
+            .select_related("writing"),
+            to_attr="card_writings" if cards else None,
+        ),
+        Prefetch(
+            "senses",
+            queryset=(
+                senses.prefetch_related(
                     Prefetch(
                         "concept_links",
                         queryset=public_concept_links(),
+                        to_attr="card_concepts" if cards else None,
                     )
-                ),
+                )
+                if need_senses or not cards
+                else senses.none()
             ),
-            Prefetch(
-                "pronunciation_variants",
-                queryset=scoped(PronunciationVariant.objects.all(), "dialect_id")
-                .exclude(status=PronunciationVariant.Status.REJECTED)
-                .select_related("dialect__parent__parent__parent", "created_by"),
-            ),
-            Prefetch(
-                "recording_links",
-                # links is station-scoped. Keep private owner/reviewer links in
-                # existing counts, but mark clips safe for inline public use.
-                queryset=links.annotate(
-                    public_clip=Exists(
-                        public_audio(None).filter(pk=OuterRef("recording_id"))
-                    )
-                ),
-                to_attr="available_recording_links",
-            ),
-        )
-        .annotate(
-            evidence_count=Subquery(evidence_counts),
-            attestation_count=Coalesce(Subquery(attestation_counts), Value(0)),
-            is_bookmarked=(
-                Exists(EntryBookmark.objects.filter(entry_id=OuterRef("pk"), user=user))
-                if user and user.is_authenticated
-                else Value(False, output_field=BooleanField())
-            ),
-        )
+            to_attr="card_senses" if cards else None,
+        ),
+        Prefetch(
+            "pronunciation_variants",
+            queryset=variants,
+            to_attr="card_variants" if cards else None,
+        ),
+    ).annotate(
+        evidence_count=evidence_count,
+        attestation_count=Coalesce(Subquery(attestation_counts), Value(0)),
+        is_bookmarked=(
+            Exists(EntryBookmark.objects.filter(entry_id=OuterRef("pk"), user=user))
+            if user and user.is_authenticated
+            else Value(False, output_field=BooleanField())
+        ),
     )
+
+
+def bind_card_dialects(entries):
+    """Share each district path only within this already scoped result page."""
+    ids = {entry.usage_dialect_id for entry in entries}
+    ids.update(v.dialect_id for entry in entries for v in entry.card_variants)
+    ids.discard(None)
+    if not ids:
+        return
+    dialects = Dialect.objects.select_related("parent__parent__parent").in_bulk(ids)
+    for entry in entries:
+        if entry.usage_dialect_id in dialects:
+            entry.usage_dialect = dialects[entry.usage_dialect_id]
+        for variant in entry.card_variants:
+            if variant.dialect_id in dialects:
+                variant.dialect = dialects[variant.dialect_id]
 
 
 class EntryViewSet(viewsets.ModelViewSet):
@@ -675,6 +755,7 @@ class EntryViewSet(viewsets.ModelViewSet):
         )
 
     @action(detail=False, methods=["get"])
+    @public_page
     def suggestions(self, request):
         from .restoration import entry_suggestions
 
@@ -832,11 +913,24 @@ class EntryViewSet(viewsets.ModelViewSet):
 
     @cached_property
     def search(self):
+        request = self.request
+        params = request.query_params
+        # The middleware just traversed the same physical subtree. The
+        # station boundary also clips any extra phonological-zone members.
+        if (
+            request.method in {"GET", "HEAD"}
+            and getattr(request, "station_scope_ids", None)
+            and params.get("dialect_scope") == "subtree"
+            and params.get("dialect_id") == str(request.station_root_id)
+        ):
+            selected = request.station_scope_ids
+        else:
+            selected = selected_dialect_ids(request)
         return EntrySearch(
-            self.request,
-            selected_dialect_ids(self.request),
-            available_recording_links_for_user(self.request.user),
-            public_concept_links(),
+            request,
+            selected,
+            partial(available_recording_links_for_user, self.request.user),
+            public_concept_links,
         )
 
     @cached_property
@@ -884,12 +978,12 @@ class EntryViewSet(viewsets.ModelViewSet):
         return self.search.ordered(queryset)
 
     @staticmethod
-    def annotate_writing_index(request, rows):
+    def annotate_writing_index(request, rows, *, snapshot=None):
         if rows and request.query_params.get("include_writing_index") == "1":
             from lexicon.written_forms import indexed_search_entries
 
             indexed = indexed_search_entries(
-                getattr(request, "station_scope_ids", None), rows
+                getattr(request, "station_scope_ids", None), rows, snapshot=snapshot
             )
             for item in rows:
                 item["in_writing_index"] = item["id"] in indexed
@@ -916,7 +1010,9 @@ class EntryViewSet(viewsets.ModelViewSet):
         self.annotate_writing_index(request, [response.data])
         return add_review_link(request, entry, response)
 
+    @public_page
     def list(self, request, *args, **kwargs):
+        snapshot = self.search.smart.cache if self.search.smart else None
         if self.search.term:
             # Rank and paginate IDs once. Hydrating only that page keeps
             # broad joins and per-entry evidence counts out of keyword search.
@@ -928,24 +1024,50 @@ class EntryViewSet(viewsets.ModelViewSet):
             visible = source_visible(visible)
             if not request.query_params.get("status"):
                 visible = visible.exclude(status=Entry.Status.REDIRECTED)
-            ordered_ids = self.search.ordered(
+            matched = self.search.ordered_ids(
                 self.search.apply(visible, self.search_recording_filter)
-            ).values_list("pk", flat=True)
-            matched = list(ordered_ids)
+            )
+            if self.search.smart:
+                matched = self.search.smart.expand(
+                    self.search, matched, visible, self.search_recording_filter
+                )
+            if self.search.smart and self.search.smart.options:
+                matched = self.search.smart.options.intersect(matched)
+            elif request.query_params.get("sound_region"):
+                matched = []
             if not request.query_params.get("status"):
                 matched = both_matches(matched, scope)
+            # The DRF paginator retains its complete object_list throughout
+            # serialization. Avoid pinning thousands of boxed IDs per page.
+            if len(matched) > 512 and not isinstance(matched, array):
+                matched = array("q", matched)
             page = self.paginate_queryset(matched)
             selected = page if page is not None else matched
-            by_id = {
-                item.pk: item
-                for item in source_visible(
-                    entry_api_queryset(request.user, direct_scope=picker)
-                ).filter(pk__in=selected)
-            }
-            serializer = self.get_serializer(
-                [by_id[pk] for pk in selected if pk in by_id],
-                many=True,
+            by_id = (
+                {
+                    item.pk: item
+                    for item in source_visible(
+                        entry_api_queryset(
+                            request.user,
+                            direct_scope=picker,
+                            page_ids=selected,
+                            snapshot=snapshot,
+                            need_senses=self.search.has_concept_links
+                            or (
+                                self.search.smart is not None
+                                and self.search.smart.needs_answers
+                            ),
+                        )
+                    )
+                }
+                if selected
+                else {}
             )
+            entries = [by_id[pk] for pk in selected if pk in by_id]
+            bind_card_dialects(entries)
+            context = self.get_serializer_context()
+            context["page_register_annotations"] = page_register_annotations(entries)
+            serializer = self.get_serializer(entries, many=True, context=context)
             response = (
                 self.get_paginated_response(serializer.data)
                 if page is not None
@@ -962,7 +1084,9 @@ class EntryViewSet(viewsets.ModelViewSet):
         for item in rows:
             if item["id"] in reading_matches:
                 item["reading_match"] = reading_matches[item["id"]]
-        self.annotate_writing_index(request, rows)
+        if self.search.term and self.search.smart and isinstance(response.data, dict):
+            self.search.smart.decorate(response.data, by_id, self.search.reading_scope)
+        self.annotate_writing_index(request, rows, snapshot=snapshot)
         # A published example is searchable under its complete spelling.
         # Never turn it into a fabricated Entry, an audio or a search hit
         # outside the active filters. Existing dictionary results take priority.
@@ -993,6 +1117,7 @@ class EntryViewSet(viewsets.ModelViewSet):
                 )
             )
         ):
+            from lexicon.models import ReadingExample
             from lexicon.reading_examples import public_examples
             from lexicon.literary_revision import revised_writings
 
@@ -1001,7 +1126,8 @@ class EntryViewSet(viewsets.ModelViewSet):
                     self.search.reading_scope, self.search.term
                 )
             elif (
-                public_examples(self.search.reading_scope)
+                ReadingExample.objects.exists()
+                and public_examples(self.search.reading_scope)
                 .filter(writing=self.search.term)
                 .exists()
             ):
@@ -1013,20 +1139,19 @@ class EntryViewSet(viewsets.ModelViewSet):
             and self.search.mode in {"all", "concept"}
             and request.query_params.get("page", "1") == "1"
         ):
-            from lexicon.queries import public_concepts, public_expression_links
+            from lexicon.queries import public_concepts
             from lexicon.views import concept_data, search_concepts
 
             scope = getattr(request, "station_scope_ids", None)
-            concepts = public_concepts(scope)
+            if not self.search.has_concept_links:
+                response.data["concepts"] = []
+                return response
             eligible = self.search.apply(
                 visible_entries_for_user(request.user),
                 self.search_recording_filter,
                 include_keyword=False,
-            ).filter(pk=OuterRef("sense__entry_id"))
-            links = public_expression_links(scope).filter(
-                Exists(eligible), concept_id=OuterRef("pk")
             )
-            concepts = concepts.filter(Exists(links))
+            concepts = public_concepts(scope, eligible_entries=eligible)
             related = search_concepts(concepts, self.search.term, scope)[:6]
             response.data["concepts"] = [concept_data(item) for item in related]
         return response

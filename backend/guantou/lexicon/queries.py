@@ -106,10 +106,16 @@ def public_concept_profiles():
     )
 
 
-def public_concepts(scope):
+def public_concepts(scope, *, eligible_entries=None):
     scoped_expressions = public_expression_links(scope).filter(
         concept_id=OuterRef("pk")
     )
+    if eligible_entries is not None:
+        # One expression must satisfy both publication and search constraints.
+        # Its existence already implies that a public expression exists.
+        scoped_expressions = scoped_expressions.filter(
+            Exists(eligible_entries.filter(pk=OuterRef("sense__entry_id")))
+        )
     return (
         public_concept_profiles()
         .filter(Exists(scoped_expressions))

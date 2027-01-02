@@ -1,6 +1,9 @@
 """Search independent entry relations without joining their Cartesian product."""
 
 import re
+from array import array
+from functools import cached_property
+from itertools import islice
 
 from django.db import connection
 from django.db.models import (
@@ -27,6 +30,7 @@ from .models import (
     Concept,
     Entry,
     EntrySense,
+    EntrySenseConcept,
     EntryWriting,
     EvidenceLink,
     EvidenceRecord,
@@ -39,6 +43,7 @@ MODES = {"all", "literal", "concept", "sound", "example"}
 CROSS_ACCENT = "cross_accent"
 ORIGINAL_SPELLINGS = ("base_romanization", "surface_romanization")
 OTHER_KEYWORD = 5
+PARTIAL_READING = 100
 ORDERINGS = {"updated_at", "-updated_at", "created_at", "-created_at", "id", "-id"}
 SMALL_EVIDENCE_MATCH_LIMIT = 128
 
@@ -92,6 +97,20 @@ class ReadingMatch:
                 if include_alternates or kind != CROSS_ACCENT
             ),
             _connector=Q.OR,
+        )
+
+    def whole_first(self):
+        # Keep original priority for a whole key or an uncurated record
+        # where we cannot establish that the original is only a fragment.
+        # MIN ignores unrelated variants via NULL.
+        exact, partial, *plans = self.rules
+        return Case(
+            When(exact[2], then=Value(exact[0])),
+            When(
+                partial[2] & Q(plan_search__in=("", self.flat)), then=Value(partial[0])
+            ),
+            *(When(condition, then=Value(rank)) for rank, _, condition in plans),
+            When(partial[2], then=Value(PARTIAL_READING)),
         )
 
     def order(self):
@@ -164,6 +183,10 @@ def example_matches(query, scope=None):
     from lexicon.example_queries import matching_examples
     from lexicon.queries import public_records
 
+    found = matching_examples(query, scope)
+    legacy_rows = EntrySense.objects.exclude(examples=[])
+    if not legacy_rows.exists():
+        return EntrySense.objects.filter(pk__in=found)
     # Published citations and the old editable JSON can coexist. Never search
     # hidden references, phonetic metadata, field names or recording IDs.
     owned = SourceRecord.objects.filter(entry_id=OuterRef("entry_id"), owns_entry=True)
@@ -176,8 +199,8 @@ def example_matches(query, scope=None):
         if connection.vendor == "sqlite"
         else Q(examples__icontains=query)
     )
-    legacy = EntrySense.objects.filter(literal & permit).values_list("pk", "examples")
-    found = matching_examples(query, scope)
+    # Avoid invoking json_each for the common empty array.
+    legacy = legacy_rows.filter(literal & permit).values_list("pk", "examples")
     term = query.casefold()
     for pk, examples in legacy.iterator(chunk_size=500):
         if pk in found or not isinstance(examples, list):
@@ -219,6 +242,23 @@ class EntrySearch:
         if len(self.term) > 120:
             raise BadRequestException("检索词最多 120 个字符")
         self.station_scope = getattr(request, "station_scope_ids", None)
+        self.smart = None
+        raw = self.params.get("raw_q") or self.term
+        if len(raw) > 120:
+            raise BadRequestException("检索词最多 120 个字符")
+        if (
+            raw.strip()
+            and self.mode in {"all", "sound"}
+            and not self.only_cross_accent
+            and not any(self.params.get(k) for k in ("ipa", "romanization", "status"))
+        ):
+            from .smart_search import SmartSearch
+
+            self.smart = SmartSearch(
+                raw, self.station_scope, selected_dialects, self.params
+            )
+            selected_dialects = self.smart.scope
+            self.term = self.smart.query.core or self.term
         self.region_ids = selected_dialects
         if self.region_ids is not None and self.station_scope is not None:
             self.region_ids = set(self.region_ids).intersection(self.station_scope)
@@ -232,6 +272,22 @@ class EntrySearch:
             if self.term and self.mode in {"all", "sound"}
             else None
         )
+        if self.smart and self.keyword_reading:
+            sound = self.smart.query.sound_core
+            for profile, ids_ in self.smart.cache.router.profiles.items():
+                if sound and profile.checked(sound):
+                    # Legacy flat_spelling drops the checked tone. Never let its
+                    # open-syllable result override an explicit glottal coda.
+                    allowed = {c.key for c in profile.phonetic_keys(sound)}
+                    guard = (
+                        ~Q(dialect_id__in=ids_)
+                        | Q(plan_search__in=allowed)
+                        | Q(plan_search="")
+                    )
+                    self.keyword_reading.rules = [
+                        (rank, kind, condition & guard)
+                        for rank, kind, condition in self.keyword_reading.rules
+                    ]
         self.romanization_reading = (
             ReadingMatch(self.romanization, ORIGINAL_SPELLINGS, allow_plan=True)
             if self.romanization
@@ -240,19 +296,28 @@ class EntrySearch:
         self.explicit_ipa = (
             ReadingMatch(self.ipa, ("ipa",), allow_plan=False) if self.ipa else None
         )
-        self.recording_links = recording_links
-        self.concept_links = concept_links
+        self._recording_links = recording_links
+        self._concept_links = concept_links
+        self.writings = EntryWriting.objects.filter(is_current=True).exclude(
+            status=EntryWriting.Status.REJECTED
+        )
+
+    @cached_property
+    def recording_links(self):
+        return self._recording_links()
+
+    @cached_property
+    def concept_links(self):
+        links = self._concept_links()
         if self.station_scope is not None:
-            self.concept_links = concept_links.filter(
+            return links.filter(
                 Q(lexicon_sources__isnull=True)
                 | Q(
                     lexicon_sources__record__edition__public=True,
                     lexicon_sources__record__entry__usage_dialect_id__in=self.station_scope,
                 )
             )
-        self.writings = EntryWriting.objects.filter(is_current=True).exclude(
-            status=EntryWriting.Status.REJECTED
-        )
+        return links
 
     def variants(self, *, active_conditions):
         rows = PronunciationVariant.objects.exclude(
@@ -324,9 +389,16 @@ class EntrySearch:
             # Several claim types read the same evidence text. Find a small
             # candidate set once, then check text and access in the final query.
             candidates = list(ids(sources, "pk")[: SMALL_EVIDENCE_MATCH_LIMIT + 1])
+            if not candidates:
+                return None
             if len(candidates) <= SMALL_EVIDENCE_MATCH_LIMIT:
                 sources = sources.filter(pk__in=candidates)
         return sources
+
+    @cached_property
+    def has_concept_links(self):
+        # Request-local emptiness check only. Never probe private labels.
+        return EntrySenseConcept.objects.exists()
 
     def concept_entries(self, *, exact=False):
         lookup = "iexact" if exact else "icontains"
@@ -358,7 +430,7 @@ class EntrySearch:
                     )
                 )
             )
-        if self.mode in {"all", "concept"}:
+        if self.mode == "concept" or (self.mode == "all" and self.has_concept_links):
             branches.append(self.concept_entries())
         if self.mode in {"all", "example"}:
             branches.append(ids(example_matches(self.term, self.station_scope)))
@@ -372,9 +444,11 @@ class EntrySearch:
                         "pk",
                     ),
                     ids(EntrySense.objects.filter(gloss__icontains=self.term)),
-                    *self.cited_entry_branches(self.matching_evidence_text()),
                 ]
             )
+            sources = self.matching_evidence_text()
+            if sources is not None:
+                branches.extend(self.cited_entry_branches(sources))
         first, *others = branches
         return Q(pk__in=first.union(*others, all=True) if others else first)
 
@@ -426,6 +500,13 @@ class EntrySearch:
             queryset = queryset.filter(
                 pk__in=ids(self.variants(active_conditions=True))
             )
+        elif self.station_scope is not None and self.region_ids == set(
+            self.station_scope
+        ):
+            # The station already restricts entries to these usage dialects.
+            # The first arm of the regional OR covers every such entry, so no
+            # additional reading, clip or attestation can broaden the result.
+            queryset = queryset.filter(usage_dialect_id__in=self.region_ids)
         elif self.region_ids is not None and not (
             include_keyword and self.term and self.mode == "sound"
         ):
@@ -474,7 +555,38 @@ class EntrySearch:
             matches(("writing__text", "writing__normalized_text"), self.term, "iexact")
         )
 
-    def ordered(self, queryset):
+    def ordered_ids(self, queryset):
+        q = self.smart.query if self.smart else None
+        if (
+            not q
+            or q.route != "ROUTE_PHONETIC"
+            or not self.keyword_reading
+            or not self.keyword_reading.flat
+            or self.params.get("ordering")
+            or any(c.isdigit() for c in self.term)
+        ):
+            stream = (
+                self.ordered(queryset)
+                .values_list("pk", flat=True)
+                .iterator(chunk_size=512)
+            )
+            # DRF holds the whole ID sequence through serialization. Pack
+            # broad lookups while reading, before a full boxed list exists.
+            first = list(islice(stream, 513))
+            if len(first) <= 512:
+                return first
+            packed = array("q", first)
+            packed.extend(stream)
+            return packed
+        ranked = self.ordered(queryset, whole_first=True)
+        result = []
+        for pk, rank in ranked.values_list("pk", "search_match_rank").iterator():
+            if rank == PARTIAL_READING and self.smart.first_partial is None:
+                self.smart.first_partial = len(result)
+            result.append(pk)
+        return result
+
+    def ordered(self, queryset, *, whole_first=False):
         ordering = (self.ordering, "-id")
         if self.params.get("ordering") or self.only_cross_accent:
             return queryset.order_by(*ordering)
@@ -482,7 +594,11 @@ class EntrySearch:
             # A word for the requested concept belongs before examples merely
             # mentioning it. Use the *same scoped public links* as retrieval,
             # before pagination, and retain exact writings and reading ranks.
-            direct = Q(pk__in=self.concept_entries(exact=True))
+            direct = (
+                Q(pk__in=self.concept_entries(exact=True))
+                if self.has_concept_links
+                else Q(pk__in=[])
+            )
             if self.mode == "all":
                 direct |= Q(summary__iexact=self.term) | Q(
                     summary__istartswith=self.term + "。"
@@ -491,12 +607,18 @@ class EntrySearch:
                 direct_meaning=Case(When(direct, then=Value(0)), default=Value(1))
             )
             ordering = ("direct_meaning", *ordering)
-        rank = Value(OTHER_KEYWORD)
+        rank = Value(PARTIAL_READING + 1 if whole_first else OTHER_KEYWORD)
         rule = self.ranked_reading()
         if rule is not None:
+            variants = (
+                self.variants(active_conditions=True).annotate(
+                    reading_rank=rule.whole_first()
+                )
+                if whole_first
+                else self.ranked_variants(rule)
+            )
             best = (
-                self.ranked_variants(rule)
-                .filter(entry_id=OuterRef("pk"))
+                variants.filter(entry_id=OuterRef("pk"))
                 .order_by()
                 .values("entry_id")
                 .annotate(best_rank=Min("reading_rank"))
@@ -507,29 +629,26 @@ class EntrySearch:
             rank = Case(When(Exists(precise_writing), then=Value(0)), default=rank)
         elif rule is None:
             return queryset.order_by(*ordering)
-        return queryset.alias(search_match_rank=rank).order_by(
-            "search_match_rank", *ordering
-        )
+        if whole_first:
+            queryset = queryset.annotate(search_match_rank=rank)
+        else:
+            queryset = queryset.alias(search_match_rank=rank)
+        return queryset.order_by("search_match_rank", *ordering)
 
     def published_reading_matches(self, results):
         rule = self.ranked_reading()
+        if self.smart and rule is self.keyword_reading and rule is not None:
+            # term_entries already admitted every visible match for this
+            # reading rule. Expanded-only hits have a separate match_info.
+            results = [row for row in results if row["id"] not in self.smart.extra_ids]
         if not results or rule is None:
             return {}
-        best = (
-            self.ranked_variants(rule)
-            .filter(entry_id=OuterRef("pk"))
-            .order_by("reading_rank", "pk")
-        )
-        selected = (
-            Entry.objects.filter(pk__in=[result["id"] for result in results])
-            .order_by()
-            .annotate(best=Subquery(best.values("pk")[:1]))
-            .values("best")
-        )
+        # Project the scoped matches for this page once. Ordering by the
+        # annotated rank avoids a second CASE and a correlated best-ID query.
         ranked = (
-            PronunciationVariant.objects.filter(pk__in=selected)
-            .order_by()
-            .annotate(reading_rank=rule.order())
+            self.ranked_variants(rule)
+            .filter(entry_id__in=[result["id"] for result in results])
+            .order_by("entry_id", "reading_rank", "pk")
             .values(
                 "entry_id",
                 "pk",
@@ -547,7 +666,10 @@ class EntrySearch:
             )
         )
         kinds = rule.kinds()
-        ranked = list(ranked)
+        best = {}
+        for row in ranked.iterator(chunk_size=128):
+            best.setdefault(row["entry_id"], row)
+        ranked = best.values()
         cross = [
             row["entry_id"]
             for row in ranked

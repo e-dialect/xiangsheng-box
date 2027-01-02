@@ -272,10 +272,33 @@ class ProtectedScopeUpdateMixin:
             return super().update(instance, validated_data)
 
 
+def page_register_annotations(entries):
+    """Resolve a page of prefetched, scoped variants in one evidence batch."""
+    return reading_register_annotations(
+        variant
+        for entry in entries
+        for variant in (
+            entry.card_variants
+            if hasattr(entry, "card_variants")
+            else entry.pronunciation_variants.all()
+        )
+    )
+
+
 class PronunciationVariantListSerializer(serializers.ListSerializer):
+    def get_attribute(self, instance):
+        if hasattr(instance, "card_variants"):
+            return instance.card_variants
+        return super().get_attribute(instance)
+
     def to_representation(self, data):
         instances = list(data.all() if hasattr(data, "all") else data)
-        self.child.register_annotations = reading_register_annotations(instances)
+        annotations = self.context.get("page_register_annotations")
+        self.child.register_annotations = (
+            reading_register_annotations(instances)
+            if annotations is None
+            else annotations
+        )
         return super().to_representation(instances)
 
 
@@ -510,8 +533,14 @@ class EntryCardSerializer(serializers.ModelSerializer):
 
     def get_concepts(self, obj):
         values = {}
-        for sense in obj.senses.all():
-            for link in sense.concept_links.all():
+        senses = obj.card_senses if hasattr(obj, "card_senses") else obj.senses.all()
+        for sense in senses:
+            links = (
+                sense.card_concepts
+                if hasattr(sense, "card_concepts")
+                else sense.concept_links.all()
+            )
+            for link in links:
                 values[link.concept_id] = {
                     "id": link.concept_id,
                     "code": link.concept.code,

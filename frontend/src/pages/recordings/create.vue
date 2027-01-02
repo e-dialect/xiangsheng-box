@@ -290,6 +290,14 @@
               >
                 请按长辈的发音选口音。这不会更改你的主口音，每条录音都需征得长辈同意。
               </text>
+              <BaseButton
+                v-if="clueDialect && !form.usage_dialect_id"
+                variant="ghost"
+                size="small"
+                :disabled="!draftReady || isSubmissionLocked() || submitted"
+                :text="'确认使用搜索地区 · ' + clueDialect.name"
+                @click="onDialectChange({ value: clueDialect.id })"
+              />
               <t-cell
                 :title="form.record_for_elder ? '长辈的口音' : '方言点（口音）'"
                 role="button"
@@ -812,6 +820,7 @@ export default {
       accentPlacesLoading: false,
       accentPlaceCode: '',
       entryKeyword: '',
+      clueDialectId: null,
       entryCandidates: [],
       entrySearching: false,
       selectedEntry: null,
@@ -958,6 +967,9 @@ export default {
       }
       return '请选择已知范围';
     },
+    clueDialect() {
+      return this.clueDialectId ? this.catalogDialect(this.clueDialectId) : null;
+    },
     suggestedDialect() {
       if (this.form.record_for_elder || !this.draftReady || this.dialectsLoading
         || this.dialectsError || this.dialectAvailable()) return null;
@@ -1078,6 +1090,8 @@ export default {
       if (options.circle_id) context.circleId = options.circle_id;
       if (options.draft_id) context.draftId = options.draft_id;
       if (quick) context.quick = '1';
+      if (typeof options.clue === 'string') context.clue = options.clue.trim().slice(0, 120);
+      if (validEntryId(options.clue_dialect)) context.clueDialect = options.clue_dialect;
       if (!requireAuth('record_recording', context)) return;
       this.capabilityAvailable = ensureCapability(CAPABILITIES.RECORDING, 'record');
       if (!this.capabilityAvailable) return;
@@ -1086,6 +1100,7 @@ export default {
         ...(options.entry_id ? { entryId: options.entry_id } : {}),
         ...(context.dialectId ? { dialectId: context.dialectId } : {}),
         ...(options.draft_id ? { draftId: options.draft_id } : {}),
+        ...(context.clue ? { clue: context.clue } : {}),
       });
       const draftId = resume?.draftId || options.draft_id;
       const entryId = resume?.entryId || options.entry_id;
@@ -1097,6 +1112,15 @@ export default {
       // Older quick links include the *source* recording's region.
       const dialectId = this.quickFollowMode ? null : resume?.dialectId ?? options.dialect_id;
       this.circleId = resume?.circleId || options.circle_id || null;
+      // A query may be a guessed spelling. Keep it in the entry finder only.
+      const clue = resume?.clue || context.clue;
+      const region = resume?.clueDialect || context.clueDialect;
+      if (!draftId && !entryId && dialectId == null && (clue || region)) {
+        this.entryKeyword = clue || '';
+        this.clueDialectId = region;
+        this.optionalSections = ['optional'];
+        this.dialectChosen = true;
+      }
       if (draftId) this.dialectChosen = true;
       else if (dialectId != null) {
         // Keep an unavailable or malformed link distinct from an unscoped recording.
@@ -1116,7 +1140,7 @@ export default {
         if (matchingDraft) await this.restoreDraft(matchingDraft.id);
         else if (String(this.linkedEntryId) !== String(entryId)
           || (!this.entryLoading && !this.selectedEntry)) this.loadEntry(entryId);
-      } else if (dialectId == null) {
+      } else if (dialectId == null && !clue && !region) {
         const [latestDraft] = listRecordingDrafts(this.ownerScope)
           .sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0));
         if (latestDraft) {

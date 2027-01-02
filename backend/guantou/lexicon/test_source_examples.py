@@ -6,9 +6,11 @@ from django.core.management.base import CommandError
 from django.test import TestCase
 
 from guantou.models import (
+    Concept,
     Dialect,
     Entry,
     EntrySense,
+    EntrySenseConcept,
     EntryWriting,
     EvidenceRecord,
     WritingForm,
@@ -20,6 +22,7 @@ from .models import (
     BookDisplay,
     DictionaryEdition,
     ExampleText,
+    ExpressionSource,
     LegacyBookCredit,
     SourceExample,
     SourceRecord,
@@ -206,6 +209,19 @@ class SourceExampleTests(TestCase):
         rows.filter(position=1).update(review_flags=["punctuation"])
         self.assertEqual(self.search("跟合乙丙")["count"], 0)
         self.assertEqual(self.search("蜀合乙乙")["count"], 1)
+        # The semantic index must respect the same boundaries as literal search.
+        from guantou.search_profiles.bm25_index import BM25Index
+
+        notes = {}
+        with patch.object(
+            BM25Index,
+            "add",
+            lambda _, pk, region, fields: notes.update({pk: fields[3]}),
+        ):
+            BM25Index.build(None)
+        self.assertIn("蜀合乙乙", notes[record.entry_id])
+        self.assertNotIn("蜀合乙甲丨蜀合乙乙", notes[record.entry_id])
+        self.assertNotIn("跟合乙丙", notes[record.entry_id])
         rows.filter(position=0).update(input_digest="0" * 64)
         self.assertEqual(self.search("蜀合乙乙")["count"], 0)
 
@@ -261,6 +277,44 @@ class SourceExampleTests(TestCase):
         remaining = self.form()["senses"]
         self.assertEqual([s["id"] for s in remaining], [self.old.id])
         self.assertEqual(len(remaining[0]["examples"][0]["sources"]), 1)
+
+    def test_search_card_requires_one_public_expression_matching_the_filters(self):
+        remote = self.edition(DICTIONARY, "异地合成书")
+        remote.scope = Dialect.objects.create(code="remote-card", name="异地")
+        remote.save(update_fields=["scope"])
+        other, record = self.word(remote, "丙丁", "另义：再试～。")
+        draft, _ = self.word(self.archive, "别形", self.original)
+        concept = Concept.objects.create(code="retry", label="再试甲乙")
+        EntrySenseConcept.objects.create(sense=draft, concept=concept)
+        for sense, source in ((self.sense, self.record), (other, record)):
+            link = EntrySenseConcept.objects.create(sense=sense, concept=concept)
+            ExpressionSource.objects.create(link=link, record=source)
+        self.build()
+        self.assertEqual(self.search("再试甲乙")["count"], 1)
+
+        def cards(**filters):
+            return self.get(
+                "/entries/",
+                search="再试甲乙",
+                include_concepts=1,
+                include_writing_index=1,
+                dialect_scope="subtree",
+                page=1,
+                page_size=20,
+                **filters
+            )["concepts"]
+
+        self.assertEqual([row["id"] for row in cards()], [concept.pk])
+        # A local public expression and a different station's matching
+        # spelling must never combine to qualify a card.
+        self.assertEqual(cards(writing="丙丁"), [])
+        # This local spelling matches an entry, but its draft sense has no
+        # published expression proof. The other sense cannot supply it.
+        self.assertEqual(cards(writing="别形"), [])
+        self.book.public = False
+        self.book.save(update_fields=["public"])
+        self.assertEqual(cards(), [])
+        self.assertEqual(self.search("再试甲乙")["count"], 0)
 
     def test_edited_sense_and_different_station_are_not_new_hits(self):
         remote = self.edition(DICTIONARY, "异地合成书")

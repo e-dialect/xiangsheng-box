@@ -5,22 +5,29 @@ import unicodedata
 
 from config.public_materials import read_material
 
+_SPELLING_EQUIVALENTS = str.maketrans(
+    {"ⁿ": "n", "’": "'", "ü": "y", "ɡ": "g", "ɑ": "a"}
+)
+_DIACRITICS = re.compile(r"[\u0300\u0301\u0302\u0303\u0304\u0306\u030c\u030d\u030f]")
+_SPELLING = re.compile(r"[a-z][a-z0-9 '·.\-]*")
+_NON_LETTER = re.compile("[^a-z]")
+
 
 def flat_spelling(value):
     """Search key only, never a pronunciation to display as evidence."""
-    value = unicodedata.normalize("NFC", str(value or "").strip().casefold())
+    value = str(value or "").strip().casefold()
+    if not value.isascii():
+        value = unicodedata.normalize("NFC", value)
     if not value or len(value) > 320:
         return ""
-    value = value.translate(
-        str.maketrans({"ⁿ": "n", "’": "'", "ü": "y", "ɡ": "g", "ɑ": "a"})
-    )
-    value = unicodedata.normalize("NFD", value)
-    value = re.sub(
-        r"[\u0300\u0301\u0302\u0303\u0304\u0306\u030c\u030d\u030f]", "", value
-    )
-    if not re.fullmatch(r"[a-z][a-z0-9 '·.\-]*", value):
+    # Numbered ASCII readings need neither character substitutions nor NFD.
+    if not value.isascii():
+        value = _DIACRITICS.sub(
+            "", unicodedata.normalize("NFD", value.translate(_SPELLING_EQUIVALENTS))
+        )
+    if not _SPELLING.fullmatch(value):
         return ""
-    return re.sub("[^a-z]", "", value)
+    return _NON_LETTER.sub("", value)
 
 
 VERSION = "pxm-plan-20261215-3"

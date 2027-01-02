@@ -3,10 +3,12 @@
 import re
 from collections import defaultdict
 
+from django.db import connection
 from django.db.models import Case, Exists, F, OuterRef, Q, Value, When
 from django.http import JsonResponse
 from django.views.decorators.http import require_safe
 
+from siteconfig.stations import _scope
 from guantou.reading_scope import reading_subtree
 from guantou.models import Dialect, EntrySense, EntryWriting, PronunciationVariant
 from guantou.pronunciation_register import reading_register_annotations
@@ -51,7 +53,12 @@ class FormReader(ReaderPage):
         return len(self.senses), self.senses
 
 
-def public_form_senses(scope, writing):
+def public_form_senses(scope, writing, *, include_archived=True):
+    senses = EntrySense.objects.filter(
+        Exists(reader_entries(scope).filter(pk=OuterRef("entry_id")))
+    )
+    if not include_archived:
+        return senses.filter(status=EntrySense.Status.REVIEWED)
     # The archived site's original, publicly displayed text can be read as-is.
     # Do not widen that exception to other drafts, edits or rejected forms.
     archived = public_records(scope).filter(
@@ -62,9 +69,7 @@ def public_form_senses(scope, writing):
         headword=writing,
         evidence__original_gloss=OuterRef("gloss"),
     )
-    return EntrySense.objects.filter(
-        Exists(reader_entries(scope).filter(pk=OuterRef("entry_id")))
-    ).filter(
+    return senses.filter(
         Q(status=EntrySense.Status.REVIEWED)
         | (
             Q(
@@ -97,23 +102,58 @@ def valid_writing(writing):
     return 1 <= len(writing) <= 160 and not re.search(r"[\x00-\x1f\x7f]", writing)
 
 
-def indexed_search_entries(scope, rows):
-    requested = {
-        row["id"]: row["display_writing"].strip()
-        for row in rows
-        if valid_writing(row["display_writing"].strip())
-    }
+def indexed_writings(scope, *, include_archived):
     # Search serializes only the current primary writing. Compare the exact text
     # and reuse the same sense and scope checks as the public writing endpoint.
     senses = public_form_senses(
         scope,
         OuterRef(OuterRef("writing__text")),
+        include_archived=include_archived,
     ).filter(entry_id=OuterRef("entry_id"))
-    indexed = current_writings().filter(
+    return current_writings().filter(
         Exists(senses),
-        entry_id__in=requested,
         relation_type=EntryWriting.RelationType.PRIMARY,
     )
+
+
+def indexed_search_entries(scope, rows, *, snapshot=None):
+    requested = {
+        row["id"]: row["display_writing"].strip()
+        for row in rows
+        if valid_writing(row["display_writing"].strip())
+    }
+    if not requested:
+        return set()
+    if snapshot is not None and not (snapshot.scope == scope == _scope.get()):
+        snapshot = None
+    if (
+        scope
+        and snapshot is not None
+        and snapshot.version is not None
+        and connection.vendor == "sqlite"
+        and connection.get_autocommit()
+        and not connection.in_atomic_block
+    ):
+        # Let the same live public-form query decide the archived exception.
+        # SQLite pushes this page filter down to the entry_id index.
+        sql, params = snapshot.writing_index_sql
+        if len(params) + len(requested) <= connection.features.max_query_params:
+            placeholders = ", ".join(["%s"] * len(requested))
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT box_entry, box_text FROM ({sql}) WHERE box_entry IN ({placeholders})",
+                    (*params, *requested),
+                )
+                return {pk for pk, text in cursor if text == requested[pk]}
+    # An archived draft is the only exception to the reviewed-sense rule.
+    has_drafts = EntrySense.objects.filter(
+        entry_id__in=requested, status=EntrySense.Status.DRAFT
+    ).exists()
+    if not has_drafts and snapshot is not None:
+        primary = snapshot.reviewed_writings
+    else:
+        primary = indexed_writings(scope, include_archived=has_drafts)
+    indexed = primary.filter(entry_id__in=requested)
     return {
         entry_id
         for entry_id, text in indexed.values_list("entry_id", "writing__text")
