@@ -231,6 +231,7 @@
           :allow-speech="caps.hasCityTts"
           :local="previewAccent"
           :active-key="activeSoundKey"
+          :last-key="characterPreview.lastKey"
           @switch-language="characterPreview.scopeKey = $event.key"
           @choose="openSound"
         />
@@ -1434,6 +1435,7 @@ export default {
       if (!sound?.variant?.id || !this.isDialectInSearchScope(sound.dialect)
         || (this.resultPrefix && !this.matchesResultDialect(sound.dialect))) return;
       this.rememberResultPosition();
+      if (this.characterPreview) this.characterPreview.lastKey = sound.key;
       openWrittenForm(this.appliedFilters.keyword, {
         fromList: true,
         entry: sound.entry.id,

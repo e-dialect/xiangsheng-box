@@ -81,6 +81,16 @@ test('ordinary search plays and stops in place, rechecks availability and explai
   expect(media).toHaveLength(count);
   await expect(page).toHaveURL(searchUrl);
 
+  await card.locator('.reading-index__row').click();
+  await expect(page).toHaveURL(/\/pages\/concepts\/word\?/);
+  await page.goBack();
+  await expect(input).toHaveValue('例');
+  await expect(page).toHaveURL(searchUrl);
+  await expect(card.locator('.reading-index__row')).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await expect(input).toHaveValue('例');
+  await expect(card).toContainText('示例释义');
+
   await page.setViewportSize({ width: 712, height: 870 });
   await input.fill('例字');
   await input.press('Enter');

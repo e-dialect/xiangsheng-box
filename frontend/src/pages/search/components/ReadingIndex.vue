@@ -18,12 +18,12 @@
       <view
         class="reading-index__row"
         :class="{
-          'reading-index__row--selected': row.key === activeKey,
+          'reading-index__row--selected': row.key === highlightedKey,
           'reading-index__row--plain': !row.region && !row.mandarin && !row.others,
         }"
         role="button"
         tabindex="0"
-        :aria-pressed="row.key === activeKey"
+        :aria-pressed="row.key === highlightedKey"
         @tap="$emit('choose', row.sound)"
         @keydown.enter.space.prevent="$emit('choose', row.sound)"
       >
@@ -103,7 +103,7 @@
           class="reading-index__marker"
           aria-hidden="true"
         >
-          {{ row.key === activeKey ? '✓' : '›' }}
+          {{ row.key === highlightedKey ? '✓' : '›' }}
         </text>
       </view>
       <SearchAudition
@@ -238,13 +238,16 @@ export default {
     allowSpeech: Boolean,
     local: { type: Object, default: null },
     activeKey: { type: String, default: '' },
+    lastKey: { type: String, default: '' },
   },
   emits: ['choose', 'switch-language'],
   data: () => ({ expanded: false, limit: 4, chosen: '' }),
   computed: {
+    // A visited row must not trigger navigation like an open detail pane.
+    highlightedKey() { return this.activeKey || this.lastKey; },
     nav() {
       const families = readingFamilies(this.sounds, this.local);
-      return readingNavigator(families, this.local, this.chosen || this.activeKey);
+      return readingNavigator(families, this.local, this.chosen || this.highlightedKey);
     },
     contextDialect() {
       return this.nav.choices.length > 1 ? this.nav.current.lead.dialect : this.local;
@@ -265,7 +268,8 @@ export default {
     },
     windowRows() {
       if (this.expanded) return this.rows;
-      const selected = this.rows.findIndex((item) => item.key === (this.chosen || this.activeKey));
+      const key = this.chosen || this.highlightedKey;
+      const selected = this.rows.findIndex((item) => item.key === key);
       if (selected < this.limit) return this.rows.slice(0, this.limit);
       return [...this.rows.slice(0, this.limit - 1), this.rows[selected]];
     },
