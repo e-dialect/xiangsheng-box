@@ -212,12 +212,17 @@ def native_word_plan(word, style):
     return ipa if count == len(word) else ""
 
 
-def book_plans(request, payload, expected):
+def book_plans(request, payload, expected, *, compact_join=False):
     """Re-authorize before consulting cached inventory or creating audio."""
     target = city_mapping(
         request.data.get("reference"), expected, payload["notation"], payload["text"]
     )
     if target is None:
+        # A local join can use the provider's shorter timing only if its
+        # plan preserves every contour. A 422 or mismatch advances to the
+        # same joined IPA in verbatim mode, never to the unjoined characters.
+        if compact_join:
+            yield {**payload, "style": "connected"}, expected, {}
         yield payload, expected, {}
         # The generator advances only on an inventory miss. Never replace
         # a native word or read a connected transcription as citation forms.
@@ -331,22 +336,16 @@ def _city_preview(request, *, check_only):
                 connected_word=lambda word: dictionary_options(word, city_point=True),
             )
             if automatic:
-                # The sequence already contains any attested connected contours.
-                # Render those tokens verbatim rather than conditioning new turns
-                # of sandhi on the queued, previously unmatched segments.
+                # Resolved tokens may already contain attested tone changes.
                 expected = automatic.ipa
-                payload = {
-                    "text": expected,
-                    "notation": "ipa",
-                    "style": (
-                        "connected"
-                        if automatic.connected_rule
-                        or (not automatic.literary and payload["style"] == "connected")
-                        else "citation"
-                    ),
-                }
+                payload = {"text": expected, "notation": "ipa", "style": "citation"}
                 exact = True
-        for candidate, target, book in book_plans(request, payload, expected):
+        for candidate, target, book in book_plans(
+            request,
+            payload,
+            expected,
+            compact_join=bool(automatic and automatic.connected_rule),
+        ):
             plan = call_provider("plan", candidate)
             if plan.status_code == 422:
                 continue

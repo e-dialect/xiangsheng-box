@@ -152,6 +152,64 @@ class CitySpeechTests(TestCase):
                 dict(notation="ipa", style=style, text=sound, version=VERSION),
             )
 
+    @patch("localtools.city_speech.requests.post")
+    def test_local_join_retries_the_same_ipa_only_after_a_plan_miss(self, post):
+        self._micro_book()
+        sound = "tai11 aʔ4"
+        exact = provider({"version": VERSION, "ipa": sound, "count": 2})
+        changed = provider({"version": VERSION, "ipa": "tai11 haʔ4", "count": 2})
+        incomplete = provider({"version": VERSION, "ipa": sound, "count": 1})
+        for miss in (provider({}, 422), changed, incomplete):
+            post.reset_mock()
+            post.side_effect = [miss, exact, miss, exact, spoken()]
+            check = self.client.post(
+                CHECK_URL, {"text": "大学", "include_plan": True}, format="json"
+            )
+            self.assertTrue(check.json()["supported"], check.content)
+            self.assertEqual(check.json()["ipa"], sound)
+            result = self.post(text="大学")
+            self.assertEqual(result.status_code, 200, result.content)
+            self.assertEqual(result.json()["ipa"], sound)
+            self.assertEqual(result.json()["connected_rule"], "city-open-h-57")
+            compact = dict(text=sound, notation="ipa", style="connected")
+            verbatim = {**compact, "style": "citation"}
+            self.assertEqual(
+                [call.kwargs["json"] for call in post.call_args_list],
+                [
+                    compact,
+                    verbatim,
+                    compact,
+                    verbatim,
+                    {**verbatim, "version": VERSION},
+                ],
+            )
+        post.reset_mock()
+        post.side_effect = [changed, incomplete]
+        result = self.post(text="大学")
+        self.assertEqual(result.status_code, 422)
+        self.assertEqual(result.json()["reason"], "mismatch")
+        self.assertEqual(post.call_count, 2)
+
+    @patch("localtools.city_speech.requests.post")
+    def test_precomputed_colloquial_tokens_render_verbatim(self, post):
+        for i, (char, ipa) in enumerate([("甲", "a533"), ("乙", "pa11")]):
+            Reading.objects.create(
+                source_id=201 + i,
+                character=char,
+                ipa=ipa,
+                reading_type="白",
+                locality="莆田 城里",
+            )
+        post.side_effect = [planned(), spoken()]
+        response = self.post(text="甲乙")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["literary_fallback"], [])
+        payload = dict(text="a533 pa11", notation="ipa", style="citation")
+        self.assertEqual(
+            [call.kwargs["json"] for call in post.call_args_list],
+            [payload, {**payload, "version": VERSION}],
+        )
+
     def test_moved_point_protects_whole_words_single_and_private_book(self):
         from .synthesis_plan import automatic_reading
 
@@ -241,13 +299,16 @@ class CitySpeechTests(TestCase):
             )
             self.assertEqual(
                 post.call_args.kwargs["json"],
-                dict(text=sound, notation="ipa", style="connected"),
+                dict(text=sound, notation="ipa", style="citation"),
             )
             self.assertEqual(check.json()["reading_strategy"], "whole_word")
             result = self.post(**args)
             self.assertEqual(result.status_code, 200, result.content)
             self.assertEqual(result.json()["reading_strategy"], "whole_word")
-            self.assertEqual(post.call_args.kwargs["json"]["text"], sound)
+            self.assertEqual(
+                post.call_args.kwargs["json"],
+                dict(text=sound, notation="ipa", style="citation", version=VERSION),
+            )
         PronunciationVariant.objects.create(
             entry=entry,
             dialect=point,
