@@ -183,6 +183,15 @@ function syncUrl(frame, push = false) {
   const detail = frame.detailTarget;
   Object.entries(detailQuery(detail)).forEach(([key, value]) => url.searchParams.set(key, value));
   const state = { ...(window.history.state || {}), boxFrame: frame.id, boxLevel: frame.level };
+  // Vue Router reuses state.current to save the previous URL on navigateTo.
+  // Keep its base-relative path, and only update the committed master search.
+  if (frame.axis === 'search' && frame.masterState.query && !detail
+    && typeof state.current === 'string') {
+    const route = state.current.split(/[?#]/u)[0];
+    if (route === ROUTES.search && url.pathname.endsWith(route)) {
+      state.current = route + url.search + url.hash;
+    }
+  }
   if (push) window.history.pushState(state, '', url.href);
   else window.history.replaceState(state, '', url.href);
   // #endif
