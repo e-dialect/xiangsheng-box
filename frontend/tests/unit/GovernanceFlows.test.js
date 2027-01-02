@@ -280,12 +280,39 @@ describe('curation queue', () => {
     expect(vm.prefetchBuffer).toBeNull();
   });
 
-  it('waits for the permitted workbench summary before requesting tasks', async () => {
-    governance.getCurationSummary.mockRejectedValueOnce({ statusCode: 403 });
-    await vm.load();
-    expect(governance.listCurationTasks).not.toHaveBeenCalled();
+  it.each(['summary', 'tasks'])('keeps the workbench closed if %s authorization fails', async (deniedEndpoint) => {
+    const allowed = deniedEndpoint === 'summary'
+      ? governance.listCurationTasks : governance.getCurationSummary;
+    const denied = deniedEndpoint === 'summary'
+      ? governance.getCurationSummary : governance.listCurationTasks;
+    const result = deniedEndpoint === 'summary' ? first : { grants: [] };
+    let rejectDenied;
+    allowed.mockResolvedValueOnce(result);
+    denied.mockReturnValueOnce(new Promise((resolve, reject) => { rejectDenied = reject; }));
+
+    const loading = vm.load();
+    await flushPromises();
+    // Each endpoint checks authorization itself. A successful response is
+    // never exposed before the other endpoint has also authorized the session.
+    expect(governance.getCurationSummary).toHaveBeenCalledTimes(1);
+    expect(governance.listCurationTasks).toHaveBeenCalledTimes(1);
+    expect(governance.listCurationTasks).toHaveBeenCalledWith({ limit: 12 });
     expect(vm.summary).toBeNull();
+    expect(vm.tasks).toEqual([]);
+    expect(vm.nextCursor).toBeNull();
+
+    rejectDenied({ statusCode: 403, message: '没有整理权限' });
+    await loading;
+    await flushPromises();
+    expect(vm.error).toBe('没有整理权限');
+    expect(vm.loading).toBe(false);
+    expect(vm.summary).toBeNull();
+    expect(vm.tasks).toEqual([]);
+    expect(vm.nextCursor).toBeNull();
+    expect(vm.prefetchBuffer).toBeNull();
+    expect(governance.listCurationTasks).toHaveBeenCalledTimes(1);
     expect(wrapper.find('[aria-label="筛选待办类型"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain(task.title);
   });
 
   it('filters by region and status before fetching the next cursor, independent of the directory', async () => {
