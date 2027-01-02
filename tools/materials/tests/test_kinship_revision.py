@@ -225,3 +225,16 @@ class RevisionTests(unittest.TestCase):
             policies["C.group.west"]["forms"] = [{**pair, **conflict}]
             with self.subTest(conflict=conflict), self.assertRaises(ValueError):
                 revise(pack, "v1", "v2", policies)
+
+    def test_structural_fix_can_precede_the_local_review(self):
+        source = fixture()
+        policy = {"闽.莆仙": {"evidence": "graph", "grandparents": True}}
+        subset = revise(source, "v1", "parents", policy)
+        self.assertEqual(index(subset)[SISTER], index(source)[SISTER])
+        self.assertEqual(
+            revise_pxm(subset, "parents", "v2"),
+            revise_pxm(source, "v1", "v2"),
+        )
+        index(subset)[GRAND]["relations"]["fa"] = "father"
+        with self.assertRaises(ValueError):
+            revise_pxm(subset, "parents", "v2")

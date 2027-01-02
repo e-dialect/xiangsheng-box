@@ -43,8 +43,11 @@ def patch_parents(roles):
             check_edge(roles, GRAND, branch, f"{GRAND}-{sibling}")
             check_edge(roles, f"{GRAND}-{sibling}", field, target)
         require(GRAND in values(roles[target]["relations"].get("nv")), target)
-        check_edge(roles, GRAND, field, None)
-        roles[GRAND]["relations"][field] = target
+        # A station may have published only the structural fix first.
+        if values(roles[GRAND]["relations"].get(field)):
+            check_edge(roles, GRAND, field, target)
+        else:
+            roles[GRAND]["relations"][field] = target
 
 
 def split_sisters(roles, decisions):
