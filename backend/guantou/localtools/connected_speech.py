@@ -2,6 +2,7 @@
 
 from django.db.models import Exists, F, OuterRef
 
+from guantou.dialect_codes import resolve_dialect
 from guantou.models import EvidenceLink, PronunciationVariant
 from guantou.reading_scheme import VERSION
 from lexicon.jmch_audit import audit_jmch
@@ -39,11 +40,7 @@ def _book_links(records, city):
         evidence__sourcerecord__in=records,
         pronunciation_variant__entry_id=F("evidence__sourcerecord__entry_id"),
         pronunciation_variant__status=PronunciationVariant.Status.REVIEWED,
-        pronunciation_variant__dialect__code=locality,
-        pronunciation_variant__dialect__parent__code=branch,
-        pronunciation_variant__dialect__parent__parent__code="莆仙",
-        pronunciation_variant__dialect__parent__parent__parent__code="闽",
-        pronunciation_variant__dialect__parent__parent__parent__parent__isnull=True,
+        pronunciation_variant__dialect=resolve_dialect(f"闽.莆仙.{branch}.{locality}"),
     ).exclude(relation_type=EvidenceLink.RelationType.DISPUTES)
 
 
@@ -141,11 +138,7 @@ def city_mapping(reference, expected, notation, text):
             Exists(reader_entries(None).filter(pk=OuterRef("entry_id"))),
             pk=pk,
             status="reviewed",
-            dialect__code="城里",
-            dialect__parent__code="莆田",
-            dialect__parent__parent__code="莆仙",
-            dialect__parent__parent__parent__code="闽",
-            dialect__parent__parent__parent__parent__isnull=True,
+            dialect=resolve_dialect("闽.莆仙.莆田.城里"),
             plan_romanization=spelling,
         )
         .exclude(usage_note=JMCH_NOTE)
