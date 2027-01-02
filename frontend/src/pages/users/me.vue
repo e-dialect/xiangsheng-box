@@ -663,7 +663,7 @@ export default {
         chips.push({
           key: 'legacy_candidate',
           queue: 'legacy_candidate',
-          label: `旧库候选 ${legacy}`,
+          label: `词条整理建议 ${legacy}`,
         });
       }
       return chips;
