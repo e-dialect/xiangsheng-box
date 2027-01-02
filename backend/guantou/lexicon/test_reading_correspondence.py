@@ -1,11 +1,14 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase
 
+from guantou import reading_scheme
 from guantou.models import (
+    Dialect,
     Entry,
     EntrySense,
     EntryWriting,
@@ -191,3 +194,71 @@ class CorrespondenceTests(TestCase):
         )
         PronunciationVariant.objects.filter(pk=variant.pk).update(ipa="xa13")
         self.assertIsNone(self.form()[sense.pk])
+
+    def test_book_city_projection_keeps_source_but_invalidates_old_approval(self):
+        self.enterContext(patch.dict(reading_scheme.LITERARY_OPEN, {"in": "ing"}))
+        self.enterContext(patch.dict(reading_scheme.INITIALS, {"t": "d", "ts": "z"}))
+        self.enterContext(patch.dict(reading_scheme.FINALS, {"iŋ": "ing"}))
+        variants = PronunciationVariant.objects.filter(pk=self.variant.pk)
+        variants.update(plan_romanization="zing1")
+        review_correspondence(
+            actor=self.actor,
+            scope=self.scope,
+            sense_id=self.sense.pk,
+            variant_id=self.variant.pk,
+            evidence_id=self.first.evidence_id,
+            writing="行",
+            position=POSITION,
+        )
+        self.assertTrue(self.form()[self.sense.pk]["approved"])
+        parent = self.edition.scope
+        for part in ("洋面", "城里", "荔城"):
+            parent = Dialect.objects.create(parent=parent, name=part, code=part)
+        parent.external_refs = {
+            "puxian_v2_zone": "I-1a",
+            "taxonomy_v2": {
+                "level": "micro",
+                "macro_2char": "洋面",
+                "sub_2char": "城里",
+                "micro_2char": "荔城",
+                "micro_code": "I-1a",
+            },
+        }
+        parent.save(update_fields=["external_refs"])
+        projection = dict(
+            dialect_id=parent.pk,
+            ipa="tsiŋ533",
+            ipa_context="citation",
+            plan_note="文读字汇原拼写转写 · 荔城本调 IPA 据城里方案转换",
+        )
+        variants.update(**projection)
+        expected = dict(
+            variant_id=self.variant.pk,
+            group=position_group("行", POSITION),
+            mandarin="xíng",
+            approved=False,
+        )
+        self.assertEqual(self.form()[self.sense.pk], expected)
+        self.assertEqual(self.form("character")[self.sense.pk], expected)
+        for change in (
+            {"ipa": "tsiŋ13"},
+            {"ipa": "tiŋ533"},
+            {"ipa_context": "connected"},
+            {"dialect_id": parent.parent_id},
+            {"plan_note": ""},
+        ):
+            with self.subTest(change=change):
+                variants.update(**{**projection, **change})
+                self.assertIsNone(self.form()[self.sense.pk])
+        variants.update(**projection)
+        LiteraryRevision.objects.filter(record=self.first).update(questionable=True)
+        self.assertIsNone(self.form()[self.sense.pk])
+        LiteraryRevision.objects.filter(record=self.first).update(questionable=False)
+        self.edition.public = False
+        self.edition.save(update_fields=["public"])
+        hidden = self.client.get(
+            "/lexicon/forms/",
+            {"writing": "行", "view": "readings"},
+            HTTP_X_BOX_STATION="pxm",
+        )
+        self.assertEqual(hidden.status_code, 404)
