@@ -254,3 +254,17 @@ it('stops a stream granted after leaving, without ever sampling it', async () =>
   expect(fetch).not.toHaveBeenCalled();
   expect(row.find('.pitch-live').exists()).toBe(false);
 });
+
+it.each([['colloquial', '白'], ['literary', '文']])(
+  'keeps the verified %s badge visible without a contrasting reading',
+  (register, mark) => {
+    const row = render({
+      writing: '甲',
+      spelling: 'ka2',
+      marks: [mark],
+      reading: { status: 'reviewed', reading_type: register, plan_romanization: 'ka2' },
+    });
+    expect(row.get('.reading-stratum').text()).toBe(mark);
+    expect(row.get('.ruby-col').attributes('aria-label')).toContain(`${mark}读`);
+  },
+);
