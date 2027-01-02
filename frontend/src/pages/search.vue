@@ -992,7 +992,7 @@ export default {
       if (pane?.key !== 'word' || pane.params.writing !== this.appliedFilters?.keyword) return '';
       return this.characterSounds.find((sound) => sound.originals.some((item) => (
         String(item.id) === String(pane.params.entry)
-          && String(item.reading) === String(pane.params.reading)
+          && String(item.reading) === String(pane.params.reading || pane.params.family_reading)
       )))?.key || '';
     },
     characterGroup() {
@@ -1431,10 +1431,13 @@ export default {
       if (!sound?.variant?.id || !this.isDialectInSearchScope(sound.dialect)
         || (this.resultPrefix && !this.matchesResultDialect(sound.dialect))) return;
       this.rememberResultPosition();
+      const projected = !this.resultPrefix && !this.appliedFilters.soundFilter
+        && this.previewAccent && readingFamilies(this.characterSounds, this.previewAccent)
+        .some(({ lead, selection }) => lead.key === sound.key && selection.inferred);
       openWrittenForm(this.appliedFilters.keyword, {
         fromList: true,
         entry: sound.entry.id,
-        reading: sound.variant.id,
+        ...(projected ? { familyReading: sound.variant.id } : { reading: sound.variant.id }),
       });
     },
     openResult(group) {

@@ -166,6 +166,27 @@ export function readingFamilies(sounds, local) {
   return roots.flatMap((root) => withinLanguage(groups.get(root), root === home ? local : null));
 }
 
+// A group cursor follows the listener’s accent. A reading link explicitly
+// requests the source, even when the same member also anchors a projection.
+export function linkedFamily(families, reading) {
+  return reading && families.find(({ members }) => members.some((sound) => (
+    String(sound.variant?.id) === String(reading)
+    || sound.originals?.some((row) => String(row.reading) === String(reading))
+  )));
+}
+
+export function pinSource(families, matches) {
+  return families.map((family) => {
+    const lead = family.members.find(matches);
+    if (!lead) return family;
+    return {
+      ...family,
+      lead,
+      selection: { source: lead, region: lead.region, dialect: lead.dialect },
+    };
+  });
+}
+
 // A language switch follows an approved alignment only if both endpoints
 // are unique. Otherwise it opens that language's own index, without suggesting
 // that its first sound corresponds to the currently selected one.

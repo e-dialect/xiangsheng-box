@@ -5,11 +5,25 @@ import {
 import { preferVariant, resolveRegionalReading } from '@/utils/regionalReadings';
 import { readingFamilies } from '@/utils/readingFamilies';
 import { wordReadings } from '@/components/lexicon/wordPresentation';
+import CompactReadings from '@/components/lexicon/CompactReadings.vue';
+import EntryPhoneticGroup from '@/components/lexicon/EntryPhoneticGroup.vue';
+import {
+  registerPaneFrame, removePaneFrame, resizeLayout,
+} from '@/services/layoutState';
+import NativeReadingPane from '@/components/layout/NativeReadingPane.vue';
+import SearchPage from '@/pages/search.vue';
+import WordPage from '@/pages/concepts/word.vue';
 import ReadingIndex from '@/pages/search/components/ReadingIndex.vue';
 import ReadingSeries from '@/components/lexicon/ReadingSeries.vue';
 import audioPlayer from '@/services/audioPlayer';
 import { productProfile } from '@/services/productProfile';
 import rawRequest from '@/utils/rawRequest';
+
+const local = { id: 148, name: '乙区', qualified_code: '闽.莆仙.示例片.乙区' };
+vi.mock('@/utils/readingPreference', async (original) => ({
+  ...(await original()), primaryAccent: () => local,
+}));
+vi.mock('@/services/dialectCapabilities', () => ({ useDialectCapabilities: () => ({}) }));
 
 // Invented example only. No station catalog or private field materials.
 vi.mock('@/services/productProfile', () => ({
@@ -35,7 +49,6 @@ vi.mock('station-materials.json', () => ({
 vi.mock('@/utils/rawRequest', () => ({ default: { post: vi.fn() } }));
 
 const city = { id: 5, name: '甲区', qualified_code: '闽.莆仙.示例片.甲区.示例.甲区' };
-const local = { id: 148, name: '乙区', qualified_code: '闽.莆仙.示例片.乙区' };
 const variant = {
   id: 61,
   status: 'reviewed',
@@ -103,6 +116,92 @@ describe('configured projection', () => {
     detail.unmount();
     index.unmount();
     play.mockRestore();
+  });
+
+  it('opens a projected search group without issuing an explicit source link', () => {
+    const sounds = wordReadings(rows, {}, local);
+    const navigateTo = vi.fn();
+    vi.stubGlobal('uni', { navigateTo });
+    try {
+      const page = {
+        characterSounds: sounds,
+        previewAccent: local,
+        appliedFilters: { keyword: '字' },
+        isDialectInSearchScope: () => true,
+        rememberResultPosition: vi.fn(),
+      };
+      SearchPage.methods.openSound.call(page, sounds.find((item) => item.variant.id === 61));
+      const { url } = navigateTo.mock.calls[0][0];
+      const params = new URL(url, 'https://example.test').searchParams;
+      expect(params.get('family_reading')).toBe('61');
+      expect(params.has('reading')).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('carries the group through split navigation and clears it for an original', () => {
+    const sounds = wordReadings(rows, {}, local);
+    const source = sounds.find((item) => item.variant.id === 61);
+    resizeLayout(712);
+    const frame = registerPaneFrame('search');
+    frame.currentUrl = '';
+    try {
+      const page = {
+        characterSounds: sounds,
+        previewAccent: local,
+        appliedFilters: { keyword: '字' },
+        isDialectInSearchScope: () => true,
+        rememberResultPosition: vi.fn(),
+      };
+      SearchPage.methods.openSound.call(page, source);
+      const target = frame.detailTarget;
+      expect(target.params).toEqual({ writing: '字', entry: '11', family_reading: '61' });
+      expect(SearchPage.computed.activeSoundKey.call(page)).toBe(source.key);
+      NativeReadingPane.methods.chooseReading.call({ target }, source, false);
+      expect(target.params).toEqual({ writing: '字', entry: '11', reading: '61' });
+      NativeReadingPane.methods.chooseReading.call({ target }, source, true);
+      expect(target.params).toEqual({ writing: '字', entry: '11', family_reading: '61' });
+    } finally {
+      removePaneFrame(frame);
+      resizeLayout(390);
+    }
+  });
+
+  it('opens the requested original in a side pane even when its projection can speak', async () => {
+    const sounds = wordReadings(rows, {}, local);
+    const pane = mount(CompactReadings, {
+      props: { sounds, tabbed: true, reading: '61' },
+      global: { stubs: { EntryPhoneticGroup: true, BaseButton: true } },
+    });
+    expect(pane.find('.projected-citation').exists()).toBe(false);
+    expect(pane.getComponent(EntryPhoneticGroup).props('group').variant.id).toBe(61);
+    expect(rawRequest.post).not.toHaveBeenCalled();
+    await pane.setProps({ reading: null });
+    expect(pane.get('.projected-citation').text()).toContain('de2');
+    await pane.setProps({ familyReading: '62' });
+    expect(pane.getComponent(EntryPhoneticGroup).props('group').variant.id).toBe(62);
+    await pane.setProps({ familyReading: '61' });
+    expect(pane.get('.projected-citation').text()).toContain('de2');
+    await pane.setProps({ reading: '61' });
+    expect(pane.find('.projected-citation').exists()).toBe(false);
+    pane.unmount();
+  });
+
+  it('chooses the source rather than the projection for an explicit full-page link', () => {
+    const sounds = wordReadings(rows, {}, local);
+    const families = (preferred) => WordPage.computed.families.call({
+      sounds, readingAccent: local, preferred,
+    });
+    expect(families({ entry: 11, reading: 61 })[0].selection.inferred).toBeFalsy();
+    expect(families({ entry: 11, reading: 61 })[0].lead.variant.id).toBe(61);
+    expect(families({ entry: 11 })[0].selection.spelling).toBe('de2');
+    const state = {
+      sounds, families: families({}), readingAccent: local, preferred: { familyReading: 62 },
+    };
+    expect(WordPage.computed.active.call(state).variant.id).toBe(62);
+    state.preferred.reading = 61;
+    expect(WordPage.computed.active.call(state).variant.id).toBe(61);
   });
 
   it('keeps a shared client on its current station', () => {

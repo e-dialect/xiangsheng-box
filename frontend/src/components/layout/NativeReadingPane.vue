@@ -53,6 +53,7 @@
           :title="target.params.writing"
           tabbed
           :reading="target.params.reading"
+          :family-reading="target.params.family_reading"
           @choose="chooseReading"
           @open="$emit('open')"
         />
@@ -127,22 +128,25 @@ export default {
       if (this.busy || this.failed) return null;
       const { path, params } = this.target;
       if (this.concept) return publicPageShareMessage(path, {}, this);
+      const reading = params.reading || params.family_reading;
       const active = chooseSound(this.sounds, {
-        entry: Number(params.entry), reading: Number(params.reading), point: Number(params.point),
+        entry: Number(params.entry), reading: Number(reading), point: Number(params.point),
       });
       const primaryRecord = active?.originals.find((row) => (
         String(row.id) === params.entry
-        && (!params.reading || String(row.reading) === params.reading)
+        && (!reading || String(row.reading) === reading)
       )) || active?.originals[0];
       return writtenFormShare({
         writing: params.writing, rows: this.forms, active, primaryRecord, examples: this.examples,
       });
     },
-    chooseReading(sound) {
+    chooseReading(sound, projected) {
       const original = sound.originals?.[0];
+      const reading = original?.reading || sound.variant?.id;
       updateReadingSelection(this.target.path, {
         entry: original?.id,
-        reading: original?.reading || sound.variant?.id,
+        reading: projected ? null : reading,
+        family_reading: projected ? reading : null,
         point: original?.reading ? null : sound.point,
         dialect: null,
         basis: null,

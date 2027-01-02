@@ -145,7 +145,9 @@ import { CITY_DIALECT } from '@/services/citySpeech';
 import {
   citationSpeechPayload, groupEntryPhonetics, isPublicWordRecording, sameRecordingDialect,
 } from '@/utils/entryPhoneticGrouper';
-import { readingFamilies, readingNavigator } from '@/utils/readingFamilies';
+import {
+  linkedFamily, pinSource, readingFamilies, readingNavigator,
+} from '@/utils/readingFamilies';
 import { openWrittenForm } from '@/services/lexicon';
 import { briefBookGloss } from '@/utils/lexiconPresentation';
 import { primaryAccent } from '@/utils/readingPreference';
@@ -212,6 +214,7 @@ export default {
     sounds: { type: Array, default: null },
     tabbed: Boolean,
     reading: { type: [String, Number], default: null },
+    familyReading: { type: [String, Number], default: null },
     detailed: Boolean,
     showWriting: Boolean,
     showTargets: Boolean,
@@ -244,20 +247,11 @@ export default {
       const entries = this.relatedEntries.length ? this.relatedEntries : [entry].filter(Boolean);
       const families = readingFamilies(this.sounds || entrySounds(entries, local), local);
       if (!this.tabbed || !this.reading) return families;
-      // An explicit link takes priority over the local projection of its family.
-      return families.map((family) => {
-        const lead = family.members.find((sound) => this.linkedReading(sound));
-        if (!lead || (family.selection.speech && lead.key === family.lead.key)) return family;
-        return {
-          ...family,
-          lead,
-          selection: { source: lead, region: lead.region, dialect: lead.dialect },
-        };
-      });
+      return pinSource(families, this.linkedReading);
     },
     soundKey() {
       return this.selectedKey
-        || this.families.find(({ lead }) => this.linkedReading(lead))?.lead.key || '';
+        || linkedFamily(this.families, this.reading || this.familyReading)?.lead.key || '';
     },
     nav() { return readingNavigator(this.families, this.local, this.soundKey); },
     contextDialect() {
@@ -316,6 +310,10 @@ export default {
         if (this.tabbed && this.showTargets) this.$emit('target', group?.lead?.originals?.[0] || null);
       },
     },
+    familyReading() {
+      this.stopPlayback();
+      this.selectedKey = '';
+    },
     reading() {
       this.stopPlayback();
       this.selectedKey = '';
@@ -356,7 +354,8 @@ export default {
     changeGroup(sound) {
       this.stopPlayback();
       this.selectedKey = sound.key;
-      this.$emit('choose', sound);
+      const family = this.families.find(({ lead }) => lead.key === sound.key);
+      this.$emit('choose', sound, Boolean(family?.selection.inferred));
     },
     toggle(key) {
       this.stopPlayback();
