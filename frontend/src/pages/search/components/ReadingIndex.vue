@@ -21,8 +21,8 @@
       role="button"
       tabindex="0"
       :aria-pressed="row.key === activeKey"
-      @tap="$emit('choose', row.sound)"
-      @keydown.enter.space.prevent="$emit('choose', row.sound)"
+      @tap="$emit('choose', row.target)"
+      @keydown.enter.space.prevent="$emit('choose', row.target)"
     >
       <view class="reading-index__sound">
         <ReadingHeadword
@@ -121,6 +121,7 @@
 import WritingHint from '@/components/lexicon/WritingHint.vue';
 import ReadingDoubt from '@/components/lexicon/ReadingDoubt.vue';
 import ReadingLanguages from '@/components/lexicon/ReadingLanguages.vue';
+import readingDirectory from '@/utils/readingDirectory';
 import { groupsByReading } from '@/utils/regionalReadings';
 import { readingPlace } from '@/utils/readingContext';
 import readingLabels from '@/utils/readingLabels';
@@ -230,13 +231,28 @@ export default {
       return this.nav.choices.length > 1 ? this.nav.current.lead.dialect : this.local;
     },
     rows() {
-      // Make a new reading discoverable before repeating a pronunciation at
-      // neighbouring points. All points remain available in the expanded list.
+      const activeSound = this.nav.families.flatMap(({ members }) => members)
+        .find(({ key }) => key === this.activeKey);
+      const rows = readingDirectory(this.nav.families).map(({ primary, keys, meanings }) => {
+        const row = describeSound(primary, this.activeKey, this.contextDialect);
+        const selected = keys.has(this.activeKey) ? activeSound : undefined;
+        const hints = [...new Set(meanings.map(({ family }) => (
+          meaningHint(family.lead).split(/[、，；]/u)[0]
+        )).filter((hint) => hint && !hint.startsWith('（')))];
+        return {
+          ...row,
+          key: selected?.key || row.key,
+          // Keep the directory summary stable, but reopen the selected witness.
+          target: selected || row.sound,
+          hint: meanings.length > 1 && hints.length ? hints.slice(0, 2).join('、') : row.hint,
+          others: meanings.length > 1 ? 0 : row.others,
+        };
+      });
+      // Keep regional witnesses, but make other sounds discoverable before the fold.
       const seen = new Set();
       const first = [];
       const repeats = [];
-      this.nav.families.forEach((family) => {
-        const row = describeSound(family, this.activeKey, this.contextDialect);
+      rows.forEach((row) => {
         const key = [row.soundLabel, row.stratum].join('|');
         (seen.has(key) ? repeats : first).push(row);
         seen.add(key);
@@ -324,9 +340,11 @@ export default {
 .reading-index__meaning { grid-area: meaning; align-self: start; min-width: 0; }
 .reading-index__row--plain .reading-index__meaning { grid-row: 1 / -1; align-self: center; }
 .reading-index__hint {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   line-height: 1.55;
 }
 .reading-index__note { font-size: var(--font-size-sm); color: var(--accent-color); }

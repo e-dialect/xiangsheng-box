@@ -86,3 +86,51 @@ test('refresh keeps the selected meaning and switching replaces the old sense', 
   await meanings.getByRole('tab', { name: /步行/u }).click();
   await expect(page).toHaveURL(/[?&]sense=1(?:&|$)/u);
 });
+
+test('a verified reading has a single tab with a reversible sense directory', async ({ page }) => {
+  await installVisualFixture(page);
+  const results = ['向前', '次序', '行业', '商店', '另读'].map((text, i) => {
+    const item = row(i + 1, east, text, i === 4 ? 'oo1 ba2' : 'aa1 ba2', i + 1);
+    Object.assign(item.pronunciations[0], {
+      ipa_context: 'citation', ipa: i === 4 ? 'o33 pa13' : 'a33 pa13',
+    });
+    return item;
+  });
+  await page.route('**/lexicon/forms/**', (route) => route.fulfill({ json: { writing, results } }));
+  await page.goto(`/pages/concepts/word?writing=${encodeURIComponent(writing)}&reading=21`);
+  const tabs = page.getByRole('tablist', { name: '选择释义与读音' });
+  await expect(tabs.getByRole('tab')).toHaveCount(2);
+  const directory = page.locator('.word-directory');
+  await directory.getByText('全部 4 个义项').click();
+  await directory.getByRole('button', { name: /商店/u }).click();
+  await expect(page.locator('#word-reading-panel')).toContainText('商店');
+  await expect(page).toHaveURL(/[?&]sense=4(?:&|$)/u);
+  await page.reload();
+  await expect(page.locator('#word-reading-panel')).toContainText('商店');
+  await expect(directory.getByRole('button', { name: /商店/u })).toBeVisible();
+  await directory.getByRole('button', { name: /向前/u }).click();
+  await expect(page.locator('#word-reading-panel')).toContainText('向前');
+  await expect(page).toHaveURL(/[?&]sense=1(?:&|$)/u);
+});
+
+test('a lone meaning can return to its reviewed witness from a duplicate source', async ({ page }) => {
+  await installVisualFixture(page);
+  const results = [1, 2].map((id) => {
+    const item = row(id, east, '向前', 'aa1 ba2', id);
+    Object.assign(item.pronunciations[0], {
+      status: id === 1 ? 'reviewed' : 'draft', ipa_context: 'citation', ipa: 'a33 pa13',
+    });
+    return item;
+  });
+  await page.route('**/lexicon/forms/**', (route) => route.fulfill({ json: { writing, results } }));
+  await page.goto(`/pages/concepts/word?writing=${encodeURIComponent(writing)}&reading=21`);
+  await page.getByRole('button', { name: /同释原文/u }).click();
+  await expect(page).toHaveURL(/[?&]sense=2(?:&|$)/u);
+  await page.reload();
+  const primary = page.getByRole('button', { name: /返回主释义/u });
+  await expect(primary).toBeVisible();
+  await primary.press('Enter');
+  await expect(page).toHaveURL(/[?&]sense=1(?:&|$)/u);
+  await expect(page.getByRole('button', { name: /同释原文/u })).toBeVisible();
+  await expect(primary).toHaveCount(0);
+});

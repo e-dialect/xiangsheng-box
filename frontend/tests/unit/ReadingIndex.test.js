@@ -36,6 +36,80 @@ describe('character reading index', () => {
     wrapper.unmount();
   });
 
+  it('keeps the active meaning as the tap and keyboard target of a shared reading row', async () => {
+    const dialect = { id: 7, name: '东城', qualified_code: '示例.东城' };
+    const sounds = ['向前', '次序'].map((text, index) => ({
+      key: String(index),
+      writing: '例',
+      reading: 'li2',
+      dialect,
+      region: dialect.name,
+      meanings: [{ text, sourceSenseIds: [index + 1] }],
+      originals: [{ id: String(index + 11), reading: index + 21 }],
+      variant: {
+        id: index + 21,
+        status: 'reviewed',
+        plan_romanization: 'li2',
+        ipa_context: 'citation',
+        ipa: 'li13',
+      },
+    }));
+    const wrapper = mount(ReadingIndex, { props: { sounds, activeKey: sounds[1].key } });
+    try {
+      expect(wrapper.findAll('.reading-index__row')).toHaveLength(1);
+      expect(wrapper.get('.reading-index__hint').text()).toBe('向前、次序');
+      const row = wrapper.get('.reading-index__row--selected');
+      expect(row.attributes('aria-pressed')).toBe('true');
+      await row.trigger('tap');
+      await row.trigger('keydown', { key: 'Enter' });
+      await row.trigger('keydown', { key: ' ' });
+      expect(wrapper.emitted('choose')).toHaveLength(3);
+      wrapper.emitted('choose').forEach(([sound]) => {
+        expect(sound.key).toBe('1');
+        expect(sound.originals[0]).toEqual(sounds[1].originals[0]);
+        expect(sound.meanings[0].sourceSenseIds).toEqual([2]);
+      });
+
+      await wrapper.setProps({ activeKey: '' });
+      const unselected = wrapper.get('.reading-index__row');
+      expect(unselected.attributes('aria-pressed')).toBe('false');
+      await unselected.trigger('tap');
+      expect(wrapper.emitted('choose')[3][0].key).toBe('0');
+      expect(wrapper.emitted('choose')[3][0].originals[0]).toEqual(sounds[0].originals[0]);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('shows distinct readings first without dropping repeated regional witnesses', async () => {
+    const sounds = ['pa2', 'pa2', 'pa2', 'pa2', 'ka2'].map((reading, i) => {
+      const dialect = { id: i + 1, name: `点${i}`, qualified_code: `示例.点${i}` };
+      return {
+        key: String(i),
+        writing: '例',
+        reading,
+        dialect,
+        region: dialect.name,
+        meanings: [{ text: `分义${i}` }],
+        variant: {
+          id: i + 10,
+          status: 'reviewed',
+          plan_romanization: reading,
+          ipa_context: 'citation',
+          ipa: i === 4 ? 'ka13' : 'pa13',
+        },
+      };
+    });
+    const wrapper = mount(ReadingIndex, { props: { sounds } });
+    const labels = () => wrapper.findAll('.reading-index__phonetic').map((node) => node.text());
+    expect(labels()).toEqual(['pa2', 'ka2', 'pa2', 'pa2']);
+    await wrapper.get('.reading-index__more').trigger('tap');
+    expect(labels()).toEqual(['pa2', 'ka2', 'pa2', 'pa2', 'pa2']);
+    await wrapper.findAll('.reading-index__row')[4].trigger('tap');
+    expect(wrapper.emitted('choose')[0][0].key).toBe('3');
+    wrapper.unmount();
+  });
+
   it('prefers a checked spelling and short gloss without losing the original passage', () => {
     const region = { id: 7, name: '示例点' };
     const rows = ['①出行：～路。|②行走。', '走。'].map((gloss, i) => ({
@@ -75,12 +149,20 @@ describe('character reading index', () => {
     [{}, { questionable: true }, false],
   ])('limits plan IPA to substantiated readings (%j, %j)', (patch, flags, visible) => {
     const variant = {
-      status: 'reviewed', plan_version: 'v1', plan_romanization: 'pa2',
-      ipa_context: 'connected', ipa: 'pɑ²˥', ...patch,
+      status: 'reviewed',
+      plan_version: 'v1',
+      plan_romanization: 'pa2',
+      ipa_context: 'connected',
+      ipa: 'pɑ²˥',
+      ...patch,
     };
-    const wrapper = mount(ReadingIndex, { props: { sounds: [{
-      key: 'a', reading: 'pa2', region: '示例点', variant, ...flags,
-    }] } });
+    const wrapper = mount(ReadingIndex, {
+      props: {
+        sounds: [{
+          key: 'a', reading: 'pa2', region: '示例点', variant, ...flags,
+        }],
+      },
+    });
     expect(wrapper.text().includes('连读 /pɑ²˥/')).toBe(visible);
     wrapper.unmount();
   });

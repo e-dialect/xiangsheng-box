@@ -7,7 +7,7 @@
   >
     <template v-for="badge in labels">
       <text
-        v-if="badge.kind === 'inferred'"
+        v-if="badge.kind === 'inferred' && !passive"
         :key="badge.label"
         class="reading-stratum"
         :class="['reading-stratum--' + badge.kind,
@@ -78,7 +78,11 @@ export function stratumDescription(stratum) {
 }
 
 export default {
-  props: { stratum: { type: String, default: '' }, inferred: Boolean },
+  props: {
+    stratum: { type: String, default: '' },
+    inferred: Boolean,
+    passive: Boolean,
+  },
   data() {
     return {
       lastInferredHintAt: null,
