@@ -86,3 +86,29 @@ test('refresh keeps the selected meaning and switching replaces the old sense', 
   await meanings.getByRole('tab', { name: /步行/u }).click();
   await expect(page).toHaveURL(/[?&]sense=1(?:&|$)/u);
 });
+
+test('a verified reading has a single tab with a reversible sense directory', async ({ page }) => {
+  await installVisualFixture(page);
+  const results = ['向前', '次序', '行业', '商店', '另读'].map((text, i) => {
+    const item = row(i + 1, east, text, i === 4 ? 'oo1 ba2' : 'aa1 ba2', i + 1);
+    Object.assign(item.pronunciations[0], {
+      ipa_context: 'citation', ipa: i === 4 ? 'o33 pa13' : 'a33 pa13',
+    });
+    return item;
+  });
+  await page.route('**/lexicon/forms/**', (route) => route.fulfill({ json: { writing, results } }));
+  await page.goto(`/pages/concepts/word?writing=${encodeURIComponent(writing)}&reading=21`);
+  const tabs = page.getByRole('tablist', { name: '选择释义与读音' });
+  await expect(tabs.getByRole('tab')).toHaveCount(2);
+  const directory = page.locator('.word-directory');
+  await directory.getByText('全部 4 个义项').click();
+  await directory.getByText('商店').click();
+  await expect(page.locator('#word-reading-panel')).toContainText('商店');
+  await expect(page).toHaveURL(/[?&]sense=4(?:&|$)/u);
+  await page.reload();
+  await expect(page.locator('#word-reading-panel')).toContainText('商店');
+  await expect(directory.getByText('商店')).toBeVisible();
+  await directory.getByText('向前').click();
+  await expect(page.locator('#word-reading-panel')).toContainText('向前');
+  await expect(page).toHaveURL(/[?&]sense=1(?:&|$)/u);
+});

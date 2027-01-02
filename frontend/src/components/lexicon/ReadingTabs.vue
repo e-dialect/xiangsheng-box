@@ -39,6 +39,7 @@
                 v-if="unit.mark || unit.inferred"
                 :stratum="unit.mark"
                 :inferred="unit.inferred"
+                :passive="row.key !== activeKey"
               />
             </view>
           </view>

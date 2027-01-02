@@ -72,12 +72,46 @@
         />
         <ReadingTabs
           :rows="readingTabs"
-          :active-key="activeFamily?.key"
+          :active-key="directoryKey"
           id-prefix="word-reading"
           label="选择释义与读音"
           panel-id="word-reading-panel"
           @choose="choose"
         />
+        <text
+          v-if="active?.readingOnly && currentMeanings.length"
+          class="word-caption"
+        >
+          此处仅收字音。以下释义参照同音词条。
+        </text>
+        <view
+          v-if="currentMeanings.length > 1 || (currentMeanings.length && active?.readingOnly)"
+          class="word-directory"
+          role="group"
+          aria-label="同读音的不同义项"
+        >
+          <button
+            v-for="item in visibleMeanings"
+            :key="item.family.key"
+            class="word-directory__sense"
+            :aria-pressed="item.selected"
+            @tap="choose(item.family.lead)"
+          >
+            <text class="word-directory__number">
+              {{ item.number }}
+            </text>
+            <text>{{ item.label || '查看用例' }}</text>
+          </button>
+          <BaseButton
+            v-if="currentMeanings.length > 3"
+            size="small"
+            variant="text"
+            :expanded="expandedDirectory === directoryKey"
+            :text="expandedDirectory === directoryKey
+              ? '收起义项' : '全部 ' + currentMeanings.length + ' 个义项'"
+            @click="expandedDirectory = expandedDirectory === directoryKey ? null : directoryKey"
+          />
+        </view>
         <BaseButton
           v-if="more"
           class="word-reading-more"
@@ -323,6 +357,32 @@
             />
           </view>
         </view>
+        <view
+          v-if="currentDirectory?.references.length && currentMeanings.length"
+          class="word-references"
+        >
+          <BaseButton
+            v-for="ref in currentDirectory.references"
+            :key="ref.key"
+            variant="text"
+            size="small"
+            :text="'同音字证 · ' + (ref.lead.meanings[0]?.sourceLine || '仅收字音')"
+            @click="choose(ref.lead, true)"
+          />
+        </view>
+        <view
+          v-for="item in selectedMeanings"
+          :key="item.family.key"
+        >
+          <BaseButton
+            v-for="alt in item.alternatives"
+            :key="alt.key"
+            variant="text"
+            size="small"
+            :text="'同释原文 · ' + (alt.lead.meanings[0]?.sourceLine || '查看出处')"
+            @click="choose(alt.lead, true)"
+          />
+        </view>
         <AccentRecordings
           v-if="separateRecordings.length"
           ref="players"
@@ -457,7 +517,8 @@ import { hasSourceSense } from '@/utils/senseIdentity';
 import { selectionPriority } from '@/utils/regionalReadings';
 import ReadingTabs from '@/components/lexicon/ReadingTabs.vue';
 import PuxianSpellingToggle, { canUsePuxianBuc } from '@/components/lexicon/PuxianSpellingToggle.vue';
-import { meaningTab } from '@/components/lexicon/readingTab';
+import readingDirectory from '@/utils/readingDirectory';
+import readingTab, { meaningTab } from '@/components/lexicon/readingTab';
 import { writingTabs } from '@/services/writingTabs';
 import replaceReadingLink from '@/services/readingSelectionLink';
 import { hanCharacters } from '@/utils/pronunciationAlignment';
@@ -568,6 +629,7 @@ export default {
       more: null,
       busy: false,
       failed: false,
+      expandedDirectory: null,
       showRegions: false,
       showOriginals: false,
       speechOpen: false,
@@ -605,11 +667,40 @@ export default {
     activePlace() {
       return readingPlace(this.active?.dialect, this.active?.region, this.contextDialect);
     },
+    directory() { return readingDirectory(this.navigatorState.families); },
+    currentDirectory() {
+      return this.directory.find(({ keys }) => keys.has(this.active?.key));
+    },
+    directoryKey() { return this.currentDirectory?.primary.key; },
+    currentMeanings() {
+      return (this.currentDirectory?.meanings || []).map((item, index) => ({
+        ...item,
+        number: index + 1,
+        selected: item.family === this.activeFamily
+          || item.alternatives.includes(this.activeFamily),
+      }));
+    },
+    selectedMeanings() { return this.currentMeanings.filter((row) => row.selected); },
+    visibleMeanings() {
+      return this.currentMeanings.filter((row) => row.selected || row.number <= 3
+        || this.expandedDirectory === this.directoryKey);
+    },
     readingTabs() {
-      return this.navigatorState.families.map((family) => meaningTab(family, this.contextDialect));
+      return this.directory.map(({ primary, meanings }) => {
+        if (meanings.length < 2) return meaningTab(primary, this.contextDialect);
+        const { lead, selection, key } = primary;
+        return readingTab({
+          ...lead,
+          key,
+          projection: selection,
+          value: lead,
+          local: this.contextDialect,
+          familyTab: true,
+        });
+      });
     },
     activeReadingTab() {
-      const index = this.readingTabs.findIndex(({ key }) => key === this.activeFamily?.key);
+      const index = this.readingTabs.findIndex(({ key }) => key === this.directoryKey);
       return this.readingTabs.length > 1 && index >= 0 ? `word-reading-${index}` : undefined;
     },
     sounds() {
@@ -1047,6 +1138,31 @@ export default {
 </script>
 
 <style scoped>
+.word-directory { display: grid; gap: 4px; margin-block: 10px; }
+.word-directory__sense {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 9px 10px;
+  margin: 0;
+  min-height: 44px;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.word-directory__sense::after { border: 0; }
+.word-directory__sense[aria-pressed="true"] {
+  box-shadow: inset 3px 0 var(--accent-color);
+  background: var(--surface-color);
+  font-weight: 600;
+}
+.word-directory__number { color: var(--accent-color); font-variant-numeric: tabular-nums; }
+.word-references { display: flex; flex-wrap: wrap; }
+
 .word-page,
 .word-head,
 .word-panel,

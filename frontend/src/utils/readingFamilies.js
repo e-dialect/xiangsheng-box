@@ -197,6 +197,7 @@ export function pinSource(families, matches) {
     if (!lead) return family;
     return {
       ...family,
+      indexLead: family.lead,
       lead,
       // Preserve a manual way back without mounting a synthetic player.
       preview: family.selection.speech ? family.selection : null,
