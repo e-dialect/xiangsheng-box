@@ -36,6 +36,35 @@ describe('character reading index', () => {
     wrapper.unmount();
   });
 
+  it('shows distinct readings first without dropping repeated regional witnesses', async () => {
+    const sounds = ['pa2', 'pa2', 'pa2', 'pa2', 'ka2'].map((reading, i) => {
+      const dialect = { id: i + 1, name: `点${i}`, qualified_code: `示例.点${i}` };
+      return {
+        key: String(i),
+        writing: '例',
+        reading,
+        dialect,
+        region: dialect.name,
+        meanings: [{ text: `分义${i}` }],
+        variant: {
+          id: i + 10,
+          status: 'reviewed',
+          plan_romanization: reading,
+          ipa_context: 'citation',
+          ipa: i === 4 ? 'ka13' : 'pa13',
+        },
+      };
+    });
+    const wrapper = mount(ReadingIndex, { props: { sounds } });
+    const labels = () => wrapper.findAll('.reading-index__phonetic').map((node) => node.text());
+    expect(labels()).toEqual(['pa2', 'ka2', 'pa2', 'pa2']);
+    await wrapper.get('.reading-index__more').trigger('tap');
+    expect(labels()).toEqual(['pa2', 'ka2', 'pa2', 'pa2', 'pa2']);
+    await wrapper.findAll('.reading-index__row')[4].trigger('tap');
+    expect(wrapper.emitted('choose')[0][0].key).toBe('3');
+    wrapper.unmount();
+  });
+
   it('prefers a checked spelling and short gloss without losing the original passage', () => {
     const region = { id: 7, name: '示例点' };
     const rows = ['①出行：～路。|②行走。', '走。'].map((gloss, i) => ({
@@ -75,12 +104,20 @@ describe('character reading index', () => {
     [{}, { questionable: true }, false],
   ])('limits plan IPA to substantiated readings (%j, %j)', (patch, flags, visible) => {
     const variant = {
-      status: 'reviewed', plan_version: 'v1', plan_romanization: 'pa2',
-      ipa_context: 'connected', ipa: 'pɑ²˥', ...patch,
+      status: 'reviewed',
+      plan_version: 'v1',
+      plan_romanization: 'pa2',
+      ipa_context: 'connected',
+      ipa: 'pɑ²˥',
+      ...patch,
     };
-    const wrapper = mount(ReadingIndex, { props: { sounds: [{
-      key: 'a', reading: 'pa2', region: '示例点', variant, ...flags,
-    }] } });
+    const wrapper = mount(ReadingIndex, {
+      props: {
+        sounds: [{
+          key: 'a', reading: 'pa2', region: '示例点', variant, ...flags,
+        }],
+      },
+    });
     expect(wrapper.text().includes('连读 /pɑ²˥/')).toBe(visible);
     wrapper.unmount();
   });

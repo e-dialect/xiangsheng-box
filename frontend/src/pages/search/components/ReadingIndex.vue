@@ -231,7 +231,7 @@ export default {
       return this.nav.choices.length > 1 ? this.nav.current.lead.dialect : this.local;
     },
     rows() {
-      return readingDirectory(this.nav.families).map(({ primary, keys, meanings }) => {
+      const rows = readingDirectory(this.nav.families).map(({ primary, keys, meanings }) => {
         const row = describeSound(primary, this.activeKey, this.contextDialect);
         const selected = keys.has(this.activeKey) && this.activeKey;
         const hints = [...new Set(meanings.map(({ family }) => (
@@ -244,6 +244,16 @@ export default {
           others: meanings.length > 1 ? 0 : row.others,
         };
       });
+      // Keep regional witnesses, but make other sounds discoverable before the fold.
+      const seen = new Set();
+      const first = [];
+      const repeats = [];
+      rows.forEach((row) => {
+        const key = [row.soundLabel, row.stratum].join('|');
+        (seen.has(key) ? repeats : first).push(row);
+        seen.add(key);
+      });
+      return [...first, ...repeats];
     },
     windowRows() {
       if (this.expanded) return this.rows;
