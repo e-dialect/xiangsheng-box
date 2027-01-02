@@ -44,6 +44,80 @@ function readyEntry() {
 }
 
 describe('stage two curation loop', () => {
+  it('requests the independently authorized first page while summary is pending', async () => {
+    const ctx = context(Workbench, { $nextTick: vi.fn() });
+    let releaseSummary;
+    const row = { id: 4, kind: 'entry', dialect: dialects[0], title: '合成词条' };
+    request.get.mockImplementation((url) => {
+      if (url === '/curation/') return new Promise((resolve) => { releaseSummary = resolve; });
+      if (url === '/curation/tasks/') return Promise.resolve({ results: [row], next_cursor: 'next' });
+      return Promise.reject(new Error('unexpected endpoint'));
+    });
+    const loading = ctx.load();
+    expect(request.get.mock.calls.map(([url]) => url)).toEqual(['/curation/', '/curation/tasks/']);
+    // The independently authorized page must not become visible until the
+    // same session has also fetched its grant summary.
+    expect(ctx.tasks).toEqual([]);
+    releaseSummary({ grants: [grant] });
+    await loading;
+    expect(ctx.tasks).toEqual([row]);
+    expect(ctx.nextCursor).toBe('next');
+  });
+
+  it('does not install an authorized page if the session changes before the summary arrives', async () => {
+    const ctx = context(Workbench, { $nextTick: vi.fn() });
+    let releaseSummary;
+    request.get.mockImplementation((url) => (
+      url === '/curation/' ? new Promise((resolve) => { releaseSummary = resolve; })
+        : Promise.resolve({ results: [{ id: 4, kind: 'entry' }], next_cursor: 'next' })
+    ));
+    const loading = ctx.load();
+    expect(request.get).toHaveBeenCalledTimes(2);
+    session = { id: 2, token: 'session-b' };
+    ctx.checkSession();
+    releaseSummary({ grants: [grant] });
+    await loading;
+    expect(ctx.tasks).toEqual([]);
+    expect(ctx.nextCursor).toBeNull();
+    expect(ctx.summary).toBeNull();
+  });
+
+  it('discards an in-flight prefetch when region and state change', async () => {
+    const ctx = context(Workbench, { $nextTick: vi.fn() });
+    const row = (id) => ({ id, kind: 'entry', dialect: dialects[0] });
+    let releaseOld;
+    request.get.mockImplementation((url, params) => {
+      if (url === '/curation/') return Promise.resolve({ grants: [grant] });
+      if (params.cursor === 'old') {
+        return new Promise((resolve) => { releaseOld = resolve; });
+      }
+      if (params.cursor === 'current') {
+        return Promise.resolve({ results: [row(7)], next_cursor: 'more-current' });
+      }
+      if (!params.dialect_prefix) {
+        return Promise.resolve({ results: [row(1)], next_cursor: 'old' });
+      }
+      if (!params.status) {
+        return Promise.resolve({ results: [row(2)], next_cursor: 'new' });
+      }
+      return Promise.resolve({ results: [row(6)], next_cursor: 'current' });
+    });
+    await ctx.load();
+    const outdated = ctx.prefetch();
+    await ctx.selectPrefix('a');
+    await ctx.selectState('disputed');
+    await ctx.prefetch();
+    expect(ctx.prefetchBuffer.results).toEqual([row(7)]);
+    releaseOld({ results: [row(3)], next_cursor: 'stale' });
+    await outdated;
+    expect(ctx.prefetchBuffer.results).toEqual([row(7)]);
+    await ctx.appendPage();
+    expect(ctx.tasks).toEqual([row(6), row(7)]);
+    expect(ctx.nextCursor).toBe('more-current');
+    expect(request.get.mock.calls.some(([url, params]) => url === '/curation/tasks/'
+      && params.cursor === 'current' && params.dialect_prefix === 'a' && params.status === 'disputed')).toBe(true);
+  });
+
   it('shows only staff links supplied by the current workbench on the admin origin', () => {
     const ctx = context(Workbench);
     expect(ctx.adminLinks).toEqual([]);

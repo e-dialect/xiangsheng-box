@@ -51,7 +51,7 @@ from .models import (
     UsageAttestation,
     WritingForm,
 )
-from .curation_page import task_page
+from .curation_page import pronunciation_sources, reading_task, task_labels, task_page
 from .entry_search import EntrySearch
 from .circle_scope import CircleDirectory, recording_filter
 from .reading_scope import reading_subtree
@@ -1795,14 +1795,16 @@ def pending_curation_queues(request, lexical, regions):
     )
     if regions is not None:
         variants = variants.filter(dialect_id__in=regions)
+    # Two large IN lists on the composite link index can make SQLite try
+    # every recording / entry combination, even for an empty queue.
     links = RecordingEntryLink.objects.filter(
+        Exists(recordings.filter(pk=OuterRef("recording_id"))),
+        Exists(entries.filter(pk=OuterRef("entry_id"))),
         status__in=[
             RecordingEntryLink.Status.SUGGESTED,
             RecordingEntryLink.Status.DISPUTED,
         ],
         is_current=True,
-        recording__in=recordings,
-        entry__in=entries,
     )
     # A candidate may combine several sources. Never expose a mixed-station
     # candidate, a private submission or an unlocated one on a regional site.
@@ -2080,6 +2082,8 @@ class CurationTaskView(APIView):
         rows, next_cursor = task_page(
             request, queues, lexical, regions, kind_filter, limit
         )
+        titles = task_labels(rows)
+        sources = pronunciation_sources(request, rows)
         for kind, item in rows:
             if kind == "legacy_candidate":
                 add(
@@ -2095,7 +2099,7 @@ class CurationTaskView(APIView):
                 add(
                     "entry",
                     entry.id,
-                    str(entry),
+                    titles[entry.pk],
                     entry.summary or "待补充大意",
                     CurationAction.TargetType.ENTRY,
                     entry.usage_dialect,
@@ -2138,11 +2142,17 @@ class CurationTaskView(APIView):
                 )
             elif kind == "pronunciation":
                 variant = item
+                title, summary = reading_task(
+                    variant,
+                    titles[variant.entry_id],
+                    sources.get(variant.pk),
+                    getattr(request, "station_root_id", None),
+                )
                 add(
                     "pronunciation",
                     variant.id,
-                    str(variant),
-                    "核对 IPA、罗马字和地区范围",
+                    title,
+                    summary,
                     CurationAction.TargetType.PRONUNCIATION,
                     variant.dialect,
                     ["reviewed", "disputed", "rejected"],
@@ -2152,7 +2162,7 @@ class CurationTaskView(APIView):
                 add(
                     "recording_link",
                     link.id,
-                    f"录音 {link.recording_id} ↔ {str(link.entry)}",
+                    f"录音 {link.recording_id} ↔ {titles[link.entry_id]}",
                     link.get_role_display(),
                     CurationAction.TargetType.RECORDING_LINK,
                     link.recording.usage_dialect,

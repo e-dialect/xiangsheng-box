@@ -133,15 +133,22 @@ test('region filtering preserves authorized next-page tasks and supports keyboar
   const regionB = area(12, 'tests.ab', '乙片', ['测试话', '乙片']);
   const regionChild = area(13, 'tests.a.x', '测试点', ['测试话', '甲片', '测试点']);
   await installVisualFixture(page, { persona: 'member' });
+  await page.route('http://localhost:8000/dialects/**', (route) => route.fulfill({
+    json: { results: [regionA, regionB, regionChild] },
+  }));
+  const pages = [];
   await page.route('http://localhost:8000/curation/tasks/**', (route) => {
-    const next = new URL(route.request().url()).searchParams.get('cursor');
-    const results = next
-      ? [{ ...recording(3), dialect: regionChild }]
-      : [{ ...recording(1), dialect: regionA }, { ...recording(2), dialect: regionB }];
+    const params = new URL(route.request().url()).searchParams;
+    const next = params.get('cursor');
+    const prefix = params.get('dialect_prefix');
+    pages.push([prefix, next]);
+    const initial = [{ ...recording(1), dialect: regionA }];
+    if (!prefix) initial.push({ ...recording(2), dialect: regionB });
+    const results = next ? [{ ...recording(3), dialect: regionChild }] : initial;
     return route.fulfill({ json: { results, next_cursor: next ? null : 'next' } });
   });
   await openVisualRoute(page, '/pages/curation/index', { persona: 'member' });
-  const filter = page.getByRole('group', { name: '按已加载待办的方言筛选' });
+  const filter = page.getByRole('group', { name: '按方言筛选待办' });
   const region = filter.getByRole('button', { name: '测试话 · 甲片', exact: true });
   await region.press('Enter');
   await expect(filter.locator('[aria-current="true"]')).toBeFocused();
@@ -151,7 +158,65 @@ test('region filtering preserves authorized next-page tasks and supports keyboar
   await expect(page.locator('.task-card').filter({ hasText: '月亮' })).toHaveCount(1);
   await page.screenshot({ path: testInfo.outputPath('curation-dialect-filter.png') });
   await filter.getByRole('button', { name: '清除方言筛选' }).press('Space');
+  await expect(page.locator('.task-card')).toHaveCount(2);
+  await page.getByRole('button', { name: '加载更多待办' }).click();
   await expect(page.locator('.task-card')).toHaveCount(3);
+  expect(pages).toContainEqual(['tests.a', 'next']);
+});
+
+test('a late prefetch cannot cross region and status changes', async ({ page }) => {
+  const regionA = { id: 11, qualified_code: 'tests.a', name: '甲片', path_names: ['测试话', '甲片'] };
+  const regionB = { id: 12, qualified_code: 'tests.b', name: '乙片', path_names: ['测试话', '乙片'] };
+  // Include an otherwise matching row in the old response so local
+  // dialect filtering alone cannot hide an invalid append.
+  const pages = [];
+  let releaseOld;
+  let oldReleased = false;
+  await installVisualFixture(page, { persona: 'member' });
+  await page.route('http://localhost:8000/dialects/**', (route) => route.fulfill({
+    json: { results: [regionA, regionB] },
+  }));
+  await page.route('http://localhost:8000/curation/tasks/**', async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const scope = params.get('dialect_prefix');
+    const state = params.get('status');
+    const cursor = params.get('cursor');
+    pages.push([scope, state, cursor]);
+    const row = (id, dialect) => ({ ...recording(id), dialect });
+    if (!scope && cursor === 'old-next') {
+      await new Promise((resolve) => { releaseOld = resolve; });
+      await route.fulfill({ json: { results: [row(5, regionB)], next_cursor: 'old-stale' } });
+      oldReleased = true;
+      return;
+    }
+    if (!scope) {
+      return route.fulfill({ json: { results: [row(1, regionA)], next_cursor: 'old-next' } });
+    }
+    if (cursor) {
+      return route.fulfill({ json: { results: [row(4, regionB)], next_cursor: null } });
+    }
+    return route.fulfill({ json: {
+      results: [row(2, regionB)], next_cursor: state === 'disputed' ? 'new-disputed' : 'new-next',
+    } });
+  });
+  try {
+    await openVisualRoute(page, '/pages/curation/index', { persona: 'member' });
+    await expect.poll(() => Boolean(releaseOld)).toBe(true);
+    const filter = page.getByRole('group', { name: '按方言筛选待办' });
+    await filter.getByRole('button', { name: '测试话 · 乙片', exact: true }).click();
+    await expect(page.locator('.task-card').first()).toContainText('食早饭');
+    await page.getByRole('button', { name: '有分歧', exact: true }).click();
+    await expect.poll(() => pages).toContainEqual(['tests.b', 'disputed', 'new-disputed']);
+    releaseOld();
+    await expect.poll(() => oldReleased).toBe(true);
+    await page.getByRole('button', { name: '加载更多待办' }).click();
+    await expect(page.locator('.task-card')).toHaveCount(2);
+    await expect(page.locator('.task-card').filter({ hasText: '红团' })).toHaveCount(1);
+    await expect(page.locator('.task-card').filter({ hasText: '出门' })).toHaveCount(0);
+    expect(pages).not.toContainEqual(['tests.b', 'disputed', 'old-stale']);
+  } finally {
+    if (releaseOld && !oldReleased) releaseOld();
+  }
 });
 
 for (const theme of ['light', 'dark']) {
@@ -205,3 +270,36 @@ for (const theme of ['light', 'dark']) {
     expect(posts[1].changes).toEqual({ status: 'published', revision: replacement.revision });
   });
 }
+
+test('curation shows reading evidence and starts fresh pages on status changes', async ({ page }, testInfo) => {
+  await installVisualFixture(page, { persona: 'member' });
+  const requests = [];
+  await page.route('http://localhost:8000/**', async (route) => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    if (pathname === '/login') return route.fulfill({ json: { token: 'visual-review-token', id: '7' } });
+    if (pathname !== '/curation/tasks/') return route.fallback();
+    requests.push(Object.fromEntries(searchParams));
+    const filtered = searchParams.get('status') === 'disputed';
+    const results = Array.from({ length: filtered ? 1 : 12 }, (_, id) => ({
+      id: id + 1, kind: 'pronunciation', target_type: 'pronunciation',
+      actions: ['reviewed', 'disputed', 'rejected'],
+      title: '于 · 文读 · 方案转写 y5',
+      summary: '来源：合成样书 · 原标音 yü5 · 未标 IPA · 适用范围 闽.莆仙 · 未细分口音 · 原书注音待核',
+      dialect: { id: 2, name: '莆仙', qualified_code: '闽.莆仙' },
+    }));
+    return route.fulfill({ json: { results, next_cursor: null } });
+  });
+  await openVisualRoute(page, '/pages/curation/index?queue=pronunciation', { persona: 'member' });
+  const cards = page.locator('.task-card');
+  await expect(cards).toHaveCount(12);
+  await expect(cards.first()).toContainText('原标音 yü5');
+  await expect(cards.first()).toContainText('原书注音待核');
+  await page.getByText('有分歧', { exact: true }).click();
+  await expect(cards).toHaveCount(1);
+  await page.getByText('刷新待办', { exact: true }).click();
+  await expect.poll(() => requests.length).toBe(3);
+  expect(requests.slice(1)).toEqual(Array(2).fill({ kind: 'pronunciation', limit: '12', status: 'disputed' }));
+  await expect(cards).toHaveCount(1);
+  expect(await horizontalOverflow(page)).toBe(0);
+  await page.screenshot({ path: testInfo.outputPath('curation-reading.png') });
+});
