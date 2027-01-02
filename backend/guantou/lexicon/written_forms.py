@@ -8,7 +8,13 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_safe
 
 from guantou.reading_scope import reading_subtree
-from guantou.models import Dialect, EntrySense, EntryWriting, PronunciationVariant
+from guantou.models import (
+    Dialect,
+    EntrySense,
+    EntrySenseConcept,
+    EntryWriting,
+    PronunciationVariant,
+)
 from guantou.pronunciation_register import reading_register_annotations
 from utils.exceptions.types.not_found import NotFoundException
 
@@ -130,15 +136,18 @@ def identifier(request, name):
     return int(value)
 
 
-def entry_links(scope, ids):
+def entry_links(scope, ids, *, exact_only=False):
     linked = defaultdict(list)
-    for link in (
+    links = (
         public_expression_links(scope)
         .filter(sense_id__in=ids)
         .exclude(concept__lexicon_profile__public=False)
         .select_related("concept")
         .order_by("sense_id", "relation_type", "concept__label", "id")
-    ):
+    )
+    if exact_only:
+        links = links.filter(relation_type=EntrySenseConcept.RelationType.EXACT)
+    for link in links:
         linked[link.sense_id].append(
             {
                 "id": link.concept_id,
@@ -223,7 +232,9 @@ def written_form(request):
         if compact
         else details.prefetch_related(expression_audio(scope, "entry"))
     )
-    concepts = {} if compact else entry_links(scope, [item.pk for item in items])
+    # The pronunciation index needs sense identity too. A spelling or a
+    # sound shared by two entries does not establish a shared meaning.
+    concepts = entry_links(scope, [item.pk for item in items], exact_only=compact)
     revisions, correspondences = character_annotations(scope, writing, items)
     register_annotations = reading_register_annotations(
         variant for item in items for variant in item.entry.lexicon_pronunciations
