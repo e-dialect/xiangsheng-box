@@ -135,6 +135,22 @@ class MobileSuggestionTests(APITestCase):
         self.assertEqual(receipt["review_reason"], "核对意见")
         self.assertEqual(receipt["status"], "accepted")
 
+    def test_summary_card_identifies_entry_using_current_visible_writing(self):
+        self.submit()
+        path = "/curation/suggestions/"
+
+        def card():
+            return self.mobile.get(path, {"kind": "entry"}).data["results"][0]
+
+        self.assertEqual(card()["writing"], "行路")
+        self.primary.writing = shared_form("走路")
+        self.primary.save(update_fields=["writing"])
+        self.assertEqual(card()["writing"], "走路")
+        self.primary.is_current = False
+        self.primary.save(update_fields=["is_current"])
+        self.assertEqual(card()["writing"], "")
+        self.assertNotIn("writing", self.client.get(self.path).data["results"][0])
+
     def test_region_must_cover_both_target_and_suggestion(self):
         pk = self.submit()
         EntrySuggestion.objects.filter(pk=pk).update(dialect=self.other)

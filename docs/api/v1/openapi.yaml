@@ -1109,7 +1109,7 @@ paths:
                         proposed_value: { type: string }
                         source: { type: string }
                         version_changed: { type: boolean }
-                        writing: { type: string }
+                        writing: { type: string, description: 词条修订为当前公开写法，文白读为提交时写法 }
                         sound: { type: string }
                         units:
                           type: array
