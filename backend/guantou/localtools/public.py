@@ -5,6 +5,7 @@ from django.db.models import F
 from guantou.legacy_import import SOURCE_SYSTEM
 from guantou.models import (
     Entry,
+    EntrySense,
     EntrySenseConcept,
     EntryWriting,
     LegacyImportRecord,
@@ -14,6 +15,7 @@ from guantou.shared_serializers import DialectRefSerializer
 from guantou.v2_views import visible_entries_for_user, visible_recordings_for_user
 from lexicon.queries import public_concepts, public_entries, public_expression_links
 
+from .kinship_review import visible_payload
 from .models import MaterialPack
 from .presentations import official_topic
 
@@ -188,9 +190,44 @@ def attach_term_readings(terms, scope):
             )
 
 
+def restrict_mapping_readings(raw, projected, point):
+    # A newly reviewed sense may be restricted to one pronunciation.
+    # A spelling match must not expose a different sense or neighbouring point.
+    terms = [
+        term
+        for source, node in zip(raw["nodes"], projected["nodes"])
+        for original, term in zip(source.get("terms", []), node["terms"])
+        if "_reviewed_gloss" in original
+    ]
+    if not terms:
+        return
+    approved = dict(
+        EntrySense.objects.filter(
+            pk__in=[term.get("sense_id") for term in terms],
+            bound_pronunciation__dialect_id=point,
+            bound_pronunciation__entry_id=F("entry_id"),
+            bound_pronunciation__status=PronunciationVariant.Status.REVIEWED,
+        ).values_list("id", "bound_pronunciation_id")
+    )
+    for term in terms:
+        sounds = term.pop("pronunciation_variants", [])
+        selected = [
+            sound
+            for sound in sounds
+            if sound["id"] == approved.get(term.get("sense_id"))
+        ]
+        if selected:
+            term["pronunciation_variants"] = selected
+
+
 def public_material(revision, scope=None):
     kind = revision.pack.kind
-    payload = project_content(kind, revision.payload)
+    raw = (
+        visible_payload(revision, scope)
+        if kind == MaterialPack.Kind.KINSHIP
+        else revision.payload
+    )
+    payload = project_content(kind, raw)
     references = []
     if kind == MaterialPack.Kind.PINYIN:
         references = [row for section in payload["sections"] for row in section["rows"]]
@@ -236,6 +273,7 @@ def public_material(revision, scope=None):
     if kind == MaterialPack.Kind.KINSHIP:
         filter_kinship_concepts(payload["nodes"], scope)
         attach_term_readings(references, scope)
+        restrict_mapping_readings(raw, payload, revision.pack.dialect_id)
 
     return {
         "version": revision.version,

@@ -185,3 +185,50 @@ describe('mail send recipient', () => {
     expect(wrapper.vm.recipientHint).toContain('服务咨询');
   });
 });
+
+describe('kinship evidence in administrator mail', () => {
+  const params = { id: '-1', object_type: 'kinship', object_id: 'demo.area.east' };
+  const material = { version: 'v2', reference_dialect: '区域示例' };
+  const role = {
+    id: 'wife-younger-sister', label: '妻妹',
+    terms: [{ status: 'bound', sense_id: 42 }, { status: 'rolePending', text: '占位' }],
+  };
+  beforeEach(() => {
+    const storage = new Map([['token', 'test-session'], ['id', 7]]);
+    global.uni = {
+      getStorageSync: (key) => storage.get(key),
+      setStorageSync: (key, value) => storage.set(key, value),
+      removeStorageSync: (key) => storage.delete(key),
+    };
+  });
+
+  it('keeps an editable result off the URL, once, including when a sense exists', async () => {
+    const { kinshipEditor, kinshipMailRoute } = await import('@/services/contentFeedback');
+    const editor = kinshipEditor(params, material, role, '妻子 → 妹妹');
+    const route = kinshipMailRoute(params, editor);
+    expect(Object.keys(route).sort()).toEqual(['id', 'object_id', 'object_type', 'ticket']);
+    const page = mountPage();
+    await MailSendPage.onLoad.call(page.vm, route);
+    const { content } = page.vm.Notification;
+    ['demo.area.east', '参考自：区域示例', '妻子 → 妹妹', role.id, 'v2', '42', '页码'].forEach(
+      (line) => expect(content).toContain(line),
+    );
+    expect(content).not.toContain('占位');
+    expect(page.vm.payload().recipients).toEqual(['-1']);
+    expect(page.vm.payload().kinship_dialect).toBe(params.object_id);
+    const next = mountPage();
+    await MailSendPage.onLoad.call(next.vm, route);
+    expect(next.vm.Notification.content).not.toContain(role.id);
+  });
+
+  it('ignores a different account, dialect and an unresolved role', async () => {
+    const { kinshipEditor, kinshipMailRoute, takeKinshipDraft } = await import('@/services/contentFeedback');
+    expect(kinshipEditor(params, material, null, '妻子')).toEqual(params);
+    const editor = kinshipEditor(params, material, role, '妻子 → 妹妹');
+    const first = kinshipMailRoute(params, editor);
+    expect(takeKinshipDraft({ ...first, object_id: 'demo.area.west' })).toBeNull();
+    const second = kinshipMailRoute(params, editor);
+    uni.setStorageSync('id', 8);
+    expect(takeKinshipDraft(second)).toBeNull();
+  });
+});

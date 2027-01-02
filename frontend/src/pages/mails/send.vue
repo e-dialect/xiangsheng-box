@@ -239,7 +239,7 @@ import SectionBlock from '@/components/SectionBlock.vue';
 import { notifyError, notifySuccess } from '@/services/feedback';
 import { registerAuthEditor, requireAuth, takeResumedEditor } from '@/services/authGuard';
 import { returnFromUnavailable } from '@/services/authJourney';
-import { contentFeedbackDraft, contentFeedbackParams } from '@/services/contentFeedback';
+import { contentFeedbackDraft, contentFeedbackParams, takeKinshipDraft } from '@/services/contentFeedback';
 import { postMail } from '@/services/mail';
 import { openPage, ROUTES } from '@/services/navigation';
 import { searchUsers } from '@/services/user';
@@ -325,7 +325,7 @@ export default {
   },
   async onLoad(options = {}) {
     const userId = options.id ?? options.recipient;
-    const feedbackDraft = contentFeedbackDraft(options);
+    const feedbackDraft = takeKinshipDraft(options) || contentFeedbackDraft(options);
     this.feedbackTarget = feedbackDraft
       && contentFeedbackParams(options.object_type, options.object_id);
     const action = feedbackDraft ? 'content_feedback' : 'dm';
@@ -517,6 +517,8 @@ export default {
         recipients: [String(this.Notification.recipients[0]).trim()],
         title: this.Notification.title.trim(),
         content: this.Notification.content.trim(),
+        ...(this.recipientId === '-1' && this.feedbackTarget?.object_type === 'kinship'
+          ? { kinship_dialect: this.feedbackTarget.object_id } : {}),
       };
     },
     async sendEmail() {
