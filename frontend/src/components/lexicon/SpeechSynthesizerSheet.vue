@@ -171,7 +171,8 @@ export default {
           canPlaySpeech(payload, { includePlan: true })
         )));
         if (request !== this.request) return;
-        this.validModes = modes.map((item, i) => ({ ...item, plan: supported[i] })).filter((item) => item.plan);
+        this.validModes = modes.map((item, i) => ({ ...item, plan: supported[i] }))
+          .filter((item) => item.plan);
         this.$emit('availability', !!this.validModes.length);
       } catch {
         if (request === this.request) this.failed = true;
