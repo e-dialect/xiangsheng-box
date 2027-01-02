@@ -1383,6 +1383,16 @@ export default {
       try {
         const entry = await getEntry(this.id, { include_writing_index: 1 });
         if (version !== this.loadVersion) return;
+        const alias = entry.transcription_alias;
+        if (alias && alias.entry === this.id && entry.id !== this.id) {
+          this.id = entry.id;
+          const [oldReading, reading] = alias.reading;
+          const [oldSense, sense] = alias.sense;
+          if (this.selectedReading === oldReading) this.selectedReading = reading;
+          if (this.anchorSenseId === oldSense) this.anchorSenseId = sense;
+          await this.load();
+          return;
+        }
         this.entry = entry;
         if (!this.canFilterRegions
           || !matchesDialect(this.activeReadingGroup?.dialect, this.activePrefix)) {

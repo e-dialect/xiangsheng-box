@@ -229,7 +229,13 @@ def written_form(request):
         return JsonResponse({"detail": "页码或编号无效"}, status=400)
     scope = station_scope(request)
     available = matching_senses(scope, writing)
-    rows = available
+    from .transcription_alias import active
+
+    rows = available.exclude(
+        entry_id__in=active(scope)
+        .filter(record__headword=writing)
+        .values("record__entry_id")
+    )
     concept = None
     if concept_id:
         concept = public_object(public_concepts(scope), pk=concept_id)

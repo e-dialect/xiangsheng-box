@@ -36,6 +36,8 @@ for (const theme of ['light', 'dark']) {
 
     const meaning = page.locator('#record-required-gloss textarea');
     await page.getByText('补充差异写法 / 修改大意', { exact: true }).click();
+    // UniApp can sync the textarea after the source card is already visible.
+    await expect(meaning).toHaveValue('示例大意');
     await meaning.fill('我们村专指晒太阳');
     await page.getByText('收起补充项', { exact: true }).click();
     await expect(meaning).toBeVisible();
