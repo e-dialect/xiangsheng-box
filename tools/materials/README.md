@@ -60,3 +60,17 @@ python -m pip install -r tools/materials/requirements.txt
 - 将 `BOX_PUBLIC_MATERIALS_DIR` 指向含 `reading-scheme.json` 的外部目录。运行 `python -m tools.materials.derive_puxian_rules MATRIX.tsv --config CONFIG.json`，标准输出的 JSON 可填入站点资料的 `puxianRules`。
 - 运行 `python -m tools.materials.dialect_seed.build_reading_zones --taxonomy TAXONOMY.json --seed PROFILES.json --output ZONES.json`，输出对象对应 `puxianZones`。两项都是可选的，详见[前端资料配置](../../frontend/profiles/README.md)。
 - 行政边界使用 `scripts/puxian_admin.py`。处理经许可的 PBF 文件时同时传入 `--pbf FILE --relations FILE --bounds WEST SOUTH EAST NORTH --size WIDTH HEIGHT --output DIR`。已有合规的边界 GeoJSON 时可用 `--geometry FILE --output DIR` 重新生成图层。
+
+## 已核对的旧站转录
+
+`compact_hinghwa.py` 只处理已冻结、完整且不带 WAL 的离线 SQLite 备份。保留原件只读，另选有足够空间的私有工作目录。在仓库根目录先预览，核对排除理由和文件指纹，再对同一份备份生成独立候选。
+
+```sh
+python tools/materials/compact_hinghwa.py "$BACKUP"
+python tools/materials/compact_hinghwa.py "$BACKUP" --confirm "$PLAN_SHA256" --new-directory "$NEW_DIR"
+```
+
+- 原表署名一致仅用于找候选。还要核对原文、唯一义项、原始拼音与实际音标、具体口音、现行写法、导入台账和关联。独有用例、录音、收藏、校订等保留原关联。不修改异写整理命令的写入范围。
+- 仅释放无人再引用的转录字面。两个 Entry 和两份书证仍各有编号、状态和权属。默认检索合并展示，显式状态筛选保留档案，旧详情链接映射到原表。当一版撤回或读音、义项发生分歧时，重新按有效资料显示。
+- 输出 `candidate.sqlite3` 和 `audit.json` 必须保密。映射各列依次为旧词条、原表词条、导入台账、写法关系、释放字面和保留字面的编号。计划指纹绑定输入文件与候选行，不可沿用其他快照的指纹。
+- 在副本验证外键、来源撤回、旧链接、检索及索引。需要撤销时丢弃候选，核验原备份与 `source_sha256` 一致后从原件重新生成。该工具不回写运行库，也不处理快照之后的投稿。不得用离线副本直接覆盖现网。
