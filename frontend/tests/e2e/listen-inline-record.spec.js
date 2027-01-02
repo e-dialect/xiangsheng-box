@@ -267,3 +267,68 @@ test('a local draft follows the same recorder between the sheet and the right pa
   expect(writes.uploads).toBe(0);
   expect(writes.posts).toHaveLength(0);
 });
+
+test('the microphone is reachable before scrolling on a short screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const writes = await openListen(page);
+  const sheet = page.getByRole('dialog', { name: '录下我这边的说法' });
+  const mic = sheet.getByRole('button', { name: '开始录音', exact: true });
+  for (const [width, height] of [[320, 568], [360, 640], [390, 530]]) {
+    await page.setViewportSize({ width, height });
+    await page.getByRole('button', { name: /^录下我这边的说法/ }).click();
+    await expect.poll(() => sheet.evaluate((el) => el.getBoundingClientRect().bottom)).toBeCloseTo(height, 0);
+    const reachable = () => mic.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const pageRoot = el.closest('.record-page');
+      return box.bottom <= pageRoot.querySelector('.record-submit__actions').getBoundingClientRect().top
+        && box.top >= pageRoot.querySelector('.record-tools').getBoundingClientRect().bottom
+        && el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    });
+    await expect.poll(reachable).toBe(true);
+    await sheet.getByRole('button', { name: '同意并提交审核' }).click();
+    await expect(sheet.getByText('请先录音或选择一段音频', { exact: true }).first()).toBeVisible();
+    await expect.poll(reachable).toBe(true);
+    await sheet.getByRole('button', { name: '关闭补录' }).click();
+    await expect(sheet).toHaveCount(0);
+  }
+  expect(writes.uploads).toBe(0);
+});
+
+test('starting a take stops the sample and prevents file replacement until preview', async ({ page }) => {
+  await page.setViewportSize({ width: 712, height: 844 });
+  await page.addInitScript(() => {
+    const devices = navigator.mediaDevices;
+    const openMic = devices.getUserMedia.bind(devices);
+    devices.getUserMedia = (...args) => {
+      window.pausedAtOpen = window.sampleAudio?.paused;
+      return openMic(...args);
+    };
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function trackPlay(...args) {
+      // Only extend the feed sample. A processed take can auto-preview once.
+      if (this.src.endsWith('/test-audio/fixture.wav')) {
+        window.sampleAudio = this;
+        this.loop = true;
+      }
+      return play.apply(this, args);
+    };
+  });
+  const writes = await openListen(page);
+  await page.getByRole('button', { name: /^录下我这边的说法/ }).click();
+  const sheet = page.getByRole('dialog', { name: '录下我这边的说法' });
+  const master = page.locator('.split__master:visible').first();
+  await sheet.getByRole('button', { name: '开始录音', exact: true }).waitFor();
+  await page.getByRole('button', { name: /^播放真人录音/ }).click();
+  await expect.poll(() => page.evaluate(() => window.sampleAudio?.paused)).toBe(false);
+  await sheet.getByRole('button', { name: '开始录音', exact: true }).click();
+  await expect(master).toHaveAttribute('inert', '');
+  await expect.poll(() => page.evaluate(() => window.pausedAtOpen)).toBe(true);
+  expect(await page.evaluate(() => window.sampleAudio.paused)).toBe(true);
+  await expect(sheet.getByRole('button', { name: '选择本地录音' })).toBeDisabled();
+  await expect(sheet.locator('.record-subtitle')).toContainText(/^2(?:\.\d)? 秒/u);
+  await sheet.getByRole('button', { name: '完成录音', exact: true }).click();
+  await expect(sheet.getByRole('button', { name: '试听录音', exact: true })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: '选择其他录音' })).toBeEnabled();
+  await expect(master).not.toHaveAttribute('inert');
+  expect(writes.uploads).toBe(0);
+});
