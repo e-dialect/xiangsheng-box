@@ -227,8 +227,29 @@ describe('kinship evidence in administrator mail', () => {
     const editor = kinshipEditor(params, material, role, '妻子 → 妹妹');
     const first = kinshipMailRoute(params, editor);
     expect(takeKinshipDraft({ ...first, object_id: 'demo.area.west' })).toBeNull();
+    expect(takeKinshipDraft({ ...first, object_type: 'entry' })).toBeNull();
+    expect(takeKinshipDraft({ ...first, id: '9' })).toBeNull();
+    expect(takeKinshipDraft(first)?.content).toBe(editor.content);
+    expect(takeKinshipDraft(first)).toBeNull();
     const second = kinshipMailRoute(params, editor);
     uni.setStorageSync('id', 8);
     expect(takeKinshipDraft(second)).toBeNull();
+    uni.setStorageSync('id', 7);
+    expect(takeKinshipDraft(second)).toBeNull();
+  });
+
+  it('clears an expired draft even if the clock moves back', async () => {
+    const { kinshipEditor, kinshipMailRoute, takeKinshipDraft } = await import('@/services/contentFeedback');
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    try {
+      const editor = kinshipEditor(params, material, role, '妻子 → 妹妹');
+      const route = kinshipMailRoute(params, editor);
+      now.mockReturnValue(61000);
+      expect(takeKinshipDraft(route)).toBeNull();
+      now.mockReturnValue(2000);
+      expect(takeKinshipDraft(route)).toBeNull();
+    } finally {
+      now.mockRestore();
+    }
   });
 });

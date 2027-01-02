@@ -88,11 +88,14 @@ export function kinshipMailRoute(params, editor) {
 }
 
 export function takeKinshipDraft(options) {
-  if (!nextDraft || options.ticket !== nextDraft.ticket) return null;
   const draft = nextDraft;
+  if (!draft) return null;
+  if (Date.now() >= draft.expires || uni.getStorageSync('id') !== draft.owner) {
+    nextDraft = null;
+    return null;
+  }
+  if (options.ticket !== draft.ticket || options.object_type !== 'kinship'
+    || String(options.id) !== '-1' || options.object_id !== draft.dialect) return null;
   nextDraft = null;
-  if (options.object_type !== 'kinship' || String(options.id) !== '-1'
-    || options.object_id !== draft.dialect || Date.now() >= draft.expires
-    || uni.getStorageSync('id') !== draft.owner) return null;
   return { title: draft.title, content: draft.content };
 }
