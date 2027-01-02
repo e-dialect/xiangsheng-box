@@ -182,6 +182,7 @@
               :tts-payload="readingSpeech(card)"
               :max-senses="sensesCollapsed(card) ? senseLimit(card) : 0"
               hide-writing
+              defer-phonetics
             >
               <template #supporting-forms>
                 <RegisterSuggestion

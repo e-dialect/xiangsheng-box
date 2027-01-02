@@ -101,3 +101,30 @@ it('marks sandhi only on an explicit, unambiguous two-syllable boundary', async 
   expect(view.find('.headword__join').exists()).toBe(false);
   view.unmount();
 });
+
+it('keeps the lexical reading and opens connected notation and tones on demand', async () => {
+  const [group] = groupEntryPhonetics({
+    id: 7,
+    display_writing: '甲禾',
+    pronunciation_variants: [{
+      id: 4,
+      plan_romanization: 'ga2 na2',
+      ipa: 'ka21na13',
+      ipa_context: 'connected',
+      syllables: [{ char: '甲', surface_tone: '21' }, { char: '禾', surface_tone: '13' }],
+    }],
+  });
+  const view = mount(EntryPhoneticGroup, {
+    props: { group, deferPhonetics: true }, global: { stubs: { InlinePhonetic: true } },
+  });
+  const trigger = view.get('.phonetic-group__reading');
+  expect(trigger.text()).toContain('ga2');
+  expect(view.text()).not.toContain('ka21na13');
+  expect(view.findComponent({ name: 'PitchContourTrack' }).exists()).toBe(false);
+  await trigger.trigger('keydown.enter');
+  expect(view.text()).toContain('/ka21na13/');
+  expect(view.findComponent({ name: 'PitchContourTrack' }).exists()).toBe(true);
+  await trigger.trigger('click');
+  expect(view.text()).not.toContain('ka21na13');
+  view.unmount();
+});
