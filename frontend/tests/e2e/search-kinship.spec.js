@@ -12,7 +12,12 @@ test('an explicit second search keeps the chosen region and concept mode', async
     await route.fulfill({ json: { count: 0, results: [], concepts } });
   });
 
+  const initial = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname.endsWith('/entries/') && url.searchParams.get('search') === '外婆';
+  });
   await page.goto(`/pages/search?keywords=${encodeURIComponent('外婆')}&mode=concept&dialect_id=3&dialect_scope=exact`);
+  await initial;
   const hint = page.getByRole('button', { name: '换个称呼查「外祖母」' });
   await expect(hint).toBeVisible();
   const scope = { mode: 'concept', dialect_id: '3', dialect_scope: 'exact' };

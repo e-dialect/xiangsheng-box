@@ -179,7 +179,7 @@
         size="small"
         variant="light"
         :text="`换个称呼查「${kinshipHint}」`"
-        @click="quickSearch(kinshipHint)"
+        @click="searchKinship"
       />
       <view
         v-if="canAnnotate"
@@ -1385,6 +1385,11 @@ export default {
   // #endif
   methods: {
     synthesizer() { openPage(ROUTES.synthesizer); },
+    searchKinship() {
+      if (!this.kinshipHint) return;
+      this.filters.keyword = this.kinshipHint;
+      this.search();
+    },
     openAccentSettings() {
       this.rememberResultPosition();
       const code = this.readingAccentLabel ? this.readingAccent.qualified_code : undefined;
