@@ -5,6 +5,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from functools import partial
 
@@ -238,3 +239,28 @@ class RevisionTests(unittest.TestCase):
         index(subset)[GRAND]["relations"]["fa"] = "father"
         with self.assertRaises(ValueError):
             revise_pxm(subset, "parents", "v2")
+
+    def test_interrupted_write_can_retry_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as root:
+            src, dst = Path(root) / "source", Path(root) / "candidate"
+            src.write_bytes(json.dumps(fixture()).encode())
+            digest = hashlib.sha256(src.read_bytes()).hexdigest()
+            original_open = Path.open
+
+            def interrupted(path, mode="r", *args, **kwargs):
+                if mode == "xb":
+                    with original_open(path, mode) as f:
+                        f.write(b"partial")
+                    raise OSError("interrupted")
+                return original_open(path, mode, *args, **kwargs)
+
+            with patch.object(Path, "open", interrupted):
+                with self.assertRaisesRegex(OSError, "interrupted"):
+                    prepare_pxm(src, dst, "v1", "v2", digest)
+            self.assertEqual(list(Path(root).iterdir()), [src])
+            result = prepare_pxm(src, dst, "v1", "v2", digest)
+            self.assertEqual(result, hashlib.sha256(dst.read_bytes()).hexdigest())
+            dst.write_bytes(b"independent")
+            with self.assertRaisesRegex(ValueError, "output conflict"):
+                prepare_pxm(src, dst, "v1", "v2", digest)
+            self.assertEqual(dst.read_bytes(), b"independent")

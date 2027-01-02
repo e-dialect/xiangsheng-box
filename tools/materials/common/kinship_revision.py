@@ -3,7 +3,9 @@
 import argparse
 import hashlib
 import json
+import os
 import re
+import tempfile
 from copy import deepcopy
 from pathlib import Path
 
@@ -268,11 +270,20 @@ def prepare(source, output, base, version, sha256, policies):
         json.dumps(draft, ensure_ascii=False, separators=(",", ":")) + "\n"
     ).encode()
     require(len(result) <= 192000, "file size")
-    try:
-        with output.open("xb") as dest:
-            dest.write(result)
-    except FileExistsError:
-        require(output.read_bytes() == result, "output conflict")
+    # Publish only a complete file. A link on the same filesystem fails
+    # atomically if another editor has already created the destination.
+    with tempfile.TemporaryDirectory(dir=output.parent) as staging:
+        pending = Path(staging) / "draft"
+        with pending.open("xb") as dest:
+            pending.chmod(0o600)
+            if dest.write(result) != len(result):
+                raise OSError("incomplete draft")
+            dest.flush()
+            os.fsync(dest.fileno())
+        try:
+            os.link(pending, output)
+        except FileExistsError:
+            require(output.read_bytes() == result, "output conflict")
     return hashlib.sha256(result).hexdigest()
 
 
