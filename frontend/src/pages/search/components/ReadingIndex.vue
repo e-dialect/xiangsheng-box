@@ -121,6 +121,7 @@
 import WritingHint from '@/components/lexicon/WritingHint.vue';
 import ReadingDoubt from '@/components/lexicon/ReadingDoubt.vue';
 import ReadingLanguages from '@/components/lexicon/ReadingLanguages.vue';
+import { groupsByReading } from '@/utils/regionalReadings';
 import { readingPlace } from '@/utils/readingContext';
 import readingLabels from '@/utils/readingLabels';
 import { readingFamilies, readingNavigator } from '@/utils/readingFamilies';
@@ -192,7 +193,8 @@ function describeSound(family, activeKey, language) {
     writing,
     selection,
     compound: Boolean(reading && sound.entry && Array.from(writing).length > 1),
-    region: readingPlace(selection.dialect, selection.region, language),
+    region: groupsByReading(selection.dialect)
+      ? '' : readingPlace(selection.dialect, selection.region, language),
     mandarin: family.mandarin,
     others: members.filter((member) => (
       (selection.inferred || member.key !== sound.key)

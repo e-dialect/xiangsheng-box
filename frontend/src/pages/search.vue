@@ -1652,6 +1652,12 @@ export default {
     },
     goEntryDetail(id, entry) {
       this.rememberResultPosition();
+      // The projected card points at its source entry, not its source accent.
+      if (entry && !entry.reading_match && !this.resultPrefix && !this.appliedFilters?.soundFilter
+        && this.appliedFilters?.dialectMatch !== 'exact' && this.headwordSelections[id]?.inferred) {
+        goEntryDetail(id);
+        return;
+      }
       const reading = (!this.resultPrefix && entry?.reading_match?.variant_id)
         || (entry && this.headwordVariants[id]?.id);
       if (reading && (entry.reading_match || this.appliedFilters?.dialectId || this.resultPrefix)) {

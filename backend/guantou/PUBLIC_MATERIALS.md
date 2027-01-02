@@ -19,6 +19,7 @@ For optional site materials, set `BOX_PUBLIC_MATERIALS_DIR` to a directory outsi
 | `editorial-index.json` | Object with `CONCEPTS`, `TOPICS` and `GRAPH` checked against imported book evidence |
 | `kinship-index.json`, `kinship-import-metadata.json` | External kinship evidence anchors and optional import metadata |
 | `redirect-exclusions.json` | Optional `SUBSTANTIVE_EXCLUSIONS` for operator-reviewed source redirects |
+| `citation-projections.json` | Optional public [citation preview rules](../../frontend/profiles/README.md#citation-previews). The regional speech service checks the current station, rule ID, target and exact IPA before rendering a single citation. These previews stay outside the attested catalog. |
 | `accent-examples.json` | Object keyed by site code, each with a label, qualified dialect code and optional citations |
 | `wordcard.ttf`, `codepoints.txt` | Licensed TrueType font and hexadecimal Unicode coverage list for shareable word cards |
 | `phone-model.json` | SHA-256 manifest for both external runtime files, with the runtime directory set separately by `HINGHWA_PHONE_MODEL_DIR` |

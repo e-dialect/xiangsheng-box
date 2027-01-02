@@ -1,4 +1,4 @@
-"""Offline synthesis of attested readings at a single explicitly selected point."""
+"""Offline previews of attested readings and separately configured projections."""
 
 from uuid import uuid4
 import unicodedata
@@ -19,6 +19,7 @@ from rest_framework.decorators import (
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from config.public_materials import read_material
 from guantou.character_register import reading_register_fields
 from heritage.models import Reading
 from .accent_examples import SITES, TONES, Site, legacy
@@ -45,6 +46,9 @@ CITY_WORD = Site(
     (),
     styles=("connected",),
 )
+# Public, operator-approved previews stay out of the attested voice catalog.
+_profile = read_material("citation-projections.json", {})
+PROJECTIONS = _profile.get("citationProjections") if isinstance(_profile, dict) else {}
 NOTICE = "参数合成近似试音。没有使用真人录音，尚待本地点听者核验。"
 
 
@@ -218,6 +222,30 @@ def _accent_preview(request, *, check_only):
         return error("invalid", "请选择点位、输入类型和读音语境。", status=400)
     city_word = raw_site == "putian-city-transcription"
     site = CITY_WORD if city_word else SITES.get(raw_site)
+    projection = (
+        PROJECTIONS.get(raw_site)
+        if not site
+        and isinstance(PROJECTIONS, dict)
+        and raw_site.startswith("projection-")
+        else None
+    )
+    if isinstance(projection, dict):
+        target = projection.get("target")
+        basis = projection.get("basis")
+        if (
+            projection.get("station") != request.station_key
+            or not isinstance(target, str)
+            or not target.strip()
+            or data.get("dialect_code") != target
+            or not isinstance(basis, str)
+            or not basis.strip()
+            or notation != "ipa"
+            or style != "citation"
+            or text != projection.get("ipa")
+            or expected != text
+        ):
+            return error("mismatch", "推读仅支持已核对的本调对应。")
+        site = Site(f"{target.split('.')[-1]} · 规则推导", target, basis, ())
     if not site:
         return error("missing_site", "该点位暂无有据可合成的字音。")
     if data.get("dialect_code", site.dialect_code) != site.dialect_code:
@@ -230,7 +258,17 @@ def _accent_preview(request, *, check_only):
         )
     text = text.strip()
     automatic = None
-    if style == "connected":
+    if projection:
+        rows = (
+            {
+                "text": text,
+                "ipa": text,
+                "style": style,
+                "sources": [site.detail],
+                "evidence_type": "rule_projection",
+            },
+        )
+    elif style == "connected":
         if notation != "text" or not 2 <= len(text) <= 24:
             return error(
                 "missing_context", "请输入整词汉字，以便核对本点的实际连读记音。"

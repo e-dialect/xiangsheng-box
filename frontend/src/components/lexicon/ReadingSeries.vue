@@ -5,8 +5,13 @@
     role="group"
     aria-label="同一读法的各地记录"
   >
+    <ProjectedCitation
+      v-if="family.selection?.speech"
+      ref="projection"
+      :selection="family.selection"
+    />
     <view
-      v-if="inferred"
+      v-else-if="inferred"
       class="series__local"
     >
       <ReadingHeadword
@@ -36,12 +41,13 @@
 </template>
 
 <script>
+import ProjectedCitation from './ProjectedCitation.vue';
 import ReadingPointTabs from './ReadingPointTabs.vue';
 import readingTab from './readingTab';
 import ReadingHeadword from './ReadingHeadword.vue';
 
 export default {
-  components: { ReadingHeadword, ReadingPointTabs },
+  components: { ReadingHeadword, ReadingPointTabs, ProjectedCitation },
   props: {
     family: { type: Object, default: null },
     activeKey: { type: String, default: '' },
@@ -50,7 +56,10 @@ export default {
   },
   emits: ['choose'],
   computed: {
-    inferred() { return this.showProjection && this.family?.selection.inferred; },
+    inferred() {
+      const { selection } = this.family || {};
+      return (this.showProjection || selection?.speech) && selection?.inferred;
+    },
     points() {
       if (!this.family) return [];
       const { lead, members } = this.family;
@@ -60,6 +69,7 @@ export default {
         }));
     },
   },
+  methods: { stopPlayback() { this.$refs.projection?.stopPlayback(); } },
 };
 </script>
 

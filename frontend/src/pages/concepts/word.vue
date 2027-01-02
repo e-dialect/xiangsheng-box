@@ -95,6 +95,7 @@
         </text>
         <ReadingSeries
           v-if="active"
+          ref="readingSeries"
           :family="activeFamily"
           :active-key="active.key"
           :show-projection="readingTabs.length < 2"
@@ -560,7 +561,12 @@ export default {
     },
     readingTabs() {
       return this.navigatorState.families.map(({ key, lead, selection }) => readingTab({
-        ...lead, key, projection: selection, value: lead, local: this.contextDialect,
+        ...lead,
+        key,
+        projection: selection,
+        value: lead,
+        local: this.contextDialect,
+        familyTab: true,
       }));
     },
     activeReadingTab() {
@@ -823,6 +829,7 @@ export default {
       openPage(ROUTES.accents, { left: shown?.qualified_code });
     },
     stopSound() {
+      this.$refs.readingSeries?.stopPlayback();
       this.speechOpen = false;
       [this.$refs.players, this.$refs.phoneticPlayers].flat().forEach((player) => {
         player?.stopPlayback?.();

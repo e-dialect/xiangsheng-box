@@ -42,6 +42,11 @@
       class="reading-sample__family"
       @click.self="openRow(family.lead)"
     >
+      <ProjectedCitation
+        v-if="family.selection.speech"
+        ref="projections"
+        :selection="family.selection"
+      />
       <view
         v-if="family.selection.inferred"
         :role="showTargets ? 'link' : undefined"
@@ -50,6 +55,7 @@
         @keydown.enter.space.self.stop.prevent="openRow(family.lead)"
       >
         <ReadingHeadword
+          v-if="!family.selection.speech"
           :writing="family.lead.writing"
           :entry="family.lead.entry"
           :projection="family.selection"
@@ -151,6 +157,7 @@ import ReadingLanguages from './ReadingLanguages.vue';
 import ReadingTabs from './ReadingTabs.vue';
 import readingTab from './readingTab';
 import entrySounds from './entrySounds';
+import ProjectedCitation from './ProjectedCitation.vue';
 import ReadingHeadword from './ReadingHeadword.vue';
 import AccentRecordings from './AccentRecordings.vue';
 import EntryPhoneticGroup from './EntryPhoneticGroup.vue';
@@ -194,6 +201,7 @@ export default {
     BaseButton,
     EntryPhoneticGroup,
     ReadingHeadword,
+    ProjectedCitation,
     ReadingLanguages,
     ReadingTabs,
     WritingHint,
@@ -239,7 +247,7 @@ export default {
       // An explicit link takes priority over the local projection of its family.
       return families.map((family) => {
         const lead = family.members.find((sound) => this.linkedReading(sound));
-        if (!lead) return family;
+        if (!lead || (family.selection.speech && lead.key === family.lead.key)) return family;
         return {
           ...family,
           lead,
@@ -264,7 +272,12 @@ export default {
     activeGroup() { return this.tabbed ? this.nav.current : null; },
     tabs() {
       return this.groups.map(({ key, lead, selection }) => readingTab({
-        ...lead, key, projection: selection, value: lead, local: this.contextDialect,
+        ...lead,
+        key,
+        projection: selection,
+        value: lead,
+        local: this.contextDialect,
+        familyTab: true,
       }));
     },
     primaryReading() {
@@ -331,6 +344,7 @@ export default {
       return sound.originals?.find((item) => matches(item.reading))?.reading;
     },
     stopPlayback() {
+      this.$refs.projections?.forEach((item) => item.stopPlayback());
       [this.$refs.players, this.$refs.otherPlayers].flat()
         .forEach((player) => player?.stopPlayback?.());
     },
