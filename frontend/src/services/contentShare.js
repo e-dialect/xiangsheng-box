@@ -12,6 +12,7 @@ import { readingLocation } from '@/utils/dialectTree';
 import { publicAccentCode } from '@/utils/accentCode';
 import { hanCharacters, schemeSpelling } from '@/utils/pronunciationAlignment';
 import { briefBookGloss } from '@/utils/lexiconPresentation';
+import { hasSourceSense } from '@/utils/senseIdentity';
 import { BASE_URL } from '@/const/urls';
 
 function positiveId(value) {
@@ -143,11 +144,16 @@ function writtenSource(vm) {
     ))
   )) || [];
   const matches = candidates.filter((item) => positiveId(item.id)
-    && active.senseIds?.includes(item.id));
+    && hasSourceSense(active, item.id));
   const source = matches.find((item) => item.id === Number(vm.preferred?.sense))
     || matches[0];
   if (source) return { source, sense: source.id };
-  return active.senseIds?.length ? {} : { source: candidates[0] };
+  // A source-only meaning carries identity on its definitions, even when
+  // the reader does not populate senseIds. Never choose another homograph
+  // when that identity is absent from the public rows or is uncertain.
+  const hasIdentity = active.senseIds?.length
+    || active.meanings?.some((item) => item.sourceSenseIds?.length);
+  return !hasIdentity && candidates.length === 1 ? { source: candidates[0] } : {};
 }
 
 export function writtenFormSense(vm) {
