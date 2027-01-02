@@ -149,6 +149,7 @@ def _book_location(item, variant, record):
         or variant.usage_note != LITERARY_NOTE
         or variant.plan_note != "文读字汇原拼写转写 · 荔城本调 IPA 据城里方案转换"
         or not isinstance(record.raw.get("校对状态"), str)
+        or not record.raw["校对状态"].strip()
         or "待复核" in record.raw["校对状态"]
         or not re.fullmatch(r"[a-z]+[1-7]", variant.plan_romanization)
     ):

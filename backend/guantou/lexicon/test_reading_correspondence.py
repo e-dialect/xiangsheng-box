@@ -257,6 +257,17 @@ class CorrespondenceTests(TestCase):
             loaded.plan_romanization = "hing1"
             loaded.ipa = "ʰiŋ533"
             self.assertFalse(_book_location(self.sense, loaded, self.first))
+        # The city conversion requires an actual reviewed book annotation.
+        # Keep the original spelling and all other projection fields valid.
+        loaded.plan_romanization = "zing1"
+        loaded.ipa = projection["ipa"]
+        original_raw = self.first.raw.copy()
+        self.assertTrue(_book_location(self.sense, loaded, self.first))
+        for state in ("", "  \t", "待复核", None):
+            with self.subTest(correction_status=state):
+                self.first.raw = {**original_raw, "校对状态": state}
+                self.assertFalse(_book_location(self.sense, loaded, self.first))
+        self.first.raw = original_raw
         expected_code = parent.qualified_code
         with self.assertNumQueries(0):
             self.assertEqual(loaded.dialect.qualified_code, expected_code)
