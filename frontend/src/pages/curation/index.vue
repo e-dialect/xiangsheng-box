@@ -156,7 +156,14 @@
           { selected: selectedKey === taskKey(task) || narrowingKey === taskKey(task) },
         ]"
       >
-        <UniversalLexiconRow>
+        <EntrySuggestion
+          v-if="task.kind === 'legacy_candidate'"
+          :task="task"
+          :reviewable="decisionOptions(task).length > 0"
+          :busy="busy"
+          @open="openSuggestedEntry"
+        />
+        <UniversalLexiconRow v-else>
           <view class="task-head-main">
             <view class="task-kind">
               {{ kindLabel(task.kind) }}
@@ -233,17 +240,17 @@
           录音已更新，请重新试听完整录音后再处理。
         </view>
         <view
-          v-else
+          v-else-if="decisionOptions(task).length"
           class="decision-label"
         >
           {{ reviewableAudio(task) ? '如需自填依据或细分口音' : '选择处理结果' }}
         </view>
         <view
-          v-if="!needsReplay(task)"
+          v-if="!needsReplay(task) && decisionOptions(task).length"
           class="task-actions"
         >
           <BaseButton
-            v-for="action in task.actions"
+            v-for="action in decisionOptions(task)"
             :key="action"
             size="small"
             :variant="actionVariant(task, action)"
@@ -352,7 +359,35 @@
             {{ actionLabel(selectedAction) }}
           </view>
           <view class="decision-copy">
-            {{ actionDescription(selectedAction) }}
+            {{ actionDescription(selectedAction, task) }}
+          </view>
+          <view
+            v-if="selectedAction === 'revised'"
+            class="sense-editor"
+          >
+            <view
+              v-for="(item, index) in revisedSenses"
+              :key="index"
+              class="sense-field"
+            >
+              <BaseField
+                v-model="revisedSenses[index]"
+                :name="`sense-${task.id}-${index}`"
+                :label="`义项 ${index + 1}`"
+                type="textarea"
+                required
+                autosize
+                :disabled="busy"
+                :maxlength="2000"
+              />
+            </view>
+            <view
+              v-if="revisionError"
+              role="status"
+              class="decision-copy"
+            >
+              {{ revisionError }}
+            </view>
           </view>
           <view
             v-if="presetReasonsFor(task, selectedAction).length"
@@ -393,7 +428,7 @@
               size="small"
               :variant="selectedAction === 'rejected' ? 'danger' : 'primary'"
               :loading="submittingKey === `${taskKey(task)}-${selectedAction}`"
-              :disabled="busy"
+              :disabled="busy || !!revisionError"
               :text="`确认${actionLabel(selectedAction)}`"
               @click="submit(task)"
             />
@@ -427,7 +462,8 @@ import EmptyState from '@/components/EmptyState.vue';
 import PageShell from '@/components/PageShell.vue';
 import { resolveChildDialects } from '@/components/details/RecordingCuratorBar.vue';
 import { createReviewPlayer, reviewableAudio } from '@/services/curationAudio';
-import { reviewIdentity } from '@/services/curationReview';
+import { decisionOptions, reviewIdentity, senseListError } from '@/services/curationReview';
+import EntrySuggestion from '@/components/curation/EntrySuggestion.vue';
 import { CAPABILITIES, ensureCapability } from '@/services/capabilities';
 import * as entryRecordingApi from '@/services/entryRecording';
 import { notify, notifySuccess } from '@/services/feedback';
@@ -443,11 +479,12 @@ const QUEUE_KINDS = [
   { kind: 'sense', count: 'senses', label: '义项' },
   { kind: 'pronunciation', count: 'pronunciations', label: '地区读音' },
   { kind: 'recording_link', count: 'recording_links', label: '录音关联' },
-  { kind: 'legacy_candidate', count: 'legacy_candidates', label: '旧库候选' },
+  { kind: 'legacy_candidate', count: 'legacy_candidates', label: '词条整理建议' },
 ];
 
 const LABELS = {
   accepted: '采纳',
+  revised: '修订后采纳',
   published: '发布',
   reviewed: '核对通过',
   disputed: '保留争议',
@@ -483,10 +520,6 @@ const PRESET_REASONS_BY_KIND = Object.freeze({
     disputed: ['释义与词面不符', '义项边界需再核实', '口音归属需细分'],
     rejected: ['释义与词面不符', '与现有义项重复'],
   },
-  legacy_candidate: {
-    accepted: ['旧库资料核对无误', '文献与当地用法一致'],
-    rejected: ['旧库记录存疑暂不采纳', '与现有词条重复'],
-  },
   recording: {
     published: ['经人工核对，同意公开此录音', '发音清晰且口音归属准确'],
     disputed: ['口音归属需细分', '读音与词义关系待补证'],
@@ -497,6 +530,7 @@ const PRESET_REASONS_BY_KIND = Object.freeze({
 export default {
   components: {
     UniversalLexiconRow,
+    EntrySuggestion,
     BaseButton,
     BaseField,
     BaseLoading,
@@ -535,6 +569,7 @@ export default {
       error: '',
       selectedKey: '',
       selectedAction: '',
+      revisedSenses: [],
       reason: '',
       reasonError: '',
       dialects: [],
@@ -548,6 +583,9 @@ export default {
   },
   computed: {
     busy() { return Boolean(this.submittingKey || this.pendingDecision); },
+    revisionError() {
+      return this.selectedAction === 'revised' ? senseListError(this.revisedSenses) : '';
+    },
     ownerScope() {
       return (typeof uni !== 'undefined' && uni.getStorageSync?.('id')) || 'curator';
     },
@@ -604,6 +642,7 @@ export default {
   },
   methods: {
     reviewableAudio,
+    decisionOptions,
     upcomingTasksAfter(startIndex = 0) {
       const following = this.visibleTasks.slice(Math.max(0, startIndex));
       const buffered = entryRecordingApi.pageResults(this.prefetchBuffer)
@@ -737,6 +776,9 @@ export default {
     refreshTasks() {
       return this.canChangeFilter() ? this.load() : null;
     },
+    openSuggestedEntry(id) {
+      if (!this.busy && this.checkSession()) openPage(ROUTES.entryDetail, { id });
+    },
     openMaterial(task) {
       if (task.target_type === 'entry') {
         openPage(ROUTES.entryReview, { entry_id: task.id });
@@ -747,7 +789,7 @@ export default {
     taskKey(task) { return `${task.kind}-${task.id}`; },
     kindLabel(kind) {
       return ({
-        legacy_candidate: '旧库候选',
+        legacy_candidate: '词条整理建议',
         entry: '词条',
         sense: '义项',
         recording: '录音',
@@ -756,7 +798,12 @@ export default {
       })[kind] || '待整理资料';
     },
     actionLabel(action) { return LABELS[action] || action; },
-    actionDescription(action) {
+    actionDescription(action, task = {}) {
+      if (task.kind === 'legacy_candidate') {
+        if (action === 'rejected') return '退回这条建议，保留现有词条和义项。';
+        if (action === 'revised') return '只修订各义项的释义，保留原编号和例句对应。确认后按下方内容写入。';
+        return task.suggestion.impact;
+      }
       return ACTION_DESCRIPTIONS[action] || '处理结果和判断依据会一起保留在整理记录中。';
     },
     actionVariant(task, action) {
@@ -773,8 +820,13 @@ export default {
       this.reasonError = '';
     },
     choose(task, action) {
-      if (this.busy || this.needsReplay(task)) return;
+      if (this.busy || this.needsReplay(task) || !decisionOptions(task).includes(action)) return;
+      if (this.selectedAction === 'revised') {
+        notify({ title: '请先确认或取消正在修订的义项' });
+        return;
+      }
       this.cancelNarrow();
+      this.revisedSenses = action === 'revised' ? [...task.suggestion.proposed_senses] : [];
       this.selectedKey = this.taskKey(task);
       this.selectedAction = action;
       this.reason = '';
@@ -784,6 +836,7 @@ export default {
       if (this.busy) return;
       this.selectedKey = '';
       this.selectedAction = '';
+      this.revisedSenses = [];
       this.reason = '';
       this.reasonError = '';
     },
@@ -807,7 +860,8 @@ export default {
       return naturalDialectName(dialect?.name) || dialectCardLabel(dialect, this.dialects);
     },
     toggleNarrowTask(task) {
-      if (this.busy || !this.canNarrowRecordingTask(task)) return;
+      if (this.busy || this.selectedAction === 'revised'
+        || !this.canNarrowRecordingTask(task)) return;
       const key = this.taskKey(task);
       if (this.narrowingKey === key) {
         this.cancelNarrow();
@@ -1009,7 +1063,12 @@ export default {
           target_type: task.target_type,
           target_id: task.id,
           reason: this.reason.trim(),
-          changes: { status: this.selectedAction },
+          changes: {
+            status: this.selectedAction === 'revised' ? 'accepted' : this.selectedAction,
+            suggestion_version: task.suggestion.version,
+            ...(this.selectedAction === 'revised'
+              ? { proposed_senses: this.revisedSenses.map((value) => value.trim()) } : {}),
+          },
         };
       }
       return {
@@ -1025,7 +1084,10 @@ export default {
     },
     async submit(task) {
       if (this.busy || this.needsReplay(task) || !this.checkSession()
-        || this.selectedKey !== this.taskKey(task)) return;
+        || this.selectedKey !== this.taskKey(task) || this.revisionError
+        || !decisionOptions(task).includes(this.selectedAction)) return;
+      if (this.selectedAction === 'revised'
+        && this.revisedSenses.length !== task.suggestion.proposed_senses.length) return;
       const valid = this.reviewGuard();
       if (this.reason.trim().length < 4) {
         this.reasonError = '请写下至少 4 个字的判断依据';
@@ -1070,6 +1132,10 @@ export default {
         if ([401, 403].includes(error?.statusCode)) {
           this.clearReview();
           this.error = '整理权限已变化，请重新加载';
+        } else if (task.kind === 'legacy_candidate' && error?.statusCode === 409) {
+          notify({ title: '建议或词条已更新，请重新核对' });
+          await this.load();
+          return;
         } else if (reviewableAudio(task) && error?.statusCode === 400
           && error.data?.['changes.revision']) {
           await this.reloadChangedRecording(task);
@@ -1233,6 +1299,13 @@ export default {
 .task-summary {
   overflow-wrap: anywhere;
   margin-top: var(--space-2);
+}
+
+.sense-editor, .sense-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  margin-block: var(--space-2);
 }
 
 .decision-label {

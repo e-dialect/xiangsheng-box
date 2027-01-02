@@ -71,11 +71,38 @@ export function reviewError(error) {
   })[error?.statusCode] || error?.message || '加载失败，请重试';
 }
 
+export function senseListError(values) {
+  if (!Array.isArray(values) || values.length < 2 || values.length > 20) {
+    return '请保留 2 至 20 个义项';
+  }
+  const clean = values.map((item) => (typeof item === 'string' ? item.trim() : ''));
+  if (clean.some((value) => !value)) return '请补全空白义项';
+  if (clean.some((value) => [...value].length > 2000)) return '每个义项最多 2000 字';
+  return new Set(clean).size === clean.length ? '' : '请合并重复义项';
+}
+
+// A previous server only returned an opaque source key and accepted/rejected.
+// Never infer a proposal or the authority to edit it from those two actions.
+export function decisionOptions(task) {
+  const actions = Array.isArray(task.actions) ? task.actions : [];
+  if (task.kind !== 'legacy_candidate' && task.target_type !== 'legacy_candidate') return actions;
+  const plan = task.suggestion;
+  if (task.kind !== task.target_type || plan?.reviewable !== true
+    || !Number.isSafeInteger(plan.entry_id) || plan.entry_id <= 0
+    || ![plan.version, plan.writing, plan.original_gloss, plan.reason, plan.impact]
+      .every((value) => typeof value === 'string' && value.trim())
+    || senseListError(plan.proposed_senses)) return [];
+  return [
+    ...(actions.includes('accepted') ? ['accepted', 'revised'] : []),
+    ...(actions.includes('rejected') ? ['rejected'] : []),
+  ];
+}
+
 export function actionLabel(type) {
   return ({
     narrow_scope: '缩小地区范围',
     review: '审核',
-    resolve_legacy: '处理旧库候选',
+    resolve_legacy: '处理词条整理建议',
     split_entry: '拆分',
     merge_entries: '合并',
     link_concept: '关联概念',

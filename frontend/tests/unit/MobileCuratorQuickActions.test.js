@@ -188,7 +188,7 @@ describe('mobile curator quick actions & submission receipt loop', () => {
           recording_links: 1,
           entries: 2,
           senses: 1,
-          legacy_candidates: 0,
+          legacy_candidates: 2,
         },
       });
 
@@ -205,7 +205,8 @@ describe('mobile curator quick actions & submission receipt loop', () => {
       expect(card.text()).toContain('地区读音 2');
       expect(card.text()).toContain('词条关联 1');
       expect(card.text()).toContain('词条/义项 3');
-      expect(card.text()).toContain('管理与审核 · 9 项待办');
+      expect(card.text()).toContain('词条整理建议 2');
+      expect(card.text()).toContain('管理与审核 · 11 项待办');
       expect(wrapper.text()).toContain('管理后台');
 
       const readingChip = card.findAll('button')
@@ -220,6 +221,94 @@ describe('mobile curator quick actions & submission receipt loop', () => {
         .find((btn) => btn.text().includes('管理与审核'));
       await mainBtn.trigger('click');
       expect(navigation.goCurationWorkbench).toHaveBeenCalledOnce();
+      wrapper.unmount();
+    });
+  });
+
+  describe('词条整理建议', () => {
+    const plan = {
+      entry_id: 21, writing: '开', readings: ['示例读音'], original_gloss: '①打开。②开始。',
+      proposed_senses: ['打开。', '开始。'], examples: ['开门', '开工'], sources: ['示例辞书'],
+      reason: '原文中有编号', impact: '采纳会写入义项并保留原大意。', reviewable: true,
+      version: 'example-v1',
+    };
+    const candidate = {
+      kind: 'legacy_candidate', target_type: 'legacy_candidate', summary: 'word:888',
+      id: 18, dialect: DIALECTS[2], actions: ['accepted', 'rejected'], suggestion: plan,
+    };
+    async function load(task = candidate) {
+      entryRecording.getCurationSummary.mockResolvedValue({ pending: { legacy_candidates: 1 } });
+      entryRecording.listCurationTasks.mockResolvedValue({ results: [task] });
+      const wrapper = mount(WorkbenchPage, { global: { stubs: commonStubs } });
+      await wrapper.vm.load();
+      return wrapper;
+    }
+
+    it('shows the original, evidence, suggestion and impact and opens the entry, not the task ID', async () => {
+      const wrapper = await load();
+      const card = wrapper.get('.entry-proposal');
+      for (const text of ['原释义', '①打开。②开始。', '开门', '示例辞书', '示例读音',
+        '莆田', '原文中有编号', '建议分义', '采纳会写入义项', '怎么判断']) {
+        expect(card.text()).toContain(text);
+      }
+      expect(wrapper.text()).not.toMatch(/word:888|旧库/);
+      await card.get('button').trigger('click');
+      expect(navigation.openPage).toHaveBeenCalledWith(navigation.ROUTES.entryDetail, { id: 21 });
+      wrapper.unmount();
+    });
+
+    it.each([null, { ...plan, reviewable: false }, { ...plan, version: '' },
+      { ...plan, proposed_senses: ['仅一项'] }, { ...plan, original_gloss: '' }])(
+      'blocks incomplete proposals even if a previous server still advertises actions', async (suggestion) => {
+        const item = { ...candidate, suggestion };
+        const wrapper = await load(item);
+        expect(wrapper.text()).toContain('待补全，暂不能审核');
+        expect(wrapper.find('.task-actions').exists()).toBe(false);
+        wrapper.vm.choose(item, 'accepted');
+        expect(wrapper.vm.selectedKey).toBe('');
+        expect(entryRecording.createCurationAction).not.toHaveBeenCalled();
+        wrapper.unmount();
+      },
+    );
+
+    it.each(['accepted', 'rejected'])('requires an explanation and binds %s to the shown version', async (action) => {
+      const wrapper = await load();
+      wrapper.vm.choose(candidate, action);
+      await wrapper.vm.submit(candidate);
+      expect(entryRecording.createCurationAction).not.toHaveBeenCalled();
+      wrapper.vm.reason = '根据例子核对';
+      await wrapper.vm.submit(candidate);
+      expect(entryRecording.createCurationAction).toHaveBeenCalledWith({
+        action_type: 'resolve_legacy', target_type: 'legacy_candidate', target_id: 18,
+        reason: '根据例子核对', changes: { status: action, suggestion_version: 'example-v1' },
+      });
+      expect(wrapper.vm.summary.pending.legacy_candidates).toBe(0);
+      wrapper.unmount();
+    });
+
+    it('keeps edits separate, validates them and reloads stale proposals without retrying a decision', async () => {
+      const wrapper = await load();
+      const { vm } = wrapper;
+      vm.choose(candidate, 'revised');
+      vm.reason = '以用例为依据';
+      vm.revisedSenses[0] = '开始。';
+      await vm.submit(candidate);
+      expect(entryRecording.createCurationAction).not.toHaveBeenCalled();
+      expect(wrapper.text()).toContain('重复义项');
+      vm.revisedSenses[0] = ' 开启。 ';
+      expect(plan.proposed_senses[0]).toBe('打开。');
+      vm.choose(candidate, 'accepted');
+      expect(vm.selectedAction).toBe('revised');
+      entryRecording.listCurationTasks.mockResolvedValueOnce({ results: [] });
+      entryRecording.createCurationAction.mockRejectedValueOnce({ statusCode: 409 });
+      await vm.submit(candidate);
+      expect(entryRecording.createCurationAction).toHaveBeenCalledTimes(1);
+      expect(entryRecording.createCurationAction.mock.calls[0][0].changes).toEqual({
+        status: 'accepted', suggestion_version: 'example-v1', proposed_senses: ['开启。', '开始。'],
+      });
+      expect(vm.tasks).toEqual([]);
+      expect(vm.selectedKey).toBe('');
+      expect(vm.revisedSenses).toEqual([]);
       wrapper.unmount();
     });
   });

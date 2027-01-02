@@ -2,7 +2,7 @@ from audit.purposes import change_purposes, receipt, record_decision
 from siteconfig.stations import scoped, check_submission, require_action
 from datetime import timedelta
 
-from django.db import transaction
+from django.db import transaction, OperationalError
 from django.db.models import (
     BooleanField,
     Case,
@@ -27,6 +27,10 @@ from rest_framework.exceptions import PermissionDenied, MethodNotAllowed
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from utils.exceptions.types.bad_request import BadRequestException
+from utils.exceptions.types.conflict import ConflictException
+
+from .review_transactions import sqlite_write_conflict
+from .sense_suggestions import accessible_candidates, cards
 
 from .models import (
     Concept,
@@ -1711,9 +1715,11 @@ class LegacyReviewCandidateViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [IsLexicalCurator]
 
     def get_queryset(self):
-        queryset = LegacyReviewCandidate.objects.select_related(
-            "primary_entry"
-        ).prefetch_related("entries__entry_writings__writing")
+        queryset = (
+            accessible_candidates(getattr(self.request, "station_scope_ids", None))
+            .select_related("primary_entry")
+            .prefetch_related("entries__entry_writings__writing")
+        )
         for parameter in ("candidate_type", "status", "source_system"):
             value = self.request.query_params.get(parameter)
             if value:
@@ -1757,17 +1763,10 @@ def pending_curation_queues(request, lexical, regions):
     )
     # A candidate may combine several sources. Never expose a mixed-station
     # candidate, a private submission or an unlocated one on a regional site.
-    candidates = LegacyReviewCandidate.objects.filter(
-        status=LegacyReviewCandidate.Status.PENDING
-    )
-    if getattr(request, "station_scope_ids", None) is not None:
-        candidates = candidates.filter(primary_entry__in=entries)
-    related = LegacyReviewCandidate.entries.through.objects.filter(
-        legacyreviewcandidate_id=OuterRef("pk")
-    ).exclude(entry__in=entries)
-    candidates = candidates.filter(
-        Q(primary_entry__isnull=True) | Q(primary_entry__in=entries),
-        ~Exists(related),
+    candidates = (
+        accessible_candidates(getattr(request, "station_scope_ids", None))
+        .filter(status=LegacyReviewCandidate.Status.PENDING)
+        .select_related("primary_entry__usage_dialect")
     )
     lexical_entries = entries if lexical else entries.none()
     return {
@@ -1961,6 +1960,12 @@ class CurationActionViewSet(viewsets.ModelViewSet):
             visible_entries_for_user(self.request.user),
             visible_recordings_for_user(self.request.user),
         )
+        scope = getattr(self.request, "station_scope_ids", None)
+        if scope is not None:
+            queryset = queryset.filter(
+                ~Q(target_type="legacy_candidate")
+                | Q(target_id__in=accessible_candidates(scope).values("pk"))
+            )
         for parameter in ("action_type", "target_type", "target_id"):
             value = self.request.query_params.get(parameter)
             if value:
@@ -1970,7 +1975,16 @@ class CurationActionViewSet(viewsets.ModelViewSet):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        action_record = perform_curation_action(request.user, serializer.validated_data)
+        try:
+            action_record = perform_curation_action(
+                request.user,
+                serializer.validated_data,
+                station_scope=getattr(request, "station_scope_ids", None),
+            )
+        except OperationalError as exc:
+            if not sqlite_write_conflict(exc):
+                raise
+            raise ConflictException("材料正被更新，请刷新。") from exc
         output = CurationActionSerializer(action_record, context={"request": request})
         data = output.data
         if action_record.recording_receipt:
@@ -2012,7 +2026,9 @@ class CurationTaskView(APIView):
                     "summary": summary,
                     "target_type": target_type,
                     "dialect": _task_dialect(dialect),
-                    "actions": actions or ["reviewed", "disputed"],
+                    "actions": (
+                        actions if actions is not None else ["reviewed", "disputed"]
+                    ),
                     **({"media_id": str(media_id)} if media_id else {}),
                     **(
                         {
@@ -2033,16 +2049,25 @@ class CurationTaskView(APIView):
         )
         titles = task_labels(rows)
         sources = pronunciation_sources(request, rows)
+        proposals = cards(
+            [obj for kind, obj in rows if kind == "legacy_candidate"],
+            getattr(request, "station_scope_ids", None),
+        )
         for kind, item in rows:
             if kind == "legacy_candidate":
+                card = proposals[item.pk]
                 add(
                     "legacy_candidate",
                     item.id,
-                    item.get_candidate_type_display(),
-                    item.candidate_key,
+                    (card["writing"] or "待补全")
+                    + " · "
+                    + item.get_candidate_type_display(),
+                    card["incomplete_reason"] or card["reason"],
                     CurationAction.TargetType.LEGACY_CANDIDATE,
-                    actions=["accepted", "rejected"],
+                    item.primary_entry.usage_dialect if item.primary_entry else None,
+                    actions=["accepted", "rejected"] if card["reviewable"] else [],
                 )
+                tasks[-1]["suggestion"] = card
             elif kind == "entry":
                 entry = item
                 add(

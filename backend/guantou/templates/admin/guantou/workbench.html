@@ -21,6 +21,14 @@
         {% if row.detail %}
           <a href="{{ row.detail }}">{% if kind == "pronunciation" %}校订本调{% else %}查看材料{% endif %} →</a>
         {% endif %}
+        {% if row.suggestion %}
+          <p>{{ row.suggestion.readings|join:"、" }} · {{ row.suggestion.sources|join:"、" }}</p>
+          <p>原释义 · {{ row.suggestion.original_gloss }}</p>
+          <ol>{% for text in row.suggestion.proposed_senses %}<li>{{ text }}</li>{% endfor %}</ol>
+          {% for text in row.suggestion.examples %}<p>{{ text }}</p>{% endfor %}
+          <p>{{ row.suggestion.impact }}</p>
+        {% endif %}
+        {% if row.choices %}
         <details>
           <summary>填写审核意见</summary>
           <form method="post">
@@ -39,6 +47,7 @@
             <button type="submit">提交审核结果</button>
           </form>
         </details>
+        {% endif %}
       </article>
     {% empty %}
       <p class="station-workbench__empty">当前授权范围内没有此类待办。</p>

@@ -88,7 +88,7 @@ describe('stage two curation loop', () => {
     ['narrow_scope', '缩小地区范围'],
     ['link_concept', '关联概念'],
     ['preserve_competing', '保留竞争解释'],
-    ['resolve_legacy', '处理旧库候选'],
+    ['resolve_legacy', '处理词条整理建议'],
     ['unknown_action', '整理操作'],
   ])('labels persisted action type %s as %s', (type, label) => {
     expect(service.actionLabel(type)).toBe(label);
