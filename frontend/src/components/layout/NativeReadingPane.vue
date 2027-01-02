@@ -53,6 +53,7 @@
           :title="target.params.writing"
           tabbed
           :reading="target.params.reading"
+          :sense="target.params.sense"
           :family-reading="target.params.family_reading"
           @choose="chooseReading"
           @open="$emit('open')"
@@ -80,7 +81,7 @@ import ExampleAttestations from '@/components/lexicon/ExampleAttestations.vue';
 import CompactReadings from '@/components/lexicon/CompactReadings.vue';
 import ConceptComparisonMatrix from '@/components/lexicon/ConceptComparisonMatrix.vue';
 import {
-  publicPageShareMessage, writtenFormShare,
+  publicPageShareMessage, writtenFormSense, writtenFormShare,
 } from '@/services/contentShare';
 import { closeDetailPane, bindPaneShare, updateReadingSelection } from '@/services/layoutState';
 import { useDialectCapabilities } from '@/services/dialectCapabilities';
@@ -130,14 +131,22 @@ export default {
       if (this.concept) return publicPageShareMessage(path, {}, this);
       const reading = params.reading || params.family_reading;
       const active = chooseSound(this.sounds, {
-        entry: Number(params.entry), reading: Number(reading), point: Number(params.point),
+        sense: Number(params.sense),
+        entry: Number(params.entry),
+        reading: Number(reading),
+        point: Number(params.point),
       });
       const primaryRecord = active?.originals.find((row) => (
         String(row.id) === params.entry
         && (!reading || String(row.reading) === reading)
       )) || active?.originals[0];
       return writtenFormShare({
-        writing: params.writing, rows: this.forms, active, primaryRecord, examples: this.examples,
+        writing: params.writing,
+        rows: this.forms,
+        active,
+        primaryRecord,
+        examples: this.examples,
+        preferred: params,
       });
     },
     chooseReading(sound, projected) {
@@ -150,7 +159,9 @@ export default {
         point: original?.reading ? null : sound.point,
         dialect: null,
         basis: null,
-        sense: null,
+        sense: writtenFormSense({
+          writing: sound.writing, rows: this.forms, active: sound, primaryRecord: original,
+        }),
       });
     },
     close() { closeDetailPane(); },

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { chooseSound, wordReadings } from '@/components/lexicon/wordPresentation';
 import { linkedFamily, readingFamilies, pinSource } from '@/utils/readingFamilies';
+import {
+  PANEL_PATHS, presentDetail, registerPaneFrame, removePaneFrame, resizeLayout,
+} from '@/services/layoutState';
+import NativeReadingPane from '@/components/layout/NativeReadingPane.vue';
+import { writtenFormShare } from '@/services/contentShare';
 import { meaningTab } from '@/components/lexicon/readingTab';
 
 const place = (id, name, root = '示例') => ({ id, name, qualified_code: `${root}.${name}` });
@@ -58,4 +63,56 @@ describe('compare regional readings inside a meaning', () => {
     expect(sameVariant).toHaveLength(2);
     expect(chooseSound(sameVariant, { sense: 8, reading: 21 }).meanings[0].text).toBe('商号');
   });
+});
+
+it('shares the selected source sense even when two meanings use the same entry and sound', () => {
+  const first = row(1, '步行', east, 'aa1', 101);
+  const rows = [first, {
+    ...first, id: 2, gloss: '商号', concepts: [exact(102)],
+  }];
+  const sounds = project(rows);
+  const active = chooseSound(sounds, { sense: 2, reading: 21 });
+  const page = {
+    writing: first.writing,
+    rows,
+    preferred: { sense: 1 },
+    active,
+    primaryRecord: active.originals[0],
+  };
+  const link = writtenFormShare(page);
+  const query = new URLSearchParams(link.query);
+  expect(query.get('sense')).toBe('2');
+  expect(query.get('reading')).toBe('21');
+  expect(link.path).toContain('sense=2');
+  expect(link.title).toContain('商号');
+  expect(chooseSound(sounds, { sense: Number(query.get('sense')), reading: 21 })).toBe(active);
+  const missing = writtenFormShare({ ...page, rows: [first] });
+  expect(missing?.path || '').not.toContain('sense=');
+});
+
+it('updates the sense in a folded pane and rebuilds a share for the same meaning', () => {
+  const first = row(1, '步行', east, 'aa1', 101);
+  const forms = [first, {
+    ...first, id: 2, gloss: '商号', concepts: [exact(102)],
+  }];
+  const sounds = project(forms);
+  resizeLayout(712);
+  const frame = registerPaneFrame('search');
+  frame.currentUrl = '';
+  try {
+    presentDetail(PANEL_PATHS.word, {
+      writing: '例', entry: 11, reading: 21, sense: 1,
+    });
+    const pane = { target: frame.detailTarget, forms, sounds };
+    NativeReadingPane.methods.chooseReading.call(pane, sounds[1], false);
+    expect(pane.target.params.sense).toBe('2');
+    expect(NativeReadingPane.methods.publicCard.call(pane).path).toContain('sense=2');
+    NativeReadingPane.methods.chooseReading.call(pane, sounds[0], true);
+    expect(pane.target.params.sense).toBe('1');
+    expect(pane.target.params.family_reading).toBe('21');
+    expect(pane.target.params.reading).toBeUndefined();
+  } finally {
+    removePaneFrame(frame);
+    resizeLayout(390);
+  }
 });

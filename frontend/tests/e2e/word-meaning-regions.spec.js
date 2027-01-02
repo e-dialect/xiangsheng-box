@@ -65,3 +65,24 @@ test('a word opens on meaning, compares only that meaning and keeps all original
   await page.getByRole('button', { name: '各地读音', exact: true }).click();
   await expect(page.locator('.word-page')).not.toContainText('西岸');
 });
+
+test('refresh keeps the selected meaning and switching replaces the old sense', async ({ page }) => {
+  await installVisualFixture(page);
+  const first = row(1, east, '步行。', 'aa1 ba2', 1);
+  const other = row(2, east, '行次。', 'aa1 ba2', 2);
+  const results = [
+    first, { ...other, entry_id: first.entry_id, pronunciations: first.pronunciations },
+  ];
+  await page.route('**/lexicon/forms/**', (route) => route.fulfill({ json: { writing, results } }));
+  await page.goto(`/pages/concepts/word?writing=${encodeURIComponent(writing)}&entry=11&reading=21&sense=1`);
+  const meanings = page.getByRole('tablist', { name: '选择释义与读音' });
+  const panel = page.locator('#word-reading-panel');
+  await expect(panel).toContainText('步行');
+  await meanings.getByRole('tab', { name: /行次/u }).click();
+  await expect(panel).toContainText('行次');
+  await expect(page).toHaveURL(/[?&]sense=2(?:&|$)/u);
+  await page.reload();
+  await expect(panel).toContainText('行次');
+  await meanings.getByRole('tab', { name: /步行/u }).click();
+  await expect(page).toHaveURL(/[?&]sense=1(?:&|$)/u);
+});

@@ -17,7 +17,10 @@ const sharedKeys = {
   collections: ['shelf', 'dialect', 'search'],
   entry: ['id', 'sense', 'reading', 'basis', 'comment', 'root'],
   concept: ['id', 'code', 'place', 'layer', 'compare', 'view', 'point', 'writing'],
-  word: ['writing', 'entry', 'reading', 'family_reading', 'concept', 'from_concept', 'point', 'dialect', 'basis'],
+  word: [
+    'writing', 'entry', 'reading', 'family_reading', 'sense', 'concept', 'from_concept',
+    'point', 'dialect', 'basis',
+  ],
   collection: ['id', 'topic_id', 'preset', 'mode', 'dialect', 'concept', 'section'],
   recording: ['id', 'comment', 'root', 'share_kind'],
   article: ['id', 'mode'],
@@ -442,7 +445,8 @@ export function updateReadingSelection(path, changes, writing = '') {
   if (!target || target.key !== key
     || (frame && target.token !== frame.detailTarget?.token)) return false;
   if (!frame && pathOf(currentPage()) !== path) return false;
-  const fields = key === 'word' ? ['entry', 'reading', 'family_reading', 'point', 'dialect', 'basis'] : entryCursor;
+  const fields = key === 'word'
+    ? ['entry', 'reading', 'family_reading', 'sense', 'point', 'dialect', 'basis'] : entryCursor;
   const allowed = Object.fromEntries(fields.filter((name) => name in changes)
     .map((name) => [name, changes[name]]));
   if (key === 'word' && writing && writing.length <= 160) allowed.writing = writing;

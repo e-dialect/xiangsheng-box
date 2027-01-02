@@ -214,6 +214,7 @@ export default {
     sounds: { type: Array, default: null },
     tabbed: Boolean,
     reading: { type: [String, Number], default: null },
+    sense: { type: [String, Number], default: null },
     familyReading: { type: [String, Number], default: null },
     detailed: Boolean,
     showWriting: Boolean,
@@ -251,7 +252,8 @@ export default {
     },
     soundKey() {
       return this.selectedKey
-        || linkedFamily(this.families, this.reading || this.familyReading)?.lead.key || '';
+        || linkedFamily(this.families, this.reading || this.familyReading, this.sense)?.lead.key
+        || '';
     },
     nav() { return readingNavigator(this.families, this.local, this.soundKey); },
     contextDialect() {
@@ -302,6 +304,10 @@ export default {
       handler(group) {
         if (this.tabbed && this.showTargets) this.$emit('target', group?.lead?.originals?.[0] || null);
       },
+    },
+    sense() {
+      this.stopPlayback();
+      this.selectedKey = '';
     },
     familyReading() {
       this.stopPlayback();

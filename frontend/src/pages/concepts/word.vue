@@ -470,7 +470,7 @@ import {
 } from '@/services/lexicon';
 import { primaryAccent, refreshReadingAccent } from '@/utils/readingPreference';
 import { readingPlace } from '@/utils/readingContext';
-import { writtenFormShare } from '@/services/contentShare';
+import { writtenFormSense, writtenFormShare } from '@/services/contentShare';
 import { showWechatShareMenu } from '@/services/pageShare';
 import { isWechatMiniProgram } from '@/services/platform';
 // #ifdef MP-WEIXIN || MP-XHS
@@ -615,12 +615,12 @@ export default {
     },
     active() {
       const {
-        key, reading, point, dialect,
+        key, reading, point, dialect, sense, familyReading,
       } = this.preferred;
-      if (key || reading || point || dialect || this.preferred.sense) {
+      if (key || reading || point || dialect) {
         return chooseSound(this.sounds, this.preferred);
       }
-      const linked = linkedFamily(this.families, this.preferred.familyReading);
+      const linked = linkedFamily(this.families, familyReading, sense);
       if (linked) return linked.lead;
       const preferredFamily = this.families.find(({ lead, selection }) => (
         (lead.variant || lead.recordings.length) && selectionPriority(selection, this.readingAccent)
@@ -629,6 +629,7 @@ export default {
       const family = this.families.find((item) => (
         item.members.some((row) => row.key === found?.key)
       ));
+      if (sense && found?.senseIds?.includes(sense)) return found;
       return preferredFamily?.lead || family?.lead || found;
     },
     canCompareAccents() {
@@ -961,7 +962,7 @@ export default {
       // let the new word pick its own local reading and evidence.
       replaceReadingLink(
         { path: pageUrl(ROUTES.writtenForm, { writing }) },
-        ['writing', 'entry', 'reading', 'family_reading', 'point', 'dialect', 'basis'],
+        ['writing', 'entry', 'reading', 'family_reading', 'sense', 'point', 'dialect', 'basis'],
       );
       this.load();
     },
@@ -984,10 +985,14 @@ export default {
       const link = this.activeFamily?.selection.inferred && this.primaryRecord?.reading
         ? {
           path: pageUrl(ROUTES.writtenForm, {
-            entry: this.primaryRecord.id, family_reading: this.primaryRecord.reading,
+            entry: this.primaryRecord.id,
+            family_reading: this.primaryRecord.reading,
+            sense: writtenFormSense(this),
           }),
         } : writtenFormShare(this);
-      replaceReadingLink(link, ['entry', 'reading', 'family_reading', 'point', 'dialect', 'basis']);
+      replaceReadingLink(link, [
+        'entry', 'reading', 'family_reading', 'sense', 'point', 'dialect', 'basis',
+      ]);
     },
     recordAccent(sound) {
       if (!sound.entry?.id || !sound.variant?.id || !sound.dialect?.id) return;
@@ -1031,6 +1036,7 @@ export default {
         writing: this.writing,
         entry: this.primaryRecord.id,
         reading: this.primaryRecord.reading,
+        sense: writtenFormSense(this),
         point: this.primaryRecord.reading ? undefined : this.active.point,
       });
     },

@@ -179,11 +179,15 @@ export function readingFamilies(sounds, local) {
 
 // A group cursor follows the listener’s accent. A reading link explicitly
 // requests the source, even when the same member also anchors a projection.
-export function linkedFamily(families, reading) {
-  return reading && families.find(({ members }) => members.some((sound) => (
+export function linkedFamily(families, reading, sense) {
+  if (!reading) return null;
+  const matches = families.filter(({ members }) => members.some((sound) => (
     String(sound.variant?.id) === String(reading)
     || sound.originals?.some((row) => String(row.reading) === String(reading))
   )));
+  return (sense && matches.find(({ members }) => members.some((row) => (
+    row.senseIds?.includes(Number(sense))
+  )))) || matches[0];
 }
 
 export function pinSource(families, matches) {
