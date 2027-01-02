@@ -801,7 +801,7 @@ def _require_visible_targets(actor, target_type, target_id, changes):
 
 
 @transaction.atomic
-def perform_curation_action(actor, validated_data):
+def perform_curation_action(actor, validated_data, *, station_scope=None):
     action_type = validated_data["action_type"]
     target_type = validated_data["target_type"]
     target_id = validated_data["target_id"]
@@ -881,7 +881,10 @@ def perform_curation_action(actor, validated_data):
             )
         elif action_type == CurationAction.ActionType.RESOLVE_LEGACY:
             if target_type != CurationAction.TargetType.LEGACY_CANDIDATE:
-                _fail("旧库处理必须指向旧库候选", "target_type")
+                _fail("整理操作必须指向词条建议", "target_type")
+            from .sense_suggestions import accessible_candidates, decide
+            from utils.exceptions.types.conflict import ConflictException
+
             candidate = LegacyReviewCandidate.objects.select_for_update().get(
                 pk=target_id
             )
@@ -895,19 +898,22 @@ def perform_curation_action(actor, validated_data):
                 ],
                 "changes.status",
             )
-            before = {
-                "id": candidate.id,
-                "status": candidate.status,
-                "payload": candidate.payload,
-            }
-            candidate.status = status
-            candidate.save(update_fields=["status", "updated_at"])
-            after = {
-                "id": candidate.id,
-                "status": candidate.status,
-                "payload": candidate.payload,
-            }
-            label = candidate.candidate_key[:240]
+            if candidate.candidate_type == "sense_segmentation":
+                before, after, label = decide(candidate, actor, changes, station_scope)
+            else:
+                if (
+                    not accessible_candidates(station_scope)
+                    .filter(pk=candidate.pk, status="pending")
+                    .exists()
+                ):
+                    raise ConflictException("建议已变化，请刷新。")
+                if status == "accepted":
+                    _fail("缺少可执行的整理方案，不能采纳", "changes.status")
+                before = {"id": candidate.pk, "status": candidate.status}
+                candidate.status = status
+                candidate.save(update_fields=["status", "updated_at"])
+                after = {**before, "status": status}
+                label = candidate.get_candidate_type_display()
         else:
             _fail("不支持该整理操作")
     except (

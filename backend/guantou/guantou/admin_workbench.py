@@ -30,6 +30,8 @@ from .models import (
 )
 from .review_transactions import sqlite_write_conflict
 from .v2_governance import perform_curation_action
+from .sense_suggestions import cards
+from utils.exceptions.types.conflict import ConflictException
 from .v2_serializers import CurationActionRequestSerializer
 
 QUEUE = "admin:guantou_curation_workbench"
@@ -56,7 +58,7 @@ def queue_access(request):
             recording="录音", pronunciation="地区读音", recording_link="录音与词条"
         )
     if lexical:
-        kinds.update(entry="词条", sense="义项", legacy_candidate="旧库候选")
+        kinds.update(entry="词条", sense="义项", legacy_candidate="词条整理建议")
     return kinds, regions
 
 
@@ -274,7 +276,7 @@ def _revision(obj):
     return obj.status
 
 
-def _row(kind, obj, models):
+def _row(kind, obj, models, suggestions=None):
     row = {
         "id": obj.pk,
         "status": obj.get_status_display(),
@@ -282,7 +284,16 @@ def _row(kind, obj, models):
         "choices": _choices(kind, obj),
     }
     if kind == "legacy_candidate":
-        row.update(title=obj.get_candidate_type_display(), summary=obj.candidate_key)
+        card = suggestions[obj.pk]
+        row.update(
+            title=(card["writing"] or "待补全")
+            + " · "
+            + obj.get_candidate_type_display(),
+            summary=card["incomplete_reason"] or card["reason"],
+            suggestion=card,
+            revision=card["version"],
+            choices=row["choices"] if card["reviewable"] else {},
+        )
     elif kind == "recording":
         row.update(
             title=obj.original_gloss or f"录音 {obj.pk}",
@@ -348,11 +359,15 @@ def _review(request, kind, tasks):
     if obj is None:
         raise PermissionDenied
     status = request.POST.get("status")
-    if status not in _choices(kind, obj) or request.POST.get("revision") != _revision(
-        obj
+    if status not in _choices(kind, obj) or (
+        kind != "legacy_candidate" and request.POST.get("revision") != _revision(obj)
     ):
         raise serializers.ValidationError("请刷新后重试")
     changes = {"status": status}
+    if kind == "legacy_candidate":
+        if obj.candidate_type != "sense_segmentation":
+            raise serializers.ValidationError("缺少可执行的整理方案")
+        changes["suggestion_version"] = request.POST.get("revision")
     if kind == "recording" and obj.media_id:
         changes["revision"] = request.POST["revision"]
     decision = CurationActionRequestSerializer(
@@ -365,7 +380,11 @@ def _review(request, kind, tasks):
         }
     )
     decision.is_valid(raise_exception=True)
-    perform_curation_action(request.user, decision.validated_data)
+    perform_curation_action(
+        request.user,
+        decision.validated_data,
+        station_scope=getattr(request, "station_scope_ids", None),
+    )
 
 
 @require_http_methods(["GET", "POST"])
@@ -382,7 +401,7 @@ def workbench(request):
             if not sqlite_write_conflict(exc):
                 raise
             messages.warning(request, "材料正被更新，请重新核对。")
-        except serializers.ValidationError:
+        except (serializers.ValidationError, ConflictException):
             messages.error(
                 request, "未保存，请核对当前状态、授权与审核理由后重新处理。"
             )
@@ -405,7 +424,12 @@ def workbench(request):
     # The displayed rows and their tokens must describe the same read snapshot.
     with transaction.atomic():
         page = Paginator(tasks, 20).get_page(request.GET.get("page"))
-        rows = [_row(kind, obj, models) for obj in page]
+        suggestions = (
+            cards(list(page), getattr(request, "station_scope_ids", None))
+            if kind == "legacy_candidate"
+            else {}
+        )
+        rows = [_row(kind, obj, models, suggestions) for obj in page]
     context.update(
         title="整理工作台",
         kinds=kinds,

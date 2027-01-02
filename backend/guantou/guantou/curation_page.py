@@ -78,6 +78,7 @@ def filtered_tasks(request, queues):
         ids = node.descendant_ids() if node and node.qualified_code == prefix else []
     fields = {
         "entry": "usage_dialect_id",
+        "legacy_candidate": "primary_entry__usage_dialect_id",
         "sense": "entry__usage_dialect_id",
         "recording": "usage_dialect_id",
         "pronunciation": "dialect_id",
@@ -102,6 +103,8 @@ def task_labels(rows):
     dialects = []
     for kind, obj in rows:
         if kind == "legacy_candidate":
+            if obj.primary_entry and obj.primary_entry.usage_dialect:
+                dialects.append(obj.primary_entry.usage_dialect)
             continue
         if kind == "entry":
             entries[obj.pk] = obj
