@@ -363,6 +363,11 @@ def reviewed_sections(text, senses):
         if not sense or sense.status != "reviewed":
             return {}
         gloss, *tail = re.split("[：△]", part, maxsplit=1)
+        # This fallback certifies the printed full-width heading separator
+        # only. An ASCII colon in a potential gloss must not be accepted as
+        # prose and expose the following example as the source excerpt.
+        if ":" in gloss:
+            return {}
         original = prefix + CIRCLED[0] + gloss if prefix and i == 1 else gloss
         if i == 1:
             gloss = prefix + gloss

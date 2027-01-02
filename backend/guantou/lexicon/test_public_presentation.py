@@ -45,6 +45,21 @@ class BookDisplayTests(SimpleTestCase):
             self.assertEqual(reviewed_sections(stale, rows), {})
         self.assertEqual(reviewed_sections(text, {1: rows[1]}), {})
 
+    def test_checked_sections_refuse_ascii_colon_in_reviewed_heading(self):
+        rows = {
+            1: SimpleNamespace(status="reviewed", gloss="玩具", examples=["纸～"]),
+            2: SimpleNamespace(status="reviewed", gloss="车架。", examples=[]),
+        }
+        self.assertEqual(
+            reviewed_sections("①玩具：纸～②车架。", rows), {1: "玩具", 2: "车架。"}
+        )
+        self.assertEqual(reviewed_sections("①玩具:纸～②车架。", rows), {})
+        # Even if an earlier import had put the example in the edited gloss,
+        # an unsupported separator cannot certify it as a source excerpt.
+        rows[1].gloss = "玩具:纸～"
+        rows[1].examples = []
+        self.assertEqual(reviewed_sections("①玩具:纸～②车架。", rows), {})
+
     def test_presentation_preserves_prose_and_plain_numbers(self):
         ordinary = "《玉篇》成书于543年。第246页有两说；表格 A4 保留3个例字。"
         self.assertEqual(public_book_gloss(ordinary, archived=True), ordinary)
@@ -220,6 +235,28 @@ class PublicBookPresentationTests(TestCase):
         self.archive.save()
         self.assertEqual(reader()["senses"][0]["sources"], [])
         record.refresh_from_db()
+        self.assertEqual(record.evidence.original_gloss, text)
+
+    def test_ascii_colon_archive_remains_unattached_in_the_reader(self):
+        text = "①玩具:纸～②车架。"
+        first, record = self.make_sense("试样", "玩具", self.archive, text)
+        first.entry.summary = text
+        first.entry.save()
+        first.examples = ["纸～"]
+        first.save()
+        second = EntrySense.objects.create(
+            entry=first.entry, sense_number=2, gloss="车架。", status="reviewed"
+        )
+        for sense in (first, second):
+            page = self.get(
+                "/lexicon/reader/",
+                {"entry_id": first.entry_id, "sense_ids": str(sense.pk)},
+            )
+            self.assertEqual(page["senses"][0]["gloss"]["text"], sense.gloss)
+            self.assertEqual(page["senses"][0]["sources"], [])
+        # The original stays on the entry's whole source, not on either sense.
+        whole = self.get("/lexicon/reader/", {"entry_id": first.entry_id})
+        self.assertEqual(whole["sources"][0]["original_text"], text)
         self.assertEqual(record.evidence.original_gloss, text)
 
     def test_checked_archived_list_keeps_translation_with_its_own_example(self):
