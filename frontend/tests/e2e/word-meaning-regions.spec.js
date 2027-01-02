@@ -112,3 +112,25 @@ test('a verified reading has a single tab with a reversible sense directory', as
   await expect(page.locator('#word-reading-panel')).toContainText('向前');
   await expect(page).toHaveURL(/[?&]sense=1(?:&|$)/u);
 });
+
+test('a lone meaning can return to its reviewed witness from a duplicate source', async ({ page }) => {
+  await installVisualFixture(page);
+  const results = [1, 2].map((id) => {
+    const item = row(id, east, '向前', 'aa1 ba2', id);
+    Object.assign(item.pronunciations[0], {
+      status: id === 1 ? 'reviewed' : 'draft', ipa_context: 'citation', ipa: 'a33 pa13',
+    });
+    return item;
+  });
+  await page.route('**/lexicon/forms/**', (route) => route.fulfill({ json: { writing, results } }));
+  await page.goto(`/pages/concepts/word?writing=${encodeURIComponent(writing)}&reading=21`);
+  await page.getByRole('button', { name: /同释原文/u }).click();
+  await expect(page).toHaveURL(/[?&]sense=2(?:&|$)/u);
+  await page.reload();
+  const primary = page.getByRole('button', { name: /返回主释义/u });
+  await expect(primary).toBeVisible();
+  await primary.press('Enter');
+  await expect(page).toHaveURL(/[?&]sense=1(?:&|$)/u);
+  await expect(page.getByRole('button', { name: /同释原文/u })).toBeVisible();
+  await expect(primary).toHaveCount(0);
+});

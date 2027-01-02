@@ -90,21 +90,22 @@
           role="group"
           aria-label="同读音的不同义项"
         >
-          <view
+          <BaseButton
             v-for="item in visibleMeanings"
             :key="item.family.key"
             class="word-directory__sense"
-            role="button"
-            tabindex="0"
+            variant="text"
+            block
             :aria-pressed="item.selected"
-            @tap="choose(item.family.lead)"
-            @keydown.enter.space.prevent="choose(item.family.lead)"
+            @click="choose(item.family.lead)"
           >
-            <text class="word-directory__number">
-              {{ item.number }}
-            </text>
-            <text>{{ item.label || '查看用例' }}</text>
-          </view>
+            <view class="word-directory__label">
+              <text class="word-directory__number">
+                {{ item.number }}
+              </text>
+              <text>{{ item.label || '查看用例' }}</text>
+            </view>
+          </BaseButton>
           <BaseButton
             v-if="currentMeanings.length > 3"
             size="small"
@@ -378,7 +379,14 @@
           :key="item.family.key"
         >
           <BaseButton
-            v-for="alt in item.alternatives"
+            v-if="item.family !== activeFamily"
+            variant="text"
+            size="small"
+            text="返回主释义"
+            @click="choose(item.family.lead)"
+          />
+          <BaseButton
+            v-for="alt in item.otherSources"
             :key="alt.key"
             variant="text"
             size="small"
@@ -679,6 +687,7 @@ export default {
       return (this.currentDirectory?.meanings || []).map((item, index) => ({
         ...item,
         number: index + 1,
+        otherSources: item.alternatives.filter((other) => other !== this.activeFamily),
         selected: item.family === this.activeFamily
           || item.alternatives.includes(this.activeFamily),
       }));
@@ -1142,12 +1151,16 @@ export default {
 
 <style scoped>
 .word-directory { display: grid; gap: 4px; margin-block: 10px; }
-.word-directory__sense {
-  cursor: pointer;
-  box-sizing: border-box;
+.word-directory__label {
   display: flex;
   align-items: baseline;
   gap: 10px;
+  width: 100%;
+  white-space: normal;
+}
+.word-directory .word-directory__sense {
+  justify-content: flex-start;
+  box-sizing: border-box;
   padding: 9px 10px;
   margin: 0;
   min-height: 44px;
@@ -1160,7 +1173,7 @@ export default {
   overflow-wrap: anywhere;
 }
 .word-directory__sense:focus-visible { outline: 2px solid var(--accent-color); }
-.word-directory__sense[aria-pressed="true"] {
+.word-directory .word-directory__sense[aria-pressed="true"] {
   box-shadow: inset 3px 0 var(--accent-color);
   background: var(--surface-color);
   font-weight: 600;
