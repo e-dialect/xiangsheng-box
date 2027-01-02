@@ -707,6 +707,29 @@ class SmartSearchTests(TestCase):
                     },
                 )
 
+    def test_apostrophes_preserve_entire_phonetic_query(self):
+        router = QueryTriageRouter()
+        spelling = "a1'ba2'na3"
+        for raw in (
+            spelling,
+            f"听起来像{spelling}是什么意思",
+            f"'{spelling}'是什么意思",
+            f"“{spelling}”是什么意思",
+        ):
+            with self.subTest(raw=raw):
+                parsed = router.parse(raw)
+                self.assertEqual(parsed.sound_core, spelling)
+                self.assertEqual(parsed.route, "ROUTE_PHONETIC")
+        self.assertEqual(router.parse("'郎罢'是什么意思").core, "郎罢")
+
+        whole = self.add("合成三音", "三音节", "a1 ba2 na3")
+        fragment = self.add("合成单音", "单音节", "ba2")
+        for raw in (spelling, f"听起来像{spelling}是什么意思"):
+            with self.subTest(raw=raw):
+                rows = self.get(raw, dialect_id=self.city.pk)["results"]
+                self.assertEqual(rows[0]["id"], whole.pk)
+                self.assertNotEqual(rows[0]["id"], fragment.pk)
+
     def test_inference_override_ambiguity_and_opt_out(self):
         q = "害怕用莆田话怎么说？"
         d = self.get("害怕", raw_q=q)

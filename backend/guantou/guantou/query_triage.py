@@ -10,6 +10,7 @@ from .search_profiles.registry import PROFILES, get_search_profile
 
 HAN = r"[\u3400-\u9fff\U00020000-\U000323af]"
 SOUND = r"[a-zA-Z\u00c0-\u02ff\u0300-\u036fⁿ][a-zA-Z\u00c0-\u036f0-9ⁿʔ? .'-]*"
+PHONETIC_BOUNDARY = r"a-zA-Z\u00c0-\u036f0-9ⁿʔ"
 MIMIC = re.compile(
     r"(?:读起来|听起来|听着|念起来|发音|读音|声音)(?:像|好象|好像|类似|近似|是|为|作)|谐音[是像]?|近音[是像]?|读作"
 )
@@ -121,7 +122,14 @@ class QueryTriageRouter:
         term = (
             re.sub(r"^(?:请问下?|想问一下|大家知道|有人知道)[,， ]*", "", term) or term
         )
-        quote = re.search(r"""[「“‘"《'](.+?)[」”’"》']""", term)
+        # Straight apostrophes inside phonetic tokens separate syllables.
+        # Match corresponding quote delimiters and only treat a straight
+        # apostrophe as an outer quote at a token boundary.
+        quote = re.search(
+            r"""「([^」]+)」|“([^”]+)”|‘([^’]+)’|"([^"]+)"|《([^》]+)》"""
+            rf"|(?<![{PHONETIC_BOUNDARY}])'(.+?)'(?![{PHONETIC_BOUNDARY}])",
+            term,
+        )
         mimic = MIMIC.search(term)
         shell = SHELL.search(term)
         intent = shell.lastgroup if shell else "GENERAL_LOOKUP"
@@ -157,7 +165,7 @@ class QueryTriageRouter:
             term = MIMIC.split(term, 1)[-1]
             term = re.sub(r"的词$", "", term)
         if quote:
-            term = quote[1]
+            term = next(group for group in quote.groups() if group is not None)
         term = term.strip(" ，,。:：") or original
         sound = " ".join(s.strip() for s in re.findall(SOUND, term))
         text = term
