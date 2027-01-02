@@ -34,19 +34,32 @@ class SuggestionInput(serializers.Serializer):
         return attrs
 
 
-def public_value(entry, field):
-    # Use the same source credits and public recording votes as EntrySerializer.
-    if field == EntrySuggestion.Field.SUMMARY:
-        records = public_books().filter(entry_id=entry.pk)
-        return public_note(public_evidenced_gloss(entry.summary, records))
-    snapshot = Entry.objects.prefetch_related(
-        recording_prefetch(),
+def public_entry_prefetch(prefix=""):
+    # Match EntrySerializer, including public recording votes and source credit.
+    return (
+        recording_prefetch(prefix),
         Prefetch(
-            "dictionary_records", queryset=public_books(), to_attr="public_book_sources"
+            prefix + "dictionary_records",
+            queryset=public_books(),
+            to_attr="public_book_sources",
         ),
-        "entry_writings__writing",
-    ).get(pk=entry.pk)
-    return _display_writing(snapshot)
+        prefix + "entry_writings__writing",
+    )
+
+
+def public_value(entry, field, *, prefetched=False):
+    if field == EntrySuggestion.Field.SUMMARY:
+        records = (
+            entry.public_book_sources
+            if prefetched
+            else public_books().filter(entry_id=entry.pk)
+        )
+        return public_note(public_evidenced_gloss(entry.summary, records))
+    if not prefetched:
+        entry = Entry.objects.prefetch_related(*public_entry_prefetch()).get(
+            pk=entry.pk
+        )
+    return _display_writing(entry)
 
 
 @transaction.atomic

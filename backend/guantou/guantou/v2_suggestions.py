@@ -16,7 +16,7 @@ from rest_framework.views import APIView
 from lexicon.models import RegisterSuggestion
 from siteconfig.capabilities import resolved_remote_capabilities
 from siteconfig.models import SiteSettings
-from .entry_suggestions import public_value, submit_suggestion
+from .entry_suggestions import public_entry_prefetch, public_value, submit_suggestion
 from .pronunciation_register import _reading, _primary_writings
 from .models import Entry, EntrySuggestion, PronunciationVariant
 from .register_review import review_suggestion
@@ -137,9 +137,16 @@ def card(row, writings):
             or row.reading.get("base_romanization")
             or row.reading.get("ipa", ""),
         }
+    writing = public_value(row.entry, EntrySuggestion.Field.WRITING, prefetched=True)
+    original = (
+        writing
+        if row.field == EntrySuggestion.Field.WRITING
+        else public_value(row.entry, row.field, prefetched=True)
+    )
     return {
         "id": row.pk,
         "entry_id": row.entry_id,
+        "writing": writing,
         "dialect": row.dialect.name,
         "field": row.field,
         "original_value": row.original_value,
@@ -147,8 +154,7 @@ def card(row, writings):
         "explanation": row.explanation,
         "source": row.source,
         "version_changed": (
-            row.entry_version != row.entry.updated_at
-            or public_value(row.entry, row.field) != row.original_value
+            row.entry_version != row.entry.updated_at or original != row.original_value
         ),
     }
 
@@ -221,6 +227,8 @@ class SuggestionQueue(PrivateView):
         if "entry_id" in query.validated_data:
             key = "variant__entry_id" if register else "entry_id"
             rows = rows.filter(**{key: query.validated_data["entry_id"]})
+        if not register:
+            rows = rows.prefetch_related(*public_entry_prefetch("entry__"))
         page = Paginator(rows, 12).get_page(query.validated_data["page"])
         writings = (
             _primary_writings([r.variant.entry_id for r in page]) if register else {}

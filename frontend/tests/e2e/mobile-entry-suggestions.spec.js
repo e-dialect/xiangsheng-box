@@ -8,9 +8,17 @@ const entry = {
   updated_at: '2026-12-20T12:01:02.123456Z',
   recording_count: 0, writings: [], concepts: [], senses: [], pronunciation_variants: [],
 };
+// Fixed stations need an explicit action snapshot before showing the form.
+async function allowCorrections(page) {
+  await page.route('**/site-settings/capabilities*', (route) => route.fulfill({
+    json: { version: 1, actions: { correction: true } },
+  }));
+}
+
 for (const theme of ['light', 'dark']) {
   test('submit and review a suggestion from entry detail · ' + theme, async ({ page }, info) => {
     await installVisualFixture(page, { persona: 'member', theme });
+    await allowCorrections(page);
     await page.route(/\/entries\/404\/(?:\?.*)?$/, (route) => route.fulfill({ json: entry }));
     await page.route(/\/dialects\/(?:\?.*)?$/, (route) => route.fulfill({
       json: { results: [dialect], count: 1, next: null },
@@ -31,7 +39,7 @@ for (const theme of ['light', 'dark']) {
         decision = route.request().postDataJSON();
         await route.fulfill({ json: { id: 6, status: decision.status } });
       } else await route.fulfill({
-        json: { page: 1, has_next: false, results: decision ? [] : [{ ...suggestion, entry_id: 404, dialect: '东岸' }] },
+        json: { page: 1, has_next: false, results: decision ? [] : [{ ...suggestion, entry_id: 404, dialect: '东岸', writing: '落雨' }] },
       });
     });
     await page.goto('/pages/entries/details?id=404');
@@ -57,6 +65,8 @@ for (const theme of ['light', 'dark']) {
     await click('查看整理记录');
     await click('审核词条与文白读建议');
     await expect(page).toHaveURL(/entry_id=404/);
+    await expect(page.locator('.proposal')).toContainText('落雨 · 东岸 · 词条大意');
+    await expect(page.locator('body')).not.toContainText('#404');
     await expect(page.locator('.proposal')).toContainText('本地口述');
     await click('填写审核意见');
     await page.locator('.proposal textarea').fill('请补充出处');
@@ -73,6 +83,7 @@ for (const theme of ['light', 'dark']) {
 
 test('guest sign-in resumes only the original suggestion without submitting', async ({ page }) => {
   await installVisualFixture(page);
+  await allowCorrections(page);
   await page.route(/\/entries\/404\/(?:\?.*)?$/, (route) => route.fulfill({ json: entry }));
   await page.route('**/login', (route) => route.fulfill({ json: { token: 'fixture-reader', id: 7 } }));
   const writes = [];
@@ -114,7 +125,7 @@ test('a conflict keeps the reason only after a fresh read of the same proposal',
   await page.locator('uni-button[data-type="confirm"]:visible').last().click();
   await click('刷新待办');
   await expect(reason).toHaveValue('已核对过来源');
-  await expect(page.locator('.proposal')).toContainText('原文或读音已有更新');
+  await expect(page.locator('.proposal')).toContainText('词条原文或版本已有更新');
   expect(writes).toBe(1);
 });
 
@@ -130,4 +141,29 @@ test('a staff flag alone does not open the suggestions queue', async ({ page }) 
   await access;
   await expect(page.getByText('返回词条', { exact: true })).toBeVisible();
   await expect(page.getByText('审核词条与文白读建议', { exact: true })).toHaveCount(0);
+});
+
+test('stale reading explains why only return is available', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await installVisualFixture(page, { persona: 'member' });
+  const writes = [];
+  await page.route('**/curation/suggestions/**', (route) => {
+    const req = route.request();
+    if (req.method() === 'POST') writes.push(req.postDataJSON());
+    const register = new URL(req.url()).searchParams.get('kind') === 'register';
+    return route.fulfill({ json: { page: 1, has_next: false, results: register ? [{
+      id: 7, entry_id: 404, dialect: '东岸', writing: '落雨', sound: 'loh ho',
+      units: [{ character: '落', stratum: 'colloquial' }], version_changed: true,
+    }] : [] } });
+  });
+  await openVisualRoute(page, '/pages/curation/suggestions?entry_id=404', { persona: 'member' });
+  await page.getByText('文白读', { exact: true }).click();
+  const card = page.locator('.proposal');
+  await expect(card).toContainText('落雨 · 东岸 · 逐字文白读');
+  await expect(card).toContainText('写法或读音已有更新，无法直接采纳');
+  await card.getByText('填写审核意见').click();
+  await expect(card.getByRole('button', { name: '采纳并公开修改' })).toBeDisabled();
+  await expect(card.getByRole('button', { name: '退回' })).toBeEnabled();
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+  expect(writes).toEqual([]);
 });

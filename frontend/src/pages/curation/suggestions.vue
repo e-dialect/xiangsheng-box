@@ -5,7 +5,7 @@
         v-if="entryId"
         size="small"
         variant="ghost"
-        :text="'当前词条 #' + entryId + ' · 查看全部词条'"
+        text="查看全部词条的建议"
         :disabled="busy"
         @click="showAll"
       />
@@ -15,6 +15,7 @@
           :key="tab.kind"
           :variant="kind === tab.kind ? 'primary' : 'ghost'"
           :text="tab.label"
+          :aria-pressed="String(kind === tab.kind)"
           :disabled="busy"
           @click="switchKind(tab.kind)"
         />
@@ -42,7 +43,7 @@
       >
         <view class="choices">
           <text class="title">
-            {{ row.dialect }} · {{ subject(row) }}
+            {{ row.writing || '暂无公开写法' }} · {{ row.dialect }} · {{ subject(row) }}
           </text>
           <BaseButton
             size="small"
@@ -58,14 +59,17 @@
           </view>
           <view>建议改为「{{ row.proposed_value }}」</view>
           <view>依据 · {{ row.source }}</view>
-          <view v-if="row.version_changed">
-            原文或读音已有更新，请核对后退回，请读者重新提交。
-          </view>
         </template>
         <template v-else>
-          <view>{{ row.writing }} · {{ row.sound }}</view>
+          <view>提交时的读音 · {{ row.sound || '未标音' }}</view>
           <view>{{ strata(row.units) }}</view>
         </template>
+        <view
+          v-if="row.version_changed"
+          role="status"
+        >
+          {{ kind === 'register' ? '写法或读音已有更新' : '词条原文或版本已有更新' }}，无法直接采纳。请核对后退回，说明需要重新提交的原因。
+        </view>
         <view v-if="row.explanation">
           说明 · {{ row.explanation }}
         </view>
