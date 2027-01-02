@@ -41,6 +41,7 @@
 import BaseButton from '@/components/BaseButton.vue';
 import DialectSelector from '@/components/DialectSelector.vue';
 import { notify } from '@/services/feedback';
+import { taxonomyFor } from '@/utils/puxianTaxonomy';
 import { productProfile } from '@/services/productProfile';
 import { readAppSession } from '@/services/session';
 import {
@@ -101,6 +102,14 @@ export default {
     accent: primaryAccent,
     accentLabel() {
       if (!this.accent) return '';
+      const zone = taxonomyFor(this.accent);
+      const code = this.accent.qualified_code;
+      if (zone?.level === 'micro' && code === zone.qualified_code) {
+        return `${zone.sub_2char} · ${zone.micro_2char}微片`;
+      }
+      if (zone?.level === 'micro' && code?.startsWith(`${zone.qualified_code}.`)) {
+        return `${zone.micro_2char}微片 · ${this.accent.name}`;
+      }
       return readingLocation(this.accent) || naturalDialectName(this.accent.name) || '';
     },
     accentDialects() {

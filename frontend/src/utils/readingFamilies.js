@@ -182,6 +182,8 @@ export function pinSource(families, matches) {
     return {
       ...family,
       lead,
+      // Preserve a manual way back without mounting a synthetic player.
+      preview: family.selection.speech ? family.selection : null,
       selection: { source: lead, region: lead.region, dialect: lead.dialect },
     };
   });

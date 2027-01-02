@@ -204,6 +204,50 @@ describe('configured projection', () => {
     expect(WordPage.computed.active.call(state).variant.id).toBe(61);
   });
 
+  it.each(['乙区.甲微片', '乙区.甲微片.乙区'])('offers only a parent preview for %s', (path) => {
+    const point = { id: 150, qualified_code: `闽.莆仙.示例片.${path}` };
+    const sounds = wordReadings(rows, {}, point);
+    const [family] = readingFamilies(sounds, point);
+    expect(family.selection).toMatchObject({
+      inferred: true,
+      spelling: 'de2',
+      dialect: { name: local.name, qualified_code: local.qualified_code },
+      speech: { text: 'te35', dialect: local.qualified_code },
+    });
+    expect(family.selection.dialect).not.toHaveProperty('id');
+    expect(family.selection.source.variant.id).toBe(61);
+    expect(family.selection).not.toHaveProperty('recordings');
+    const real = { ...variant, region: point, id: 70 };
+    expect(preferVariant('字', [variant, real], point).source.variant).toBe(real);
+    const original = WordPage.computed.families.call({
+      sounds, readingAccent: point, preferred: { reading: 61 },
+    })[0];
+    expect(original.selection.inferred).toBeFalsy();
+  });
+
+  it('does not pin a projected fuzzy result to its source but retains explicit matches', () => {
+    const navigateTo = vi.fn();
+    vi.stubGlobal('uni', { navigateTo });
+    try {
+      const page = {
+        appliedFilters: { keyword: '字', dialectId: 2 },
+        headwordSelections: { 11: { inferred: true } },
+        headwordVariants: { 11: variant },
+        rememberResultPosition: vi.fn(),
+        goEntryDetail: SearchPage.methods.goEntryDetail,
+      };
+      const entry = { id: 11, matched_writing: '字' };
+      const group = { entry, entries: [entry], projection: page.headwordSelections[11] };
+      SearchPage.methods.openResult.call(page, group);
+      expect(navigateTo.mock.calls[0][0].url).toMatch(/\?id=11$/u);
+      entry.reading_match = { variant_id: 61 };
+      SearchPage.methods.openResult.call(page, group);
+      expect(navigateTo.mock.calls[1][0].url).toMatch(/\?id=11&reading=61$/u);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('keeps a shared client on its current station', () => {
     productProfile.key = 'other';
     try {
@@ -220,7 +264,8 @@ describe('configured projection', () => {
     expect(preferVariant('字', [variant, real], local).source.variant).toBe(real);
     const source = { variant, dialect: city, writing: '字' };
     const other = { qualified_code: '闽.莆仙.示例片.乙区.乙点' };
-    expect(resolveRegionalReading([source], other).inferred).toBeFalsy();
+    const sibling = { qualified_code: '闽.莆仙.示例片.乙区别处.乙点' };
+    expect(resolveRegionalReading([source], sibling).inferred).toBeFalsy();
     const district = { qualified_code: '闽.莆仙.示例片.甲区.示例' };
     const book = { ...variant, region: district, reading_type: 'colloquial' };
     expect(preferVariant('字', [book], local).spelling).toBe('de2');

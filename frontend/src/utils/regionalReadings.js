@@ -74,7 +74,7 @@ function exact(candidates, code, target) {
   });
 }
 
-function projection(rows, profile, to, target) {
+function projection(rows, profile, to, onPath) {
   if (!profile?.derive || !inside(to, profile.root)) return null;
   const outputs = new Map();
   rows.forEach((row) => {
@@ -89,7 +89,9 @@ function projection(rows, profile, to, target) {
     if (!plan?.complete || !plan.text) return;
     const count = profile.unitCount ? profile.unitCount(writing) : hanCharacters(writing).length;
     if (plan.text.split(' ').length !== count) return;
-    const citation = to === target
+    // A rule at an ancestor speaks only for that ancestor. Never use a
+    // representative survey or another branch as the listener's own accent.
+    const citation = onPath
       && profile.projectCitation?.(plan.text, from, to, row, productProfile.key);
     const spelling = citation?.spelling || profile.derive(plan.text, from, to);
     if (typeof spelling !== 'string' || !spelling || spelling.split(' ').length !== count) return;
@@ -165,10 +167,10 @@ export function resolveRegionalReading(rows, local, profiles = readingProfiles) 
         && exact(rows, representative)) || rows.find((row) => inZone(row.dialect, point));
       if (sampleHere) return actual(sampleHere);
     }
-    const derived = projection(rows, profile, point, codeOf(local));
+    const derived = projection(rows, profile, point, path.includes(point));
     // A preferred subregion may have direct records at one of its points.
     // Keep that point's actual identity. Never promote a neighbouring survey.
-    if (derived?.speech) {
+    if (derived?.speech && point === codeOf(local)) {
       const documented = rows.find((row) => (inside(codeOf(row.dialect), point)
         || inZone(row.dialect, point)) && row.variant?.status === 'reviewed'
         && !row.disputed && !row.questionable && !row.stratumConflict);

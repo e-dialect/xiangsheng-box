@@ -102,6 +102,16 @@
           :context-dialect="contextDialect"
           @choose="choose($event, true)"
         />
+        <BaseButton
+          v-if="activeFamily?.selection.speech || activeFamily?.preview"
+          class="word-projection-toggle"
+          size="small"
+          variant="ghost"
+          :text="activeFamily.preview
+            ? '切回' + activeFamily.preview.dialect.name + '推读'
+            : '查看' + activeFamily.lead.dialect.name + '原读'"
+          @click="toggleProjection"
+        />
         <view
           v-if="activeFamily?.mandarin"
           class="word-standard"
@@ -921,8 +931,13 @@ export default {
       );
       this.load();
     },
-    choose(item, explicitPoint = false) {
-      if (this.active?.key === item.key && !this.missingAccent
+    toggleProjection() {
+      const { preview, lead } = this.activeFamily;
+      if (preview) this.choose(preview.source, false, true);
+      else this.choose(lead, true);
+    },
+    choose(item, explicitPoint = false, restoreProjection = false) {
+      if (!restoreProjection && this.active?.key === item.key && !this.missingAccent
         && !(explicitPoint && this.activeFamily?.selection.inferred)) return;
       this.shownPassages = [];
       this.expandedForms = [];
