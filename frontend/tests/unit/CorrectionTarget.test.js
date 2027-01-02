@@ -102,7 +102,7 @@ it('keeps the route ID on a failed or mismatched response and retries without re
   getEntry.mockRejectedValueOnce({ statusCode: 404 }).mockResolvedValueOnce({ ...row, id: 43 });
   const page = await open();
   const retry = () => wrapper.getComponent('[aria-label="重新读取词条"]').vm.$emit('click');
-  expect(wrapper.text()).toContain('词条 #42');
+  expect(wrapper.text()).toContain('暂时无法读取，已保留关联');
   page.$refs.contribution.suggestion.body = '保留';
   retry();
   await flushPromises();
@@ -176,14 +176,14 @@ it('discards late entry choices after the search or selected target changes', as
   expect(page.entrySearching).toBe(false);
 });
 
-it('offers the selected public meaning as editable context, without sending a correction', async () => {
+it('keeps the selected meaning separate from editable source, without sending a correction', async () => {
   getEntry.mockResolvedValueOnce({
     ...row, senses: [{ id: 52, status: 'reviewed', sense_number: 2, gloss: '行列' }],
   });
   const page = await open('42', '52');
   expect(wrapper.get('.correction-target').text()).toContain('第 2 义 · 行列');
   const editor = page.$refs.contribution;
-  expect(editor.suggestion.reason).toBe('第 2 义（义项 52）');
+  expect(editor.suggestion.reason).toBe('');
   expect(editor.suggestion.body).toBe('');
   await editor.correct();
   expect(request).not.toHaveBeenCalled();
@@ -200,5 +200,39 @@ it('keeps existing drafts and ignores a meaning absent from the returned entry',
   const page = await open('42', '78');
   expect(page.$refs.contribution.suggestion).toEqual(suggestion);
   expect(wrapper.get('.correction-target').text()).toContain('走路');
+  expect(request).not.toHaveBeenCalled();
+});
+
+
+it('keeps the selected sense and original source across failure, retry and submission', async () => {
+  getEntry.mockResolvedValueOnce({
+    ...row, senses: [{ id: 52, status: 'reviewed', sense_number: 2, gloss: '行列' }],
+  });
+  const editor = (await open('42', '52')).$refs.contribution;
+  editor.suggestion.body = '补充例句';
+  editor.suggestion.reason = '第 2 义（义项 52）';
+  expect(editor.correctionReason).toBe('第 2 义（义项 52）');
+  editor.suggestion.reason = '字'.repeat(400);
+  await editor.correct();
+  expect(request).not.toHaveBeenCalled();
+  expect(editor.sourceError).toContain('缩短');
+  expect(editor.suggestion.reason).toHaveLength(400);
+  editor.suggestion.reason = '本地口述';
+  request.mockRejectedValueOnce(new Error('offline'));
+  await editor.correct();
+  expect(editor.intent().context).toMatchObject({ senseId: '52', suggestion: { reason: '本地口述' } });
+  await editor.correct();
+  expect(request).toHaveBeenCalledTimes(2);
+  for (const call of request.mock.calls) {
+    expect(call[2]).toMatchObject({ reason: '第 2 义（义项 52）\n本地口述', entry_id: '42' });
+  }
+  expect(editor.suggestion.body).toBe('');
+});
+
+it('does not submit an unverified sense as a whole-entry correction', async () => {
+  const editor = (await open('42', '88')).$refs.contribution;
+  editor.suggestion.body = '例句';
+  expect(editor.senseNote).toContain('无法核对');
+  await editor.correct();
   expect(request).not.toHaveBeenCalled();
 });
