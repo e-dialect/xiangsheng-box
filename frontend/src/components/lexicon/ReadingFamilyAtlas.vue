@@ -16,6 +16,9 @@
     />
     <template v-if="opened && atlas">
       <text class="family-atlas__note">
+        <text v-if="family.selection?.speech">
+          {{ family.selection.dialect.name }} · 规则推导 {{ family.selection.spelling }} ·
+        </text>
         {{ selectedReading || '口音代表点' }}{{ family.selection?.inferred ? ' · 仅标原读，推读未标点' : '' }}
       </text>
       <DialectMap

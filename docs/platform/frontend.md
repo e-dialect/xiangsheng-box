@@ -55,6 +55,10 @@
 
 [概念详情](../../frontend/src/pages/concepts/details.vue)按词形与地区展示已记载的读音，主口音优先。按地区筛选后，巡音连播依次播放该列表中有公开录音的读音。点播放键只试听，点词头打开对应词条，补录沿现有入口带入词条和口音。分享链接里的地图位置仍可定位。见[概念详情浏览器测试](../../frontend/tests/e2e/concept-listening.spec.js)。
 
+### 首选口音与本调推读
+
+[读音组](../../frontend/src/utils/regionalReadings.js)优先使用同组的当地记录。没有目标口音的直接记录时，可按[分站公开规则](../../frontend/profiles/README.md#citation-previews)推读单字本调。由搜索结果打开详情时保留首选口音，明确指定读音的链接仍按原记录打开。详情分别展示推导依据、合成试听和原读。口音地图只标真实来源，推读不新增录音或词条。参见[候选层讨论](https://github.com/e-dialect/xiangsheng-box/issues/534)与[组件测试](../../frontend/tests/unit/ProjectedCitation.test.js)。
+
 ### 地区筛选与同音汇总
 
 [通用筛选栏](../../frontend/src/components/DialectTreeFilterBar.vue)按目录中的 `qualified_code` 分段选择。只有一个分支时自动跳过，少量地点并排显示。地区站从本站范围开始，省略上级入口。旧点仍能用于精确定位，公开分片沿用目录配置。没有真实编号的中间层只用于浏览。界面筛选不能授予跨地区读写权限。

@@ -29,12 +29,13 @@ export const listWrittenForms = (writing, params = {}) => read('/lexicon/forms/'
   writing, ...params,
 });
 export const openWrittenForm = (writing, {
-  entry, reading, concept, point, dialect, basis, fromConcept, fromList,
+  entry, reading, familyReading, concept, point, dialect, basis, fromConcept, fromList,
 } = {}) => (
   openPage(ROUTES.writtenForm, {
     writing,
     entry,
     reading,
+    family_reading: familyReading,
     concept,
     point,
     dialect,

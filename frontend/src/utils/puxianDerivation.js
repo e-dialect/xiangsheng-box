@@ -1,4 +1,5 @@
 import materials from 'station-materials.json';
+import { attestedReadingMarks } from './wordRegister';
 import { taxonomyFor } from './puxianTaxonomy';
 
 // A microzone may have no survey at all, or several different surveys.
@@ -48,6 +49,45 @@ export function derivePuxianReading(plan, sourceCode, targetCode) {
   const tokens = text.match(/[a-z]+[1-7]/gu);
   const result = tokens.map((token) => deriveSyllable(token, targets[targetCode]));
   return result.every(Boolean) ? result.join(' ') : '';
+}
+
+// Optional public rules are separate from survey correspondences. They can
+// supply a *preview* IPA only when source IPA, spelling and register all match.
+const citations = Object.entries(materials.citationProjections || {});
+export function projectCitation(plan, from, to, row, station) {
+  const { variant, writing } = row;
+  if (!station || variant.ipa_context !== 'citation' || variant.inferred || row.inferred
+    || !variant.ipa || variant.status !== 'reviewed') return null;
+  const [mark] = attestedReadingMarks(writing, variant);
+  if (!['白', '文'].includes(mark) || (variant.reading_type === 'literary' && mark !== '文')
+    || (variant.reading_type === 'colloquial' && mark !== '白')) return null;
+  const matches = citations.filter(([id, rule]) => (
+    /^projection-[a-z0-9-]{1,65}$/u.test(id) && rule?.station === station
+    && rule.target === to
+    && Array.isArray(rule.sources) && rule.sources.includes(from)
+    && rule.register === mark && rule.sourcePlan === plan
+    && Array.isArray(rule.sourceIpa) && rule.sourceIpa.includes(variant.ipa)
+    && typeof rule.basis === 'string' && rule.basis.trim()
+    && typeof rule.ipa === 'string' && /^[^0-9\s]+[1-5]{1,3}$/u.test(rule.ipa)
+    && typeof rule.spelling === 'string' && /^[a-z]+ⁿ?[1-7]$/u.test(rule.spelling)
+  ));
+  if (matches.length !== 1) return null;
+  const [[id, { spelling, ipa, basis }]] = matches;
+  return {
+    spelling,
+    ipa,
+    basis,
+    speech: {
+      site: {
+        id, dialect_code: to, styles: ['citation'], notations: ['ipa'],
+      },
+      dialect: to,
+      text: ipa,
+      notation: 'ipa',
+      style: 'citation',
+      expectedIpa: ipa,
+    },
+  };
 }
 
 export default derivePuxianReading;

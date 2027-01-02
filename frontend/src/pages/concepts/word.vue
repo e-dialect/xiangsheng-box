@@ -95,11 +95,22 @@
         </text>
         <ReadingSeries
           v-if="active"
+          ref="readingSeries"
           :family="activeFamily"
           :active-key="active.key"
           :show-projection="readingTabs.length < 2"
           :context-dialect="contextDialect"
-          @choose="choose"
+          @choose="choose($event, true)"
+        />
+        <BaseButton
+          v-if="activeFamily?.selection.speech || activeFamily?.preview"
+          class="word-projection-toggle"
+          size="small"
+          variant="ghost"
+          :text="activeFamily.preview
+            ? '切回' + activeFamily.preview.dialect.name + '推读'
+            : '查看' + activeFamily.lead.dialect.name + '原读'"
+          @click="toggleProjection"
         />
         <view
           v-if="activeFamily?.mandarin"
@@ -115,7 +126,7 @@
           ref="atlas"
           :family="activeFamily"
           :active-key="active.key"
-          @choose="choose"
+          @choose="choose($event, true)"
           @request-record="recordAccent"
         />
         <view
@@ -414,7 +425,9 @@ import {
 import ReadingSeries from '@/components/lexicon/ReadingSeries.vue';
 import ReadingFamilyAtlas from '@/components/lexicon/ReadingFamilyAtlas.vue';
 import ReadingLanguages from '@/components/lexicon/ReadingLanguages.vue';
-import { readingFamilies, readingNavigator } from '@/utils/readingFamilies';
+import {
+  linkedFamily, pinSource, readingFamilies, readingNavigator,
+} from '@/utils/readingFamilies';
 import { selectionPriority } from '@/utils/regionalReadings';
 import ReadingTabs from '@/components/lexicon/ReadingTabs.vue';
 import PuxianSpellingToggle, { canUsePuxianBuc } from '@/components/lexicon/PuxianSpellingToggle.vue';
@@ -547,7 +560,14 @@ export default {
     singleHan() {
       return Array.from(this.writing).length === 1 && hanCharacters(this.writing).length === 1;
     },
-    families() { return readingFamilies(this.sounds, this.readingAccent); },
+    families() {
+      const families = readingFamilies(this.sounds, this.readingAccent);
+      const { reading, entry } = this.preferred;
+      if (!reading) return families;
+      return pinSource(families, (sound) => sound.originals.some((row) => (
+        Number(row.reading) === reading && (!entry || Number(row.id) === entry)
+      )));
+    },
     navigatorState() {
       return readingNavigator(this.families, this.readingAccent, this.active?.key);
     },
@@ -560,7 +580,12 @@ export default {
     },
     readingTabs() {
       return this.navigatorState.families.map(({ key, lead, selection }) => readingTab({
-        ...lead, key, projection: selection, value: lead, local: this.contextDialect,
+        ...lead,
+        key,
+        projection: selection,
+        value: lead,
+        local: this.contextDialect,
+        familyTab: true,
       }));
     },
     activeReadingTab() {
@@ -575,6 +600,8 @@ export default {
       if (key || reading || point || dialect) {
         return chooseSound(this.sounds, this.preferred);
       }
+      const linked = linkedFamily(this.families, this.preferred.familyReading);
+      if (linked) return linked.lead;
       const preferredFamily = this.families.find(({ lead, selection }) => (
         (lead.variant || lead.recordings.length) && selectionPriority(selection, this.readingAccent)
       ));
@@ -737,6 +764,7 @@ export default {
     this.preferred = {
       entry: positive(options.entry),
       reading: positive(options.reading),
+      familyReading: positive(options.family_reading),
       point: positive(options.point),
       sense: positive(options.sense),
       dialect: knownDialect(options.dialect),
@@ -823,6 +851,7 @@ export default {
       openPage(ROUTES.accents, { left: shown?.qualified_code });
     },
     stopSound() {
+      this.$refs.readingSeries?.stopPlayback();
       this.speechOpen = false;
       [this.$refs.players, this.$refs.phoneticPlayers].flat().forEach((player) => {
         player?.stopPlayback?.();
@@ -898,19 +927,32 @@ export default {
       // let the new word pick its own local reading and evidence.
       replaceReadingLink(
         { path: pageUrl(ROUTES.writtenForm, { writing }) },
-        ['writing', 'entry', 'reading', 'point', 'dialect', 'basis'],
+        ['writing', 'entry', 'reading', 'family_reading', 'point', 'dialect', 'basis'],
       );
       this.load();
     },
-    choose(item) {
-      if (this.active?.key === item.key && !this.missingAccent) return;
+    toggleProjection() {
+      const { preview, lead } = this.activeFamily;
+      if (preview) this.choose(preview.source, false, true);
+      else this.choose(lead, true);
+    },
+    choose(item, explicitPoint = false, restoreProjection = false) {
+      if (!restoreProjection && this.active?.key === item.key && !this.missingAccent
+        && !(explicitPoint && this.activeFamily?.selection.inferred)) return;
       this.shownPassages = [];
       this.expandedForms = [];
       this.expandedSenses = [];
       this.stopSound();
-      this.preferred = { key: item.key };
+      this.preferred = explicitPoint && item.variant?.id
+        ? { key: item.key, reading: item.variant.id } : { key: item.key };
       this.showOriginals = false;
-      replaceReadingLink(writtenFormShare(this), ['entry', 'reading', 'point', 'dialect', 'basis']);
+      const link = this.activeFamily?.selection.inferred && this.primaryRecord?.reading
+        ? {
+          path: pageUrl(ROUTES.writtenForm, {
+            entry: this.primaryRecord.id, family_reading: this.primaryRecord.reading,
+          }),
+        } : writtenFormShare(this);
+      replaceReadingLink(link, ['entry', 'reading', 'family_reading', 'point', 'dialect', 'basis']);
     },
     recordAccent(sound) {
       if (!sound.entry?.id || !sound.variant?.id || !sound.dialect?.id) return;

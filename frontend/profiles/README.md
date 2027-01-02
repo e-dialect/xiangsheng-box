@@ -46,3 +46,19 @@ The default empty materials file has no point evidence. Browsing a Puxian
 scope can still load the six city questions in
 [the seed file](../src/utils/puxianChallengeSeed.js). Fixed non-Puxian builds
 exclude this file. A shared build checks the current station and scope before use.
+
+## Citation previews
+
+An operator may include an optional public `citationProjections` object in
+`STATION_MATERIALS_FILE`. See the [invented example](../tests/unit/ProjectedCitation.test.js).
+Use a unique versioned `projection-…` identifier per rule. Each rule declares
+`station`, exact source codes in `sources`, a `target` code, `register` (文 or 白),
+`sourcePlan`, accepted `sourceIpa` values, projected `spelling` and `ipa`, and a
+short public `basis`. Only a unique match on a reviewed citation may provide a
+preview. No connected speech or inherited projection is inferred from this pack.
+
+For playback, provide the same public object under `citationProjections` in
+[`citation-projections.json`](../../backend/guantou/PUBLIC_MATERIALS.md).
+The existing regional speech service must already be available to the station.
+Missing or mismatched playback configuration leaves the source readable.
+Use only material cleared for distribution in the client bundle.

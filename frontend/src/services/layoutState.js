@@ -17,7 +17,7 @@ const sharedKeys = {
   collections: ['shelf', 'dialect', 'search'],
   entry: ['id', 'sense', 'reading', 'basis', 'comment', 'root'],
   concept: ['id', 'code', 'place', 'layer', 'compare', 'view', 'point', 'writing'],
-  word: ['writing', 'entry', 'reading', 'concept', 'from_concept', 'point', 'dialect', 'basis'],
+  word: ['writing', 'entry', 'reading', 'family_reading', 'concept', 'from_concept', 'point', 'dialect', 'basis'],
   collection: ['id', 'topic_id', 'preset', 'mode', 'dialect', 'concept', 'section'],
   recording: ['id', 'comment', 'root', 'share_kind'],
   article: ['id', 'mode'],
@@ -104,7 +104,7 @@ function publicParams(key, source) {
   return Object.fromEntries((sharedKeys[key] || []).flatMap((name) => {
     const value = source?.[name];
     if (!['string', 'number'].includes(typeof value) || !String(value) || String(value).length > 160) return [];
-    if (/^(?:id|\w+_id|sense|reading|entry|root|comment|section|from_concept)$/.test(name) && !/^[1-9]\d{0,18}$/.test(value)) return [];
+    if (/^(?:id|\w+_id|sense|reading|family_reading|entry|root|comment|section|from_concept)$/.test(name) && !/^[1-9]\d{0,18}$/.test(value)) return [];
     if (name === 'sheet' && !['regions', 'family'].includes(value)) return [];
     if (name === 'share_kind' && value !== 'recording') return [];
     if (name === 'tab' && key === 'record' && !['record', 'correct', 'write'].includes(value)) return [];
@@ -442,7 +442,7 @@ export function updateReadingSelection(path, changes, writing = '') {
   if (!target || target.key !== key
     || (frame && target.token !== frame.detailTarget?.token)) return false;
   if (!frame && pathOf(currentPage()) !== path) return false;
-  const fields = key === 'word' ? ['entry', 'reading', 'point', 'dialect', 'basis'] : entryCursor;
+  const fields = key === 'word' ? ['entry', 'reading', 'family_reading', 'point', 'dialect', 'basis'] : entryCursor;
   const allowed = Object.fromEntries(fields.filter((name) => name in changes)
     .map((name) => [name, changes[name]]));
   if (key === 'word' && writing && writing.length <= 160) allowed.writing = writing;
