@@ -287,6 +287,59 @@ class InboxApiTests(TestCase):
         )
         self.assertEqual(other.json()["notifications"], [])
 
+    def test_review_mixed_profiles_preserve_public_identity_and_empty_avatar(self):
+        no_profile = User.objects.create_user("private-missing-profile-login")
+        for known in (self.sender, self.recipient):
+            UserInfo.objects.filter(user=known).update(
+                avatar="https://example.com/avatar.png"
+            )
+        for actor, recipient, known, known_key, absent_key in (
+            (no_profile, self.recipient, self.recipient, "to", "from"),
+            (self.sender, no_profile, self.sender, "from", "to"),
+        ):
+            with self.subTest(known_key=known_key):
+                row = Notification.objects.create(
+                    actor=actor,
+                    recipient=recipient,
+                    verb=Notification.Verb.CURATION_REVIEW,
+                    description="请补充来源",
+                    public=False,
+                )
+                response = self.client.get(
+                    f"/notifications/{row.pk}",
+                    HTTP_AUTHORIZATION=bearer(recipient),
+                )
+                self.assertEqual(response.status_code, 200)
+                item = response.json()
+                profile = UserInfo.objects.get(user=known)
+                self.assertEqual(item[known_key]["nickname"], profile.nickname)
+                self.assertEqual(item[known_key]["avatar"], profile.avatar)
+                self.assertEqual(item[absent_key]["nickname"], f"乡友 {no_profile.pk}")
+                self.assertEqual(
+                    item[absent_key]["avatar"], settings.DEFAULT_AVATAR_URL
+                )
+                self.assertNotContains(response, no_profile.username)
+                self.assertFalse(UserInfo.objects.filter(user=no_profile).exists())
+
+        UserInfo.objects.filter(user=self.sender).update(avatar="")
+        row = Notification.objects.create(
+            actor=self.sender,
+            recipient=self.recipient,
+            verb=Notification.Verb.CURATION_REVIEW,
+            description="请补充来源",
+            public=False,
+        )
+        response = self.client.get(
+            "/notifications", HTTP_AUTHORIZATION=bearer(self.recipient)
+        )
+        self.assertEqual(response.status_code, 200)
+        item = next(
+            item for item in response.json()["notifications"] if item["id"] == row.pk
+        )
+        self.assertEqual(item["from"]["nickname"], "发送者")
+        self.assertEqual(item["from"]["avatar"], settings.DEFAULT_AVATAR_URL)
+        self.assertEqual(UserInfo.objects.get(user=self.sender).avatar, "")
+
     def test_curation_review_notification_exposes_structured_review_and_url_fallback(
         self,
     ):
