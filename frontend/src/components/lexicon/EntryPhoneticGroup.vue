@@ -136,17 +136,20 @@
       </text>
     </view>
     <PitchContourTrack
-      v-if="pitchColumns.length"
+      v-if="showNotation && pitchColumns.length"
       :columns="pitchColumns"
     />
     <view
-      v-if="connectedIpa"
+      v-if="connectedIpa && (showNotation || recording || allowContributePrompt)"
       class="phonetic-group__form"
     >
       <text class="phonetic-group__meta">
         实际连读
       </text>
-      <text class="phonetic-group__ipa">
+      <text
+        v-if="showNotation"
+        class="phonetic-group__ipa"
+      >
         {{ formatIpa(connectedIpa.text) }}
       </text>
       <InlinePhonetic
@@ -333,6 +336,7 @@ export default {
     group: { type: Object, required: true },
     compact: Boolean,
     hideWriting: Boolean,
+    deferPhonetics: Boolean,
     readingOnly: Boolean,
     hasEvidence: Boolean,
     allowContributePrompt: Boolean,
@@ -365,7 +369,9 @@ export default {
       return [this.shownWriting, this.primary?.text || this.visibleIpa, ...marks, this.place]
         .filter(Boolean).join('，');
     },
+    showNotation() { return !this.deferPhonetics || this.detailsOpen; },
     expandable() {
+      if (this.deferPhonetics && (this.connectedIpa || this.pitchColumns.length)) return true;
       return this.hasEvidence || (!this.compact && (this.hasDetails || Boolean(this.fullPlace)));
     },
     readingAction() {

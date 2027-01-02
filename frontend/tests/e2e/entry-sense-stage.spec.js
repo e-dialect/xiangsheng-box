@@ -50,7 +50,7 @@ for (const theme of ['light', 'dark']) {
     await expect(first).not.toContainText('仅限');
     await page.screenshot({ path: info.outputPath('entry-' + theme + '.png') });
     await other.locator('.sense-row__binding').click();
-    await expect(stage.locator('[role="tab"][aria-selected="true"]')).toContainText('西岸');
+    await expect(page.locator('#entry-reading-panel')).toHaveAccessibleName(/西岸/u);
     await expect(first).toContainText('下雨。');
     await first.locator('.proof__toggle').click();
     await expect(first).toContainText('天空降下雨水。');
@@ -67,8 +67,9 @@ for (const theme of ['light', 'dark']) {
     for (const width of [712, 1440, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await expect(stage).toBeVisible();
+      await expect(page.locator('.family-atlas, .stage [role=tab]')).toHaveCount(0);
       await expect(first).toContainText('阵雨');
-      await expect(stage.locator('[role="tab"][aria-selected="true"]')).toContainText('西岸');
+      await expect(page.locator('#entry-reading-panel')).toHaveAccessibleName(/西岸/u);
       expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
     }
     await stage.locator('[data-sheet="regions"]').click();
@@ -131,7 +132,8 @@ test('practice uses synthetic local audio, releases the track and submits nothin
   await expect.poll(states).toEqual(['ended']);
   await prompt.press('Enter');
   await expect.poll(states).toEqual(['ended', 'live']);
-  await stage.locator('[role=tab][aria-selected=false]').click();
+  await stage.locator('[data-sheet=regions]').click();
+  await page.locator('.region-summary [role=tab][aria-selected=false]').click();
   await expect.poll(states).toEqual(['ended', 'ended']);
   await expect(stage.locator('.pitch-live')).toHaveCount(0);
   expect(writes).toEqual([]);
@@ -168,7 +170,7 @@ test('regional map changes the stage, keeps senses and switches to the family on
   });
   await map.getByRole('button', { name: /^la2 ho3/ }).press('Enter');
   await expect(stage.locator('.pitch')).toHaveAttribute('aria-label', '落实读21，雨实读35');
-  await expect(stage.locator('[role=tab][aria-selected=true]')).toContainText('西岸');
+  await expect(page.locator('#entry-reading-panel')).toHaveAccessibleName(/西岸/u);
   await expect(first).toContainText('特指阵雨');
   await expect(page).toHaveURL(/reading=32/);
   await expect.poll(() => page.evaluate(() => window.contours.length)).toBeGreaterThan(0);
@@ -223,7 +225,7 @@ test('entry dialect chips and map constrain each other without starting playback
   await expect(active).toHaveText('西岸');
   await expect(pins).toHaveCount(1);
   await expect(pins).toHaveAccessibleName(/^la2 ho3/u);
-  await expect(page.locator('.stage [role=tab][aria-selected=true]')).toContainText('西岸');
+  await expect(page.locator('#entry-reading-panel')).toHaveAccessibleName(/西岸/u);
   await expect(page).toHaveURL(/reading=32/);
   expect(await page.evaluate(() => window.fixturePlays)).toBe(0);
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
@@ -256,7 +258,7 @@ test('long spellings scroll inside the compact stage and remain complete in the 
   await page.route('**/lexicon/atlas/**', (route) => route.fulfill({ json: { points: [] } }));
   await page.goto('/pages/entries/details?id=404&reading=32');
   const stage = page.locator('.stage');
-  await expect(stage.locator('[role="tab"][aria-selected="true"]')).toContainText('西岸');
+  await expect(page.locator('#entry-reading-panel')).toHaveAccessibleName(/西岸/u);
   await page.locator('.shell-scroll').last().evaluate((el) => { el.scrollTop = 190; });
   const sound = stage.locator('.stage__sound');
   await expect(sound).toHaveText(long);

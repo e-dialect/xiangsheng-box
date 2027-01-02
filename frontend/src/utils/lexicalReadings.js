@@ -143,7 +143,7 @@ export function definitions(rows) {
 // meanings, dialects and recordings can be paired with every pronunciation.
 export function mergeAccentReadings(rows, { exactSound = false } = {}) {
   const groups = groupRows(rows.map(pronunciation), (sound, index) => (
-    exactSound ? sameReadingKey(sound.row, index) : [
+    exactSound ? [sound.row.meaningScopeId, ...sameReadingKey(sound.row, index)] : [
       sound.row.entry.display_writing, sound.dialect, sound.kind, sound.disputed,
       sound.reading, sound.separate,
     ]

@@ -12,6 +12,7 @@ import { readingLocation } from '@/utils/dialectTree';
 import { publicAccentCode } from '@/utils/accentCode';
 import { hanCharacters, schemeSpelling } from '@/utils/pronunciationAlignment';
 import { briefBookGloss } from '@/utils/lexiconPresentation';
+import { hasSourceSense } from '@/utils/senseIdentity';
 import { BASE_URL } from '@/const/urls';
 
 function positiveId(value) {
@@ -131,6 +132,38 @@ export function entryShareMessage(entry, readingId = 0, basis = false, senseId =
   return message;
 }
 
+// The route may be stale after a tab change. Only restore an attested
+// source sense of this exact entry, writing and reading in the public result.
+function writtenSource(vm) {
+  const { active, primaryRecord, writing } = vm;
+  if (!active?.originals?.some((item) => item.key === primaryRecord?.key)) return {};
+  const candidates = vm.rows?.filter((item) => (
+    item.writing === writing && String(item.entry_id) === String(primaryRecord.id)
+    && (!primaryRecord.reading || item.pronunciations?.some(
+      (variant) => variant.id === primaryRecord.reading,
+    ))
+  )) || [];
+  const matches = candidates.filter((item) => positiveId(item.id)
+    && hasSourceSense(active, item.id));
+  const source = matches.find((item) => item.id === Number(vm.preferred?.sense))
+    || matches[0];
+  if (source) return { source, sense: source.id };
+  // A source-only meaning carries identity on its definitions, even when
+  // the reader does not populate senseIds. Never choose another homograph
+  // when that identity is absent from the public rows or is uncertain.
+  const hasIdentity = active.senseIds?.length
+    || active.meanings?.some((item) => item.sourceSenseIds?.length);
+  return !hasIdentity && candidates.length === 1 ? { source: candidates[0] } : {};
+}
+
+export function writtenFormSense(vm) {
+  return writtenSource(vm).sense;
+}
+
+export function writtenFormSource(vm) {
+  return writtenSource(vm).source;
+}
+
 export function writtenFormShare(vm) {
   const { active, primaryRecord, writing } = vm;
   // Share only a loaded public selection. Never echo an incoming query or audio URL.
@@ -142,13 +175,8 @@ export function writtenFormShare(vm) {
     return pageMessage(ROUTES.writtenForm, { writing }, `${shareText(writing, 20)}｜字例`);
   }
   if (!active || !primaryRecord || !positiveId(primaryRecord.id) || !writing) return null;
-  const source = vm.rows?.find((item) => (
-    item.writing === writing && String(item.entry_id) === String(primaryRecord.id)
-    && (!primaryRecord.reading || item.pronunciations?.some(
-      (variant) => variant.id === primaryRecord.reading,
-    ))
-  ));
-  if (!source || !active.originals?.some((item) => item.key === primaryRecord.key)) return null;
+  const { source, sense } = writtenSource(vm);
+  if (!source) return null;
   const selected = source.pronunciations?.find((item) => item.id === primaryRecord.reading);
   if (primaryRecord.reading && (!selected || selected.status === 'rejected')) return null;
   const point = !selected && positiveId(active.point)
@@ -161,6 +189,7 @@ export function writtenFormShare(vm) {
     && spelling.text.split(' ').length === hanCharacters(writing).length ? spelling.text : '';
   const matching = active.meanings?.find((item) => (
     !item.readingUncertain && item.hint && item.entries?.includes(String(primaryRecord.id))
+    && (!sense || item.sourceSenseIds?.includes(sense))
   ));
   const hint = matching?.hint;
   const meaning = active.readingOnly ? '单字读音' : shareText(hint, 22);
@@ -170,10 +199,10 @@ export function writtenFormShare(vm) {
   const accent = [place, active.kind, note].filter(Boolean).join(' · ');
   const headline = [title, accent, meaning.replace(/。$/u, '')].filter(Boolean).join('｜');
   const message = pageMessage(ROUTES.writtenForm, {
-    writing, entry: source.entry_id, reading: selected?.id, concept, point,
+    writing, entry: source.entry_id, reading: selected?.id, sense, concept, point,
   }, headline);
   message.text = [[title, accent].filter(Boolean).join('　'), meaning].filter(Boolean).join('\n');
-  const cover = cardUrl(source.entry_id, selected?.id, concept);
+  const cover = cardUrl(source.entry_id, selected?.id, concept, sense);
   if (cover && !point) message.imageUrl = cover;
   return message;
 }

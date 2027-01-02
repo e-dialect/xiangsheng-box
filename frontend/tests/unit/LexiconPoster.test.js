@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils';
+import { mount, shallowMount } from '@vue/test-utils';
 import {
   afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
@@ -282,6 +282,50 @@ describe('mini-program word card poster canvas and save', () => {
     });
   });
 
+  it('recreates the native word-page poster when the selected sense changes', async () => {
+    vi.spyOn(platform, 'isWechatMiniProgram').mockReturnValue(true);
+    vi.stubGlobal('wx', { canvasToTempFilePath: vi.fn() });
+    vi.stubGlobal('uni', { getStorageSync: () => '', $on: vi.fn(), $off: vi.fn() });
+    const region = { id: 5, name: '东边', qualified_code: '示例.东边' };
+    const form = {
+      entry_id: 12,
+      writing: '落雨',
+      region,
+      pronunciations: [{ ...variant, region }],
+      recordings: [],
+    };
+    const forms = [
+      { ...form, id: 8, gloss: '下雨', concepts: [{ id: 101, relation_type: 'exact' }] },
+      { ...form, id: 9, gloss: '比喻', concepts: [{ id: 102, relation_type: 'exact' }] },
+    ];
+    rawRequest.get.mockResolvedValue({
+      ...entry,
+      senses: [...entry.senses, { id: 9, status: 'reviewed', gloss: '比喻' }],
+    });
+    const wrapper = shallowMount(WordPage, {
+      global: { stubs: { PageShell: { template: '<main><slot /></main>' } } },
+    });
+    await wrapper.setData({
+      writing: '落雨', rows: forms, sharedReading: true,
+      preferred: { entry: 12, reading: 5, sense: 8 },
+    });
+    const first = wrapper.findComponent(LexiconPoster);
+    expect(first.props()).toMatchObject({ id: 12, reading: 5, sense: 8 });
+    const firstInstance = first.vm;
+    const firstFields = await lexiconPosterFields(first.props(), miniOrigin);
+    expect(firstFields.gloss).toBe('下雨');
+    expect(firstFields.url).toContain('sense=8');
+
+    await wrapper.setData({ preferred: { entry: 12, reading: 5, sense: 9 } });
+    const second = wrapper.findComponent(LexiconPoster);
+    expect(second.props()).toMatchObject({ id: 12, reading: 5, sense: 9 });
+    expect(second.vm).not.toBe(firstInstance);
+    const secondFields = await lexiconPosterFields(second.props(), miniOrigin);
+    expect(secondFields.gloss).toBe('比喻');
+    expect(secondFields.url).toContain('sense=9');
+    wrapper.unmount();
+  });
+
   it.each([
     ['draft', { status: 'draft' }, {}, false, true],
     ['disputed', { status: 'disputed' }, {}, false, true],
@@ -295,14 +339,17 @@ describe('mini-program word card poster canvas and save', () => {
   ])('keeps server preview on word page for %s reading', (_label, variantPatch, extra, expectPoster, expectPreview) => {
     vi.spyOn(platform, 'isWechatMiniProgram').mockReturnValue(true);
     vi.stubGlobal('wx', { canvasToTempFilePath: vi.fn() });
+    const original = { id: '12', reading: 5, key: '12-5' };
     const vm = {
       writing: '落雨',
       posterEntryId: 12,
       posterReadingId: 5,
+      primaryRecord: original,
       wordCard: 'https://mini.example.invalid/lexicon/word-card.png?entry_id=12&reading=5',
-      active: extra.active || { disputed: false, questionable: false },
+      active: { originals: [original], ...(extra.active || {}) },
       activeFamily: extra.activeFamily || { selection: { inferred: false } },
       rows: [{
+        id: 8,
         entry_id: 12,
         writing: '落雨',
         revision: extra.revision || null,

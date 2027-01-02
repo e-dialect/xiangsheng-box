@@ -74,7 +74,7 @@
           :rows="readingTabs"
           :active-key="activeFamily?.key"
           id-prefix="word-reading"
-          label="词语读音"
+          label="选择释义与读音"
           panel-id="word-reading-panel"
           @choose="choose"
         />
@@ -93,9 +93,26 @@
         >
           {{ preferredPlace }}未收录，以下为{{ activePlace }}读音。
         </text>
+        <BaseButton
+          v-if="active?.variant"
+          class="word-regions"
+          size="small"
+          variant="ghost"
+          icon="location"
+          :text="showRegions ? '收起各地读音' : '各地读音'"
+          :aria-expanded="String(showRegions)"
+          @click="showRegions = !showRegions"
+        />
+        <text
+          v-if="showRegions && activeFamily?.members.length === 1"
+          class="word-caption"
+        >
+          {{ activePlace }} · 仅收录这一处原读
+        </text>
         <ReadingSeries
           v-if="active"
           ref="readingSeries"
+          :hide-points="!showRegions"
           :family="activeFamily"
           :active-key="active.key"
           :show-projection="readingTabs.length < 2"
@@ -122,8 +139,9 @@
           </text>
         </view>
         <ReadingFamilyAtlas
-          v-if="active"
+          v-if="showRegions && active"
           ref="atlas"
+          expanded
           :family="activeFamily"
           :active-key="active.key"
           @choose="choose($event, true)"
@@ -162,8 +180,9 @@
               :group="card"
               :context-dialect="contextDialect"
               :tts-payload="readingSpeech(card)"
-              :max-senses="sensesCollapsed(card) ? 3 : 0"
+              :max-senses="sensesCollapsed(card) ? senseLimit(card) : 0"
               hide-writing
+              defer-phonetics
             >
               <template #supporting-forms>
                 <RegisterSuggestion
@@ -206,7 +225,7 @@
                   <view class="word-meaning__line">
                     <ReadingDoubt v-if="sense.readingUncertain" />
                     <text
-                      v-if="card.senses.length > 1"
+                      v-if="card.senses.length > 1 && !oneGloss(card)"
                       class="word-number"
                     >
                       {{ sense.sense_number }}
@@ -279,12 +298,18 @@
               variant="text"
               size="small"
               shape="rectangle"
-              :text="sensesCollapsed(card) ? `展开其余 ${card.senses.length - 3} 条释义` : '收起其余释义'"
+              :text="sensesToggleText(card)"
               :expanded="!sensesCollapsed(card)"
               :aria-expanded="String(!sensesCollapsed(card))"
               @click="toggleSenses(card.key)"
             />
           </view>
+          <text
+            v-if="!active.recordings.length && !activeFamily?.selection.speech"
+            class="word-caption"
+          >
+            暂无此读音的真人录音
+          </text>
           <view
             v-if="primaryRecord?.id"
             class="word-quick-follow"
@@ -368,9 +393,10 @@
         <LexiconPoster
           v-if="canMakePoster"
           :id="posterEntryId"
-          :key="[posterEntryId, posterReadingId].join('-')"
+          :key="[posterEntryId, posterReadingId, posterSenseId].join('-')"
           kind="entry"
           :reading="posterReadingId"
+          :sense="posterSenseId"
         />
         <!-- #endif -->
         <BaseButton
@@ -428,10 +454,11 @@ import ReadingLanguages from '@/components/lexicon/ReadingLanguages.vue';
 import {
   linkedFamily, pinSource, readingFamilies, readingNavigator,
 } from '@/utils/readingFamilies';
+import { hasSourceSense } from '@/utils/senseIdentity';
 import { selectionPriority } from '@/utils/regionalReadings';
 import ReadingTabs from '@/components/lexicon/ReadingTabs.vue';
 import PuxianSpellingToggle, { canUsePuxianBuc } from '@/components/lexicon/PuxianSpellingToggle.vue';
-import readingTab from '@/components/lexicon/readingTab';
+import { meaningTab } from '@/components/lexicon/readingTab';
 import { writingTabs } from '@/services/writingTabs';
 import replaceReadingLink from '@/services/readingSelectionLink';
 import { hanCharacters } from '@/utils/pronunciationAlignment';
@@ -446,7 +473,7 @@ import {
 } from '@/services/lexicon';
 import { primaryAccent, refreshReadingAccent } from '@/utils/readingPreference';
 import { readingPlace } from '@/utils/readingContext';
-import { writtenFormShare } from '@/services/contentShare';
+import { writtenFormSense, writtenFormShare, writtenFormSource } from '@/services/contentShare';
 import { showWechatShareMenu } from '@/services/pageShare';
 import { isWechatMiniProgram } from '@/services/platform';
 // #ifdef MP-WEIXIN || MP-XHS
@@ -542,6 +569,7 @@ export default {
       more: null,
       busy: false,
       failed: false,
+      showRegions: false,
       showOriginals: false,
       speechOpen: false,
       speechAvailable: false,
@@ -579,33 +607,33 @@ export default {
       return readingPlace(this.active?.dialect, this.active?.region, this.contextDialect);
     },
     readingTabs() {
-      return this.navigatorState.families.map(({ key, lead, selection }) => readingTab({
-        ...lead,
-        key,
-        projection: selection,
-        value: lead,
-        local: this.contextDialect,
-        familyTab: true,
-      }));
+      return this.navigatorState.families.map((family) => meaningTab(family, this.contextDialect));
     },
     activeReadingTab() {
       const index = this.readingTabs.findIndex(({ key }) => key === this.activeFamily?.key);
       return this.readingTabs.length > 1 && index >= 0 ? `word-reading-${index}` : undefined;
     },
-    sounds() { return wordReadings(this.rows, this.senses, this.readingAccent); },
+    sounds() {
+      return wordReadings(this.rows, this.senses, this.readingAccent, { bySense: true });
+    },
     active() {
       const {
-        key, reading, point, dialect,
+        key, reading, point, dialect, sense, familyReading,
       } = this.preferred;
       if (key || reading || point || dialect) {
         return chooseSound(this.sounds, this.preferred);
       }
-      const linked = linkedFamily(this.families, this.preferred.familyReading);
+      const linked = familyReading && linkedFamily(this.families, familyReading, sense);
       if (linked) return linked.lead;
       const preferredFamily = this.families.find(({ lead, selection }) => (
         (lead.variant || lead.recordings.length) && selectionPriority(selection, this.readingAccent)
       ));
-      return preferredFamily?.lead || chooseSound(this.sounds, this.preferred);
+      const found = chooseSound(this.sounds, this.preferred);
+      const family = this.families.find((item) => (
+        item.members.some((row) => row.key === found?.key)
+      ));
+      if (hasSourceSense(found, sense)) return found;
+      return preferredFamily?.lead || family?.lead || found;
     },
     canCompareAccents() {
       return Boolean(this.caps.hasAccents || this.browseCaps.hasAccents);
@@ -649,7 +677,7 @@ export default {
         && this.preferredPlace !== this.activePlace
         && !this.preferred.key && !this.preferred.reading
         && !this.preferred.point && !this.preferred.dialect
-        && !this.sounds.some((sound) => (
+        && !this.activeFamily?.members.some((sound) => (
           sound.accentPriority && (sound.variant || sound.recordings.length)
         ));
     },
@@ -664,18 +692,18 @@ export default {
       const id = Number(this.primaryRecord?.reading);
       return Number.isSafeInteger(id) && id > 0 ? id : 0;
     },
+    posterSenseId() {
+      const id = Number(writtenFormSense(this));
+      return Number.isSafeInteger(id) && id > 0 ? id : 0;
+    },
     // #ifdef MP-WEIXIN || MP-XHS
     canMakePoster() {
       if (!canUseMiniPosterCanvas() || !this.posterEntryId) return false;
       if (this.active?.disputed || this.active?.questionable
         || this.activeFamily?.selection.inferred) return false;
-      const source = this.rows?.find((item) => (
-        item.writing === this.writing
-        && Number(item.entry_id) === this.posterEntryId
-        && (!this.posterReadingId || item.pronunciations?.some(
-          (variant) => Number(variant.id) === this.posterReadingId,
-        ))
-      ));
+      // Match the same exact public witness as the share link. The poster
+      // service rechecks review/publication status on the anonymous entry.
+      const source = writtenFormSource(this);
       if (!source || source.revision?.questionable) return false;
       const variants = (source.pronunciations || []).map((variant) => ({
         ...variant,
@@ -823,10 +851,19 @@ export default {
         sense.sourceSenseIds?.some((id) => Number(id) === this.preferred.sense)
       ));
     },
+    oneGloss(card) { return this.sensesCollapsed(card) && this.senseLimit(card) === 1; },
+    senseLimit(card) {
+      if (this.active?.meaningId && !card.senses.some((sense) => sense.readingUncertain)) return 1;
+      return this.isLargeReading ? 3 : 0;
+    },
     canToggleSenses(card) {
-      return this.isLargeReading
-        && (card.senses?.length || 0) > 3
-        && !this.hasDeepLinkedSense(card);
+      const limit = this.senseLimit(card);
+      return limit > 0 && card.senses.length > limit && !this.hasDeepLinkedSense(card);
+    },
+    sensesToggleText(card) {
+      const collapsed = this.sensesCollapsed(card);
+      if (this.senseLimit(card) === 1) return collapsed ? '查看其他原释与例句' : '收起其他原释与例句';
+      return collapsed ? `展开其余 ${card.senses.length - 3} 条释义` : '收起其余释义';
     },
     sensesCollapsed(card) {
       return this.canToggleSenses(card) && !this.expandedSenses.includes(card.key);
@@ -919,6 +956,7 @@ export default {
         expandedSenses: [],
         examples: [],
         more: null,
+        showRegions: false,
         showOriginals: false,
         heading: null,
         speechAvailable: false,
@@ -927,7 +965,7 @@ export default {
       // let the new word pick its own local reading and evidence.
       replaceReadingLink(
         { path: pageUrl(ROUTES.writtenForm, { writing }) },
-        ['writing', 'entry', 'reading', 'family_reading', 'point', 'dialect', 'basis'],
+        ['writing', 'entry', 'reading', 'family_reading', 'sense', 'point', 'dialect', 'basis'],
       );
       this.load();
     },
@@ -939,6 +977,7 @@ export default {
     choose(item, explicitPoint = false, restoreProjection = false) {
       if (!restoreProjection && this.active?.key === item.key && !this.missingAccent
         && !(explicitPoint && this.activeFamily?.selection.inferred)) return;
+      if (!this.activeFamily?.members.some((row) => row.key === item.key)) this.showRegions = false;
       this.shownPassages = [];
       this.expandedForms = [];
       this.expandedSenses = [];
@@ -949,10 +988,14 @@ export default {
       const link = this.activeFamily?.selection.inferred && this.primaryRecord?.reading
         ? {
           path: pageUrl(ROUTES.writtenForm, {
-            entry: this.primaryRecord.id, family_reading: this.primaryRecord.reading,
+            entry: this.primaryRecord.id,
+            family_reading: this.primaryRecord.reading,
+            sense: writtenFormSense(this),
           }),
         } : writtenFormShare(this);
-      replaceReadingLink(link, ['entry', 'reading', 'family_reading', 'point', 'dialect', 'basis']);
+      replaceReadingLink(link, [
+        'entry', 'reading', 'family_reading', 'sense', 'point', 'dialect', 'basis',
+      ]);
     },
     recordAccent(sound) {
       if (!sound.entry?.id || !sound.variant?.id || !sound.dialect?.id) return;
@@ -996,6 +1039,7 @@ export default {
         writing: this.writing,
         entry: this.primaryRecord.id,
         reading: this.primaryRecord.reading,
+        sense: writtenFormSense(this),
         point: this.primaryRecord.reading ? undefined : this.active.point,
       });
     },

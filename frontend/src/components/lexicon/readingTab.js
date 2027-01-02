@@ -62,3 +62,23 @@ export function compareTabs(rows) {
     };
   });
 }
+
+// A gloss distinguishes homophones. Omit location here: it belongs to a
+// particular attestation in the comparison panel, not to the definition.
+export function meaningTab(family, local) {
+  const { key, lead, selection } = family;
+  const tab = readingTab({
+    ...lead, key, projection: selection, value: lead, local, familyTab: true,
+  });
+  const meaning = lead.meanings.find((item) => item.text && !item.readingUncertain);
+  if (!meaning || lead.readingOnly) return tab;
+  const text = (meaning.hint || meaning.text).trim().split(/[。；\n]/u)[0];
+  const short = Array.from(text);
+  const hint = short.length > 12 ? `${short.slice(0, 12).join('')}…` : text;
+  return {
+    ...tab,
+    comparisonPoint: null,
+    region: hint,
+    label: [text, tab.label].filter(Boolean).join('，'),
+  };
+}
