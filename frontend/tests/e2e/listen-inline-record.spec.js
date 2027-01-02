@@ -305,8 +305,11 @@ test('starting a take stops the sample and prevents file replacement until previ
     };
     const play = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function trackPlay(...args) {
-      window.sampleAudio = this;
-      this.loop = true;
+      // Only extend the feed sample. A processed take can auto-preview once.
+      if (this.src.endsWith('/test-audio/fixture.wav')) {
+        window.sampleAudio = this;
+        this.loop = true;
+      }
       return play.apply(this, args);
     };
   });
