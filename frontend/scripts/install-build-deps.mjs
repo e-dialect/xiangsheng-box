@@ -19,8 +19,14 @@ const projected = lock.replace(/^[ \t]*resolved[ \t]+.*$/gm, (line) => {
   count += 1;
   return '  resolved "' + registry + match[1] + '"';
 });
-if (!count || count !== (lock.match(/^  integrity sha512-/gm) || []).length) {
-  throw new Error('Expected a SHA-512 integrity entry for each locked package');
+// A global line count cannot detect one package borrowing another's integrity.
+// Yarn v1 top-level selectors are unindented; nested dependency keys are not.
+const entries = lock.split(/\n(?=[^\s#])/).filter(block => /^[^\s#].*:\r?$/m.test(block));
+if (!count || entries.length !== count || entries.some(block =>
+  (block.match(/^  resolved /gm) || []).length !== 1 ||
+  (block.match(/^  integrity sha512-/gm) || []).length !== 1
+)) {
+  throw new Error('Expected exactly one resolved URL and SHA-512 integrity per yarn.lock package entry');
 }
 console.log('Yarn build registry:', registry, 'locked packages:', count);
 const dir = mkdtempSync(join(tmpdir(), 'box-yarn-'));

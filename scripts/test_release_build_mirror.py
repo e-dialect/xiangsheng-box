@@ -66,3 +66,15 @@ class BuildMirrorTests(unittest.TestCase):
                            ('cn', self.lock.replace('integrity sha512-', 'integrity sha1-', 1))]:
             self.assertNotEqual(self.install(mode, lock).returncode, 0)
             self.assertFalse((self.root / 'installed').exists())
+
+    def test_reject_misplaced_integrity_with_unchanged_global_count(self):
+        lines = self.lock.splitlines(keepends=True)
+        positions = [i for i, line in enumerate(lines) if line.startswith('  integrity sha512-')]
+        first, second = positions[:2]
+        # Remove one entry's integrity and duplicate it within another entry.
+        lines.insert(second + 1, lines[first])
+        del lines[first]
+        result = self.install('official', ''.join(lines))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('per yarn.lock package entry', result.stderr)
+        self.assertFalse((self.root / 'installed').exists())
