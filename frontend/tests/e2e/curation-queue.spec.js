@@ -164,6 +164,61 @@ test('region filtering preserves authorized next-page tasks and supports keyboar
   expect(pages).toContainEqual(['tests.a', 'next']);
 });
 
+test('a late prefetch cannot cross region and status changes', async ({ page }) => {
+  const regionA = { id: 11, qualified_code: 'tests.a', name: '甲片', path_names: ['测试话', '甲片'] };
+  const regionB = { id: 12, qualified_code: 'tests.b', name: '乙片', path_names: ['测试话', '乙片'] };
+  // Include an otherwise matching row in the old response so local
+  // dialect filtering alone cannot hide an invalid append.
+  const pages = [];
+  let releaseOld;
+  let oldReleased = false;
+  await installVisualFixture(page, { persona: 'member' });
+  await page.route('http://localhost:8000/dialects/**', (route) => route.fulfill({
+    json: { results: [regionA, regionB] },
+  }));
+  await page.route('http://localhost:8000/curation/tasks/**', async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const scope = params.get('dialect_prefix');
+    const state = params.get('status');
+    const cursor = params.get('cursor');
+    pages.push([scope, state, cursor]);
+    const row = (id, dialect) => ({ ...recording(id), dialect });
+    if (!scope && cursor === 'old-next') {
+      await new Promise((resolve) => { releaseOld = resolve; });
+      await route.fulfill({ json: { results: [row(5, regionB)], next_cursor: 'old-stale' } });
+      oldReleased = true;
+      return;
+    }
+    if (!scope) {
+      return route.fulfill({ json: { results: [row(1, regionA)], next_cursor: 'old-next' } });
+    }
+    if (cursor) {
+      return route.fulfill({ json: { results: [row(4, regionB)], next_cursor: null } });
+    }
+    return route.fulfill({ json: {
+      results: [row(2, regionB)], next_cursor: state === 'disputed' ? 'new-disputed' : 'new-next',
+    } });
+  });
+  try {
+    await openVisualRoute(page, '/pages/curation/index', { persona: 'member' });
+    await expect.poll(() => Boolean(releaseOld)).toBe(true);
+    const filter = page.getByRole('group', { name: '按方言筛选待办' });
+    await filter.getByRole('button', { name: '测试话 · 乙片', exact: true }).click();
+    await expect(page.locator('.task-card').first()).toContainText('食早饭');
+    await page.getByRole('button', { name: '有分歧', exact: true }).click();
+    await expect.poll(() => pages).toContainEqual(['tests.b', 'disputed', 'new-disputed']);
+    releaseOld();
+    await expect.poll(() => oldReleased).toBe(true);
+    await page.getByRole('button', { name: '加载更多待办' }).click();
+    await expect(page.locator('.task-card')).toHaveCount(2);
+    await expect(page.locator('.task-card').filter({ hasText: '红团' })).toHaveCount(1);
+    await expect(page.locator('.task-card').filter({ hasText: '出门' })).toHaveCount(0);
+    expect(pages).not.toContainEqual(['tests.b', 'disputed', 'old-stale']);
+  } finally {
+    if (releaseOld && !oldReleased) releaseOld();
+  }
+});
+
 for (const theme of ['light', 'dark']) {
   test(`a replacement after locality narrowing requires a fresh listen (${theme})`, async ({ page }) => {
     await installVisualFixture(page, { persona: 'member', theme });

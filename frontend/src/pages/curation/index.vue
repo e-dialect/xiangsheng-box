@@ -939,9 +939,13 @@ export default {
       this.loading = true;
       this.error = '';
       try {
-        const summary = await entryRecordingApi.getCurationSummary();
-        if (!valid()) return;
-        const tasks = await entryRecordingApi.listCurationTasks(this.queueParams());
+        // Both endpoints enforce the current review grant independently. Start
+        // them together, but publish neither result until both succeed for
+        // this exact queue epoch and authenticated session.
+        const [summary, tasks] = await Promise.all([
+          entryRecordingApi.getCurationSummary(),
+          entryRecordingApi.listCurationTasks(this.queueParams()),
+        ]);
         if (!valid()) return;
         this.summary = summary;
         this.tasks = [...entryRecordingApi.pageResults(tasks)];
