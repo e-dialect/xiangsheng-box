@@ -90,7 +90,7 @@
           role="group"
           aria-label="同读音的不同义项"
         >
-          <button
+          <view
             v-for="item in visibleMeanings"
             :key="item.family.key"
             class="word-directory__sense"
@@ -104,7 +104,7 @@
               {{ item.number }}
             </text>
             <text>{{ item.label || '查看用例' }}</text>
-          </button>
+          </view>
           <BaseButton
             v-if="currentMeanings.length > 3"
             size="small"
@@ -1143,6 +1143,8 @@ export default {
 <style scoped>
 .word-directory { display: grid; gap: 4px; margin-block: 10px; }
 .word-directory__sense {
+  cursor: pointer;
+  box-sizing: border-box;
   display: flex;
   align-items: baseline;
   gap: 10px;
@@ -1157,7 +1159,7 @@ export default {
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
-.word-directory__sense::after { border: 0; }
+.word-directory__sense:focus-visible { outline: 2px solid var(--accent-color); }
 .word-directory__sense[aria-pressed="true"] {
   box-shadow: inset 3px 0 var(--accent-color);
   background: var(--surface-color);
