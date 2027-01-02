@@ -1,0 +1,16 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+  <p>{{ base.pack.dialect.qualified_code }} · {{ base.title }} · {{ base.version }}</p>
+  <p>核对投稿原文与已审义项。参考点资料不能直接作为本点证据。只生成新草稿，发布需另行操作。</p>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <input type="submit" value="确认映射并预览草稿">
+  </form>
+  <h2>退回尚未处理的投稿</h2>
+  <form method="post">
+    {% csrf_token %}
+    {{ correction.as_p }}
+    <input type="submit" name="return_lead" value="退回补证">
+  </form>
+{% endblock %}

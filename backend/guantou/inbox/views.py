@@ -1,6 +1,7 @@
 import demjson3
 from django.contrib.auth.models import User
 from django.core.paginator import Paginator
+from django.db import OperationalError, connection
 from django.db.models import Q
 from django.http import JsonResponse
 from django.utils.decorators import method_decorator
@@ -14,6 +15,7 @@ from utils.exceptions.types.bad_request import BadRequestException
 from utils.exceptions.types.unauthorized import UnauthorizedException
 
 from .dto import notification_normal
+from .kinship import send_kinship
 from .models import Notification
 from .services import mark_notification_read, send_notification
 
@@ -53,6 +55,16 @@ class Notifications(View):
                 raise BadRequestException("收件人不可用，请重新选择")
         if not recipients:
             raise BadRequestException("暂无可用收件人")
+        if "kinship_dialect" in body:
+            if recipient_ids != {-1}:
+                raise BadRequestException("称谓投稿仅限管理员收件箱")
+            try:
+                ids = send_kinship(request, user, recipients, body)
+            except OperationalError as error:
+                if connection.vendor != "sqlite" or "locked" not in str(error).lower():
+                    raise
+                return JsonResponse({"detail": "正在处理投稿，请稍后重试"}, status=409)
+            return JsonResponse({"notifications": ids})
         title = body["title"] if "title" in body else None
         notifications = send_notification(
             user, recipients, body["content"], title=title

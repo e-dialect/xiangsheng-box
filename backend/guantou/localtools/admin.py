@@ -1,9 +1,10 @@
 import json
+from functools import wraps
 
 from django import forms
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import transaction
+from django.db import OperationalError, connection, transaction
 from django.shortcuts import redirect, render
 from django.urls import path, reverse
 from django.utils.html import format_html
@@ -15,6 +16,7 @@ from lexicon.queries import public_topics
 
 from .models import MaterialPack, MaterialRevision, RegionalMaintainer
 from .public import public_material
+from .kinship_review import MappingForm, ReturnForm, prepare_mapping, return_lead
 
 
 @admin.register(RegionalMaintainer)
@@ -180,10 +182,36 @@ class MaterialRevisionForm(forms.ModelForm):
         return cleaned
 
 
+def report_busy(action):
+    # On SQLite SELECT FOR UPDATE is ineffective. Never replay an approval
+    # after a lock conflict. Only report it after rolling back the transaction.
+    @wraps(action)
+    def guarded(self, request, *args, **kwargs):
+        try:
+            return action(self, request, *args, **kwargs)
+        except OperationalError as error:
+            if connection.vendor != "sqlite" or "locked" not in str(error).lower():
+                raise
+            self.message_user(
+                request, "资料正在更新，请刷新后核对当前版本再操作", messages.ERROR
+            )
+            return redirect("admin:localtools_materialrevision_changelist")
+
+    return guarded
+
+
 @admin.register(MaterialRevision)
 class MaterialRevisionAdmin(RegionalMaterialAdmin):
     form = MaterialRevisionForm
-    list_display = ["pack", "version", "title", "published_at", "available", "preview"]
+    list_display = [
+        "pack",
+        "version",
+        "title",
+        "published_at",
+        "available",
+        "preview",
+        "mapping_link",
+    ]
     list_filter = ["pack__kind", "available"]
     search_fields = ["title", "version", "pack__dialect__name"]
     actions = ["publish", "withdraw"]
@@ -213,7 +241,7 @@ class MaterialRevisionAdmin(RegionalMaterialAdmin):
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     def has_change_permission(self, request, obj=None):
-        if obj and obj.published_at:
+        if obj and (obj.published_at or "_mapping_base" in obj.payload):
             return False
         return self.allowed(request, "change", obj.pack.dialect_id if obj else None)
 
@@ -245,6 +273,7 @@ class MaterialRevisionAdmin(RegionalMaterialAdmin):
             self.message_user(request, "；".join(error.messages), messages.ERROR)
             return redirect(request.path)
 
+    @report_busy
     @transaction.atomic
     def publish(self, request, queryset):
         if queryset.count() != 1:
@@ -252,10 +281,17 @@ class MaterialRevisionAdmin(RegionalMaterialAdmin):
             return
         try:
             revision = queryset.get()
+            scope = getattr(request, "station_scope_ids", None)
+            if (
+                revision.pack.kind == MaterialPack.Kind.KINSHIP
+                and scope is not None
+                and revision.pack.dialect_id not in scope
+            ):
+                raise PermissionDenied
             if not self.allowed(request, "publish", revision.pack.dialect_id):
                 raise PermissionDenied
             restoring = revision.published_at is not None
-            revision.publish()
+            revision.publish(actor=request.user)
             self.log_change(
                 request, revision, "恢复资料版本" if restoring else "发布资料版本"
             )
@@ -269,6 +305,7 @@ class MaterialRevisionAdmin(RegionalMaterialAdmin):
     publish.short_description = "发布或恢复选中的版本"
     publish.allowed_permissions = ["publish"]
 
+    @report_busy
     @transaction.atomic
     def withdraw(self, request, queryset):
         revisions = list(queryset.select_related("pack"))
@@ -279,7 +316,14 @@ class MaterialRevisionAdmin(RegionalMaterialAdmin):
             if any(revision.pack.dialect_id not in allowed for revision in revisions):
                 raise PermissionDenied
         for revision in revisions:
-            revision.withdraw()
+            scope = getattr(request, "station_scope_ids", None)
+            if (
+                revision.pack.kind == MaterialPack.Kind.KINSHIP
+                and scope is not None
+                and revision.pack.dialect_id not in scope
+            ):
+                raise PermissionDenied
+            revision.withdraw(actor=request.user)
             self.log_change(request, revision, "下架资料版本")
         self.message_user(request, "已下架选中的版本", messages.SUCCESS)
 
@@ -293,8 +337,83 @@ class MaterialRevisionAdmin(RegionalMaterialAdmin):
         url = reverse("admin:localtools_revision_preview", args=[obj.pk])
         return format_html('<a href="{}">预览保存的内容</a>', url)
 
+    @admin.display(description="称谓映射")
+    def mapping_link(self, obj):
+        if (
+            obj.pack.kind != MaterialPack.Kind.KINSHIP
+            or obj.pack.active_revision_id != obj.pk
+        ):
+            return "—"
+        url = reverse("admin:localtools_review_mapping", args=[obj.pk])
+        return format_html('<a href="{}">审核补充说法</a>', url)
+
+    @report_busy
+    def review_mapping(self, request, object_id):
+        base = self.get_object(request, str(object_id))
+        if not base or base.pack.kind != MaterialPack.Kind.KINSHIP:
+            raise PermissionDenied
+        point = base.pack.dialect_id
+        scope = getattr(request, "station_scope_ids", None)
+        if (
+            not request.user.is_active
+            or not request.user.is_staff
+            or (scope is not None and point not in scope)
+            or not all(
+                self.allowed(request, action, point)
+                for action in ("view", "add", "change")
+            )
+        ):
+            raise PermissionDenied
+        returning = request.method == "POST" and "return_lead" in request.POST
+        correction = ReturnForm(request.POST if returning else None)
+        if correction.is_valid():
+            try:
+                with transaction.atomic():
+                    return_lead(base, correction, request.user)
+                    self.log_change(
+                        request,
+                        base,
+                        "退回补证，来信 %s" % correction.cleaned_data["mail"],
+                    )
+            except ValidationError as error:
+                correction.add_error(None, "；".join(error.messages))
+            else:
+                self.message_user(request, "已退回补证", messages.SUCCESS)
+                return redirect(request.path)
+        form = MappingForm(
+            request.POST if request.method == "POST" and not returning else None
+        )
+        if form.is_valid():
+            try:
+                with transaction.atomic():
+                    draft, created = prepare_mapping(base, form, request.user)
+                    if created:
+                        self.log_addition(
+                            request, draft, "审核称谓映射并生成待发布版本"
+                        )
+            except ValidationError as error:
+                form.add_error(None, "；".join(error.messages))
+            else:
+                return redirect("admin:localtools_revision_preview", draft.pk)
+        return render(
+            request,
+            "admin/localtools/review_mapping.html",
+            {
+                **self.admin_site.each_context(request),
+                "title": "审核补充说法",
+                "base": base,
+                "form": form,
+                "correction": correction,
+            },
+        )
+
     def get_urls(self):
         return [
+            path(
+                "<int:object_id>/mapping/",
+                self.admin_site.admin_view(self.review_mapping),
+                name="localtools_review_mapping",
+            ),
             path(
                 "<int:object_id>/preview/",
                 self.admin_site.admin_view(self.render_preview),

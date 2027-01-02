@@ -331,7 +331,7 @@ import useSmoothList from '@/composables/useSmoothList';
 import {
   goRecord, openPage, ROUTES,
 } from '@/services/navigation';
-import { contentFeedbackParams } from '@/services/contentFeedback';
+import { contentFeedbackParams, kinshipEditor, kinshipMailRoute } from '@/services/contentFeedback';
 import { requireAuth } from '@/services/authGuard';
 import { primaryAccent } from '@/utils/readingPreference';
 import { readingLocation } from '@/utils/dialectTree';
@@ -781,7 +781,16 @@ export default {
     },
     suggestKinship() {
       const params = contentFeedbackParams('kinship', this.activeDialect);
-      if (params && requireAuth('content_feedback', params)) openPage(ROUTES.mailSend, params);
+      if (!params) return;
+      const editor = kinshipEditor(
+        params,
+        this.material,
+        this.kinshipCalculatedRole,
+        this.kinshipCalculator?.path,
+      );
+      if (requireAuth('content_feedback', editor)) {
+        openPage(ROUTES.mailSend, kinshipMailRoute(params, editor));
+      }
     },
   },
 };

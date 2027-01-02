@@ -142,22 +142,33 @@ class MaterialRevision(models.Model):
         super().save(*args, **kwargs)
 
     @transaction.atomic
-    def publish(self):
+    def publish(self, *, actor=None):
         pack = MaterialPack.objects.select_for_update().get(pk=self.pack_id)
         revision = type(self).objects.select_for_update().get(pk=self.pk)
+        from .kinship_review import check_publication, notify_switch
+
+        if revision.pack_id != pack.pk:
+            raise ValidationError("版本不属于此资料包")
         revision.full_clean()
+        check_publication(pack, revision)
         type(self).objects.filter(pk=revision.pk).update(
             published_at=revision.published_at or timezone.now(), available=True
         )
+        if pack.kind == MaterialPack.Kind.KINSHIP:
+            notify_switch(pack.active_revision, revision, actor)
         pack.active_revision = revision
         pack.save(update_fields=["active_revision"])
 
     @transaction.atomic
-    def withdraw(self):
+    def withdraw(self, *, actor=None):
         pack = MaterialPack.objects.select_for_update().get(pk=self.pack_id)
         type(self).objects.filter(pk=self.pk, published_at__isnull=False).update(
             available=False
         )
         if pack.active_revision_id == self.pk:
+            if pack.kind == MaterialPack.Kind.KINSHIP:
+                from .kinship_review import notify_switch
+
+                notify_switch(pack.active_revision, None, actor)
             pack.active_revision = None
             pack.save(update_fields=["active_revision"])

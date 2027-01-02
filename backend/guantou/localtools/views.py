@@ -100,6 +100,7 @@ class LocalToolPacks(APIView):
                 packs[MaterialPack.Kind.KINSHIP] = {
                     **public_material(reference, scope),
                     "reference_dialect": reference.pack.dialect.name,
+                    "reference_dialect_code": reference.pack.dialect.qualified_code,
                 }
         return Response(
             {
