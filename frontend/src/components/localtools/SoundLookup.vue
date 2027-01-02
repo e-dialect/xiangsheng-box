@@ -10,6 +10,7 @@
       >
         <view class="sound-lookup__chips">
           <BaseButton
+            class="sound-lookup__chip"
             size="small"
             :variant="hasSelection ? 'light' : 'primary'"
             text="全部结果"
@@ -18,6 +19,7 @@
           <BaseButton
             v-for="row in choices"
             :key="row.key"
+            class="sound-lookup__chip"
             size="small"
             :variant="row.selected ? 'primary' : 'light'"
             :text="row.form + ' · ' + row.label"
@@ -232,7 +234,13 @@ export default {
 
 .sound-lookup__chips {
   display: inline-flex;
+  width: max-content;
   gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.sound-lookup__chip {
+  flex: none;
   white-space: nowrap;
 }
 
