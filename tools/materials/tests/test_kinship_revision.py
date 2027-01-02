@@ -264,3 +264,18 @@ class RevisionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "output conflict"):
                 prepare_pxm(src, dst, "v1", "v2", digest)
             self.assertEqual(dst.read_bytes(), b"independent")
+
+    def test_sparse_leaf_is_preserved_in_both_scopes(self):
+        source = fixture()
+        leaf = {"id": "unrelated-leaf", "label": "Unrelated leaf"}
+        source["payload"]["nodes"].append(leaf)
+        for policy in (
+            {"闽.莆仙": {"evidence": "graph", "grandparents": True}},
+            POLICIES,
+        ):
+            with self.subTest(policy=policy["闽.莆仙"]["evidence"]):
+                result = revise(source, "v1", "v2", policy)
+                self.assertEqual(index(result)["unrelated-leaf"], leaf)
+        leaf["relations"] = {"mu": "missing-role"}
+        with self.assertRaisesRegex(ValueError, "dangling role"):
+            revise_pxm(source, "v1", "v2")

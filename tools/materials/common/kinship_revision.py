@@ -81,7 +81,7 @@ def split_sisters(roles, decisions):
     incoming = {
         (role, key)
         for role, node in roles.items()
-        for key, targets in node["relations"].items()
+        for key, targets in node.get("relations", {}).items()
         if SISTER in values(targets) and role != SISTER
     }
     require(incoming == set(changes), "wife-sister references")
@@ -255,7 +255,7 @@ def revise(original, base, version, policies):
     payload["nodes"] = list(roles.values())
     require(len(roles) <= 150, "node limit")
     for node in roles.values():
-        for target in node["relations"].values():
+        for target in node.get("relations", {}).values():
             require(set(values(target)) <= roles.keys(), "dangling role")
     require(len(json.dumps(payload, ensure_ascii=False).encode()) <= 180000, "size")
     draft["version"] = version
