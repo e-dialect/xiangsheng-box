@@ -22,6 +22,7 @@ from .importing import EditionImporter
 from .testing import use_test_literary
 from .management.commands.import_hinghwa_lexicon import dialects
 from .models import LiteraryRevision
+from .queries import with_expression_details
 from .reading_correspondence import mandarin, position_group, review_correspondence
 from .sources import LITERARY
 
@@ -232,6 +233,13 @@ class CorrespondenceTests(TestCase):
             plan_note="文读字汇原拼写转写 · 荔城本调 IPA 据城里方案转换",
         )
         variants.update(**projection)
+        rows = with_expression_details(
+            EntrySense.objects.filter(pk=self.sense.pk), None, "entry"
+        )
+        loaded = rows.get().entry.lexicon_pronunciations[0]
+        expected_code = parent.qualified_code
+        with self.assertNumQueries(0):
+            self.assertEqual(loaded.dialect.qualified_code, expected_code)
         expected = dict(
             variant_id=self.variant.pk,
             group=position_group("行", POSITION),
