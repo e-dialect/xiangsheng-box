@@ -81,11 +81,25 @@ export function senseListError(values) {
   return new Set(clean).size === clean.length ? '' : '请合并重复义项';
 }
 
-// A previous server only returned an opaque source key and accepted/rejected.
-// Never infer a proposal or the authority to edit it from those two actions.
+export function hasReviewDetails(task) {
+  return ['entry', 'sense', 'pronunciation', 'legacy_candidate'].includes(task.kind);
+}
+
 export function decisionOptions(task) {
   const actions = Array.isArray(task.actions) ? task.actions : [];
-  if (task.kind !== 'legacy_candidate' && task.target_type !== 'legacy_candidate') return actions;
+  if (task.kind !== 'legacy_candidate' && task.target_type !== 'legacy_candidate') {
+    if (!hasReviewDetails(task)) return actions;
+    const card = task.review;
+    const present = (value) => typeof value === 'string' && value.trim();
+    if (task.kind !== task.target_type || !Number.isSafeInteger(card?.entry_id)
+      || card.entry_id < 1 || !present(card.writing) || !present(card.gloss)
+      || !['draft', 'disputed'].includes(card.status)) return [];
+    if (task.kind === 'pronunciation'
+      && ![card.plan, card.original, card.ipa].some(present)) return [];
+    return actions;
+  }
+  // Older responses carry just a source key. Never infer a proposal or
+  // the authority to edit it from the presence of accepted/rejected.
   const plan = task.suggestion;
   if (task.kind !== task.target_type || plan?.reviewable !== true
     || !Number.isSafeInteger(plan.entry_id) || plan.entry_id <= 0

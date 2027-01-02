@@ -2,6 +2,8 @@
   <PageShell
     title="整理工作台"
     :lower-threshold="300"
+    :restore-scroll-top="restoreScrollTop"
+    @scroll="rememberPosition"
     @scrolltolower="appendPage"
   >
     <template #before>
@@ -156,11 +158,18 @@
           { selected: selectedKey === taskKey(task) || narrowingKey === taskKey(task) },
         ]"
       >
-        <EntrySuggestion
-          v-if="task.kind === 'legacy_candidate'"
+        <TaskReview
+          v-if="hasReviewDetails(task)"
+          :kind-label="kindLabel(task.kind)"
+          :expanded="isOpen(task)"
+          :playing="referenceKey === taskKey(task)"
           :task="task"
           :reviewable="decisionOptions(task).length > 0"
           :busy="busy"
+          @toggle="toggleDetails(task)"
+          @listen="listenReference(task)"
+          @material="openMaterial(task)"
+          @correct="openCorrection(task)"
           @open="openSuggestedEntry"
         />
         <UniversalLexiconRow v-else>
@@ -201,7 +210,7 @@
           @click="listen(task)"
         />
         <BaseButton
-          v-if="task.target_type === 'entry' || task.target_type === 'recording'"
+          v-if="task.target_type === 'recording'"
           :disabled="busy"
           size="small"
           variant="ghost"
@@ -240,13 +249,13 @@
           录音已更新，请重新试听完整录音后再处理。
         </view>
         <view
-          v-else-if="decisionOptions(task).length"
+          v-else-if="isOpen(task) && decisionOptions(task).length"
           class="decision-label"
         >
           {{ reviewableAudio(task) ? '如需自填依据或细分口音' : '选择处理结果' }}
         </view>
         <view
-          v-if="!needsReplay(task) && decisionOptions(task).length"
+          v-if="isOpen(task) && !needsReplay(task) && decisionOptions(task).length"
           class="task-actions"
         >
           <BaseButton
@@ -462,8 +471,11 @@ import EmptyState from '@/components/EmptyState.vue';
 import PageShell from '@/components/PageShell.vue';
 import { resolveChildDialects } from '@/components/details/RecordingCuratorBar.vue';
 import { createReviewPlayer, reviewableAudio } from '@/services/curationAudio';
-import { decisionOptions, reviewIdentity, senseListError } from '@/services/curationReview';
-import EntrySuggestion from '@/components/curation/EntrySuggestion.vue';
+import {
+  decisionOptions, hasReviewDetails, reviewIdentity, senseListError,
+} from '@/services/curationReview';
+import TaskReview from '@/components/curation/TaskReview.vue';
+import audioPlayer from '@/services/audioPlayer';
 import { CAPABILITIES, ensureCapability } from '@/services/capabilities';
 import * as entryRecordingApi from '@/services/entryRecording';
 import { notify, notifySuccess } from '@/services/feedback';
@@ -530,7 +542,7 @@ const PRESET_REASONS_BY_KIND = Object.freeze({
 export default {
   components: {
     UniversalLexiconRow,
-    EntrySuggestion,
+    TaskReview,
     BaseButton,
     BaseField,
     BaseLoading,
@@ -550,6 +562,9 @@ export default {
       appending: false,
       pageFailed: false,
       playingKey: '',
+      expandedKeys: [],
+      restoreScrollTop: 0,
+      referenceKey: '',
       replayRequired: [],
       pendingDecision: null,
       rejectionReasons: [
@@ -626,8 +641,17 @@ export default {
     }
     this.load();
   },
-  onShow() { this.checkSession(); },
-  onHide() { this.pauseReview(); },
+  onShow() {
+    if (!this.checkSession()) return;
+    this.away = false;
+    const top = this.workbenchTop;
+    if (top) this.$nextTick(() => { this.restoreScrollTop = top; });
+  },
+  onHide() {
+    this.away = true;
+    this.restoreScrollTop = 0;
+    this.pauseReview();
+  },
   mounted() {
     // #ifdef H5
     document.addEventListener('visibilitychange', this.visibilityChanged);
@@ -641,8 +665,48 @@ export default {
     // #endif
   },
   methods: {
+    rememberPosition({ scrollTop }) {
+      if (!this.away) this.workbenchTop = scrollTop;
+    },
     reviewableAudio,
     decisionOptions,
+    hasReviewDetails,
+    isOpen(task) {
+      return !hasReviewDetails(task) || this.expandedKeys.includes(this.taskKey(task));
+    },
+    toggleDetails(task) {
+      if (this.busy || !this.checkSession() || !hasReviewDetails(task)) return;
+      const key = this.taskKey(task);
+      if (this.selectedKey === key) {
+        notify({ title: '请先提交或取消正在编辑的决定' });
+        return;
+      }
+      if (this.referenceKey === key) this.stopReference();
+      this.expandedKeys = this.isOpen(task)
+        ? this.expandedKeys.filter((id) => id !== key) : [...this.expandedKeys, key];
+    },
+    stopReference() {
+      if (this.referenceKey) audioPlayer.stop(`review-${this.referenceKey}`);
+      this.referenceKey = '';
+      this.unsubscribeReference?.();
+      this.unsubscribeReference = null;
+    },
+    listenReference(task) {
+      const recordingId = task.review?.recording_id;
+      if (this.busy || !this.isOpen(task) || !recordingId || !this.checkSession()) return;
+      const key = this.taskKey(task);
+      const active = key === this.referenceKey;
+      this.stopReference();
+      if (active) return;
+      this.player?.stop();
+      const id = `review-${key}`;
+      this.unsubscribeReference = audioPlayer.subscribe(({ uid }) => {
+        this.referenceKey = uid === id ? key : '';
+      });
+      audioPlayer.togglePlay(id, { recordingId }, () => {
+        notify({ title: '录音暂不可用，请刷新后再试' });
+      }, { shared: true });
+    },
     upcomingTasksAfter(startIndex = 0) {
       const following = this.visibleTasks.slice(Math.max(0, startIndex));
       const buffered = entryRecordingApi.pageResults(this.prefetchBuffer)
@@ -659,6 +723,7 @@ export default {
     },
     listen(task) {
       if (this.busy || !this.checkSession()) return;
+      this.stopReference();
       this.player ||= createReviewPlayer(
         (row) => { this.playingKey = row ? this.taskKey(row) : ''; },
         (title) => notify({ title }),
@@ -675,6 +740,7 @@ export default {
     },
     pauseReview() {
       this.undo();
+      this.stopReference();
       this.player?.clear();
     },
     schedule(task, status, reason, label) {
@@ -714,6 +780,9 @@ export default {
       this.queueValid = null;
       this.summary = null;
       this.tasks = [];
+      this.expandedKeys = [];
+      this.workbenchTop = 0;
+      this.restoreScrollTop = 0;
       this.nextCursor = null;
       this.prefetchBuffer = null;
       this.prefetchRequest = null;
@@ -779,9 +848,19 @@ export default {
     openSuggestedEntry(id) {
       if (!this.busy && this.checkSession()) openPage(ROUTES.entryDetail, { id });
     },
+    openCorrection(task) {
+      if (!this.checkSession() || this.busy || !task.review?.entry_id) return;
+      openPage(ROUTES.record, {
+        tab: 'correct',
+        entry_id: task.review.entry_id,
+        ...(task.kind === 'sense' ? { sense_id: task.id } : {}),
+      });
+    },
     openMaterial(task) {
-      if (task.target_type === 'entry') {
-        openPage(ROUTES.entryReview, { entry_id: task.id });
+      if (!this.checkSession() || this.busy) return;
+      const id = task.target_type === 'entry' ? task.id : task.review?.entry_id;
+      if (id) {
+        openPage(ROUTES.entryReview, { entry_id: id });
       } else if (task.target_type === 'recording') {
         openPage(ROUTES.recordingDetail, { id: task.id });
       }
@@ -804,6 +883,13 @@ export default {
         if (action === 'revised') return '只修订各义项的释义，保留原编号和例句对应。确认后按下方内容写入。';
         return task.suggestion.impact;
       }
+      if (task.kind === 'pronunciation') {
+        return {
+          reviewed: '把这一条地区读音标为已整理。不会修改标音或公开录音。',
+          disputed: '保留这条读音，注明仍需核实的地方，等待补证。',
+          rejected: '不采用这条读音。保留处理依据，不删除词条或其他读音。',
+        }[action];
+      }
       return ACTION_DESCRIPTIONS[action] || '处理结果和判断依据会一起保留在整理记录中。';
     },
     actionVariant(task, action) {
@@ -820,7 +906,8 @@ export default {
       this.reasonError = '';
     },
     choose(task, action) {
-      if (this.busy || this.needsReplay(task) || !decisionOptions(task).includes(action)) return;
+      if (this.busy || !this.isOpen(task) || this.needsReplay(task)
+        || !decisionOptions(task).includes(action)) return;
       if (this.selectedAction === 'revised') {
         notify({ title: '请先确认或取消正在修订的义项' });
         return;
@@ -1084,7 +1171,7 @@ export default {
     },
     async submit(task) {
       if (this.busy || this.needsReplay(task) || !this.checkSession()
-        || this.selectedKey !== this.taskKey(task) || this.revisionError
+        || !this.isOpen(task) || this.selectedKey !== this.taskKey(task) || this.revisionError
         || !decisionOptions(task).includes(this.selectedAction)) return;
       if (this.selectedAction === 'revised'
         && this.revisedSenses.length !== task.suggestion.proposed_senses.length) return;
@@ -1115,6 +1202,8 @@ export default {
         this.cancel();
         this.cancelNarrow();
         this.resolvedKeys.add(key);
+        if (this.referenceKey === key) this.stopReference();
+        this.expandedKeys = this.expandedKeys.filter((id) => id !== key);
         if (wasAudio) this.player?.stop();
         this.tasks = this.tasks.filter((item) => this.taskKey(item) !== key);
         if (!stillPending) this.decrementSummaryPending(task.kind);
@@ -1132,7 +1221,7 @@ export default {
         if ([401, 403].includes(error?.statusCode)) {
           this.clearReview();
           this.error = '整理权限已变化，请重新加载';
-        } else if (task.kind === 'legacy_candidate' && error?.statusCode === 409) {
+        } else if (hasReviewDetails(task) && error?.statusCode === 409) {
           notify({ title: '建议或词条已更新，请重新核对' });
           await this.load();
           return;

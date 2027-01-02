@@ -1916,6 +1916,13 @@ paths:
         后续请求保持相同 kind 并回传 next_cursor。账号或有效范围变化后从首页重载。
         新录音任务返回 revision，审核时需在 changes.revision 原样传回，版本已变化时重新试听。
         录音草稿的 media_id 用于访问受保护的试听接口，访问时仍需鉴权。
+        词条、义项和地区读音任务返回 review（当前材料）与 revision（目标版本）。
+        地区读音的 revision 还包含同词同地的有效候选集与当前匹配的参考录音版本。
+        审核时原样传回 changes.revision，不解析为时间戳。依据版本不匹配返回 409，须刷新后再判断。
+        review.entry_sources 为词条出处，review.sources 为读音的直接公开书证。
+        alternatives 仅供对照，不代表存在争议。recording_id 仅作同词同地参考，
+        试听时仍须匿名复核公开与可播放资格。不存在明确对应时为 null。
+        词条整理建议使用 suggestion 而非 review。actions 为空时不可审核。
       parameters:
         - { name: kind, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 40 } }
