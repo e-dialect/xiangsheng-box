@@ -161,6 +161,11 @@ describe('entry detail information hierarchy', () => {
     expect(wrapper.get('.stage__mini').text()).toContain('行');
     await wrapper.get('[data-sheet="regions"]').trigger('click');
     expect(wrapper.find('.stage__mini').exists()).toBe(false);
+    expect(wrapper.get('.region-summary').text()).toContain('地方32');
+    expect(wrapper.vm.comparisonTabs.map((tab) => tab.value.variant.id)).toEqual([32]);
+    await wrapper.get('[data-sheet="senses"]').trigger('click');
+    await wrapper.get('#entry-sense-71 .sense-row__choice').trigger('click');
+    await wrapper.get('[data-sheet="regions"]').trigger('click');
     expect(wrapper.get('.region-summary [role="tablist"]').attributes('aria-label')).toBe('各地读音');
     await wrapper.get('[data-sheet="senses"]').trigger('click');
     expect(common().text()).toContain('原话甲');
@@ -310,7 +315,11 @@ describe('entry detail information hierarchy', () => {
     expect(wrapper.get('.citation').text()).toContain('第 1、3 义');
     expect(selectedReading.isVisible()).toBe(true);
     expect(wrapper.findAll('.phonetic-group')).toHaveLength(1);
+    expect(wrapper.vm.comparisonTabs.map((tab) => tab.value.variant.id)).toEqual([91]);
+    await wrapper.get('#entry-sense-71 .sense-row__choice').trigger('click');
+    await wrapper.get('[data-sheet="regions"]').trigger('click');
     await wrapper.get('[role=tablist] [aria-selected=false]').trigger('click');
+    await wrapper.get('[data-sheet="senses"]').trigger('click');
     expect(wrapper.get('.phonetic-group').text()).toContain('ga2');
     expect(wrapper.get('.phonetic-group').text()).not.toContain('月份');
     expect(wrapper.text()).toContain('限某地使用');
@@ -377,7 +386,10 @@ describe('entry detail information hierarchy', () => {
     });
     const tabs = () => wrapper.findAll('[role=tablist] [role=tab]');
     const sense = (id) => wrapper.get(`#entry-sense-${id}`);
+    expect(tabs()).toHaveLength(0);
+    await wrapper.get('[data-sheet="regions"]').trigger('click');
     expect(tabs()).toHaveLength(2);
+    await wrapper.get('[data-sheet="senses"]').trigger('click');
     expect(wrapper.vm.availableRecordings.map(({ id }) => id)).toEqual([101]);
     expect(sense(71).findComponent(ReadingDoubt).exists()).toBe(false);
     expect(sense(72).findComponent(ReadingDoubt).exists()).toBe(true);
@@ -393,7 +405,9 @@ describe('entry detail information hierarchy', () => {
 
     await sense(72).get('.sense-row__choice').trigger('click');
     expect(wrapper.vm.shareMessage.query).toBe('id=21&sense=72');
+    await wrapper.get('[data-sheet="regions"]').trigger('click');
     await wrapper.get('[role=tablist] [aria-selected=false]').trigger('click');
+    await wrapper.get('[data-sheet="senses"]').trigger('click');
     expect(wrapper.get('#entry-sense-71').isVisible()).toBe(true);
     expect(wrapper.vm.availableRecordings).toEqual([]);
     expect(sense(72).findComponent(ReadingDoubt).exists()).toBe(true);

@@ -1,9 +1,9 @@
 <template>
   <view
-    v-if="family && (inferred || points.length > 1)"
+    v-if="family && (inferred || (!hidePoints && points.length > 1))"
     class="series"
     role="group"
-    aria-label="同一读法的各地记录"
+    aria-label="各地读音记录"
   >
     <ProjectedCitation
       v-if="family.selection?.speech"
@@ -30,10 +30,11 @@
       </text>
     </view>
     <ReadingPointTabs
+      v-if="!hidePoints"
       :rows="points"
       :active-key="activeKey"
       id-prefix="word-reading-point"
-      label="同一读法的口音"
+      label="各地原读"
       panel-id="word-reading-panel"
       @choose="$emit('choose', $event)"
     />
@@ -52,6 +53,7 @@ export default {
     family: { type: Object, default: null },
     activeKey: { type: String, default: '' },
     showProjection: Boolean,
+    hidePoints: Boolean,
     contextDialect: { type: Object, default: null },
   },
   emits: ['choose'],

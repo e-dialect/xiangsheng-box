@@ -80,6 +80,10 @@ function comparison(rows) {
 function card(rows, local) {
   const members = inheritReadingRegisters(rows, { knownFamily: true });
   const choices = members.filter((row) => !row.readingOnly);
+  if (rows[0].meaningId) {
+    choices.sort((a, b) => Number(b.variant?.status === 'reviewed')
+      - Number(a.variant?.status === 'reviewed'));
+  }
   const selection = resolveRegionalReading(choices.length ? choices : members, local);
   return {
     key: rows[0].key,
@@ -126,13 +130,20 @@ function contextRank({ lead }, local) {
 function withinLanguage(sounds, local) {
   const supplements = [];
   const primary = [];
+  const meanings = new Map();
   sounds.forEach((row) => {
     if (row.readingOnly && usable(row)
         && !row.meanings?.some((m) => m.text || m.examples?.length)) {
       supplements.push(row);
+    } else if (row.meaningId && form(row) && usable(row)) {
+      const key = JSON.stringify([form(row), row.meaningId]);
+      if (!meanings.has(key)) meanings.set(key, []);
+      meanings.get(key).push(row);
     } else primary.push(row);
   });
-  const groups = connectedGroups(primary);
+  // An exact, sense-scoped link licenses comparison even between distinct
+  // readings or several sources at one point. It is not sound equivalence.
+  const groups = [...meanings.values(), ...connectedGroups(primary)];
   supplements.forEach((row) => {
     const candidates = groups.filter((group) => group.every((other) => compatible(row, other))
       && group.some((other) => sameParentReading(row, other)));

@@ -45,17 +45,8 @@
             >
               {{ statusLabel(entry.status) }}
             </text>
-            <ReadingTabs
-              v-if="readingTabs.length > 1"
-              :rows="readingTabs"
-              :active-key="activeReadingGroup?.key"
-              id-prefix="entry-reading"
-              label="词条读音"
-              panel-id="entry-reading-panel"
-              @choose="selectAndPlay"
-            />
             <DialectLabel
-              v-else-if="!regionalReading && !activeReadingGroup"
+              v-if="!regionalReading && !activeReadingGroup"
               :dialect="entry.usage_dialect"
               mode="detail"
             />
@@ -132,8 +123,8 @@
           id="entry-reading-panel"
           class="entry-reading-panel"
           data-detail-section="pronunciation"
-          :role="readingTabs.length > 1 ? 'tabpanel' : undefined"
-          :aria-labelledby="activeReadingTab"
+          role="group"
+          :aria-label="activeTab?.label || '词条读音'"
         >
           <EntryPhoneticGroup
             v-if="activeReadingGroup"
@@ -169,7 +160,7 @@
           <EntryScrollSheet
             :current="sheet"
             :meanings="visibleSenses.length"
-            :readings="readingTabs.length"
+            :readings="comparisonTabs.length"
             @change="changeSheet"
           />
         </template>
@@ -241,7 +232,7 @@
         <!-- #endif -->
       </view>
       <view
-        v-if="(dualEntry || sheet === 'regions') && (showReadingTree || canCompareAccents)"
+        v-if="sheet === 'regions' && (showReadingTree || canCompareAccents)"
         class="entry-sheet detail-section"
       >
         <DialectTreeFilterBar
@@ -273,12 +264,12 @@
         class="entry-sheet entry-insight"
       >
         <view
-          v-if="sheet === 'regions' && !dualEntry && !showReadingTree"
+          v-if="sheet === 'regions' && !showReadingTree"
           class="region-summary"
         >
           <ReadingTabs
-            v-if="readingTabs.length > 1"
-            :rows="readingTabs"
+            v-if="comparisonTabs.length > 1"
+            :rows="comparisonTabs"
             :active-key="activeReadingGroup?.key"
             id-prefix="region-reading"
             panel-id="entry-reading-panel"
@@ -286,7 +277,7 @@
             @choose="selectAndPlay"
           />
           <text v-else>
-            {{ readingTabs[0]?.label || '暂无读音资料' }}
+            {{ comparisonTabs[0]?.label || '暂无读音资料' }}
           </text>
         </view>
         <ReadingFamilyAtlas
@@ -587,6 +578,7 @@ import {
 import {
   citationSpeechPayload, distributeUnassignedSenses, groupEntryPhonetics,
 } from '@/utils/entryPhoneticGrouper';
+import exactMeaning from '@/utils/senseIdentity';
 import { isHinghwaDialect } from '@/utils/dialectTree';
 import { readingPlace } from '@/utils/readingContext';
 import { bookSourceLine, briefBookGloss, publicConceptNote } from '@/utils/lexiconPresentation';
@@ -874,11 +866,23 @@ export default {
         })];
       });
     },
+    comparisonTabs() {
+      // An unbound, entry-wide definition is not evidence for narrowing the
+      // variants. A specific, selected definition takes precedence over sound.
+      const focus = this.selectedSense;
+      if (!focus || (!exactMeaning(focus) && !focus.bound_pronunciation_id
+        && !focus.pronunciation_id)) return this.readingTabs;
+      const meaning = exactMeaning(focus);
+      const binding = focus.bound_pronunciation_id || focus.pronunciation_id;
+      return this.readingTabs.filter(({ value }) => value.variant.id === binding
+        || value.senses.some((sense) => sense.id === focus.id
+          || (meaning && exactMeaning(sense) === meaning)));
+    },
     entryFamily() {
       return {
         key: String(this.entry.id),
         selection: this.projection,
-        members: this.readingTabs.map(({ value }) => ({ ...value, entry: this.entry })),
+        members: this.comparisonTabs.map(({ value }) => ({ ...value, entry: this.entry })),
       };
     },
     publicExplorer() {
@@ -887,7 +891,7 @@ export default {
     },
     regionalDialects() {
       // Filter the source group, never a projected local pronunciation or a recording address.
-      return this.readingTabs.map(({ value }) => value.dialect)
+      return this.comparisonTabs.map(({ value }) => value.dialect)
         .filter((dialect) => dialect?.qualified_code
           && matchesDialect(dialect, dialect.qualified_code));
     },
@@ -896,22 +900,18 @@ export default {
         && new Set(this.regionalDialects.map((point) => point.qualified_code)).size > 1;
     },
     regionalTabs() {
-      return this.readingTabs
+      return this.comparisonTabs
         .filter(({ value }) => matchesDialect(value.dialect, this.activePrefix));
     },
     showReadingTree() {
-      return this.canFilterRegions || this.readingTabs.length > (this.dualEntry ? 1 : 3);
+      return this.canFilterRegions || this.comparisonTabs.length > (this.dualEntry ? 1 : 3);
     },
     dualEntry() {
-      return this.wideEntry && this.publicExplorer && this.readingTabs.length > 0;
+      return this.wideEntry && this.sheet !== 'senses' && this.publicExplorer
+        && this.comparisonTabs.length > 0;
     },
     atlasVisible() {
-      return this.publicExplorer
-        && (this.sheet === 'regions' || (this.dualEntry && this.sheet !== 'family'));
-    },
-    activeReadingTab() {
-      const index = this.readingTabs.findIndex(({ key }) => key === this.activeReadingGroup?.key);
-      return this.readingTabs.length > 1 && index >= 0 ? `entry-reading-${index}` : undefined;
+      return this.publicExplorer && this.sheet === 'regions';
     },
     canToggleRecordings() {
       return this.regionalReading && this.availableRecordings.length
@@ -1207,7 +1207,7 @@ export default {
     },
     filterRegions(prefix) {
       if (prefix && !this.canFilterRegions) return;
-      const rows = this.readingTabs.filter(({ value }) => matchesDialect(value.dialect, prefix));
+      const rows = this.comparisonTabs.filter(({ value }) => matchesDialect(value.dialect, prefix));
       if (!rows.length) return;
       this.stopRecordingPlayback();
       this.$refs.familyAtlas?.stopPlayback?.();
@@ -1243,7 +1243,9 @@ export default {
       const senses = [...group.senses, ...(group.uncertainSenses || [])];
       if (this.selectedSense && this.selectedSense.bound_pronunciation_id !== null
         && !senses.some(({ id }) => id === this.selectedSense.id)) {
-        this.anchorSenseId = null;
+        const meaning = exactMeaning(this.selectedSense);
+        const peer = meaning && group.senses.find((sense) => exactMeaning(sense) === meaning);
+        this.anchorSenseId = peer?.id || null;
       }
       replaceReadingLink(this.selectedEntryShare, ['reading', 'sense']);
     },
@@ -1334,6 +1336,7 @@ export default {
       }
     },
     pickSense(id) {
+      this.activePrefix = '';
       this.anchorSenseId = this.anchorSenseId === id ? null : id;
       const match = this.senseRows.find((row) => row.sense.id === this.anchorSenseId)?.binding;
       if (match && this.activeReadingGroup?.key !== match.key) {

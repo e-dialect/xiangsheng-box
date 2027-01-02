@@ -116,7 +116,7 @@ export default {
     };
   },
   computed: {
-    sounds() { return wordReadings(this.forms, this.senses, primaryAccent()); },
+    sounds() { return wordReadings(this.forms, this.senses, primaryAccent(), { bySense: true }); },
   },
   mounted() {
     this.releaseShare = bindPaneShare(this.target, () => this.publicCard());

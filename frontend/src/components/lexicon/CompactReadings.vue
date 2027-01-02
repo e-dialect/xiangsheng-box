@@ -157,7 +157,7 @@ import { readingPlace } from '@/utils/readingContext';
 import WritingHint from './WritingHint.vue';
 import ReadingLanguages from './ReadingLanguages.vue';
 import ReadingTabs from './ReadingTabs.vue';
-import readingTab from './readingTab';
+import { meaningTab } from './readingTab';
 import entrySounds from './entrySounds';
 import ProjectedCitation from './ProjectedCitation.vue';
 import ReadingHeadword from './ReadingHeadword.vue';
@@ -265,14 +265,7 @@ export default {
     },
     activeGroup() { return this.tabbed ? this.nav.current : null; },
     tabs() {
-      return this.groups.map(({ key, lead, selection }) => readingTab({
-        ...lead,
-        key,
-        projection: selection,
-        value: lead,
-        local: this.contextDialect,
-        familyTab: true,
-      }));
+      return this.groups.map((family) => meaningTab(family, this.contextDialect));
     },
     primaryReading() {
       const lead = this.nav.current?.lead;
@@ -287,7 +280,7 @@ export default {
         const original = selection.inferred ? [lead, ...others] : others;
         const rows = selection.inferred ? [] : [lead];
         if (this.opened[family.key]) rows.push(...original);
-        const more = original.length && (selection.inferred ? '查看原读' : '其他原读');
+        const more = original.length && (selection.inferred ? '查看原读' : '各地读音');
         const originals = rows.map((sound) => originalRow(sound, this.contextDialect));
         return { ...family, more, rows: originals };
       });

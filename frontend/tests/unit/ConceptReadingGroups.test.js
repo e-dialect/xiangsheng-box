@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { chooseSound, wordReadings } from '@/components/lexicon/wordPresentation';
+import { linkedFamily, readingFamilies, pinSource } from '@/utils/readingFamilies';
+import { meaningTab } from '@/components/lexicon/readingTab';
+
+const place = (id, name, root = '示例') => ({ id, name, qualified_code: `${root}.${name}` });
+const east = place(1, '东岸');
+const west = place(2, '西岸');
+const exact = (id) => ({ id, relation_type: 'exact' });
+const row = (id, gloss, region, plan, concept) => ({
+  id,
+  entry_id: id + 10,
+  writing: '例',
+  region,
+  gloss,
+  concepts: concept ? [exact(concept)] : [],
+  pronunciations: [{
+    id: id + 20, region, status: 'reviewed', plan_romanization: plan, plan_version: 'test',
+  }],
+});
+function project(rows, local = east) {
+  return wordReadings(rows, {}, local, { bySense: true });
+}
+
+describe('compare regional readings inside a meaning', () => {
+  it('keeps a second source at the same place, another reading and the alternate name', () => {
+    const primary = row(1, '端菜。又称捧盘。', east, 'aa1', 101);
+    const second = row(2, '上菜。', east, 'aa1', 101);
+    const third = row(3, '端菜。', west, 'bb2', 101);
+    const fourth = row(4, '上菜。', east, 'cc3', 101);
+    const sounds = project([primary, second, third, fourth], west);
+    const groups = readingFamilies(sounds, west);
+    expect(groups).toHaveLength(1);
+    const [group] = groups;
+    expect(group.lead.variant.id).toBe(23);
+    expect(group.members).toHaveLength(3);
+    expect(group.members.flatMap((m) => m.originals.map((r) => r.id)).sort())
+      .toEqual(['11', '12', '13', '14']);
+    expect(group.members.flatMap((m) => m.meanings.map((s) => s.text))).toContain(primary.gloss);
+    expect(linkedFamily(groups, 22)).toBe(group);
+    expect(pinSource(groups, (sound) => sound.variant.id === 24)[0].lead.variant.id).toBe(24);
+    expect(meaningTab(group, west).region).toBe('端菜');
+  });
+
+  it('does not infer identity from a spelling, an indirect relation, an ambiguous link or a foreign root', () => {
+    const base = row(1, '步行', east, 'aa1', 101);
+    const rows = [
+      base, row(2, '商号', east, 'aa1', 102), row(3, '次序', east, 'aa1'),
+      { ...row(4, '仅近义', west, 'aa1'), concepts: [{ id: 101, relation_type: 'related' }] },
+      { ...row(5, '未定', west, 'aa1'), concepts: [exact(101), exact(102)] },
+      row(6, '异语', place(3, '南岸', '另一语言'), 'aa1', 101),
+      { ...row(7, '异形', west, 'aa1', 101), writing: '另' },
+    ];
+    expect(readingFamilies(project(rows), east)).toHaveLength(rows.length);
+    const sameVariant = project([base, {
+      ...base, id: 8, concepts: [exact(102)], gloss: '商号',
+    }]);
+    expect(sameVariant).toHaveLength(2);
+    expect(chooseSound(sameVariant, { sense: 8, reading: 21 }).meanings[0].text).toBe('商号');
+  });
+});

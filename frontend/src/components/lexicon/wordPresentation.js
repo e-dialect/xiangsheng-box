@@ -5,6 +5,7 @@ import {
 } from '@/utils/entryPhoneticGrouper';
 import { briefBookGloss, bookSourceLine } from '@/utils/lexiconPresentation';
 import { inheritReadingRegisters } from '@/utils/readingRegisterEvidence';
+import exactMeaning from '@/utils/senseIdentity';
 import wordRegister from '@/utils/wordRegister';
 import { schemeSpelling } from '@/utils/pronunciationAlignment';
 import { groupExpressions, splitByAccent } from './conceptExpressionGroups';
@@ -191,6 +192,7 @@ function displaySound(sound, place) {
   const contexts = { connected: '实际连读', citation: '单读', original: '原记' };
   return {
     key: JSON.stringify([place.key, sound.key]),
+    meaningId: first.meaningId,
     point: first.entry.usage_dialect?.id,
     dialect: place.dialect,
     accentPriority: place.priority,
@@ -198,8 +200,7 @@ function displaySound(sound, place) {
     questionable: meanings.some((item) => item.revision?.questionable),
     stratumConflict,
     senseIds: [...new Set(sound.rows.map((row) => row.sense.id).filter(Boolean))],
-    exactConcepts: [...new Set(meanings.flatMap((m) => m.concepts
-      .filter((c) => c.relation_type === 'exact').map((c) => c.id).filter(Boolean)))],
+    exactConcepts: first.meaningId ? [first.meaningId] : [],
     planView: first.entry.planView,
     region: place.label,
     kind: sound.kind,
@@ -285,7 +286,7 @@ function samePlace(left, right) {
 }
 
 // Resolve recordings on each original entry before identical sounds merge.
-export function wordReadings(expressions, indexedSenses, preferred) {
+export function wordReadings(expressions, indexedSenses, preferred, { bySense = false } = {}) {
   const entries = groupExpressions(expressions, preferred);
   const places = splitByAccent(entries, false, preferred);
   const byEntry = new Map(entries.map((entry) => [entry.id, {
@@ -313,6 +314,11 @@ export function wordReadings(expressions, indexedSenses, preferred) {
             visibleRow(item, candidate, null, indexedSenses[candidate.id])
           )),
           placeKey: place.key,
+          meaningId: exactMeaning(sense),
+          // Split before collating same-place homophones. Keep unlinked senses
+          // apart on the detail page, including two meanings on one variant.
+          meaningScopeId: exactMeaning(sense) || (bySense && sense.id && !sense.reading_only
+            ? `sense:${sense.id}` : null),
           senseIds: group.senses.map(({ id }) => id).filter(Boolean),
           exactConcepts: group.senses.flatMap((row) => (row.concepts || [])
             .filter(({ relation_type: relation }) => relation === 'exact').map(({ id }) => id)),
@@ -345,6 +351,13 @@ export function chooseSound(sounds, preferred = {}) {
   if (preferred.key) {
     const same = sounds.find((sound) => sound.key === preferred.key);
     if (same) return same;
+  }
+  if (preferred.sense) {
+    const match = sounds.find((sound) => sound.senseIds?.includes(preferred.sense)
+      && (!preferred.reading || sound.originals.some((row) => (
+        Number(row.reading) === preferred.reading
+      ))));
+    if (match) return match;
   }
   if (preferred.reading) {
     const matched = sounds.find((sound) => sound.originals.some((row) => (
