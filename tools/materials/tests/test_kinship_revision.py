@@ -6,9 +6,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.materials.puxian.kinship_revision import (
+from functools import partial
+
+from tools.materials.puxian.kinship_revision import POLICIES
+from tools.materials.common.kinship_revision import (
     GRAND, OLDER, SISTER, SPOUSE, YOUNGER, prepare, revise,
 )
+
+
+revise_pxm = partial(revise, policies=POLICIES)
+prepare_pxm = partial(prepare, policies=POLICIES)
 
 
 def fixture():
@@ -43,7 +50,7 @@ def fixture():
     add("wife-younger-brother-wife", terms=[dict(text="阿妗囝", status="missingWord")])
     for age in ("older", "younger"):
         add(f"husband-{age}-brother-wife", terms=[dict(text="占位", status="rolePending")])
-    add("son", "male", [dict(text=t, usage="unknown") for t in ("囝", "大囝", "细囝")])
+    add("son", "male", [dict(text=t, usage="unknown") for t in ("囝", "大囝", "细囝", "长子", "尾囝")])
     return dict(
         dialect="闽.莆仙", kind="kinship", version="v1", title="test", rights="test",
         accent="test", source="test", source_url="",
@@ -58,7 +65,7 @@ def index(pack):
 class RevisionTests(unittest.TestCase):
     def test_family(self):
         source = fixture()
-        roles = index(revise(source, "v1", "v2"))
+        roles = index(revise_pxm(source, "v1", "v2"))
         self.assertEqual(source, fixture())
         for field, suffix in (("fa", "-father"), ("mu", "-mother")):
             self.assertEqual(roles[GRAND]["relations"][field], GRAND + suffix)
@@ -73,8 +80,8 @@ class RevisionTests(unittest.TestCase):
         self.assertEqual(roles["wife-mother"]["relations"]["nv"], ["wife", OLDER, YOUNGER])
 
     def test_conditions(self):
-        roles = index(revise(fixture(), "v1", "v2"))
-        basic, older, younger = roles["son"]["terms"]
+        roles = index(revise_pxm(fixture(), "v1", "v2"))
+        basic, older, younger, *_ = roles["son"]["terms"]
         self.assertNotIn("displayDefinition", basic)
         self.assertIn("长子", older["displayDefinition"])
         self.assertIn("幼子", younger["displayDefinition"])
@@ -92,19 +99,54 @@ class RevisionTests(unittest.TestCase):
             pack = fixture()
             index(pack)[role].update(patch)
             with self.subTest(role=role), self.assertRaises(ValueError):
-                revise(pack, "v1", "v2")
+                revise_pxm(pack, "v1", "v2")
 
     def test_replay_and_version_guard(self):
         with tempfile.TemporaryDirectory() as root:
             src, dst = Path(root) / "original", Path(root) / "new"
             src.write_bytes(json.dumps(fixture()).encode())
             digest = hashlib.sha256(src.read_bytes()).hexdigest()
-            expected = prepare(src, dst, "v1", "v2", digest)
-            self.assertEqual(expected, prepare(src, dst, "v1", "v2", digest))
+            expected = prepare_pxm(src, dst, "v1", "v2", digest)
+            self.assertEqual(expected, prepare_pxm(src, dst, "v1", "v2", digest))
             for base, version, sha in (("stale", "v2", digest), ("v1", "v1", digest), ("v1", "v2", "bad")):
                 with self.assertRaises(ValueError):
-                    prepare(src, dst, base, version, sha)
+                    prepare_pxm(src, dst, base, version, sha)
             dst.write_bytes(b"other")
             with self.assertRaises(ValueError):
-                prepare(src, dst, "v1", "v2", digest)
+                prepare_pxm(src, dst, "v1", "v2", digest)
             self.assertEqual(dst.read_bytes(), b"other")
+
+    def test_scoped_dialect_and_subareas(self):
+        pack = fixture()
+        pack["dialect"] = "B.area.east"
+        term = index(pack)[SISTER]["terms"][0]
+        term.update(text="示例乙", entry_id=701)
+        policy = {
+            "evidence": "sample",
+            "sisters": [{"text": "示例乙", "roles": [OLDER], "evidence": "sample"}],
+            "also_for": ["B.area.west"],
+        }
+        policies = {"B.area.east": policy}
+        with self.assertRaises(ValueError):
+            revise_pxm(pack, "v1", "v2")
+        east = index(revise(pack, "v1", "v2", policies))
+        self.assertEqual(east[OLDER]["terms"], [term])
+        self.assertFalse(east[YOUNGER]["terms"])
+        pack["dialect"] = "B.area.west"
+        term.update(entry_id=702)
+        with self.assertRaises(ValueError):
+            revise(pack, "v1", "v2", policies)
+        policies["B.area.west"] = {"reference": "B.area.east", "evidence": "verified"}
+        west = index(revise(pack, "v1", "v2", policies))
+        self.assertEqual(west[OLDER]["terms"][0]["entry_id"], 702)
+        self.assertEqual(east[OLDER]["terms"][0]["entry_id"], 701)
+        policy["also_for"] = []
+        with self.assertRaises(ValueError):
+            revise(pack, "v1", "v2", policies)
+        policies["B.area.west"] = {
+            "evidence": "local",
+            "sisters": [{"text": "示例乙", "roles": [OLDER, YOUNGER], "evidence": "both"}],
+        }
+        west = index(revise(pack, "v1", "v2", policies))
+        self.assertEqual(west[OLDER]["terms"], west[YOUNGER]["terms"])
+        self.assertIsNot(west[OLDER]["terms"][0], west[YOUNGER]["terms"][0])
