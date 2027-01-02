@@ -166,17 +166,30 @@ class EntrySearchModesTests(TestCase):
         EntrySenseConcept.objects.create(concept=unit, sense=self.exact.senses.get())
         ConceptAlias.objects.create(concept=self.label, label="天", public=True)
 
-        def hints(text, **filters):
+        # A general search may already have fuzzy matches. Unit suggestions
+        # must not change that set or its order, even for ambiguous numbers.
+        def hints(text, *, expected=None, **filters):
+            baseline = self.search(text, **filters)
             data = self.search(text, include_concepts=1, **filters)
-            self.assertEqual(data["count"], 0)
+            self.assertEqual(data["count"], baseline["count"])
+            self.assertEqual(
+                [row["id"] for row in data["results"]],
+                [row["id"] for row in baseline["results"]],
+            )
+            if expected is not None:
+                self.assertEqual(data["count"], expected)
             return [row["id"] for row in data["concepts"]]
 
-        for term in ("四天", "五天", "六天", "七天", "7 天", "二十一天"):
+        for term in ("四天", "五天", "六天", "七天"):
+            self.assertEqual(hints(term, expected=0), [unit.id])
+        for term in ("7 天", "二十一天"):
             self.assertEqual(hints(term), [unit.id])
         for term in ("一两天", "星期天", "第七天", "半天", "七月七日", "七天内"):
             self.assertEqual(hints(term), [])
         self.assertEqual(hints("六天", dialect_id=self.xianyou.pk), [])
         self.assertEqual(hints("六天", has_recording="true"), [])
+        ConceptAlias.objects.create(concept=self.label, label="七天", public=True)
+        self.assertEqual(hints("七天", expected=2), [self.label.pk, unit.pk])
         alias.public = False
         alias.save(update_fields=["public"])
         self.assertEqual(hints("六天"), [])

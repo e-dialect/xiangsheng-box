@@ -338,14 +338,9 @@ _QUANTITY = re.compile(
 def search_concepts(queryset, query, scope):
     if not query:
         return queryset.order_by("label", "id")
-    alias_match = Q(label__icontains=query)
-    quantity = _QUANTITY.fullmatch(query)
-    if quantity:
-        # Explicit lexicon opt-in plus a still-public unit alias. Other
-        # meanings of the same written unit (e.g. sky) are not suggestions.
-        unit = quantity["unit"]
-        alias_match |= Q(label=unit, concept__external_refs__quantity_unit=unit)
-    aliases = ConceptAlias.objects.filter(alias_match, public=True).order_by()
+    aliases = ConceptAlias.objects.filter(
+        label__icontains=query, public=True
+    ).order_by()
     writings = (
         EntryWriting.objects.filter(is_current=True, writing__text=query)
         .exclude(status=EntryWriting.Status.REJECTED)
@@ -364,12 +359,24 @@ def search_concepts(queryset, query, scope):
         .order_by()
         .values("pk")
     )
+    matches = Q(pk__in=matching)
+    ranks = [When(label__iexact=query, then=Value(0))]
+    quantity = _QUANTITY.fullmatch(query)
+    if quantity:
+        # Preserve every full-query hit ahead of opt-in unit suggestions,
+        # including public aliases and expressions, before pagination.
+        unit = quantity["unit"]
+        suggestions = ConceptAlias.objects.filter(
+            label=unit, concept__external_refs__quantity_unit=unit, public=True
+        ).order_by()
+        ranks.append(When(matches, then=Value(1)))
+        matches |= Q(pk__in=suggestions.values("concept_id"))
     return (
-        queryset.filter(pk__in=matching)
+        queryset.filter(matches)
         .annotate(
             exact_rank=Case(
-                When(label__iexact=query, then=Value(0)),
-                default=Value(1),
+                *ranks,
+                default=Value(len(ranks)),
                 output_field=IntegerField(),
             )
         )
