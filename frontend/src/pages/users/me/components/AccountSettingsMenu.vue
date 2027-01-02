@@ -5,7 +5,7 @@
       role="heading"
       aria-level="2"
     >
-      {{ appearanceOnly ? '设置' : '账户设置' }}
+      账户设置
     </view>
     <view class="account-settings__groups">
       <view class="account-settings__group">

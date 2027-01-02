@@ -258,7 +258,7 @@ describe('account UI tokens', () => {
     expect(mine).toContain('申请成为整理员');
     expect(mine).toContain('管理与审核');
     expect(mine).not.toContain('主题中心');
-    expect(mine).toContain('QuickAppearance compact');
+    expect(mine).not.toContain('QuickAppearance');
     expect(mine).toContain('ROUTES.appearanceSettings');
     expect(mine).toContain('邮箱');
     expect(mine).not.toContain('网页演示绑定微信');
@@ -568,7 +568,10 @@ describe('mine page logout', () => {
       const theme = wrapper.get('.theme-link').getComponent({ name: 'TCell' });
       expect(theme.props('title')).toBe('主题中心');
       expect(theme.props('description')).toBe('当前主题 · 夜色');
-      expect(wrapper.find('.appearance__palette').exists()).toBe(true);
+      expect(wrapper.findAll('.appearance__swatch')).toHaveLength(7);
+      expect(wrapper.find('[aria-label="配色，朱砂"]').exists()).toBe(true);
+      expect(wrapper.find('.appearance__custom').exists()).toBe(true);
+      expect(wrapper.findAll('.appearance__segments')).toHaveLength(2);
       await theme.trigger('click');
       expect(goThemeCenter).toHaveBeenCalledTimes(1);
       wrapper.unmount();
@@ -600,10 +603,8 @@ describe('mine page logout', () => {
       title: '外观设置',
       description: '明暗、配色、字号、主题与拼音',
     });
-    expect(wrapper.findAll('.appearance__swatch')).toHaveLength(7);
-    expect(wrapper.find('[aria-label="配色，朱砂"]').exists()).toBe(true);
-    expect(wrapper.find('.appearance__custom').exists()).toBe(false);
-    expect(wrapper.findAll('.appearance__segments')).toHaveLength(2);
+    expect(wrapper.find('.appearance').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('更多装扮');
     uni.navigateTo = vi.fn();
 
     await shortcuts[0].trigger('click');
@@ -613,10 +614,6 @@ describe('mine page logout', () => {
     expect(goSearch).toHaveBeenCalledTimes(1);
     expect(goThemeCenter).not.toHaveBeenCalled();
     expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/users/settings/appearance' });
-    const more = wrapper.findAllComponents({ name: 'BaseButton' })
-      .find((button) => button.props('ariaLabel') === '更多装扮');
-    more.vm.$emit('click');
-    expect(goThemeCenter).toHaveBeenCalledTimes(1);
     app.globalData.id = 7;
   });
 
@@ -861,6 +858,10 @@ describe('mine page logout', () => {
     const wrapper = mountForm(MePage);
     await flushPromises();
 
+    expect(wrapper.findAll('.social-stat')).toHaveLength(0);
+    expect(wrapper.text()).not.toContain('产品改进统计');
+    wrapper.vm.toggleGroup('work');
+    await wrapper.vm.$nextTick();
     expect(wrapper.findAll('.social-stat')).toHaveLength(3);
     expect(wrapper.find('.social-stat.pressable').exists()).toBe(false);
     expect(wrapper.find('.tool-grid').exists()).toBe(false);

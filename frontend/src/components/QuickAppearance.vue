@@ -1,23 +1,13 @@
 <template>
-  <view
-    class="appearance"
-    :class="{ 'appearance--compact': compact }"
-  >
+  <view class="appearance">
     <view class="appearance__heading">
       <text
         role="heading"
         aria-level="2"
       >
-        {{ compact ? '外观与颜色主题' : '配色' }}
+        配色
       </text>
-      <slot
-        v-if="compact"
-        name="action"
-      />
-      <text
-        v-else
-        class="appearance__value"
-      >
+      <text class="appearance__value">
         {{ accentName }}
       </text>
     </view>
@@ -43,13 +33,12 @@
           class="appearance__ink"
           :style="{ background: `var(--accent-preview-${item.value})` }"
         />
-        <text v-if="!compact">
+        <text>
           {{ item.label }}
         </text>
       </view>
     </view>
     <view
-      v-if="!compact"
       class="appearance__custom"
       role="button"
       tabindex="0"
@@ -62,7 +51,7 @@
       <text>{{ editing ? '取消' : '调色' }}</text>
     </view>
     <view
-      v-if="!compact && editing"
+      v-if="editing"
       class="picker"
     >
       <BaseField
@@ -163,7 +152,6 @@ import {
 export default {
   name: 'QuickAppearance',
   components: { BaseButton, BaseField },
-  props: { compact: Boolean },
   data() {
     return {
       accents: ACCENT_OPTIONS,
@@ -329,23 +317,5 @@ export default {
   .appearance__palette { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
-.appearance--compact {
-  gap: 5px;
-  padding: 10px 14px 14px;
-  grid-template-columns: minmax(0, 1fr);
-}
-.appearance--compact .appearance__heading {
-  flex-wrap: wrap;
-  gap: 2px 8px;
-}
-.appearance--compact .appearance__palette { grid-template-columns: repeat(7, minmax(0, 1fr)); }
-.appearance--compact .appearance__swatch { padding: 0; }
-.appearance--compact .appearance__ink { width: 23px; height: 23px; }
-.appearance--compact .appearance__option {
-  min-height: 36px;
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-.appearance--compact .appearance__row { gap: 8px; }
 .appearance__option { text-wrap: balance; }
 </style>
