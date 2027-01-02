@@ -94,8 +94,11 @@
             v-for="item in visibleMeanings"
             :key="item.family.key"
             class="word-directory__sense"
+            role="button"
+            tabindex="0"
             :aria-pressed="item.selected"
             @tap="choose(item.family.lead)"
+            @keydown.enter.space.prevent="choose(item.family.lead)"
           >
             <text class="word-directory__number">
               {{ item.number }}

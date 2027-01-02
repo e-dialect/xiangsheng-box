@@ -102,13 +102,13 @@ test('a verified reading has a single tab with a reversible sense directory', as
   await expect(tabs.getByRole('tab')).toHaveCount(2);
   const directory = page.locator('.word-directory');
   await directory.getByText('全部 4 个义项').click();
-  await directory.getByText('商店').click();
+  await directory.getByRole('button', { name: /商店/u }).click();
   await expect(page.locator('#word-reading-panel')).toContainText('商店');
   await expect(page).toHaveURL(/[?&]sense=4(?:&|$)/u);
   await page.reload();
   await expect(page.locator('#word-reading-panel')).toContainText('商店');
-  await expect(directory.getByText('商店')).toBeVisible();
-  await directory.getByText('向前').click();
+  await expect(directory.getByRole('button', { name: /商店/u })).toBeVisible();
+  await directory.getByRole('button', { name: /向前/u }).click();
   await expect(page.locator('#word-reading-panel')).toContainText('向前');
   await expect(page).toHaveURL(/[?&]sense=1(?:&|$)/u);
 });

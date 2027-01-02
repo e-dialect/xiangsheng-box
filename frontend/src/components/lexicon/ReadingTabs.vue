@@ -37,6 +37,7 @@
               </text>
               <ReadingStratumBadge
                 v-if="unit.mark || unit.inferred"
+                :key="row.key === activeKey ? 'active' : 'inactive'"
                 :stratum="unit.mark"
                 :inferred="unit.inferred"
                 :passive="row.key !== activeKey"

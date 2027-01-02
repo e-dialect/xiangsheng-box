@@ -92,4 +92,10 @@ it('selects an inactive reading even when its inferred badge is tapped', async (
   expect(badges[1].attributes('role')).toBeUndefined();
   await badges[1].trigger('click');
   expect(tabs.emitted('choose')).toEqual([['b']]);
+  await tabs.setProps({ activeKey: 'b' });
+  const [before, after] = tabs.findAll('.reading-stratum--inferred');
+  expect(before.attributes('role')).toBeUndefined();
+  expect(after.attributes('role')).toBe('button');
+  await before.trigger('click');
+  expect(tabs.emitted('choose')).toEqual([['b'], ['a']]);
 });
