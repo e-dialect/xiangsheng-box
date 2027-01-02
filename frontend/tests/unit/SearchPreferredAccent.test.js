@@ -347,7 +347,7 @@ describe('search preferred hometown accent bar and inferred badge hint', () => {
     );
     const [, templateSource = ''] = badgeSource.match(/<template>([\s\S]*?)<\/template>/) || [];
     const [inferredBranch = '', passiveBranch = ''] = templateSource.split('<text\n        v-else');
-    expect(inferredBranch).toContain('v-if="badge.kind === \'inferred\'"');
+    expect(inferredBranch).toContain('v-if="badge.kind === \'inferred\' && !passive"');
     expect(inferredBranch).toContain('@tap.stop="explainInferredBadge"');
     expect(inferredBranch).toContain('@click.stop="explainInferredBadge"');
     expect(inferredBranch).toContain('@keydown.enter.stop.prevent="explainInferredBadge"');
