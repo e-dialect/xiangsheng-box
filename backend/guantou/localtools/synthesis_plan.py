@@ -4,15 +4,16 @@ from collections import defaultdict
 from dataclasses import dataclass
 import re
 
-from django.db.models import Q
+from django.db.models import F, Q
 
 from guantou.character_register import reading_register_fields
 from guantou.dialect_codes import resolve_dialect
-from guantou.models import EntryWriting, PronunciationVariant
+from guantou.models import EntryWriting, EvidenceLink, PronunciationVariant
 from heritage.models import Reading
 from lexicon.queries import public_records
 from lexicon.reader import reader_entries
 from lexicon.reading_plans import JMCH_NOTE
+from lexicon.sources import LITERARY
 
 from .accent_formants import normalize
 from .connected_speech import jmch_voices
@@ -28,6 +29,7 @@ MAX_NATIVE_WORDS = 4
 class AutomaticReading:
     ipa: str
     literary: tuple = ()
+    connected_rule: str = ""
 
 
 class ReadingPlanError(ValueError):
@@ -110,6 +112,53 @@ def _letter_rows(letters, localities):
     return rows
 
 
+CITY = "闽.莆仙.莆田.城里"
+LICHENG = "闽.莆仙.洋面.城里.荔城"
+
+
+def _city_book_letters(letters, point):
+    # A regional book citation is usable only at its own micro-area. Never
+    # propagate a root-level or neighbouring point's register across the tree.
+    rows = defaultdict(list)
+    if not point or point.qualified_code != LICHENG + ".城里":
+        return rows
+    records = public_records(None).filter(
+        edition__source=LITERARY,
+        kind="reading",
+        headword__in=letters,
+    )
+    links = EvidenceLink.objects.filter(
+        evidence__sourcerecord__in=records,
+        pronunciation_variant__entry_id=F("evidence__sourcerecord__entry_id"),
+        pronunciation_variant__dialect_id=point.parent_id,
+        pronunciation_variant__status="reviewed",
+        pronunciation_variant__ipa_context="citation",
+        pronunciation_variant__reading_type="literary",
+    ).exclude(relation_type=EvidenceLink.RelationType.DISPUTES)
+    for letter, raw in links.values_list(
+        "evidence__sourcerecord__headword", "pronunciation_variant__ipa"
+    ):
+        if ipa := checked_ipa(raw, 1):
+            rows[letter].append((ipa, True))
+    return rows
+
+
+def _city_connected_pair(text, chunks, registers):
+    # 莆仙方言调查报告 pp.32,38: open oral final + h → zero;
+    # 阳去 + 阳入 (5+7) retains 11 + 4. No cross-word or punctuation joins.
+    if len(text) != 2 or len(chunks) != 2 or len(registers) != 2:
+        return ""
+    left, right = (x[1] for x in chunks)
+    if (
+        left
+        and right
+        and re.search("[aeiouyɛɔøœ]11$", left)
+        and re.fullmatch("h[^0-9]+ʔ4", right)
+    ):
+        return left + " " + right[1:]
+    return ""
+
+
 def _choose(rows, text, *, fallback=False):
     preferred = {ipa for ipa, literary in rows if literary}
     sounds = preferred if fallback and preferred else {ipa for ipa, _ in rows}
@@ -141,7 +190,7 @@ def city_inventory_word(word, style):
         return None
     source, _, target = options.pop()
     dialect = resolve_dialect("闽.莆仙.莆田.城里")
-    if not dialect or dialect.qualified_code != "闽.莆仙.莆田.城里":
+    if not dialect or CITY not in (dialect.qualified_code, *dialect.aliases):
         return None
     entries = _headwords(word, dialect).get(word)
     if not entries:
@@ -175,14 +224,35 @@ def automatic_reading(
     if not parseable_text(text):
         return None
     dialect = resolve_dialect(dialect_code)
-    if dialect is not None and dialect.qualified_code != dialect_code:
+    city = dialect_code == CITY
+    moved = dialect is not None and dialect.qualified_code != dialect_code
+    if moved and (not city or CITY not in dialect.aliases):
+        return None
+    if moved and len(HAN.findall(text)) == 1:
         return None
     words = _headwords(text, dialect)
     exact_word = text in words or re.sub(r"\W", "", text) in words
     if exact_word and (native_word or (connected_word and len(text) > 1)):
+        # On the reclassified city tree, a public attested whole-word
+        # contour has priority over the provider's single-character defaults.
+        if moved and style == "connected" and text in words and connected_word:
+            options = {
+                ipa
+                for row in connected_word(text)
+                if (ipa := checked_ipa(row["ipa"], len(text)))
+            }
+            if len(options) == 1:
+                return AutomaticReading(options.pop())
+            # Multiple legitimate word readings do not authorize choosing
+            # the first source. Keep the native whole-word route as before.
         return None
     letters = set(HAN.findall(text))
     single = _letter_rows(letters, localities)
+    if city and len(HAN.findall(text)) > 1:
+        for letter, evidence in _city_book_letters(letters, dialect).items():
+            single[letter].extend(evidence)
+    if moved and not any(lit for rows in single.values() for _, lit in rows):
+        return None
     fields = (
         PronunciationVariant.objects.filter(
             dialect=dialect,
@@ -197,7 +267,6 @@ def automatic_reading(
     variants = defaultdict(list)
     # The phrase path already takes connected words through dictionary_options.
     # Resolve single-character JMCH variants in one batch at the same point.
-    city = dialect_code == "闽.莆仙.莆田.城里"
     approved = jmch_voices(letters) if city and words else {}
     for entry_id, ipa, context, register, pk, note in fields:
         variants[entry_id].append((ipa, context, marked_literary(register), pk, note))
@@ -259,6 +328,12 @@ def automatic_reading(
                 literary.append(letter)
             chunks.append((letter, ipa))
             offset += 1
+    if city and style == "connected":
+        joined = _city_connected_pair(text, chunks, literary)
+        if joined:
+            return AutomaticReading(
+                joined, tuple(dict.fromkeys(literary)), "city-open-h-57"
+            )
     audio = []
     native = {}
     for word, ipa in chunks:

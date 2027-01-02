@@ -91,7 +91,9 @@ describe.each(['H5', 'MP-WEIXIN'])('%s inline audio', (platform) => {
     expect(rawRequest.post).not.toHaveBeenCalled();
   });
   it('separates reading text and IPA from the action and seeks only the current clip', async () => {
-    const row = capsule({ uid: 'a', ipa: 'gua²', audioUrl: '/human.wav', startAt: 0.5 });
+    const row = capsule({
+      uid: 'a', ipa: 'gua²', audioUrl: '/human.wav', startAt: 0.5,
+    });
     expect(row.attributes('role')).toBeUndefined();
     const button = row.get('[role="button"]');
     expect(button.text()).toBe('');
@@ -351,10 +353,12 @@ describe.each(['H5', 'MP-WEIXIN'])('%s inline audio', (platform) => {
     rawRequest.get.mockImplementation(async (path, params) => {
       if (path === '/recordings/playable/') return { ids: params.ids === '2' ? [] : [Number(params.ids)] };
       const id = Number(path.split('/')[2]);
-      return { id, visibility: true, status: 'published', audio_url: `/clip-${id}` };
+      return {
+        id, visibility: true, status: 'published', audio_url: `/clip-${id}`,
+      };
     });
     audioPlayer.playQueue([1, 2, 3].map((recordingId) => ({
-      uid: 'tour-' + recordingId, recordingId,
+      uid: `tour-${recordingId}`, recordingId,
     })), error, { shared: true });
     await flushPromises();
     expect(clips[0].src).toBe('/clip-1');
@@ -388,6 +392,24 @@ describe.each(['H5', 'MP-WEIXIN'])('%s inline audio', (platform) => {
     expect(clips).toHaveLength(3);
     expect(clips[2].src).toBe('/manual');
     expect(platform === 'H5' ? clips[2].pause : clips[2].destroy).not.toHaveBeenCalled();
+  });
+  it('identifies literary connected inferences independently of citation mode', async () => {
+    rawRequest.post.mockImplementation(async (_url, body) => ({
+      supported: true,
+      count: 2,
+      ipa: body.style === 'connected' ? 'tai11 aʔ4' : 'tai11 haʔ4',
+      literary_fallback: ['大', '学'],
+      connected_rule: body.style === 'connected' ? 'city-open-h-57' : '',
+    }));
+    const sheet = mount(SpeechSynthesizerSheet, {
+      props: { visible: true, text: '大学', dialectCode: CITY_DIALECT },
+      global: { stubs: { BaseButton: true } },
+    });
+    wrappers.push(sheet);
+    await flushPromises();
+    expect(sheet.text()).toContain('文读推演 · 连读 /tai11 aʔ4/');
+    await sheet.setData({ selection: 'citation' });
+    expect(sheet.text()).toContain('按本调连缀 /tai11 haʔ4/');
   });
   it('only offers supported styles in the sheet and stops when dismissed', async () => {
     const site = {

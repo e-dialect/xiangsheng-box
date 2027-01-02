@@ -43,7 +43,7 @@
       </view>
       <template v-else>
         <text class="speech-sheet__hint">
-          {{ voice?.label || dialectCode }}{{ modes.length === 1 ? ' · ' + mode.label : '' }}
+          {{ voice?.label || '城里' }}{{ modes.length === 1 ? ' · ' + mode.label : '' }}
           · {{ voice ? '近似试音' : '以当地录音为准' }}
         </text>
         <view
@@ -62,6 +62,13 @@
             @click="selection = item.style"
           />
         </view>
+        <text
+          v-if="mode.plan?.literaryFallback"
+          class="speech-sheet__hint"
+        >
+          {{ mode.plan.ruleConnected ? '文读推演 · 连读' : '文读回退 · 按本调连缀' }}
+          /{{ mode.plan.checkedIpa }}/
+        </text>
         <view class="speech-sheet__preview">
           <InlinePhonetic
             :key="mode.style"
@@ -160,9 +167,11 @@ export default {
           this.catalogSite = sites.find((site) => site.dialect_code === dialectCode) || null;
         }
         const modes = this.proposed;
-        const supported = await Promise.all(modes.map(({ payload }) => canPlaySpeech(payload)));
+        const supported = await Promise.all(modes.map(({ payload }) => (
+          canPlaySpeech(payload, { includePlan: true })
+        )));
         if (request !== this.request) return;
-        this.validModes = modes.filter((_, index) => supported[index]);
+        this.validModes = modes.map((item, i) => ({ ...item, plan: supported[i] })).filter((item) => item.plan);
         this.$emit('availability', !!this.validModes.length);
       } catch {
         if (request === this.request) this.failed = true;

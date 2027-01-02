@@ -334,7 +334,16 @@ def _city_preview(request, *, check_only):
                 # Render those tokens verbatim rather than conditioning new turns
                 # of sandhi on the queued, previously unmatched segments.
                 expected = automatic.ipa
-                payload = {"text": expected, "notation": "ipa", "style": "citation"}
+                payload = {
+                    "text": expected,
+                    "notation": "ipa",
+                    "style": (
+                        "connected"
+                        if automatic.connected_rule
+                        or (not automatic.literary and payload["style"] == "connected")
+                        else "citation"
+                    ),
+                }
                 exact = True
         for candidate, target, book in book_plans(request, payload, expected):
             plan = call_provider("plan", candidate)
@@ -362,8 +371,19 @@ def _city_preview(request, *, check_only):
             )
         if book:
             ipa = normalize_ipa(ipa)
+        strategy = (
+            {
+                "reading_strategy": "dictionary_fallback",
+                "literary_fallback": automatic.literary,
+                "connected_rule": automatic.connected_rule,
+            }
+            if automatic
+            else {}
+        )
         if check_only:
-            return Response({"supported": True, "ipa": ipa, "count": count, **book})
+            return Response(
+                {"supported": True, "ipa": ipa, "count": count, **book, **strategy}
+            )
         sound = call_provider("speak", {**payload, "version": version})
         if sound.status_code != 200:
             return failure(sound)
@@ -411,14 +431,7 @@ def _city_preview(request, *, check_only):
             "count": count,
             "expires_in": LIFETIME,
             **book,
-            **(
-                {
-                    "reading_strategy": "dictionary_fallback",
-                    "literary_fallback": automatic.literary,
-                }
-                if automatic
-                else {}
-            ),
+            **strategy,
         }
     )
 
