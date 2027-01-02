@@ -181,18 +181,24 @@ def _review_link(link, status, actor, reason):
     return before, after, f"录音关联 {link.id}"
 
 
-def _check_task_revision(obj, changes):
+def _check_task_revision(obj, changes, station_scope=None):
     # Older integrations omit revision; versioned workbench decisions are
     # checked on the locked target before applying any status transition.
-    if "revision" in changes and changes[
-        "revision"
-    ] != serializers.DateTimeField().to_representation(obj.updated_at):
+    if "revision" not in changes:
+        return
+    if isinstance(obj, PronunciationVariant):
+        from .curation_page import locked_reading_revision
+
+        actual = locked_reading_revision(obj, station_scope)
+    else:
+        actual = serializers.DateTimeField().to_representation(obj.updated_at)
+    if changes["revision"] != actual:
         from utils.exceptions.types.conflict import ConflictException
 
         raise ConflictException("待办已更新，请重新核对。")
 
 
-def _review(actor, target_type, target_id, changes, reason):
+def _review(actor, target_type, target_id, changes, reason, station_scope=None):
     status = changes.get("status")
     if target_type == CurationAction.TargetType.ENTRY:
         obj = (
@@ -254,7 +260,7 @@ def _review(actor, target_type, target_id, changes, reason):
             if is_lexical_curator(actor)
             else _require_regional(actor, obj.dialect)
         )
-        _check_task_revision(obj, changes)
+        _check_task_revision(obj, changes, station_scope)
         _choice(status, PronunciationVariant.Status.choices, "changes.status")
         before = {
             "id": obj.id,
@@ -770,6 +776,15 @@ def _require_visible_targets(actor, target_type, target_id, changes):
             entry_ids.add(child.entry_id)
             if target_type == "recording_link":
                 recording_ids.append(child.recording_id)
+            elif target_type == "pronunciation" and "revision" in changes:
+                # Lock possible references before their parent, including
+                # currently invisible clips that could become eligible.
+                recording_ids.extend(
+                    RecordingEntryLink.objects.filter(
+                        entry_id=child.entry_id,
+                        recording__usage_dialect_id=child.dialect_id,
+                    ).values_list("recording_id", flat=True)
+                )
     # Match withdrawal: lock recordings before their generated entries.
     recording_ids.extend(
         Recording.objects.filter(media__generated_entry_id__in=entry_ids).values_list(
@@ -844,7 +859,7 @@ def perform_curation_action(actor, validated_data, *, station_scope=None):
     try:
         if action_type == CurationAction.ActionType.REVIEW:
             grant, before, after, label, reviewed_obj = _review(
-                actor, target_type, target_id, changes, reason
+                actor, target_type, target_id, changes, reason, station_scope
             )
         elif action_type == CurationAction.ActionType.NARROW_SCOPE:
             quick_recording = is_recording_narrow and not evidence

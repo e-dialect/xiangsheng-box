@@ -12,6 +12,7 @@ from lexicon.models import (
 from lexicon.sources import LITERARY
 from siteconfig.stations import root_for
 from .models import (
+    CurationAction,
     Dialect,
     Entry,
     EntrySense,
@@ -289,7 +290,7 @@ class CurationQueueTests(APITestCase):
                 status="published",
                 visibility=True,
                 audio_url="https://example.invalid/fixture.wav",
-                **kwargs
+                **kwargs,
             )
             RecordingEntryLink.objects.create(
                 entry=item.entry, recording=audio, status="accepted"
@@ -359,3 +360,103 @@ class CurationQueueTests(APITestCase):
         self.assertEqual(
             self.tasks(kind="pronunciation").data["results"][0]["actions"], []
         )
+
+    def test_changed_reading_evidence_blocks_old_decisions_before_audit(self):
+        target = self.reading_fixture()
+        audio = Recording.objects.create(
+            usage_dialect=self.child,
+            status="published",
+            visibility=True,
+            publication_consent="public-display-v1",
+            audio_url="https://example.invalid/one.wav",
+        )
+        link = RecordingEntryLink.objects.create(
+            entry=target.entry, recording=audio, status="accepted"
+        )
+
+        def card():
+            return next(
+                row
+                for row in self.tasks(kind="pronunciation").data["results"]
+                if row["id"] == target.pk
+            )
+
+        def decide(row):
+            return self.client.post(
+                "/curation/actions/",
+                {
+                    "target_type": "pronunciation",
+                    "target_id": target.pk,
+                    "action_type": "review",
+                    "reason": "合成资料核对",
+                    "changes": {"status": "reviewed", "revision": row["revision"]},
+                },
+                format="json",
+                HTTP_HOST="api.pxm.example.invalid",
+            )
+
+        def stale(previous):
+            self.assertEqual(decide(previous).status_code, 409)
+            target.refresh_from_db()
+            self.assertEqual(target.status, "draft")
+            self.assertFalse(CurationAction.objects.exists())
+            current = card()
+            self.assertNotEqual(current["revision"], previous["revision"])
+            return current
+
+        first = card()
+        self.assertEqual(first["review"]["recording_id"], audio.pk)
+        second = PronunciationVariant.objects.create(
+            entry=target.entry, dialect=self.child, ipa="œŋ13"
+        )
+        self.assertIsNone(card()["review"]["recording_id"])
+        ambiguous = stale(first)
+
+        # A competitor's pronunciation can change without touching the target.
+        PronunciationVariant.objects.filter(pk=second.pk).update(ipa="œŋ14")
+        changed = stale(ambiguous)
+        PronunciationVariant.objects.filter(pk=second.pk).update(status="rejected")
+        unique = stale(changed)
+        self.assertEqual(unique["review"]["recording_id"], audio.pk)
+        Recording.objects.filter(pk=audio.pk).update(
+            audio_url="https://example.invalid/two.wav"
+        )
+        updated = stale(unique)
+        self.assertNotIn("two.wav", str(updated))
+        Recording.objects.filter(pk=audio.pk).update(visibility=False)
+        hidden = stale(updated)
+        self.assertIsNone(hidden["review"]["recording_id"])
+        Recording.objects.filter(pk=audio.pk).update(visibility=True)
+        restored = stale(hidden)
+        RecordingEntryLink.objects.filter(pk=link.pk).update(is_current=False)
+        unlinked = stale(restored)
+        self.assertIsNone(unlinked["review"]["recording_id"])
+        PronunciationVariant.objects.create(
+            entry=target.entry, dialect=self.local, ipa="a"
+        )
+        self.assertEqual(card()["revision"], unlinked["revision"])
+        self.assertEqual(decide(unlinked).status_code, 201)
+        self.assertEqual(CurationAction.objects.count(), 1)
+
+    def test_revision_includes_unshown_peers_without_per_row_queries(self):
+        target = self.reading_fixture()
+        peers = [
+            PronunciationVariant.objects.create(
+                entry=target.entry, dialect=self.child, ipa=f"a{i}"
+            )
+            for i in range(12)
+        ]
+
+        def get_target():
+            return next(
+                row
+                for row in self.tasks(kind="pronunciation").data["results"]
+                if row["id"] == target.pk
+            )
+
+        previous = get_target()
+        self.assertEqual(len(previous["review"]["alternatives"]), 5)
+        PronunciationVariant.objects.filter(pk=peers[-1].pk).update(ipa="b")
+        fresh = get_target()
+        self.assertEqual(previous["review"], fresh["review"])
+        self.assertNotEqual(previous["revision"], fresh["revision"])

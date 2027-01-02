@@ -233,33 +233,43 @@ def _register(item):
     return item.get_reading_type_display() if item.reading_type != "general" else ""
 
 
-def _reading_details(rows, scope, root_id, sources):
-    """Compare only authorized (entry, dialect) pairs; never infer a dispute from a difference."""
+def _reading_evidence(readings, scope, *, lock=False):
+    """Load the exact same candidate set and eligible clip on GET and decision."""
     from collections import defaultdict
     from django.db.models import Exists, OuterRef
     from lexicon.queries import public_entries
     from .models import PronunciationVariant
     from .orthography import recording_votes
 
-    readings = [item for kind, item in rows if kind == "pronunciation"]
     pairs = {(item.entry_id, item.dialect_id) for item in readings}
-    if not pairs:
-        return {}
     entries, regions = zip(*pairs)
     variants = defaultdict(list)
-    for item in PronunciationVariant.objects.filter(
-        entry_id__in=entries,
-        dialect_id__in=regions,
-        status__in=["draft", "reviewed", "disputed"],
-    ).order_by("pk"):
+    peers = PronunciationVariant.objects.filter(
+        entry_id__in=entries, dialect_id__in=regions
+    ).order_by("pk")
+    if lock:
+        # Parent and recordings already locked in withdrawal order. Include
+        # currently rejected peers in the lock, not in the actual evidence.
+        from .models import RecordingEntryLink
+
+        peers = peers.select_for_update()
+        list(
+            RecordingEntryLink.objects.select_for_update(of=("self",))
+            .filter(entry_id__in=entries, recording__usage_dialect_id__in=regions)
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        )
+    else:
+        peers = peers.exclude(status="rejected")
+    for item in peers:
         key = (item.entry_id, item.dialect_id)
-        if key in pairs:
+        if key in pairs and item.status in ("draft", "reviewed", "disputed"):
             variants[key].append(item)
 
     # Accepted primary word links prove word and place, not which competing
     # pronunciation the speaker used. Never attach a clip to competing readings.
     clips = {}
-    for entry_id, dialect_id, recording_id, register in (
+    for entry_id, dialect_id, recording_id, register, *reference in (
         recording_votes()
         .filter(
             Exists(public_entries(scope).filter(pk=OuterRef("entry_id"))),
@@ -272,6 +282,12 @@ def _reading_details(rows, scope, root_id, sources):
             "recording__usage_dialect_id",
             "recording_id",
             "recording__metadata__submitted_reading_type",
+            "pk",
+            "sense_id",
+            "recording__updated_at",
+            "recording__media_id",
+            "recording__audio_url",
+            "recording__publication_consent",
         )
     ):
         candidates = variants.get((entry_id, dialect_id), ())
@@ -280,8 +296,42 @@ def _reading_details(rows, scope, root_id, sources):
             or register == "unknown"
             or register == candidates[0].reading_type
         ):
-            clips.setdefault(candidates[0].pk, recording_id)
+            clips.setdefault(candidates[0].pk, (recording_id, register, *reference))
+    return variants, clips
 
+
+def _reading_revision(item, peers, clip):
+    """Opaque token: no reference URLs, hidden metadata or peer IDs in the response."""
+    from django.utils.crypto import salted_hmac
+
+    def stamp(row):
+        return row.pk, row.updated_at, row.status, _reading_signature(row)
+
+    snapshot = (
+        item.entry_id,
+        item.dialect_id,
+        stamp(item),
+        tuple(stamp(peer) for peer in peers),
+        clip,
+    )
+    return salted_hmac(
+        "curation.reading.v1", repr(snapshot), algorithm="sha256"
+    ).hexdigest()
+
+
+def locked_reading_revision(item, scope):
+    variants, clips = _reading_evidence([item], scope, lock=True)
+    return _reading_revision(
+        item, variants[item.entry_id, item.dialect_id], clips.get(item.pk)
+    )
+
+
+def _reading_details(rows, scope, root_id, sources):
+    """Compare only authorized (entry, dialect) pairs; never infer a dispute from a difference."""
+    readings = [item for kind, item in rows if kind == "pronunciation"]
+    if not readings:
+        return {}
+    variants, clips = _reading_evidence(readings, scope)
     results = {}
     for item in readings:
         key = (item.entry_id, item.dialect_id)
@@ -321,7 +371,8 @@ def _reading_details(rows, scope, root_id, sources):
             "alternatives": alternatives,
             "sources": sorted(titles),
             "reasons": sorted(reasons),
-            "recording_id": clips.get(item.pk),
+            "recording_id": clips[item.pk][0] if item.pk in clips else None,
+            "revision": _reading_revision(item, variants[key], clips.get(item.pk)),
         }
     return results
 

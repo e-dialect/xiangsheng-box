@@ -2153,8 +2153,8 @@ class CurationTaskView(APIView):
             if review is not None:
                 task = tasks[-1]
                 task["review"] = review
-                task["revision"] = serializers.DateTimeField().to_representation(
-                    item.updated_at
+                task["revision"] = review.pop("revision", None) or (
+                    serializers.DateTimeField().to_representation(item.updated_at)
                 )
                 if (
                     not review["writing"].strip()
